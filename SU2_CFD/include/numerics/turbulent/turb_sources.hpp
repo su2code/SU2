@@ -775,6 +775,64 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
   }
 
   /*!
+   * \brief Rotation-curvature factor f_r1 of Smirnov and Menter (2009), in [0, 1.25].
+   * \note DS_ij/Dt is approximated by the rotation of S at the turning rate of the streamline, u x a / |u|^2.
+   */
+  inline su2double RotationCurvatureFactor() const {
+    constexpr su2double cr1 = 1.0, cr2 = 2.0, cr3 = 1.0;
+
+    su2double u[3] = {0.0}, gradU[3][3] = {{0.0}};
+    for (unsigned short iDim = 0; iDim < nDim; iDim++) {
+      u[iDim] = V_i[idx.Velocity() + iDim];
+      for (unsigned short jDim = 0; jDim < nDim; jDim++)
+        gradU[iDim][jDim] = PrimVar_Grad_i[idx.Velocity() + iDim][jDim];
+    }
+    const su2double divU3 = (gradU[0][0] + gradU[1][1] + gradU[2][2]) / 3.0;
+
+    su2double S[3][3], W[3][3], S2 = 0.0, W2 = 0.0;
+    for (int i = 0; i < 3; i++) {
+      for (int j = 0; j < 3; j++) {
+        S[i][j] = 0.5 * (gradU[i][j] + gradU[j][i]) - (i == j) * divU3;
+        W[i][j] = 0.5 * (gradU[i][j] - gradU[j][i]);
+        S2 += 2.0 * S[i][j] * S[i][j];
+        W2 += 2.0 * W[i][j] * W[i][j];
+      }
+    }
+    const su2double Smag = sqrt(S2);
+    const su2double Wmag = max(sqrt(W2), su2double(1e-16));
+
+    /*--- Turning rate of the streamline, from the convective acceleration a_i = u_k du_i/dx_k. ---*/
+    su2double a[3] = {0.0};
+    for (int i = 0; i < 3; i++)
+      for (int k = 0; k < 3; k++) a[i] += u[k] * gradU[i][k];
+    const su2double u2 = max(GeometryToolbox::SquaredNorm(3, u), su2double(1e-16));
+    su2double omegaC[3];
+    GeometryToolbox::CrossProduct(u, a, omegaC);
+    for (int m = 0; m < 3; m++) omegaC[m] /= u2;
+
+    /*--- T_ij = (eps_imn S_jn + eps_jmn S_in) omegaC_m, then r~ = 2 W_ik S_jk T_ij / (W D^3). ---*/
+    auto LeviCivita = [](int i, int j, int k) { return su2double((i - j) * (j - k) * (k - i) / 2); };
+    su2double numerator = 0.0;
+    for (int i = 0; i < 3; i++) {
+      for (int j = 0; j < 3; j++) {
+        su2double T_ij = 0.0;
+        for (int m = 0; m < 3; m++)
+          for (int n = 0; n < 3; n++)
+            T_ij += (LeviCivita(i, m, n) * S[j][n] + LeviCivita(j, m, n) * S[i][n]) * omegaC[m];
+        su2double WS_ij = 0.0;
+        for (int k = 0; k < 3; k++) WS_ij += W[i][k] * S[j][k];
+        numerator += 2.0 * WS_ij * T_ij;
+      }
+    }
+    const su2double D = sqrt(max(S2, 0.09 * pow(ScalarVar_i[1], 2)));
+    const su2double rTilde = numerator / max(Wmag * pow(D, 3), su2double(1e-16));
+    const su2double rStar = Smag / Wmag;
+
+    const su2double fRot = (1.0 + cr1) * 2.0 * rStar / (1.0 + rStar) * (1.0 - cr3 * atan(cr2 * rTilde)) - cr1;
+    return max(su2double(0.0), min(fRot, su2double(1.25)));
+  }
+
+  /*!
    * \brief Add contribution from convection and diffusion due to axisymmetric formulation to 2D residual
    */
   inline void ResidualAxisymmetricConvectionDiffusion(su2double alfa_blended, su2double zeta) {
@@ -880,7 +938,7 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
     AD::SetPreaccIn(PrimVar_Grad_i, nDim + idx.Velocity(), nDim);
     AD::SetPreaccIn(Vorticity_i, 3);
     AD::SetPreaccIn(V_i[idx.Density()], V_i[idx.LaminarViscosity()], V_i[idx.EddyViscosity()]);
-    AD::SetPreaccIn(V_i[idx.Velocity() + 1]);
+    AD::SetPreaccIn(V_i + idx.Velocity(), nDim);
     AD::SetPreaccIn(V_i[idx.SoundSpeed()]);
 
     Density_i = V_i[idx.Density()];
@@ -965,13 +1023,16 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
       su2double P = Eddy_Viscosity_i * pow(P_Base, 2);
       su2double pk = max(0.0, min(P, prod_limit));
 
+      const su2double fr1 = sstParsedOptions.rc ? RotationCurvatureFactor() : 1.0;
+      pk *= fr1;
+
       const auto& eddy_visc_var = sstParsedOptions.version == SST_OPTIONS::V1994 ? VorticityMag : StrainMag_i;
       const su2double zeta = max(ScalarVar_i[1], eddy_visc_var * F2_i / a1);
 
       /*--- Production limiter only for V2003, recompute for V1994. ---*/
       su2double pw;
       if (sstParsedOptions.version == SST_OPTIONS::V1994) {
-        pw = alfa_blended * Density_i * pow(P_Base, 2);
+        pw = alfa_blended * Density_i * pow(P_Base, 2) * fr1;
       } else {
         pw = (alfa_blended * Density_i / Eddy_Viscosity_i) * pk;
       }
