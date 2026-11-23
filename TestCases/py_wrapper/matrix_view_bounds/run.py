@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 
 ## \file run.py
-#  \brief Bounds checks of the Python wrapper matrix views.
+#  \brief Bounds checks of the Python wrapper matrix views and marker indices.
 #  \version 8.5.0 "Harrier"
 #
 # SU2 Project Website: https://su2code.github.io
@@ -38,13 +38,41 @@ def Views(driver):
           'MarkerSolution': driver.MarkerSolution(iSolver, iMarker),
           'Gradient': driver.Gradient(iSolver)}
 
+def InvalidCalls(driver):
+  """
+  Calls with a row, column or marker index that does not exist, and the error each must stop with.
+  The steady case does not allocate SolutionTimeN, so its view is empty, with shape (0, 0).
+  """
+  iSolver = driver.GetSolverIndices()['HEAT']
+  nPoint, nVar = driver.Solution(iSolver).Shape()
+  nMarker = driver.GetNumberMarkers()
+  return {'SolutionTimeN(0)': (lambda: driver.SolutionTimeN(iSolver)(0), 'out of bounds'),
+          'SolutionTimeN(10**9)': (lambda: driver.SolutionTimeN(iSolver)(10**9), 'out of bounds'),
+          'SolutionTimeN.Set(0, [])': (lambda: driver.SolutionTimeN(iSolver).Set(0, []), 'out of bounds'),
+          'Solution.Set(nPoint, [])': (lambda: driver.Solution(iSolver).Set(nPoint, []), 'out of bounds'),
+          'Gradient(nPoint, 0)': (lambda: driver.Gradient(iSolver)(nPoint, 0), 'out of bounds'),
+          'Gradient(0, nVar)': (lambda: driver.Gradient(iSolver)(0, nVar), 'out of bounds'),
+          'Gradient.Set(nPoint, 0, [])': (lambda: driver.Gradient(iSolver).Set(nPoint, 0, []), 'out of bounds'),
+          'Gradient.Set(0, nVar, [])': (lambda: driver.Gradient(iSolver).Set(0, nVar, []), 'out of bounds'),
+          'MarkerSolution(nMarker)': (lambda: driver.MarkerSolution(iSolver, nMarker).Shape(),
+                                      'Marker index exceeds size')}
+
 def main():
   """
   Run the heat solver, then check that the views accept the last valid index and
-  stop with an error at the first index past the end, in every dimension.
-  Usage: run.py <cfg> [<view> <dimension>], the second form is the child process.
+  stop with an error at the first index past the end, in every dimension, and that
+  the row forms and the marker index stop with an error at an index that does not
+  exist, also on an empty view and with an empty list of values.
+  Usage: run.py <cfg> [<view> <dimension> | <call>], the second and third forms are child processes.
   """
   cfg = sys.argv[1]
+
+  if len(sys.argv) == 3:
+    # Child process: one call of InvalidCalls.
+    driver = pysu2.CSinglezoneDriver(cfg, 1, 0)
+    call, _ = InvalidCalls(driver)[sys.argv[2]]
+    print(f'{sys.argv[2]} returned {call()}')
+    return
 
   if len(sys.argv) == 4:
     # Child process: access the view with the first index past the end of one dimension.
@@ -69,6 +97,15 @@ def main():
                       f'no out of bounds error. {" ".join(returned)}')
 
   driver = pysu2.CSinglezoneDriver(cfg, 1, 0)
+
+  # The same for each call with an index that does not exist, which must stop with its own error.
+  for name, (_, error) in InvalidCalls(driver).items():
+    child = subprocess.run([sys.executable, __file__, cfg, name],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    if child.returncode == 0 or error not in child.stdout:
+      returned = [line for line in child.stdout.splitlines() if ' returned ' in line]
+      failed.append(f'{name}: exit code {child.returncode}, no {error} error. {" ".join(returned)}')
+
   driver.StartSolver()
 
   # The last valid index of each view returns the value set through it.
@@ -78,6 +115,14 @@ def main():
     view.Set(*index, value)
     if view(*index) != value:
       failed.append(f'{name}{tuple(index)} returned {view(*index)} instead of {value}')
+
+  # The row form of the last valid row returns the values of its elements, and accepts them back.
+  for name, view in Views(driver).items():
+    index = [n - 1 for n in view.Shape()[:-1]]
+    values = [view(*index, k) for k in range(view.Shape()[-1])]
+    view.Set(*index, values)
+    if list(view(*index)) != values:
+      failed.append(f'{name}{tuple(index)} returned {view(*index)} instead of {tuple(values)}')
 
   driver.Finalize()
 
