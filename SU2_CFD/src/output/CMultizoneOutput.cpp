@@ -149,6 +149,13 @@ void CMultizoneOutput::SetMultizoneHistoryOutputFields(const COutput* const* out
       Marker_Monitoring.push_back(config[iZone]->GetMarker_Monitoring_TagBound(iMarker_Monitoring));
     }
 
+    /*--- Fluid-interface markers declared in the config file (fields INTERFACE_FLUX_*, see CFlowCompOutput). ---*/
+    vector<string> Marker_FluidInterface;
+    for (unsigned short iMarker = 0; iMarker < config[iZone]->GetnMarker_CfgFile(); iMarker++) {
+      const string tag = config[iZone]->GetMarker_CfgFile_TagBound(iMarker);
+      if (config[iZone]->GetMarker_CfgFile_KindBC(tag) == FLUID_INTERFACE) Marker_FluidInterface.push_back(tag);
+    }
+
     /*--- Add the PerSurface outputs. ---*/
     const auto& ZoneHistoryPerSurfaceFields = output[iZone]->GetHistoryPerSurfaceFields();
 
@@ -176,6 +183,8 @@ void CMultizoneOutput::SetMultizoneHistoryOutputFields(const COutput* const* out
       auto* Marker = &Marker_Monitoring;
       if ((group == "FLOW_COEFF_SURF") || (group == "SPECIES_COEFF_SURF") )
         Marker = &Marker_Analyze;
+      else if (group == "INTERFACE_FLUX")
+        Marker = &Marker_FluidInterface;
       else if (group != "AERO_COEFF_SURF" && group != "HEAT_SURF")
         SU2_MPI::Error("Per Surface output group unknown: " + group, CURRENT_FUNCTION);
 
