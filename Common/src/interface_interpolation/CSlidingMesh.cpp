@@ -31,6 +31,9 @@
 #include "../../include/toolboxes/geometry_toolbox.hpp"
 #include "../../include/interface_interpolation/sliding_mesh_geometry.hpp"
 
+#include <cmath>
+#include <limits>
+
 CSlidingMesh::CSlidingMesh(CGeometry**** geometry_container, const CConfig* const* config, unsigned int iZone,
                            unsigned int jZone)
     : CInterpolator(geometry_container, config, iZone, jZone) {
@@ -106,6 +109,10 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
   su2activematrix DonorPoint_Coord;
 
   targetVertices.resize(config[targetZone]->GetnMarker_All());
+
+  /*--- Coverage of each (local, domain) target dual element: overlapped length / dual length in 2D, overlapped
+   * area / dual area in 3D. Only used for the statistics. ---*/
+  vector<passivedouble> coverage;
 
   /* 1 - Variable pre-processing */
 
@@ -422,6 +429,10 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
 
           targetVertices[markTarget][iVertex].resize(nDonorPoints);
 
+          su2double sumLength = 0.0;
+          for (iDonor = 0; iDonor < nDonorPoints; iDonor++) sumLength += Coeff_Vect[iDonor];
+          coverage.push_back(SU2_TYPE::GetValue(sumLength));
+
           for (iDonor = 0; iDonor < nDonorPoints; iDonor++) {
             targetVertices[markTarget][iVertex].coefficient[iDonor] = Coeff_Vect[iDonor];
             targetVertices[markTarget][iVertex].globalPoint[iDonor] = Donor_GlobalPoint[Donor_Vect[iDonor]];
@@ -477,6 +488,14 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
         nNode_target = SlidingMeshGeometry::BuildDualSurfaceElement(
             Target_LinkedNodes, Target_StartLinkedNodes, Target_nLinkedNodes, TargetPoint_Coord, Target_VertexFaceStart,
             Target_VertexFaces, Target_nFaceNodes, Target_FaceNodes, target_iPoint, target_element);
+
+        su2double targetDualArea = 0.0;
+        for (ii = 1; ii + 1 < nNode_target; ii++) {
+          const su2double* tri[3] = {target_element[0], target_element[ii], target_element[ii + 1]};
+          su2double triNormal[3];
+          GeometryToolbox::TriangleNormal(tri, triNormal);
+          targetDualArea += fabs(GeometryToolbox::DotProduct(3, triNormal, Normal));
+        }
 
         /*--- Brute force to find the closest donor_node ---*/
 
@@ -679,6 +698,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
         /*--- Set the communication data structure and copy data from the auxiliary vectors ---*/
 
         targetVertices[markTarget][iVertex].resize(nDonorPoints);
+        coverage.push_back(SU2_TYPE::GetValue(targetDualArea > 0.0 ? Area / targetDualArea : 0.0));
 
         for (iDonor = 0; iDonor < nDonorPoints; iDonor++) {
           targetVertices[markTarget][iVertex].coefficient[iDonor] = Coeff_Vect[iDonor] / Area;
@@ -702,7 +722,74 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
   delete[] Normal;
   delete[] Direction;
 
+  /*--- Statistics of the weights over all ranks, and stop on non-finite weights (e.g. an empty overlap). ---*/
+  unsigned long nTarget = 0, sumDonors = 0, nNonFinite = 0, nNoDonorLocal = 0;
+  unsigned long minDonors = numeric_limits<unsigned long>::max(), maxDonors = 0;
+  passivedouble minSum = numeric_limits<passivedouble>::max(), maxSum = -numeric_limits<passivedouble>::max();
+  for (unsigned short iMarker = 0; iMarker < targetVertices.size(); iMarker++) {
+    for (unsigned long iVertex = 0; iVertex < targetVertices[iMarker].size(); iVertex++) {
+      if (!target_geometry->nodes->GetDomain(target_geometry->vertex[iMarker][iVertex]->GetNode())) continue;
+      const auto& donors = targetVertices[iMarker][iVertex];
+      passivedouble sum = 0.0;
+      for (const auto& c : donors.coefficient) {
+        const passivedouble w = SU2_TYPE::GetValue(c);
+        if (!std::isfinite(w)) nNonFinite++;
+        sum += w;
+      }
+      nTarget++;
+      sumDonors += donors.nDonor();
+      minDonors = min(minDonors, donors.nDonor());
+      maxDonors = max(maxDonors, donors.nDonor());
+      if (donors.nDonor() == 0) nNoDonorLocal++;
+      minSum = min(minSum, sum);
+      maxSum = max(maxSum, sum);
+    }
+  }
+  passivedouble minCov = numeric_limits<passivedouble>::max(), maxCov = -numeric_limits<passivedouble>::max();
+  passivedouble sumCov = 0.0;
+  for (const auto c : coverage) {
+    minCov = min(minCov, c);
+    maxCov = max(maxCov, c);
+    sumCov += c;
+  }
+  unsigned long counts[4] = {nTarget, sumDonors, nNonFinite, nNoDonorLocal}, nCov = coverage.size(), countsGlobal[4];
+  unsigned long nCovGlobal = 0;
+  SU2_MPI::Allreduce(counts, countsGlobal, 4, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(&nCov, &nCovGlobal, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(&minDonors, &MinDonors, 1, MPI_UNSIGNED_LONG, MPI_MIN, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(&maxDonors, &MaxDonors, 1, MPI_UNSIGNED_LONG, MPI_MAX, SU2_MPI::GetComm());
+  passivedouble mins[2] = {minSum, minCov}, maxs[2] = {maxSum, maxCov}, minsG[2], maxsG[2], sumCovG = 0.0;
+  SU2_MPI::Allreduce(mins, minsG, 2, MPI_DOUBLE, MPI_MIN, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(maxs, maxsG, 2, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(&sumCov, &sumCovG, 1, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
+
+  nNoDonor = countsGlobal[3];
+  AvgDonors = countsGlobal[0] ? passivedouble(countsGlobal[1]) / countsGlobal[0] : 0.0;
+  MinWeightSum = minsG[0];
+  MaxWeightSum = maxsG[0];
+  MinCoverage = minsG[1];
+  MaxCoverage = maxsG[1];
+  AvgCoverage = nCovGlobal ? sumCovG / nCovGlobal : 0.0;
+  if (countsGlobal[0] == 0) MinDonors = MaxDonors = 0;
+
+  if (countsGlobal[2] > 0) {
+    SU2_MPI::Error("The sliding-mesh interpolation produced " + to_string(countsGlobal[2]) +
+                       " non-finite weights (zone " + to_string(donorZone) + " -> zone " + to_string(targetZone) +
+                       "), i.e. target points whose dual element does not overlap the donor surface.",
+                   CURRENT_FUNCTION);
+  }
+
   delete[] Donor_Vect;
   delete[] Coeff_Vect;
   delete[] storeProc;
+}
+
+void CSlidingMesh::PrintStatistics() const {
+  if (rank != MASTER_NODE) return;
+  cout << "  Min/avg/max number of donors per target point: " << MinDonors << "/" << AvgDonors << "/" << MaxDonors
+       << endl;
+  cout << "  Min/max sum of the weights: " << MinWeightSum << "/" << MaxWeightSum << endl;
+  cout << "  Min/avg/max coverage of the target dual elements: " << MinCoverage << "/" << AvgCoverage << "/"
+       << MaxCoverage << endl;
+  if (nNoDonor) cout << "  Target points without donors: " << nNoDonor << endl;
 }
