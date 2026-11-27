@@ -31,6 +31,7 @@
 #include "../../include/toolboxes/geometry_toolbox.hpp"
 #include "../../include/interface_interpolation/sliding_mesh_geometry.hpp"
 
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -40,688 +41,317 @@ CSlidingMesh::CSlidingMesh(CGeometry**** geometry_container, const CConfig* cons
   SetTransferCoeff(geometry_container, config);
 }
 
+namespace {
+
+/*--- Closest donor vertex to a point (brute force). ---*/
+unsigned long ClosestDonor(unsigned short nDim, const su2double* coord, const su2activematrix& donorCoord,
+                           unsigned long nDonor) {
+  su2double mindist = 1E6;
+  unsigned long closest = 0;
+  for (unsigned long iDonor = 0; iDonor < nDonor; iDonor++) {
+    const su2double dist = GeometryToolbox::Distance(nDim, coord, donorCoord[iDonor]);
+    if (dist < mindist) {
+      mindist = dist;
+      closest = iDonor;
+    }
+    if (dist == 0.0) {
+      closest = iDonor;
+      break;
+    }
+  }
+  return closest;
+}
+
+/*--- Index, in the gathered arrays, of the vertex with a given global point index (linear search). ---*/
+unsigned long FindVertex(unsigned long globalPoint, const su2vector<unsigned long>& globalPoints, unsigned long n) {
+  unsigned long iVertex = 0;
+  for (; iVertex < n; iVertex++)
+    if (globalPoints[iVertex] == globalPoint) break;
+  return iVertex;
+}
+
+}  // namespace
+
+void CSlidingMesh::GatherInterfaceSide(unsigned long zone, int marker, InterfaceSide& side) {
+  ReconstructBoundary(zone, marker);
+
+  side.nVertex = nGlobalVertex;
+  side.coord = Buffer_Receive_Coord;
+  side.globalPoint = Buffer_Receive_GlobalPoint;
+  side.nLinked = Buffer_Receive_nLinkedNodes;
+  side.startLinked = Buffer_Receive_StartLinkedNodes;
+  side.linked = Buffer_Receive_LinkedNodes;
+  side.proc = Buffer_Receive_Proc;
+  side.nFaceNodes = Buffer_Receive_nFaceNodes;
+  side.faceNodes = Buffer_Receive_FaceNodes;
+  SlidingMeshGeometry::BuildVertexFaces(side.nVertex, side.nFaceNodes, side.faceNodes, side.vertexFaceStart,
+                                        side.vertexFaces);
+}
+
 void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const* config) {
-  /* 0 - Variable declaration */
-
-  /* --- General variables --- */
-
-  bool check;
-
-  unsigned short iDim;
-
-  unsigned long ii, jj, *uptr;
-  unsigned long vPoint;
-  unsigned long iEdgeVisited, nEdgeVisited, iNodeVisited;
-  unsigned long nAlreadyVisited, nToVisit, StartVisited;
-
-  unsigned long *alreadyVisitedDonor, *ToVisit, *tmpVect;
-  unsigned long *storeProc, *tmp_storeProc;
-
-  su2double dTMP;
-  su2double *Coeff_Vect, *tmp_Coeff_Vect;
-
-  /* --- Geometrical variables --- */
-
-  su2double *Coord_i, *Coord_j, dist, mindist, *Normal;
-  su2double Area, Area_old, tmp_Area;
-  su2double LineIntersectionLength, *Direction, length;
-
-  /* --- Markers Variables --- */
-
-  unsigned short iMarkerInt, nMarkerInt;
-
-  unsigned long iVertex, nVertexTarget;
-
-  int markDonor, markTarget;
-
-  /* --- Target variables --- */
-
-  unsigned long target_iPoint, jVertexTarget;
-  unsigned long nEdges_target, nNode_target;
-
-  su2vector<unsigned long> Target_nLinkedNodes;
-  su2vector<unsigned long> Target_StartLinkedNodes;
-  unsigned long* target_segment;
-  su2vector<unsigned long> Target_LinkedNodes;
-  su2vector<unsigned long> Target_GlobalPoint, Donor_GlobalPoint;
-
-  su2double *target_iMidEdge_point, *target_jMidEdge_point, **target_element;
-  su2activematrix TargetPoint_Coord;
-
-  /* --- Donor variables --- */
-
-  unsigned long donor_StartIndex, donor_forward_point, donor_backward_point, donor_iPoint, donor_OldiPoint;
-  unsigned long nEdges_donor, nNode_donor, nGlobalVertex_Donor;
-
-  unsigned long nDonorPoints, iDonor;
-  unsigned long *Donor_Vect, *tmp_Donor_Vect;
-  su2vector<unsigned long> Donor_nLinkedNodes;
-  su2vector<unsigned long> Donor_StartLinkedNodes;
-  su2vector<unsigned long> Donor_LinkedNodes;
-  su2vector<unsigned long> Donor_Proc;
-
-  /*--- Faces of the reconstructed boundaries and, for each vertex, the faces it belongs to (3D) ---*/
-  su2vector<unsigned long> Target_nFaceNodes, Target_FaceNodes, Target_VertexFaceStart, Target_VertexFaces;
-  su2vector<unsigned long> Donor_nFaceNodes, Donor_FaceNodes, Donor_VertexFaceStart, Donor_VertexFaces;
-
-  su2double *donor_iMidEdge_point, *donor_jMidEdge_point;
-  su2double** donor_element;
-  su2activematrix DonorPoint_Coord;
-
   targetVertices.resize(config[targetZone]->GetnMarker_All());
 
   /*--- Coverage of each (local, domain) target dual element: overlapped length / dual length in 2D, overlapped
    * area / dual area in 3D. Only used for the statistics. ---*/
   vector<passivedouble> coverage;
 
-  /* 1 - Variable pre-processing */
-
   const unsigned short nDim = donor_geometry->GetnDim();
+  const auto nMarkerInt = config[donorZone]->GetMarker_n_ZoneInterface() / 2;
 
-  /*--- Setting up auxiliary vectors ---*/
+  for (unsigned short iMarkerInt = 0; iMarkerInt < nMarkerInt; iMarkerInt++) {
+    /*--- Markers of the interface on both sides (-1 if this rank has no part of it). ---*/
+    const int markDonor = config[donorZone]->FindInterfaceMarker(iMarkerInt);
+    const int markTarget = config[targetZone]->FindInterfaceMarker(iMarkerInt);
 
-  Donor_Vect = nullptr;
-  Coeff_Vect = nullptr;
-  storeProc = nullptr;
-
-  tmp_Donor_Vect = nullptr;
-  tmp_Coeff_Vect = nullptr;
-  tmp_storeProc = nullptr;
-
-  Normal = new su2double[nDim];
-  Direction = new su2double[nDim];
-
-  /* 2 - Find boundary tag between touching grids */
-
-  /*--- Number of markers on the FSI interface ---*/
-  nMarkerInt = (int)(config[donorZone]->GetMarker_n_ZoneInterface()) / 2;
-
-  /*--- For the number of markers on the interface... ---*/
-  for (iMarkerInt = 0; iMarkerInt < nMarkerInt; iMarkerInt++) {
-    /*--- On the donor side: find the tag of the boundary sharing the interface ---*/
-    markDonor = config[donorZone]->FindInterfaceMarker(iMarkerInt);
-
-    /*--- On the target side: find the tag of the boundary sharing the interface ---*/
-    markTarget = config[targetZone]->FindInterfaceMarker(iMarkerInt);
-
-    /*--- Checks if the zone contains the interface, if not continue to the next step ---*/
     if (!CheckInterfaceBoundary(markDonor, markTarget)) continue;
 
-    nVertexTarget = 0;
-    if (markTarget != -1) nVertexTarget = target_geometry->GetnVertex(markTarget);
-
-    /*
-    3 -Reconstruct the boundaries from parallel partitioning
-    */
-
-    /*--- Target boundary ---*/
-    ReconstructBoundary(targetZone, markTarget);
-
-    nGlobalVertex_Target = nGlobalVertex;
-
-    TargetPoint_Coord = Buffer_Receive_Coord;
-    Target_GlobalPoint = Buffer_Receive_GlobalPoint;
-    Target_nLinkedNodes = Buffer_Receive_nLinkedNodes;
-    Target_StartLinkedNodes = Buffer_Receive_StartLinkedNodes;
-    Target_LinkedNodes = Buffer_Receive_LinkedNodes;
-    Target_nFaceNodes = Buffer_Receive_nFaceNodes;
-    Target_FaceNodes = Buffer_Receive_FaceNodes;
-    SlidingMeshGeometry::BuildVertexFaces(nGlobalVertex_Target, Target_nFaceNodes, Target_FaceNodes,
-                                          Target_VertexFaceStart, Target_VertexFaces);
-
-    /*--- Donor boundary ---*/
-    ReconstructBoundary(donorZone, markDonor);
-
-    nGlobalVertex_Donor = nGlobalVertex;
-
-    DonorPoint_Coord = Buffer_Receive_Coord;
-    Donor_GlobalPoint = Buffer_Receive_GlobalPoint;
-    Donor_nLinkedNodes = Buffer_Receive_nLinkedNodes;
-    Donor_StartLinkedNodes = Buffer_Receive_StartLinkedNodes;
-    Donor_LinkedNodes = Buffer_Receive_LinkedNodes;
-    Donor_Proc = Buffer_Receive_Proc;
-    Donor_nFaceNodes = Buffer_Receive_nFaceNodes;
-    Donor_FaceNodes = Buffer_Receive_FaceNodes;
-    SlidingMeshGeometry::BuildVertexFaces(nGlobalVertex_Donor, Donor_nFaceNodes, Donor_FaceNodes, Donor_VertexFaceStart,
-                                          Donor_VertexFaces);
-
-    /*--- Starts building the supermesh layer (2D or 3D) ---*/
-    /* - For each target node, it first finds the closest donor point
-     * - Then it creates the supermesh in the close proximity of the target point:
-     * - Starting from the closest donor node, it expands the supermesh by including
-     * donor elements neighboring the initial one, until the overall target area is fully covered.
-     */
-    if (nVertexTarget) targetVertices[markTarget].resize(nVertexTarget);
-
-    if (nDim == 2) {
-      target_iMidEdge_point = new su2double[nDim];
-      target_jMidEdge_point = new su2double[nDim];
-
-      donor_iMidEdge_point = new su2double[nDim];
-      donor_jMidEdge_point = new su2double[nDim];
-
-      /*--- Starts with supermesh reconstruction ---*/
-
-      target_segment = new unsigned long[2];
-
-      for (iVertex = 0; iVertex < nVertexTarget; iVertex++) {
-        nDonorPoints = 0;
-
-        /*--- Stores coordinates of the target node ---*/
-
-        target_iPoint = target_geometry->vertex[markTarget][iVertex]->GetNode();
-
-        if (target_geometry->nodes->GetDomain(target_iPoint)) {
-          Coord_i = target_geometry->nodes->GetCoord(target_iPoint);
-
-          /*--- Brute force to find the closest donor_node ---*/
-
-          mindist = 1E6;
-          donor_StartIndex = 0;
-
-          for (donor_iPoint = 0; donor_iPoint < nGlobalVertex_Donor; donor_iPoint++) {
-            Coord_j = DonorPoint_Coord[donor_iPoint];
-
-            dist = GeometryToolbox::Distance(nDim, Coord_i, Coord_j);
-
-            if (dist < mindist) {
-              mindist = dist;
-              donor_StartIndex = donor_iPoint;
-            }
-
-            if (dist == 0.0) {
-              donor_StartIndex = donor_iPoint;
-              break;
-            }
-          }
-
-          donor_iPoint = donor_StartIndex;
-          donor_OldiPoint = donor_iPoint;
-
-          /*--- Contruct information regarding the target cell ---*/
-
-          auto dPoint = target_geometry->nodes->GetGlobalIndex(target_iPoint);
-          for (jVertexTarget = 0; jVertexTarget < nGlobalVertex_Target; jVertexTarget++)
-            if (dPoint == Target_GlobalPoint[jVertexTarget]) break;
-
-          if (Target_nLinkedNodes[jVertexTarget] == 1) {
-            target_segment[0] = Target_LinkedNodes[Target_StartLinkedNodes[jVertexTarget]];
-            target_segment[1] = jVertexTarget;
-          } else {
-            target_segment[0] = Target_LinkedNodes[Target_StartLinkedNodes[jVertexTarget]];
-            target_segment[1] = Target_LinkedNodes[Target_StartLinkedNodes[jVertexTarget] + 1];
-          }
-
-          dTMP = 0;
-          for (iDim = 0; iDim < nDim; iDim++) {
-            target_iMidEdge_point[iDim] =
-                (TargetPoint_Coord(target_segment[0], iDim) + target_geometry->nodes->GetCoord(target_iPoint, iDim)) /
-                2.;
-            target_jMidEdge_point[iDim] =
-                (TargetPoint_Coord(target_segment[1], iDim) + target_geometry->nodes->GetCoord(target_iPoint, iDim)) /
-                2.;
-
-            Direction[iDim] = target_jMidEdge_point[iDim] - target_iMidEdge_point[iDim];
-            dTMP += Direction[iDim] * Direction[iDim];
-          }
-
-          dTMP = sqrt(dTMP);
-          for (iDim = 0; iDim < nDim; iDim++) Direction[iDim] /= dTMP;
-
-          length = GeometryToolbox::Distance(nDim, target_iMidEdge_point, target_jMidEdge_point);
-
-          check = false;
-
-          /*--- Proceeds along the forward direction (depending on which connected boundary node is found first) ---*/
-
-          while (!check) {
-            /*--- Proceeds until the value of the intersection area is null ---*/
-
-            if (Donor_nLinkedNodes[donor_iPoint] == 1) {
-              donor_forward_point = Donor_LinkedNodes[Donor_StartLinkedNodes[donor_iPoint]];
-              donor_backward_point = donor_iPoint;
-            } else {
-              uptr = &Donor_LinkedNodes[Donor_StartLinkedNodes[donor_iPoint]];
-
-              if (donor_OldiPoint != uptr[0]) {
-                donor_forward_point = uptr[0];
-                donor_backward_point = uptr[1];
-              } else {
-                donor_forward_point = uptr[1];
-                donor_backward_point = uptr[0];
-              }
-            }
-
-            if (donor_iPoint >= nGlobalVertex_Donor) {
-              check = true;
-              continue;
-            }
-
-            for (iDim = 0; iDim < nDim; iDim++) {
-              donor_iMidEdge_point[iDim] =
-                  (DonorPoint_Coord(donor_forward_point, iDim) + DonorPoint_Coord(donor_iPoint, iDim)) / 2.;
-              donor_jMidEdge_point[iDim] =
-                  (DonorPoint_Coord(donor_backward_point, iDim) + DonorPoint_Coord(donor_iPoint, iDim)) / 2.;
-            }
-
-            LineIntersectionLength = SlidingMeshGeometry::ComputeLineIntersectionLength(
-                nDim, target_iMidEdge_point, target_jMidEdge_point, donor_iMidEdge_point, donor_jMidEdge_point,
-                Direction);
-
-            if (LineIntersectionLength == 0.0) {
-              check = true;
-              continue;
-            }
-
-            /*--- In case the element intersects the target cell, update the auxiliary communication data structure
-             * ---*/
-
-            tmp_Coeff_Vect = new su2double[nDonorPoints + 1];
-            tmp_Donor_Vect = new unsigned long[nDonorPoints + 1];
-            tmp_storeProc = new unsigned long[nDonorPoints + 1];
-
-            for (iDonor = 0; iDonor < nDonorPoints; iDonor++) {
-              tmp_Donor_Vect[iDonor] = Donor_Vect[iDonor];
-              tmp_Coeff_Vect[iDonor] = Coeff_Vect[iDonor];
-              tmp_storeProc[iDonor] = storeProc[iDonor];
-            }
-
-            tmp_Donor_Vect[nDonorPoints] = donor_iPoint;
-            tmp_Coeff_Vect[nDonorPoints] = LineIntersectionLength / length;
-            tmp_storeProc[nDonorPoints] = Donor_Proc[donor_iPoint];
-
-            delete[] Donor_Vect;
-            delete[] Coeff_Vect;
-            delete[] storeProc;
-
-            Donor_Vect = tmp_Donor_Vect;
-            Coeff_Vect = tmp_Coeff_Vect;
-            storeProc = tmp_storeProc;
-
-            donor_OldiPoint = donor_iPoint;
-            donor_iPoint = donor_forward_point;
-
-            nDonorPoints++;
-          }
-
-          if (Donor_nLinkedNodes[donor_StartIndex] == 2) {
-            check = false;
-
-            uptr = &Donor_LinkedNodes[Donor_StartLinkedNodes[donor_StartIndex]];
-
-            donor_iPoint = uptr[1];
-            donor_OldiPoint = donor_StartIndex;
-          } else
-            check = true;
-
-          /*--- Proceeds along the backward direction (depending on which connected boundary node is found first) ---*/
-
-          while (!check) {
-            /*--- Proceeds until the value of the intersection length is null ---*/
-            if (Donor_nLinkedNodes[donor_iPoint] == 1) {
-              donor_forward_point = donor_OldiPoint;
-              donor_backward_point = donor_iPoint;
-            } else {
-              uptr = &Donor_LinkedNodes[Donor_StartLinkedNodes[donor_iPoint]];
-
-              if (donor_OldiPoint != uptr[0]) {
-                donor_forward_point = uptr[0];
-                donor_backward_point = uptr[1];
-              } else {
-                donor_forward_point = uptr[1];
-                donor_backward_point = uptr[0];
-              }
-            }
-
-            if (donor_iPoint >= nGlobalVertex_Donor) {
-              check = true;
-              continue;
-            }
-
-            for (iDim = 0; iDim < nDim; iDim++) {
-              donor_iMidEdge_point[iDim] =
-                  (DonorPoint_Coord(donor_forward_point, iDim) + DonorPoint_Coord(donor_iPoint, iDim)) / 2.;
-              donor_jMidEdge_point[iDim] =
-                  (DonorPoint_Coord(donor_backward_point, iDim) + DonorPoint_Coord(donor_iPoint, iDim)) / 2.;
-            }
-
-            LineIntersectionLength = SlidingMeshGeometry::ComputeLineIntersectionLength(
-                nDim, target_iMidEdge_point, target_jMidEdge_point, donor_iMidEdge_point, donor_jMidEdge_point,
-                Direction);
-
-            if (LineIntersectionLength == 0.0) {
-              check = true;
-              continue;
-            }
-
-            /*--- In case the element intersects the target cell, update the auxiliary communication data structure
-             * ---*/
-
-            tmp_Coeff_Vect = new su2double[nDonorPoints + 1];
-            tmp_Donor_Vect = new unsigned long[nDonorPoints + 1];
-            tmp_storeProc = new unsigned long[nDonorPoints + 1];
-
-            for (iDonor = 0; iDonor < nDonorPoints; iDonor++) {
-              tmp_Donor_Vect[iDonor] = Donor_Vect[iDonor];
-              tmp_Coeff_Vect[iDonor] = Coeff_Vect[iDonor];
-              tmp_storeProc[iDonor] = storeProc[iDonor];
-            }
-
-            tmp_Coeff_Vect[nDonorPoints] = LineIntersectionLength / length;
-            tmp_Donor_Vect[nDonorPoints] = donor_iPoint;
-            tmp_storeProc[nDonorPoints] = Donor_Proc[donor_iPoint];
-
-            delete[] Donor_Vect;
-            delete[] Coeff_Vect;
-            delete[] storeProc;
-
-            Donor_Vect = tmp_Donor_Vect;
-            Coeff_Vect = tmp_Coeff_Vect;
-            storeProc = tmp_storeProc;
-
-            donor_OldiPoint = donor_iPoint;
-            donor_iPoint = donor_forward_point;
-
-            nDonorPoints++;
-          }
-
-          /*--- Set the communication data structure and copy data from the auxiliary vectors ---*/
-
-          targetVertices[markTarget][iVertex].resize(nDonorPoints);
-
-          su2double sumLength = 0.0;
-          for (iDonor = 0; iDonor < nDonorPoints; iDonor++) sumLength += Coeff_Vect[iDonor];
-          coverage.push_back(SU2_TYPE::GetValue(sumLength));
-
-          for (iDonor = 0; iDonor < nDonorPoints; iDonor++) {
-            targetVertices[markTarget][iVertex].coefficient[iDonor] = Coeff_Vect[iDonor];
-            targetVertices[markTarget][iVertex].globalPoint[iDonor] = Donor_GlobalPoint[Donor_Vect[iDonor]];
-            targetVertices[markTarget][iVertex].processor[iDonor] = storeProc[iDonor];
-          }
-        }
-      }
-
-      delete[] target_segment;
-
-      delete[] target_iMidEdge_point;
-      delete[] target_jMidEdge_point;
-
-      delete[] donor_iMidEdge_point;
-      delete[] donor_jMidEdge_point;
-    } else {
-      /* --- 3D geometry, creates a superficial super-mesh --- */
-
-      for (iVertex = 0; iVertex < nVertexTarget; iVertex++) {
-        nDonorPoints = 0;
-
-        /*--- Stores coordinates of the target node ---*/
-
-        target_iPoint = target_geometry->vertex[markTarget][iVertex]->GetNode();
-
-        if (!target_geometry->nodes->GetDomain(target_iPoint)) continue;
-
-        Coord_i = target_geometry->nodes->GetCoord(target_iPoint);
-
-        target_geometry->vertex[markTarget][iVertex]->GetNormal(Normal);
-
-        /*--- The value of Area computed here includes also portion of boundary belonging to different marker ---*/
-        Area = GeometryToolbox::Norm(nDim, Normal);
-
-        for (iDim = 0; iDim < nDim; iDim++) Normal[iDim] /= Area;
-
-        for (iDim = 0; iDim < nDim; iDim++) Coord_i[iDim] = target_geometry->nodes->GetCoord(target_iPoint, iDim);
-
-        auto dPoint = target_geometry->nodes->GetGlobalIndex(target_iPoint);
-        for (target_iPoint = 0; target_iPoint < nGlobalVertex_Target; target_iPoint++) {
-          if (dPoint == Target_GlobalPoint[target_iPoint]) break;
-        }
-
-        /*--- Build local surface dual mesh for target element ---*/
-
-        nEdges_target = Target_nLinkedNodes[target_iPoint];
-
-        nNode_target = 2 * (nEdges_target + 1);
-
-        target_element = new su2double*[nNode_target];
-        for (ii = 0; ii < nNode_target; ii++) target_element[ii] = new su2double[nDim];
-
-        nNode_target = SlidingMeshGeometry::BuildDualSurfaceElement(
-            Target_LinkedNodes, Target_StartLinkedNodes, Target_nLinkedNodes, TargetPoint_Coord, Target_VertexFaceStart,
-            Target_VertexFaces, Target_nFaceNodes, Target_FaceNodes, target_iPoint, target_element);
-
-        su2double targetDualArea = 0.0;
-        for (ii = 1; ii + 1 < nNode_target; ii++) {
-          const su2double* tri[3] = {target_element[0], target_element[ii], target_element[ii + 1]};
-          su2double triNormal[3];
-          GeometryToolbox::TriangleNormal(tri, triNormal);
-          targetDualArea += fabs(GeometryToolbox::DotProduct(3, triNormal, Normal));
-        }
-
-        /*--- Brute force to find the closest donor_node ---*/
-
-        mindist = 1E6;
-        donor_StartIndex = 0;
-
-        for (donor_iPoint = 0; donor_iPoint < nGlobalVertex_Donor; donor_iPoint++) {
-          Coord_j = DonorPoint_Coord[donor_iPoint];
-
-          dist = GeometryToolbox::Distance(nDim, Coord_i, Coord_j);
-
-          if (dist < mindist) {
-            mindist = dist;
-            donor_StartIndex = donor_iPoint;
-          }
-
-          if (dist == 0.0) {
-            donor_StartIndex = donor_iPoint;
-            break;
-          }
-        }
-
-        donor_iPoint = donor_StartIndex;
-
-        nEdges_donor = Donor_nLinkedNodes[donor_iPoint];
-
-        donor_element = new su2double*[2 * nEdges_donor + 2];
-        for (ii = 0; ii < 2 * nEdges_donor + 2; ii++) donor_element[ii] = new su2double[nDim];
-
-        nNode_donor = SlidingMeshGeometry::BuildDualSurfaceElement(
-            Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes, DonorPoint_Coord, Donor_VertexFaceStart,
-            Donor_VertexFaces, Donor_nFaceNodes, Donor_FaceNodes, donor_iPoint, donor_element);
-
-        Area = 0;
-        for (ii = 1; ii < nNode_target - 1; ii++) {
-          for (jj = 1; jj < nNode_donor - 1; jj++) {
-            Area += SlidingMeshGeometry::Compute_Triangle_Intersection(
-                target_element[0], target_element[ii], target_element[ii + 1], donor_element[0], donor_element[jj],
-                donor_element[jj + 1], Normal);
-          }
-        }
-
-        for (ii = 0; ii < 2 * nEdges_donor + 2; ii++) delete[] donor_element[ii];
-        delete[] donor_element;
-
-        nDonorPoints = 1;
-
-        /*--- In case the element intersect the target cell update the auxiliary communication data structure ---*/
-
-        Coeff_Vect = new su2double[nDonorPoints];
-        Donor_Vect = new unsigned long[nDonorPoints];
-        storeProc = new unsigned long[nDonorPoints];
-
-        Coeff_Vect[0] = Area;
-        Donor_Vect[0] = donor_iPoint;
-        storeProc[0] = Donor_Proc[donor_iPoint];
-
-        alreadyVisitedDonor = new unsigned long[1];
-
-        alreadyVisitedDonor[0] = donor_iPoint;
-        nAlreadyVisited = 1;
-        StartVisited = 0;
-
-        Area_old = -1;
-
-        while (Area > Area_old) {
-          /*
-           * - Starting from the closest donor_point, it expands the supermesh by a countour search pattern.
-           * - The closest donor element becomes the core, at each iteration a new layer of elements around the core is
-           * taken into account
-           */
-
-          Area_old = Area;
-
-          ToVisit = nullptr;
-          nToVisit = 0;
-
-          for (iNodeVisited = StartVisited; iNodeVisited < nAlreadyVisited; iNodeVisited++) {
-            vPoint = alreadyVisitedDonor[iNodeVisited];
-
-            nEdgeVisited = Donor_nLinkedNodes[vPoint];
-
-            for (iEdgeVisited = 0; iEdgeVisited < nEdgeVisited; iEdgeVisited++) {
-              donor_iPoint = Donor_LinkedNodes[Donor_StartLinkedNodes[vPoint] + iEdgeVisited];
-
-              /*--- Check if the node to visit is already listed in the data structure to avoid double visits ---*/
-
-              check = false;
-
-              for (jj = 0; jj < nAlreadyVisited; jj++) {
-                if (donor_iPoint == alreadyVisitedDonor[jj]) {
-                  check = true;
-                  break;
-                }
-              }
-
-              if (check == 0 && ToVisit != nullptr) {
-                for (jj = 0; jj < nToVisit; jj++)
-                  if (donor_iPoint == ToVisit[jj]) {
-                    check = true;
-                    break;
-                  }
-              }
-
-              if (check == 0) {
-                /*--- If the node was not already visited, visit it and list it into data structure ---*/
-
-                tmpVect = new unsigned long[nToVisit + 1];
-
-                for (jj = 0; jj < nToVisit; jj++) tmpVect[jj] = ToVisit[jj];
-                tmpVect[nToVisit] = donor_iPoint;
-
-                delete[] ToVisit;
-
-                ToVisit = tmpVect;
-                tmpVect = nullptr;
-
-                nToVisit++;
-
-                /*--- Find the value of the intersection area between the current donor element and the target element
-                 * --- */
-
-                nEdges_donor = Donor_nLinkedNodes[donor_iPoint];
-
-                donor_element = new su2double*[2 * nEdges_donor + 2];
-                for (ii = 0; ii < 2 * nEdges_donor + 2; ii++) donor_element[ii] = new su2double[nDim];
-
-                nNode_donor = SlidingMeshGeometry::BuildDualSurfaceElement(
-                    Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes, DonorPoint_Coord,
-                    Donor_VertexFaceStart, Donor_VertexFaces, Donor_nFaceNodes, Donor_FaceNodes, donor_iPoint,
-                    donor_element);
-
-                tmp_Area = 0;
-                for (ii = 1; ii < nNode_target - 1; ii++)
-                  for (jj = 1; jj < nNode_donor - 1; jj++)
-                    tmp_Area += SlidingMeshGeometry::Compute_Triangle_Intersection(
-                        target_element[0], target_element[ii], target_element[ii + 1], donor_element[0],
-                        donor_element[jj], donor_element[jj + 1], Normal);
-
-                for (ii = 0; ii < 2 * nEdges_donor + 2; ii++) delete[] donor_element[ii];
-                delete[] donor_element;
-
-                /*--- In case the element intersect the target cell update the auxiliary communication data structure
-                 * ---*/
-
-                tmp_Coeff_Vect = new su2double[nDonorPoints + 1];
-                tmp_Donor_Vect = new unsigned long[nDonorPoints + 1];
-                tmp_storeProc = new unsigned long[nDonorPoints + 1];
-
-                for (iDonor = 0; iDonor < nDonorPoints; iDonor++) {
-                  tmp_Donor_Vect[iDonor] = Donor_Vect[iDonor];
-                  tmp_Coeff_Vect[iDonor] = Coeff_Vect[iDonor];
-                  tmp_storeProc[iDonor] = storeProc[iDonor];
-                }
-
-                tmp_Coeff_Vect[nDonorPoints] = tmp_Area;
-                tmp_Donor_Vect[nDonorPoints] = donor_iPoint;
-                tmp_storeProc[nDonorPoints] = Donor_Proc[donor_iPoint];
-
-                delete[] Donor_Vect;
-                delete[] Coeff_Vect;
-                delete[] storeProc;
-
-                Donor_Vect = tmp_Donor_Vect;
-                Coeff_Vect = tmp_Coeff_Vect;
-                storeProc = tmp_storeProc;
-
-                tmp_Coeff_Vect = nullptr;
-                tmp_Donor_Vect = nullptr;
-                tmp_storeProc = nullptr;
-
-                nDonorPoints++;
-
-                Area += tmp_Area;
-              }
-            }
-          }
-
-          /*--- Update auxiliary data structure ---*/
-
-          StartVisited = nAlreadyVisited;
-
-          tmpVect = new unsigned long[nAlreadyVisited + nToVisit];
-
-          for (jj = 0; jj < nAlreadyVisited; jj++) tmpVect[jj] = alreadyVisitedDonor[jj];
-
-          for (jj = 0; jj < nToVisit; jj++) tmpVect[nAlreadyVisited + jj] = ToVisit[jj];
-
-          delete[] alreadyVisitedDonor;
-
-          alreadyVisitedDonor = tmpVect;
-
-          nAlreadyVisited += nToVisit;
-
-          delete[] ToVisit;
-        }
-
-        delete[] alreadyVisitedDonor;
-
-        /*--- Set the communication data structure and copy data from the auxiliary vectors ---*/
-
-        targetVertices[markTarget][iVertex].resize(nDonorPoints);
-        coverage.push_back(SU2_TYPE::GetValue(targetDualArea > 0.0 ? Area / targetDualArea : 0.0));
-
-        for (iDonor = 0; iDonor < nDonorPoints; iDonor++) {
-          targetVertices[markTarget][iVertex].coefficient[iDonor] = Coeff_Vect[iDonor] / Area;
-          targetVertices[markTarget][iVertex].globalPoint[iDonor] = Donor_GlobalPoint[Donor_Vect[iDonor]];
-          targetVertices[markTarget][iVertex].processor[iDonor] = storeProc[iDonor];
-        }
-
-        for (ii = 0; ii < 2 * nEdges_target + 2; ii++) delete[] target_element[ii];
-        delete[] target_element;
-
-        delete[] Donor_Vect;
-        Donor_Vect = nullptr;
-        delete[] Coeff_Vect;
-        Coeff_Vect = nullptr;
-        delete[] storeProc;
-        storeProc = nullptr;
-      }
+    /*--- Reconstruct both boundaries from the parallel partitioning. ---*/
+    InterfaceSide target, donor;
+    GatherInterfaceSide(targetZone, markTarget, target);
+    nGlobalVertex_Target = target.nVertex;
+    GatherInterfaceSide(donorZone, markDonor, donor);
+    nGlobalVertex_Donor = donor.nVertex;
+
+    if (markTarget != -1 && target_geometry->GetnVertex(markTarget))
+      targetVertices[markTarget].resize(target_geometry->GetnVertex(markTarget));
+
+    /*--- Build the supermesh: for each target vertex find the closest donor vertex, then add the neighbouring
+     * donor elements until the target dual element is covered. ---*/
+    if (markTarget != -1) {
+      if (nDim == 2)
+        Supermesh2D(markTarget, target, donor, coverage);
+      else
+        Supermesh3D(markTarget, target, donor, coverage);
     }
   }
 
-  delete[] Normal;
-  delete[] Direction;
+  ComputeStatistics(coverage);
+}
 
+void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, const InterfaceSide& donor,
+                               vector<passivedouble>& coverage) {
+  /*--- nDim deliberately not a compile-time constant: same code generation (and bits) as the original loops. ---*/
+  const unsigned short nDim = donor_geometry->GetnDim();
+  su2double target_iMidEdge[3], target_jMidEdge[3], donor_iMidEdge[3], donor_jMidEdge[3];
+  su2double Direction[3];
+  vector<unsigned long> donors;
+  vector<su2double> weights;
+
+  for (unsigned long iVertex = 0; iVertex < target_geometry->GetnVertex(markTarget); iVertex++) {
+    const auto target_iPoint = target_geometry->vertex[markTarget][iVertex]->GetNode();
+    if (!target_geometry->nodes->GetDomain(target_iPoint)) continue;
+
+    const su2double* Coord_i = target_geometry->nodes->GetCoord(target_iPoint);
+    const auto donor_StartIndex = ClosestDonor(nDim, Coord_i, donor.coord, donor.nVertex);
+
+    /*--- Target dual segment: from the mid-point of the edge to one neighbour to the mid-point of the other. ---*/
+    const auto jVertexTarget =
+        FindVertex(target_geometry->nodes->GetGlobalIndex(target_iPoint), target.globalPoint, target.nVertex);
+    unsigned long target_segment[2];
+    target_segment[0] = target.linked[target.startLinked[jVertexTarget]];
+    target_segment[1] =
+        target.nLinked[jVertexTarget] == 1 ? jVertexTarget : target.linked[target.startLinked[jVertexTarget] + 1];
+
+    su2double dTMP = 0;
+    for (unsigned short iDim = 0; iDim < nDim; iDim++) {
+      target_iMidEdge[iDim] =
+          (target.coord(target_segment[0], iDim) + target_geometry->nodes->GetCoord(target_iPoint, iDim)) / 2.;
+      target_jMidEdge[iDim] =
+          (target.coord(target_segment[1], iDim) + target_geometry->nodes->GetCoord(target_iPoint, iDim)) / 2.;
+      Direction[iDim] = target_jMidEdge[iDim] - target_iMidEdge[iDim];
+      dTMP += Direction[iDim] * Direction[iDim];
+    }
+    dTMP = sqrt(dTMP);
+    for (unsigned short iDim = 0; iDim < nDim; iDim++) Direction[iDim] /= dTMP;
+
+    const su2double length = GeometryToolbox::Distance(nDim, target_iMidEdge, target_jMidEdge);
+
+    donors.clear();
+    weights.clear();
+
+    /*--- Walk along the donor chain from donor_iPoint (coming from donor_OldiPoint) and add every donor dual segment
+     * that overlaps the target one; stop at the first one that does not. At the end of an open chain the forward
+     * walk takes the only neighbour, the backward walk the node it came from (the same node, kept as it was). ---*/
+    auto march = [&](unsigned long donor_iPoint, unsigned long donor_OldiPoint, bool forwardWalk) {
+      while (donor_iPoint < donor.nVertex) {
+        unsigned long donor_forward_point, donor_backward_point;
+        if (donor.nLinked[donor_iPoint] == 1) {
+          donor_forward_point = forwardWalk ? donor.linked[donor.startLinked[donor_iPoint]] : donor_OldiPoint;
+          donor_backward_point = donor_iPoint;
+        } else {
+          const unsigned long* uptr = &donor.linked[donor.startLinked[donor_iPoint]];
+          if (donor_OldiPoint != uptr[0]) {
+            donor_forward_point = uptr[0];
+            donor_backward_point = uptr[1];
+          } else {
+            donor_forward_point = uptr[1];
+            donor_backward_point = uptr[0];
+          }
+        }
+
+        for (unsigned short iDim = 0; iDim < nDim; iDim++) {
+          donor_iMidEdge[iDim] = (donor.coord(donor_forward_point, iDim) + donor.coord(donor_iPoint, iDim)) / 2.;
+          donor_jMidEdge[iDim] = (donor.coord(donor_backward_point, iDim) + donor.coord(donor_iPoint, iDim)) / 2.;
+        }
+
+        const su2double LineIntersectionLength = SlidingMeshGeometry::ComputeLineIntersectionLength(
+            nDim, target_iMidEdge, target_jMidEdge, donor_iMidEdge, donor_jMidEdge, Direction);
+        if (LineIntersectionLength == 0.0) break;
+
+        donors.push_back(donor_iPoint);
+        weights.push_back(LineIntersectionLength / length);
+
+        donor_OldiPoint = donor_iPoint;
+        donor_iPoint = donor_forward_point;
+      }
+    };
+
+    march(donor_StartIndex, donor_StartIndex, true);
+    if (donor.nLinked[donor_StartIndex] == 2)
+      march(donor.linked[donor.startLinked[donor_StartIndex] + 1], donor_StartIndex, false);
+
+    /*--- Store the weights (not normalized: their sum is the covered fraction of the target segment). ---*/
+    auto& info = targetVertices[markTarget][iVertex];
+    info.resize(donors.size());
+
+    su2double sumLength = 0.0;
+    for (const auto& w : weights) sumLength += w;
+    coverage.push_back(SU2_TYPE::GetValue(sumLength));
+
+    for (size_t iDonor = 0; iDonor < donors.size(); iDonor++) {
+      info.coefficient[iDonor] = weights[iDonor];
+      info.globalPoint[iDonor] = donor.globalPoint[donors[iDonor]];
+      info.processor[iDonor] = donor.proc[donors[iDonor]];
+    }
+  }
+}
+
+void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, const InterfaceSide& donor,
+                               vector<passivedouble>& coverage) {
+  /*--- nDim deliberately not a compile-time constant: same code generation (and bits) as the original loops. ---*/
+  const unsigned short nDim = donor_geometry->GetnDim();
+
+  /*--- Dual surface elements of the donor vertices, built once per update when first needed (cache). ---*/
+  vector<long> elemStart(donor.nVertex, -1);
+  vector<unsigned long> elemSize(donor.nVertex, 0);
+  vector<std::array<su2double, 3>> elemPoints;
+  vector<std::array<su2double, 3>> buffer;
+  vector<su2double*> bufferPtr;
+
+  auto donorElement = [&](unsigned long iDonor) {
+    if (elemStart[iDonor] < 0) {
+      const auto maxPoints = 2 * donor.nLinked[iDonor] + 2;
+      buffer.resize(maxPoints);
+      bufferPtr.resize(maxPoints);
+      for (unsigned long k = 0; k < maxPoints; k++) bufferPtr[k] = buffer[k].data();
+      const auto nPoints = SlidingMeshGeometry::BuildDualSurfaceElement(
+          donor.linked, donor.startLinked, donor.nLinked, donor.coord, donor.vertexFaceStart, donor.vertexFaces,
+          donor.nFaceNodes, donor.faceNodes, iDonor, bufferPtr.data());
+      elemStart[iDonor] = static_cast<long>(elemPoints.size());
+      elemSize[iDonor] = nPoints;
+      elemPoints.insert(elemPoints.end(), buffer.begin(), buffer.begin() + nPoints);
+    }
+  };
+
+  vector<std::array<su2double, 3>> targetBuffer;
+  vector<su2double*> target_element;
+  vector<unsigned long> donors, layers;
+  vector<su2double> areas;
+  vector<char> listed(donor.nVertex, 0);
+  su2double Normal[3];
+
+  for (unsigned long iVertex = 0; iVertex < target_geometry->GetnVertex(markTarget); iVertex++) {
+    const auto target_iPoint = target_geometry->vertex[markTarget][iVertex]->GetNode();
+    if (!target_geometry->nodes->GetDomain(target_iPoint)) continue;
+
+    const su2double* Coord_i = target_geometry->nodes->GetCoord(target_iPoint);
+
+    /*--- Unit normal of the target vertex (the projection direction). It also includes the parts of the vertex
+     * dual face that belong to other markers. ---*/
+    target_geometry->vertex[markTarget][iVertex]->GetNormal(Normal);
+    const su2double normalArea = GeometryToolbox::Norm(nDim, Normal);
+    for (unsigned short iDim = 0; iDim < nDim; iDim++) Normal[iDim] /= normalArea;
+
+    /*--- Dual surface element of the target vertex. ---*/
+    const auto jVertexTarget =
+        FindVertex(target_geometry->nodes->GetGlobalIndex(target_iPoint), target.globalPoint, target.nVertex);
+    const auto maxPoints = 2 * (target.nLinked[jVertexTarget] + 1);
+    targetBuffer.resize(maxPoints);
+    target_element.resize(maxPoints);
+    for (unsigned long k = 0; k < maxPoints; k++) target_element[k] = targetBuffer[k].data();
+    const unsigned long nNode_target = SlidingMeshGeometry::BuildDualSurfaceElement(
+        target.linked, target.startLinked, target.nLinked, target.coord, target.vertexFaceStart, target.vertexFaces,
+        target.nFaceNodes, target.faceNodes, jVertexTarget, target_element.data());
+
+    su2double targetDualArea = 0.0;
+    for (unsigned long ii = 1; ii + 1 < nNode_target; ii++) {
+      const su2double* tri[3] = {target_element[0], target_element[ii], target_element[ii + 1]};
+      su2double triNormal[3];
+      GeometryToolbox::TriangleNormal(tri, triNormal);
+      targetDualArea += fabs(GeometryToolbox::DotProduct(3, triNormal, Normal));
+    }
+
+    /*--- Overlap area of the target element with the element of a donor vertex. ---*/
+    auto overlap = [&](unsigned long iDonor) {
+      donorElement(iDonor);
+      const auto* donor_element = &elemPoints[elemStart[iDonor]];
+      const auto nNode_donor = elemSize[iDonor];
+      su2double area = 0;
+      for (unsigned long ii = 1; ii < nNode_target - 1; ii++)
+        for (unsigned long jj = 1; jj < nNode_donor - 1; jj++)
+          area += SlidingMeshGeometry::Compute_Triangle_Intersection(
+              target_element[0], target_element[ii], target_element[ii + 1], donor_element[0].data(),
+              donor_element[jj].data(), donor_element[jj + 1].data(), Normal);
+      return area;
+    };
+
+    /*--- Start from the closest donor vertex, then add layers of neighbouring donor elements as long as the
+     * covered area grows. ---*/
+    const auto donor_StartIndex = ClosestDonor(nDim, Coord_i, donor.coord, donor.nVertex);
+
+    su2double Area = overlap(donor_StartIndex);
+    donors.assign(1, donor_StartIndex);
+    areas.assign(1, Area);
+    layers.assign(1, donor_StartIndex);
+    listed[donor_StartIndex] = 1;
+    unsigned long StartVisited = 0;
+    su2double Area_old = -1;
+
+    while (Area > Area_old) {
+      Area_old = Area;
+      const auto nAlreadyVisited = layers.size();
+      for (unsigned long iNodeVisited = StartVisited; iNodeVisited < nAlreadyVisited; iNodeVisited++) {
+        const auto vPoint = layers[iNodeVisited];
+        for (unsigned long iEdge = 0; iEdge < donor.nLinked[vPoint]; iEdge++) {
+          const auto donor_iPoint = donor.linked[donor.startLinked[vPoint] + iEdge];
+          if (listed[donor_iPoint]) continue;  // already in a previous layer or in the new one
+          listed[donor_iPoint] = 1;
+          layers.push_back(donor_iPoint);
+
+          const su2double tmp_Area = overlap(donor_iPoint);
+          donors.push_back(donor_iPoint);
+          areas.push_back(tmp_Area);
+          Area += tmp_Area;
+        }
+      }
+      StartVisited = nAlreadyVisited;
+    }
+    for (const auto v : layers) listed[v] = 0;
+
+    /*--- Store the weights, normalized by the covered area. ---*/
+    auto& info = targetVertices[markTarget][iVertex];
+    info.resize(donors.size());
+    coverage.push_back(SU2_TYPE::GetValue(targetDualArea > 0.0 ? Area / targetDualArea : 0.0));
+
+    for (size_t iDonor = 0; iDonor < donors.size(); iDonor++) {
+      info.coefficient[iDonor] = areas[iDonor] / Area;
+      info.globalPoint[iDonor] = donor.globalPoint[donors[iDonor]];
+      info.processor[iDonor] = donor.proc[donors[iDonor]];
+    }
+  }
+}
+
+void CSlidingMesh::ComputeStatistics(const vector<passivedouble>& coverage) {
   /*--- Statistics of the weights over all ranks, and stop on non-finite weights (e.g. an empty overlap). ---*/
   unsigned long nTarget = 0, sumDonors = 0, nNonFinite = 0, nNoDonorLocal = 0;
   unsigned long minDonors = numeric_limits<unsigned long>::max(), maxDonors = 0;
@@ -778,10 +408,6 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
                        "), i.e. target points whose dual element does not overlap the donor surface.",
                    CURRENT_FUNCTION);
   }
-
-  delete[] Donor_Vect;
-  delete[] Coeff_Vect;
-  delete[] storeProc;
 }
 
 void CSlidingMesh::PrintStatistics() const {

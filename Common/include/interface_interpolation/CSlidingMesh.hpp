@@ -58,6 +58,55 @@ class CSlidingMesh final : public CInterpolator {
   void PrintStatistics(void) const override;
 
  private:
+  /*!
+   * \brief One side (target or donor) of an interface, gathered on every rank by ReconstructBoundary.
+   */
+  struct InterfaceSide {
+    unsigned long nVertex = 0;                /*!< \brief Number of vertices (all ranks). */
+    su2activematrix coord;                    /*!< \brief Coordinates. */
+    su2vector<unsigned long> globalPoint;     /*!< \brief Global point index of each vertex. */
+    su2vector<unsigned long> nLinked;         /*!< \brief Number of surface neighbours of each vertex. */
+    su2vector<unsigned long> startLinked;     /*!< \brief Start of the neighbours of each vertex in linked. */
+    su2vector<unsigned long> linked;          /*!< \brief Surface neighbours (vertex indices). */
+    su2vector<unsigned long> proc;            /*!< \brief Rank that owns each vertex. */
+    su2vector<unsigned long> nFaceNodes;      /*!< \brief 3D: number of nodes of each face. */
+    su2vector<unsigned long> faceNodes;       /*!< \brief 3D: face nodes, 4 slots per face. */
+    su2vector<unsigned long> vertexFaceStart; /*!< \brief 3D: faces of each vertex (CSR start). */
+    su2vector<unsigned long> vertexFaces;     /*!< \brief 3D: faces of each vertex. */
+  };
+
+  /*!
+   * \brief Reconstruct one side of the interface (all ranks) and store it.
+   * \param[in] zone - Zone index.
+   * \param[in] marker - Marker index (-1 if the zone has no part of the interface on this rank).
+   * \param[out] side - Gathered interface side.
+   */
+  void GatherInterfaceSide(unsigned long zone, int marker, InterfaceSide& side);
+
+  /*!
+   * \brief 2D: weights of the target vertices of a marker (overlap of the target and donor dual segments).
+   * \param[in] markTarget - Target marker.
+   * \param[in] target, donor - The two sides of the interface.
+   * \param[in,out] coverage - Coverage of each processed target dual element (statistics).
+   */
+  void Supermesh2D(int markTarget, const InterfaceSide& target, const InterfaceSide& donor,
+                   vector<passivedouble>& coverage);
+
+  /*!
+   * \brief 3D: weights of the target vertices of a marker (overlap of the target and donor dual surface elements).
+   * \param[in] markTarget - Target marker.
+   * \param[in] target, donor - The two sides of the interface.
+   * \param[in,out] coverage - Coverage of each processed target dual element (statistics).
+   */
+  void Supermesh3D(int markTarget, const InterfaceSide& target, const InterfaceSide& donor,
+                   vector<passivedouble>& coverage);
+
+  /*!
+   * \brief Statistics of the weights over all ranks (PrintStatistics); stops on non-finite weights.
+   * \param[in] coverage - Coverage of the local target dual elements.
+   */
+  void ComputeStatistics(const vector<passivedouble>& coverage);
+
   /*--- Statistics of the last call to SetTransferCoeff (all ranks). ---*/
   unsigned long MinDonors = 0, MaxDonors = 0, nNoDonor = 0;
   passivedouble AvgDonors = 0.0, MinWeightSum = 0.0, MaxWeightSum = 0.0;
