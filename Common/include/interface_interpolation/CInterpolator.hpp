@@ -73,6 +73,11 @@ class CInterpolator {
   su2vector<unsigned long> Buffer_Receive_LinkedNodes;
   /*! \brief Buffer to receive the rank that owns the vertex. */
   su2vector<unsigned long> Buffer_Receive_Proc;
+  /*! \brief 3D only: number of nodes (3 or 4) of each face (boundary element) of the reconstructed boundary. */
+  su2vector<unsigned long> Buffer_Receive_nFaceNodes;
+  /*! \brief 3D only: nodes of each face, as indices of the reconstructed vertices (4 slots per face, in the
+   * element's node order; the unused slot of a triangle holds nGlobalVertex). */
+  su2vector<unsigned long> Buffer_Receive_FaceNodes;
 
   unsigned long nGlobalVertex_Target, /*!< \brief Global number of vertex of the target boundary. */
       nLocalVertex_Target,            /*!< \brief Number of vertex of the target boundary owned by the thread. */

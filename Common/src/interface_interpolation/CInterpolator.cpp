@@ -27,7 +27,10 @@
 
 #include "../../include/interface_interpolation/CInterpolator.hpp"
 
+#include <algorithm>
+#include <array>
 #include <set>
+#include <unordered_map>
 
 #include "../../include/CConfig.hpp"
 #include "../../include/geometry/CGeometry.hpp"
@@ -375,4 +378,60 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
   SU2_MPI::Bcast(Buffer_Receive_nLinkedNodes.data(), nGlobalVertex, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
   SU2_MPI::Bcast(Buffer_Receive_StartLinkedNodes.data(), nGlobalVertex, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
   SU2_MPI::Bcast(Buffer_Receive_LinkedNodes.data(), nGlobalLinkedNodes, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
+
+  /*--- 3D only: the faces (boundary elements) of the marker, needed to build the median-dual surface elements on
+   * quadrilateral and mixed surfaces. Every rank collects the faces of all ranks, keeps each face once (an element
+   * can be present on several ranks) and replaces the global point IDs by indices of the reconstructed vertices. ---*/
+  Buffer_Receive_nFaceNodes.resize(0);
+  Buffer_Receive_FaceNodes.resize(0);
+  if (nDim != 3) return;
+
+  constexpr unsigned short slots = 5;  // number of nodes + 4 global point IDs (0 if unused)
+  vector<unsigned long> sendFaces;
+  sendFaces.reserve(slots * nElems);
+  for (unsigned long iElem = 0; iElem < nElems; iElem++) {
+    const CPrimalGrid* elem = geom->bound[val_marker][iElem];
+    const auto nNodes = elem->GetnNodes();
+    if (nNodes != 3 && nNodes != 4) continue;
+    sendFaces.push_back(nNodes);
+    for (unsigned short iNode = 0; iNode < 4; iNode++)
+      sendFaces.push_back(iNode < nNodes ? geom->nodes->GetGlobalIndex(elem->GetNode(iNode)) : 0);
+  }
+  const int nSend = sendFaces.size();
+  vector<int> nRecv(size), displ(size, 0);
+  SU2_MPI::Allgather(&nSend, 1, MPI_INT, nRecv.data(), 1, MPI_INT, SU2_MPI::GetComm());
+  for (int iRank = 1; iRank < size; iRank++) displ[iRank] = displ[iRank - 1] + nRecv[iRank - 1];
+  vector<unsigned long> allFaces(displ[size - 1] + nRecv[size - 1]);
+  SU2_MPI::Allgatherv(sendFaces.data(), nSend, MPI_UNSIGNED_LONG, allFaces.data(), nRecv.data(), displ.data(),
+                      MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
+
+  unordered_map<unsigned long, unsigned long> vertexOfPoint;
+  for (unsigned long iVertex = 0; iVertex < nGlobalVertex; iVertex++)
+    vertexOfPoint[Buffer_Receive_GlobalPoint[iVertex]] = iVertex;
+
+  set<array<unsigned long, 4> > faceKeys;
+  vector<unsigned long> nFaceNodes, faceNodes;
+  for (size_t iFace = 0; iFace < allFaces.size(); iFace += slots) {
+    const auto nNodes = allFaces[iFace];
+    array<unsigned long, 4> nodes;
+    nodes.fill(nGlobalVertex);
+    bool complete = true;
+    for (unsigned long iNode = 0; iNode < nNodes; iNode++) {
+      const auto it = vertexOfPoint.find(allFaces[iFace + 1 + iNode]);
+      if (it == vertexOfPoint.end()) {
+        complete = false;
+        break;
+      }
+      nodes[iNode] = it->second;
+    }
+    auto key = nodes;
+    sort(key.begin(), key.end());
+    if (!complete || !faceKeys.insert(key).second) continue;
+    nFaceNodes.push_back(nNodes);
+    faceNodes.insert(faceNodes.end(), nodes.begin(), nodes.end());
+  }
+  Buffer_Receive_nFaceNodes.resize(nFaceNodes.size());
+  for (size_t iFace = 0; iFace < nFaceNodes.size(); iFace++) Buffer_Receive_nFaceNodes[iFace] = nFaceNodes[iFace];
+  Buffer_Receive_FaceNodes.resize(faceNodes.size());
+  for (size_t i = 0; i < faceNodes.size(); i++) Buffer_Receive_FaceNodes[i] = faceNodes[i];
 }

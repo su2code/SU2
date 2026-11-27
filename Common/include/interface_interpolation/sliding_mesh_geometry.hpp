@@ -30,6 +30,7 @@
 #include <cmath>
 #include <utility>
 #include "../basic_types/datatype_structure.hpp"
+#include "../containers/C2DContainer.hpp"
 #include "../toolboxes/geometry_toolbox.hpp"
 
 /*!
@@ -223,6 +224,171 @@ inline su2double Compute_Triangle_Intersection(const su2double* A1, const su2dou
     xy[k][1] = DotProduct(nDim, r, J);
   }
   return TriangleIntersectionArea2D(xy[0], xy[1], xy[2], xy[3], xy[4], xy[5]);
+}
+
+/*!
+ * \brief Build, for every vertex of a surface, the list of faces it belongs to (CSR format).
+ * \param[in] nVertex - Number of vertices.
+ * \param[in] nFaceNodes - Number of nodes (3 or 4) of each face.
+ * \param[in] faceNodes - Nodes of each face, 4 slots per face (vertex indices).
+ * \param[out] start - Size nVertex+1, faces of vertex i are faces[start[i]] ... faces[start[i+1]-1].
+ * \param[out] faces - Face indices.
+ */
+inline void BuildVertexFaces(unsigned long nVertex, const su2vector<unsigned long>& nFaceNodes,
+                             const su2vector<unsigned long>& faceNodes, su2vector<unsigned long>& start,
+                             su2vector<unsigned long>& faces) {
+  start.resize(nVertex + 1);
+  for (unsigned long i = 0; i <= nVertex; i++) start[i] = 0;
+  for (unsigned long iFace = 0; iFace < nFaceNodes.size(); iFace++)
+    for (unsigned long k = 0; k < nFaceNodes[iFace]; k++) start[faceNodes[4 * iFace + k] + 1]++;
+  for (unsigned long i = 0; i < nVertex; i++) start[i + 1] += start[i];
+  faces.resize(start[nVertex]);
+  su2vector<unsigned long> fill(nVertex);
+  for (unsigned long i = 0; i < nVertex; i++) fill[i] = start[i];
+  for (unsigned long iFace = 0; iFace < nFaceNodes.size(); iFace++)
+    for (unsigned long k = 0; k < nFaceNodes[iFace]; k++) faces[fill[faceNodes[4 * iFace + k]]++] = iFace;
+}
+
+/*!
+ * \brief For 3D grids, build the median-dual surface element around a vertex (triangles, quadrilaterals or both).
+ * \note The surface neighbours of the central node form a ring (open at the boundary of the marker). Two of them are
+ *       consecutive in the ring when they share a face with the central node. For each pair of consecutive
+ *       neighbours the element gets the mid-point of the edge to the first one and the centroid of the shared face
+ *       (3 nodes for a triangle, 4 for a quadrilateral, whose fourth node is not a neighbour of the central node).
+ *       On triangle-only surfaces this is the element built previously from edge connectivity alone, with the same
+ *       start node, orientation and arithmetic.
+ * \param[in] map - Neighbours (vertex indices) of all vertices, see startIndex and nNeighbor.
+ * \param[in] startIndex - For each vertex, the start of its neighbours in map.
+ * \param[in] nNeighbor - For each vertex, the number of its neighbours (on the surface).
+ * \param[in] coord - Coordinates of all vertices.
+ * \param[in] vertexFaceStart, vertexFaces - Faces of each vertex (see BuildVertexFaces).
+ * \param[in] nFaceNodes, faceNodes - Faces of the surface (vertex indices, 4 slots per face).
+ * \param[in] centralNode - Vertex around which the element is built.
+ * \param[out] element - Element points: element[0] is the central node, then the polygon (closed by repeating
+ *              element[1] when the ring is closed). Needs room for 2 * nNeighbor[centralNode] + 2 points.
+ * \return Number of points written to element.
+ */
+inline int BuildDualSurfaceElement(const su2vector<unsigned long>& map, const su2vector<unsigned long>& startIndex,
+                                   const su2vector<unsigned long>& nNeighbor, const su2activematrix& coord,
+                                   const su2vector<unsigned long>& vertexFaceStart,
+                                   const su2vector<unsigned long>& vertexFaces,
+                                   const su2vector<unsigned long>& nFaceNodes,
+                                   const su2vector<unsigned long>& faceNodes, unsigned long centralNode,
+                                   su2double** element) {
+  constexpr unsigned short nDim = 3;
+
+  for (unsigned short iDim = 0; iDim < nDim; iDim++) element[0][iDim] = coord(centralNode, iDim);
+
+  const unsigned long nOuterNodes = nNeighbor[centralNode];
+  const unsigned long* OuterNodes = &map[startIndex[centralNode]];
+
+  auto localIndex = [&](unsigned long iPoint) {
+    for (unsigned long k = 0; k < nOuterNodes; k++)
+      if (OuterNodes[k] == iPoint) return static_cast<int>(k);
+    return -1;
+  };
+
+  /*--- For each neighbour, its (at most 2) consecutive neighbours in the ring and the faces shared with them. ---*/
+  su2matrix<int> OuterNodesNeighbour(nOuterNodes, 2);
+  su2matrix<long> SharedFace(nOuterNodes, 2);
+  OuterNodesNeighbour = -1;
+  SharedFace = -1;
+  auto link = [&](int i, int j, long face) {
+    for (unsigned short k = 0; k < 2; k++) {
+      if (OuterNodesNeighbour(i, k) == j) return;
+      if (OuterNodesNeighbour(i, k) == -1) {
+        OuterNodesNeighbour(i, k) = j;
+        SharedFace(i, k) = face;
+        return;
+      }
+    }
+  };
+  for (unsigned long iFace = vertexFaceStart[centralNode]; iFace < vertexFaceStart[centralNode + 1]; iFace++) {
+    const auto face = vertexFaces[iFace];
+    const auto nNodes = nFaceNodes[face];
+    const unsigned long* nodes = &faceNodes[4 * face];
+    unsigned long pos = 0;
+    while (pos < nNodes && nodes[pos] != centralNode) pos++;
+    if (pos == nNodes) continue;
+    const int a = localIndex(nodes[(pos + 1) % nNodes]);
+    const int b = localIndex(nodes[(pos + nNodes - 1) % nNodes]);
+    if (a < 0 || b < 0) continue;
+    link(a, b, static_cast<long>(face));
+    link(b, a, static_cast<long>(face));
+  }
+
+  /*--- Order the two links of each neighbour by the position of the linked node in that neighbour's own list (the
+   * order in which a search over the edges finds them); links to nodes that are not edge-connected (quadrilaterals)
+   * go last, by their position around the central node. ---*/
+  int StartNode = 0;
+  for (unsigned long iNode = 0; iNode < nOuterNodes; iNode++) {
+    const unsigned long iPoint = OuterNodes[iNode];
+    auto order = [&](int j) {
+      const unsigned long* ptr = &map[startIndex[iPoint]];
+      for (unsigned long k = 0; k < nNeighbor[iPoint]; k++)
+        if (ptr[k] == OuterNodes[j]) return static_cast<long>(k);
+      return static_cast<long>(nNeighbor[iPoint] + j);
+    };
+    if (OuterNodesNeighbour(iNode, 1) != -1 &&
+        order(OuterNodesNeighbour(iNode, 1)) < order(OuterNodesNeighbour(iNode, 0))) {
+      std::swap(OuterNodesNeighbour(iNode, 0), OuterNodesNeighbour(iNode, 1));
+      std::swap(SharedFace(iNode, 0), SharedFace(iNode, 1));
+    }
+    const int count = (OuterNodesNeighbour(iNode, 0) != -1) + (OuterNodesNeighbour(iNode, 1) != -1);
+    if (count == 1) StartNode = static_cast<int>(iNode);
+  }
+
+  /*--- Build the element, starting from one neighbour and walking along the ring. ---*/
+  int CurrentNode = StartNode;
+  int NextNode = OuterNodesNeighbour(CurrentNode, 0);
+  long Face = SharedFace(CurrentNode, 0);
+  unsigned long iElementNode = 1;
+
+  while (NextNode != -1) {  // An open chain ends at the other end.
+    const unsigned long cur = OuterNodes[CurrentNode], next = OuterNodes[NextNode];
+
+    for (unsigned short iDim = 0; iDim < nDim; iDim++)
+      element[iElementNode][iDim] = (element[0][iDim] + coord(cur, iDim)) / 2.;
+    iElementNode++;
+
+    if (nFaceNodes[Face] == 3) {
+      for (unsigned short iDim = 0; iDim < nDim; iDim++)
+        element[iElementNode][iDim] = (element[0][iDim] + coord[cur][iDim] + coord(next, iDim)) / 3.;
+    } else {
+      const unsigned long* nodes = &faceNodes[4 * Face];
+      unsigned long opposite = nodes[0];
+      for (unsigned short k = 0; k < 4; k++)
+        if (nodes[k] != centralNode && nodes[k] != cur && nodes[k] != next) opposite = nodes[k];
+      for (unsigned short iDim = 0; iDim < nDim; iDim++)
+        element[iElementNode][iDim] =
+            (element[0][iDim] + coord(cur, iDim) + coord(opposite, iDim) + coord(next, iDim)) / 4.;
+    }
+    iElementNode++;
+
+    /*--- "Place the next domino piece in the correct orientation." ---*/
+    if (OuterNodesNeighbour(NextNode, 0) == CurrentNode) {
+      CurrentNode = NextNode;
+      NextNode = OuterNodesNeighbour(CurrentNode, 1);
+      Face = SharedFace(CurrentNode, 1);
+    } else {
+      CurrentNode = NextNode;
+      NextNode = OuterNodesNeighbour(CurrentNode, 0);
+      Face = SharedFace(CurrentNode, 0);
+    }
+
+    if (CurrentNode == StartNode) break;  // A closed chain ends where it started.
+  }
+
+  if (CurrentNode == StartNode) {  // Closed element: repeat element[1] at the end.
+    for (unsigned short iDim = 0; iDim < nDim; iDim++) element[iElementNode][iDim] = element[1][iDim];
+    iElementNode++;
+  } else {
+    for (unsigned short iDim = 0; iDim < nDim; iDim++)
+      element[iElementNode][iDim] = (element[0][iDim] + coord(OuterNodes[CurrentNode], iDim)) / 2.;
+    iElementNode++;
+  }
+
+  return static_cast<int>(iElementNode);
 }
 
 }  // namespace SlidingMeshGeometry

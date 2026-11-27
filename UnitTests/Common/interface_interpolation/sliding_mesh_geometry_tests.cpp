@@ -30,6 +30,7 @@
 #include <array>
 #include <cmath>
 #include <random>
+#include <set>
 #include <vector>
 
 #include "../../../Common/include/interface_interpolation/sliding_mesh_geometry.hpp"
@@ -211,4 +212,89 @@ TEST_CASE("Sliding mesh: triangle overlap is invariant to the projection plane",
   const double area =
       SU2_TYPE::GetValue(SlidingMeshGeometry::Compute_Triangle_Intersection(p[0], p[1], p[2], q[0], q[1], q[2], n));
   CHECK(area == Approx(TriangleArea(Q)));
+}
+
+namespace {
+
+/*--- A planar (z = 0) surface patch in the format of the reconstructed sliding-mesh boundary: edge-connected
+ * neighbours as sorted lists (as ReconstructBoundary builds them) and faces with 4 slots. ---*/
+struct Patch {
+  su2activematrix coord;
+  su2vector<unsigned long> map, start, nNeigh, nFaceNodes, faceNodes, vfStart, vfFaces;
+
+  Patch(const std::vector<std::array<double, 2>>& pts, const std::vector<std::vector<unsigned long>>& faces) {
+    const auto n = pts.size();
+    coord.resize(n, 3);
+    for (size_t i = 0; i < n; ++i) coord(i, 0) = pts[i][0], coord(i, 1) = pts[i][1], coord(i, 2) = 0.0;
+    std::vector<std::set<unsigned long>> neigh(n);
+    nFaceNodes.resize(faces.size());
+    faceNodes.resize(4 * faces.size());
+    for (size_t f = 0; f < faces.size(); ++f) {
+      const auto& F = faces[f];
+      nFaceNodes[f] = F.size();
+      for (size_t k = 0; k < 4; ++k) faceNodes[4 * f + k] = k < F.size() ? F[k] : n;
+      for (size_t k = 0; k < F.size(); ++k) {  // edges of the face (consecutive nodes)
+        neigh[F[k]].insert(F[(k + 1) % F.size()]);
+        neigh[F[(k + 1) % F.size()]].insert(F[k]);
+      }
+    }
+    start.resize(n);
+    nNeigh.resize(n);
+    size_t total = 0;
+    for (size_t i = 0; i < n; ++i) start[i] = total, nNeigh[i] = neigh[i].size(), total += neigh[i].size();
+    map.resize(total);
+    for (size_t i = 0, k = 0; i < n; ++i)
+      for (auto j : neigh[i]) map[k++] = j;
+    SlidingMeshGeometry::BuildVertexFaces(n, nFaceNodes, faceNodes, vfStart, vfFaces);
+  }
+
+  /*--- Area of the dual element of a vertex (fan from element[0], the element is star-shaped around it). ---*/
+  double DualArea(unsigned long v) const {
+    std::vector<std::array<su2double, 3>> buf(2 * nNeigh[v] + 2);
+    std::vector<su2double*> el(buf.size());
+    for (size_t i = 0; i < buf.size(); ++i) el[i] = buf[i].data();
+    const int nPts = SlidingMeshGeometry::BuildDualSurfaceElement(map, start, nNeigh, coord, vfStart, vfFaces,
+                                                                  nFaceNodes, faceNodes, v, el.data());
+    double area = 0.0;
+    for (int i = 1; i < nPts - 1; ++i) {
+      const double ax = SU2_TYPE::GetValue(el[i][0] - el[0][0]), ay = SU2_TYPE::GetValue(el[i][1] - el[0][1]);
+      const double bx = SU2_TYPE::GetValue(el[i + 1][0] - el[0][0]), by = SU2_TYPE::GetValue(el[i + 1][1] - el[0][1]);
+      area += 0.5 * std::abs(ax * by - ay * bx);
+    }
+    return area;
+  }
+};
+
+/*--- 3x3 nodes on the unit grid, node index = 3*j + i. ---*/
+std::vector<std::array<double, 2>> Grid3x3() {
+  std::vector<std::array<double, 2>> p;
+  for (int j = 0; j < 3; ++j)
+    for (int i = 0; i < 3; ++i) p.push_back({double(i), double(j)});
+  return p;
+}
+
+}  // namespace
+
+TEST_CASE("Sliding mesh: dual surface element on quadrilaterals", "[SlidingMesh]") {
+  const Patch quads(Grid3x3(), {{0, 1, 4, 3}, {1, 2, 5, 4}, {3, 4, 7, 6}, {4, 5, 8, 7}});
+  CHECK(quads.DualArea(4) == Approx(1.0));   // interior: closed ring of 4 quads
+  CHECK(quads.DualArea(1) == Approx(0.5));   // marker edge: open ring
+  CHECK(quads.DualArea(0) == Approx(0.25));  // marker corner
+  double total = 0.0;
+  for (unsigned long v = 0; v < 9; ++v) total += quads.DualArea(v);
+  CHECK(total == Approx(4.0));  // the dual elements tile the patch
+}
+
+TEST_CASE("Sliding mesh: dual surface element on triangles and mixed faces", "[SlidingMesh]") {
+  const Patch tris(Grid3x3(), {{0, 1, 4}, {0, 4, 3}, {1, 2, 5}, {1, 5, 4}, {3, 4, 7}, {3, 7, 6}, {4, 5, 8}, {4, 8, 7}});
+  double total = 0.0;
+  for (unsigned long v = 0; v < 9; ++v) total += tris.DualArea(v);
+  CHECK(total == Approx(4.0));
+  CHECK(tris.DualArea(4) == Approx(6 * 0.5 / 3.0));  // 6 incident triangles of area 1/2, one third each
+
+  const Patch mixed(Grid3x3(), {{0, 1, 4, 3}, {1, 2, 5}, {1, 5, 4}, {3, 4, 7, 6}, {4, 5, 8, 7}});
+  total = 0.0;
+  for (unsigned long v = 0; v < 9; ++v) total += mixed.DualArea(v);
+  CHECK(total == Approx(4.0));
+  CHECK(mixed.DualArea(4) == Approx(3 * 0.25 + 0.5 / 3.0));  // 3 quads (1/4 each) + 1 triangle (1/3 of 1/2)
 }

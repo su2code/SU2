@@ -97,6 +97,10 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
   su2vector<unsigned long> Donor_LinkedNodes;
   su2vector<unsigned long> Donor_Proc;
 
+  /*--- Faces of the reconstructed boundaries and, for each vertex, the faces it belongs to (3D) ---*/
+  su2vector<unsigned long> Target_nFaceNodes, Target_FaceNodes, Target_VertexFaceStart, Target_VertexFaces;
+  su2vector<unsigned long> Donor_nFaceNodes, Donor_FaceNodes, Donor_VertexFaceStart, Donor_VertexFaces;
+
   su2double *donor_iMidEdge_point, *donor_jMidEdge_point;
   su2double** donor_element;
   su2activematrix DonorPoint_Coord;
@@ -153,6 +157,10 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
     Target_nLinkedNodes = Buffer_Receive_nLinkedNodes;
     Target_StartLinkedNodes = Buffer_Receive_StartLinkedNodes;
     Target_LinkedNodes = Buffer_Receive_LinkedNodes;
+    Target_nFaceNodes = Buffer_Receive_nFaceNodes;
+    Target_FaceNodes = Buffer_Receive_FaceNodes;
+    SlidingMeshGeometry::BuildVertexFaces(nGlobalVertex_Target, Target_nFaceNodes, Target_FaceNodes,
+                                          Target_VertexFaceStart, Target_VertexFaces);
 
     /*--- Donor boundary ---*/
     ReconstructBoundary(donorZone, markDonor);
@@ -165,6 +173,10 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
     Donor_StartLinkedNodes = Buffer_Receive_StartLinkedNodes;
     Donor_LinkedNodes = Buffer_Receive_LinkedNodes;
     Donor_Proc = Buffer_Receive_Proc;
+    Donor_nFaceNodes = Buffer_Receive_nFaceNodes;
+    Donor_FaceNodes = Buffer_Receive_FaceNodes;
+    SlidingMeshGeometry::BuildVertexFaces(nGlobalVertex_Donor, Donor_nFaceNodes, Donor_FaceNodes, Donor_VertexFaceStart,
+                                          Donor_VertexFaces);
 
     /*--- Starts building the supermesh layer (2D or 3D) ---*/
     /* - For each target node, it first finds the closest donor point
@@ -462,8 +474,9 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
         target_element = new su2double*[nNode_target];
         for (ii = 0; ii < nNode_target; ii++) target_element[ii] = new su2double[nDim];
 
-        nNode_target = Build_3D_surface_element(Target_LinkedNodes, Target_StartLinkedNodes, Target_nLinkedNodes,
-                                                TargetPoint_Coord, target_iPoint, target_element);
+        nNode_target = SlidingMeshGeometry::BuildDualSurfaceElement(
+            Target_LinkedNodes, Target_StartLinkedNodes, Target_nLinkedNodes, TargetPoint_Coord, Target_VertexFaceStart,
+            Target_VertexFaces, Target_nFaceNodes, Target_FaceNodes, target_iPoint, target_element);
 
         /*--- Brute force to find the closest donor_node ---*/
 
@@ -493,8 +506,9 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
         donor_element = new su2double*[2 * nEdges_donor + 2];
         for (ii = 0; ii < 2 * nEdges_donor + 2; ii++) donor_element[ii] = new su2double[nDim];
 
-        nNode_donor = Build_3D_surface_element(Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes,
-                                               DonorPoint_Coord, donor_iPoint, donor_element);
+        nNode_donor = SlidingMeshGeometry::BuildDualSurfaceElement(
+            Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes, DonorPoint_Coord, Donor_VertexFaceStart,
+            Donor_VertexFaces, Donor_nFaceNodes, Donor_FaceNodes, donor_iPoint, donor_element);
 
         Area = 0;
         for (ii = 1; ii < nNode_target - 1; ii++) {
@@ -590,8 +604,10 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
                 donor_element = new su2double*[2 * nEdges_donor + 2];
                 for (ii = 0; ii < 2 * nEdges_donor + 2; ii++) donor_element[ii] = new su2double[nDim];
 
-                nNode_donor = Build_3D_surface_element(Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes,
-                                                       DonorPoint_Coord, donor_iPoint, donor_element);
+                nNode_donor = SlidingMeshGeometry::BuildDualSurfaceElement(
+                    Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes, DonorPoint_Coord,
+                    Donor_VertexFaceStart, Donor_VertexFaces, Donor_nFaceNodes, Donor_FaceNodes, donor_iPoint,
+                    donor_element);
 
                 tmp_Area = 0;
                 for (ii = 1; ii < nNode_target - 1; ii++)
@@ -689,96 +705,4 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
   delete[] Donor_Vect;
   delete[] Coeff_Vect;
   delete[] storeProc;
-}
-
-int CSlidingMesh::Build_3D_surface_element(const su2vector<unsigned long>& map,
-                                           const su2vector<unsigned long>& startIndex,
-                                           const su2vector<unsigned long>& nNeighbor, su2activematrix const& coord,
-                                           unsigned long centralNode, su2double** element) {
-  /*--- Given a node "centralNode", this routines reconstruct the vertex centered
-   *    surface element around the node and store it into "element" ---*/
-
-  constexpr unsigned short nDim = 3;
-
-  const unsigned long* OuterNodes;
-
-  /* --- Store central node as element first point --- */
-
-  for (unsigned short iDim = 0; iDim < nDim; iDim++) element[0][iDim] = coord(centralNode, iDim);
-
-  unsigned long nOuterNodes = nNeighbor[centralNode];
-
-  OuterNodes = &map[startIndex[centralNode]];
-
-  // For each neighbor n of centralNode, store <=2 neighbors of centralNode that are neighbors of n.
-  su2matrix<int> OuterNodesNeighbour(nOuterNodes, 2);
-  OuterNodesNeighbour = -1;
-  // Typically there are exactly 2 such neighbors, and all the neighbors of centralNode can be
-  // arranged into a closed chain. However at 1D boundaries of 2D markers, the neighbors might
-  // be an open chain, with the two ends having only 1 such neighbor.
-  // StartNode is a node where we can start to iterate through the chain. I.e. it's any node in
-  // case of a closed chain, or one of the two ends in case of an open chain.
-  int StartNode = 0;
-  for (unsigned long iNode = 0; iNode < nOuterNodes; iNode++) {
-    int count = 0;  // number of neighboring outer nodes already found
-    const unsigned long iPoint = OuterNodes[iNode];
-    const unsigned long* ptr = &map[startIndex[iPoint]];
-
-    for (unsigned long jNode = 0; jNode < nNeighbor[iPoint]; jNode++) {
-      const unsigned long jPoint = ptr[jNode];
-      for (unsigned long kNode = 0; kNode < nOuterNodes; kNode++) {
-        if (jPoint == OuterNodes[kNode] && jPoint != centralNode) {
-          OuterNodesNeighbour(iNode, count) = static_cast<int>(kNode);
-          count++;
-          break;
-        }
-      }
-    }
-    if (count == 1) StartNode = static_cast<int>(iNode);
-  }
-
-  /* --- Build element, starts from one outer node and loops along the external edges until the element is reconstructed
-   * --- */
-
-  int CurrentNode = StartNode;
-  int NextNode = OuterNodesNeighbour(CurrentNode, 0);
-  unsigned long iElementNode = 1;
-
-  while (NextNode !=
-         -1) {  // We finished iterating through the chain if it is an open chain and we reached the other end.
-
-    for (unsigned short iDim = 0; iDim < nDim; iDim++)
-      element[iElementNode][iDim] = (element[0][iDim] + coord(OuterNodes[CurrentNode], iDim)) / 2.;
-
-    iElementNode++;
-
-    for (unsigned short iDim = 0; iDim < nDim; iDim++)
-      element[iElementNode][iDim] =
-          (element[0][iDim] + coord[OuterNodes[CurrentNode]][iDim] + coord(OuterNodes[NextNode], iDim)) / 3.;
-    iElementNode++;
-
-    // "Place the next domino piece in the correct orientation."
-    if (OuterNodesNeighbour(NextNode, 0) == CurrentNode) {
-      CurrentNode = NextNode;
-      NextNode = OuterNodesNeighbour(NextNode, 1);
-    } else {
-      CurrentNode = NextNode;
-      NextNode = OuterNodesNeighbour(NextNode, 0);
-    }
-
-    // We finished iterating through the chain if it is closed and we reached the beginning again.
-    if (CurrentNode == StartNode) break;
-  }
-
-  if (CurrentNode ==
-      StartNode) {  // This is a closed element, so add again element 1 to the end of the structure, useful later
-    for (unsigned short iDim = 0; iDim < nDim; iDim++) element[iElementNode][iDim] = element[1][iDim];
-    iElementNode++;
-  } else {
-    for (unsigned short iDim = 0; iDim < nDim; iDim++)
-      element[iElementNode][iDim] = (element[0][iDim] + coord(OuterNodes[CurrentNode], iDim)) / 2.;
-    iElementNode++;
-  }
-
-  return static_cast<int>(iElementNode);
 }
