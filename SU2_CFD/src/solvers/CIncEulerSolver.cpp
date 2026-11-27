@@ -134,6 +134,20 @@ CIncEulerSolver::CIncEulerSolver(CGeometry *geometry, CConfig *config, unsigned 
 
   SetNondimensionalization(config, iMesh);
 
+  /*--- Activate the closed-domain formulation if requested. ---*/
+
+  closed_domain = config->GetInc_Closed_Domain();
+
+  /*--- Initialize the thermodynamic pressure at previous time levels. ---*/
+
+  Pressure_Thermodynamic_time_n =
+      config->GetPressure_ThermodynamicND();
+
+  Pressure_Thermodynamic_time_n1 =
+      Pressure_Thermodynamic_time_n;
+
+  Pressure_Thermodynamic_TimeIter = config->GetTimeIter();
+
   /*--- Check if we are executing a verification case. If so, the
    VerificationSolution object will be instantiated for a particular
    option from the available library of verification solutions. Note
@@ -1048,6 +1062,67 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
   const bool dual_time  = (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_1ST) ||
                           (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND);
 
+  /*--- Adjust the thermodynamic pressure to conserve the total
+        mass in closed-domain ideal-gas simulations. ---*/
+
+  if (closed_domain && !Output) {
+
+    BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
+    {
+      su2double local[2]  = {0.0, 0.0};
+      su2double global[2] = {0.0, 0.0};
+
+      const su2double gasConstant = config->GetGas_ConstantND();
+      const su2double Cp = config->GetSpecific_Heat_CpND();
+
+      const su2double Tref = STD_REF_TEMP / config->GetTemperature_Ref();
+
+      /*--- Integrate the volume and the inverse temperature
+            over the physical domain. ---*/
+
+      for (unsigned long iPoint = 0; iPoint < nPointDomain; ++iPoint) {
+        const su2double volume = geometry->nodes->GetVolume(iPoint);
+        const su2double h = nodes->GetSolution(iPoint, nDim+1);
+        const su2double T = h/Cp + Tref;
+
+        local[0] += volume;
+        local[1] += volume/T;
+      }
+
+      SU2_MPI::Allreduce(local, global, 2, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
+
+      /*--- Initial mass for a uniform-density initialization on a static mesh. ---*/
+
+      const su2double massInitial = config->GetDensity_FreeStreamND()*global[0];
+
+      /*--- Thermodynamic pressure required to conserve mass. ---*/
+
+      const su2double Pressure_ThermodynamicND = massInitial*gasConstant/global[1];
+      const su2double Pressure_Thermodynamic = Pressure_ThermodynamicND*config->GetPressure_Ref();
+
+      /*--- Advance the thermodynamic pressure history once per
+            physical time step. ---*/
+
+      if (config->GetTimeIter() != Pressure_Thermodynamic_TimeIter) {
+        Pressure_Thermodynamic_time_n1 = Pressure_Thermodynamic_time_n;
+        Pressure_Thermodynamic_time_n = Pressure_ThermodynamicND;
+        Pressure_Thermodynamic_TimeIter = config->GetTimeIter();
+      }
+
+      /*--- Update the configuration. ---*/
+
+      config->SetPressure_ThermodynamicND(Pressure_ThermodynamicND);
+      config->SetPressure_Thermodynamic(Pressure_Thermodynamic);
+
+      /*--- Update the fluid model of every OpenMP thread. ---*/
+
+      for (auto& fluidModel : FluidModel) {
+        fluidModel->SetPressure(Pressure_ThermodynamicND);
+      }
+    }
+    END_SU2_OMP_SAFE_GLOBAL_ACCESS
+  }
+
   /*--- Set the primitive variables ---*/
 
   ompMasterAssignBarrier(ErrorCounter, 0);
@@ -1194,6 +1269,30 @@ void CIncEulerSolver::RecomputeDensity_time_n(CSolver **solver_container, const 
   if (config->GetKind_DensityModel() == INC_DENSITYMODEL::CONSTANT) return;
 
   const bool second_order = (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND);
+
+  /*--- Reconstruct historical densities using the thermodynamic
+        pressure at the corresponding physical time level. ---*/
+  if (closed_domain) {
+
+    const su2double gasConstant = config->GetGas_ConstantND();
+    const su2double Cp = config->GetSpecific_Heat_CpND();
+    const su2double Tref = STD_REF_TEMP/config->GetTemperature_Ref();
+
+    SU2_OMP_FOR_STAT(omp_chunk_size)
+    for (unsigned long iPoint = 0; iPoint < nPoint; iPoint++) {
+      const su2double h_n = nodes->GetSolution_time_n(iPoint, nDim+1);
+      const su2double T_n = h_n/Cp + Tref;
+      nodes->SetDensity_time_n(iPoint, Pressure_Thermodynamic_time_n/(gasConstant*T_n));
+
+      if (second_order) {
+        const su2double h_n1 = nodes->GetSolution_time_n1(iPoint, nDim+1);
+        const su2double T_n1 = h_n1/Cp + Tref;
+        nodes->SetDensity_time_n1(iPoint, Pressure_Thermodynamic_time_n1/(gasConstant*T_n1));
+      }
+    }
+    END_SU2_OMP_FOR
+    return;
+  }
 
   CVariable* speciesNodes = (solver_container[SPECIES_SOL] != nullptr)
                               ? solver_container[SPECIES_SOL]->GetNodes() : nullptr;
@@ -3185,6 +3284,22 @@ void CIncEulerSolver::SetResidual_DualTime(CGeometry *geometry, CSolver **solver
 
   TimeStep = config->GetDelta_UnstTimeND();
 
+  /*--- Physical time derivative of the thermodynamic pressure. ---*/
+
+  su2double dPressureThermodynamic_dt = 0.0;
+  if (closed_domain && energy) {
+    const su2double pressure = config->GetPressure_ThermodynamicND();
+
+    if (first_order) {
+      dPressureThermodynamic_dt = (pressure - Pressure_Thermodynamic_time_n)/TimeStep;
+    }
+    if (second_order) {
+      dPressureThermodynamic_dt = (3.0*(pressure - Pressure_Thermodynamic_time_n)
+                                - (Pressure_Thermodynamic_time_n
+                                - Pressure_Thermodynamic_time_n1))/(2.0*TimeStep);
+    }
+  }
+
   /*--- Compute the dual time-stepping source term for static meshes ---*/
 
   if (!dynamic_grid) {
@@ -3234,12 +3349,42 @@ void CIncEulerSolver::SetResidual_DualTime(CGeometry *geometry, CSolver **solver
                                      +1.0*U_time_nM1[iVar])*Volume_nP1 / (2.0*TimeStep);
       }
 
+      /*--- Thermodynamic pressure contribution to the enthalpy equation. ---*/
+      if (closed_domain && energy) {
+        LinSysRes(iPoint,nDim+1) -= Volume_nP1*dPressureThermodynamic_dt;
+      }
+
       /*--- Compute the Jacobian contribution due to the dual time source term. ---*/
 
       if (implicit) {
-        su2double delta = (second_order ? 1.5 : 1.0) * Volume_nP1 * Density / TimeStep;
+        const su2double factor = (second_order ? 1.5 : 1.0) * Volume_nP1 / TimeStep;
+        const su2double delta = factor * Density;
 
-        for (iVar = 1; iVar < nVar; ++iVar) Jacobian.AddVal2Diag(iPoint, iVar, delta);
+        /*--- Diagonal contribution assuming constant density. ---*/
+
+        for (iVar = 1; iVar < nVar; ++iVar)
+          Jacobian.AddVal2Diag(iPoint, iVar, delta);
+
+        /*--- Additional contribution due to the dependence of the density
+              on the enthalpy at constant thermodynamic pressure. ---*/
+
+        if (!pressure_based && energy && config->GetVariable_Density_Model() &&
+            (config->GetKind_FluidModel() == INC_IDEAL_GAS ||
+             config->GetKind_FluidModel() == INC_IDEAL_GAS_POLY)) {
+
+          const su2double Cp = nodes->GetSpecificHeatCp(iPoint);
+          const su2double Temperature = nodes->GetTemperature(iPoint);
+
+          const su2double dRhodh = -Density / (Cp * Temperature);
+          const su2double deltaRho = factor * dRhodh;
+
+          su2double JacobianTime[MAXNVAR][MAXNVAR] = {};
+          JacobianTime[0][nVar-1] = deltaRho;
+
+          for (iVar = 1; iVar < nVar; ++iVar)
+            JacobianTime[iVar][nVar-1] = V_time_nP1[iVar] * deltaRho;
+          Jacobian.AddBlock2Diag(iPoint, JacobianTime);
+        }
       }
     }
     END_SU2_OMP_FOR

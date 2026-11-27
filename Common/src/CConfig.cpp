@@ -1473,6 +1473,8 @@ void CConfig::SetConfig_Options() {
   addEnumOption("INC_DENSITY_MODEL", Kind_DensityModel, DensityModel_Map, INC_DENSITYMODEL::CONSTANT);
     /*!\brief ENERGY_EQUATION \n DESCRIPTION: Solve the energy equation in the incompressible flow solver. \ingroup Config*/
   addBoolOption("INC_ENERGY_EQUATION", Energy_Equation, false);
+    /*!\brief INC_CLOSED_DOMAIN \n DESCRIPTION: Solve the incompressible flow in a closed domain. \ingroup Config*/
+  addBoolOption("INC_CLOSED_DOMAIN", Inc_Closed_Domain, false);
   /*!\brief TEMPERATURE_LIMITS \n DESCRIPTION: Temperature limits for incompressible flows (0.0, 5000 K by default) \ingroup Config*/
   TemperatureLimits[0] = 0.0; TemperatureLimits[1] = 5000.0;
   addDoubleArrayOption("TEMPERATURE_LIMITS", 2, false, TemperatureLimits);
@@ -5565,6 +5567,85 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   if (Kind_DensityModel == INC_DENSITYMODEL::VARIABLE) {
     if (Kind_FluidModel != INC_IDEAL_GAS && Kind_FluidModel != INC_IDEAL_GAS_POLY && Kind_FluidModel != FLUID_MIXTURE && Kind_FluidModel != FLUID_FLAMELET && Kind_FluidModel != FLUID_CANTERA) {
       SU2_MPI::Error("Variable density incompressible solver limited to ideal gases.\n Check the fluid model options (use INC_IDEAL_GAS, INC_IDEAL_GAS_POLY).", CURRENT_FUNCTION);
+    }
+  }
+
+  /*--- Check the compatibility of the closed-domain incompressible formulation. ---*/
+
+  if (Inc_Closed_Domain) {
+    if (Kind_Solver != MAIN_SOLVER::INC_NAVIER_STOKES && Kind_Solver != MAIN_SOLVER::INC_RANS) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN requires INC_NAVIER_STOKES or INC_RANS.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (Kind_Incomp_System != INCOMP_SYSTEM::DENSITY_BASED) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN currently requires KIND_INCOMP_SYSTEM= DENSITY_BASED.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (Kind_DensityModel != INC_DENSITYMODEL::VARIABLE || Kind_FluidModel != INC_IDEAL_GAS || !Energy_Equation) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN currently requires INC_DENSITY_MODEL= VARIABLE,\n"
+                     "       FLUID_MODEL= INC_IDEAL_GAS and an active energy equation.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (TimeMarching != TIME_MARCHING::DT_STEPPING_1ST && TimeMarching != TIME_MARCHING::DT_STEPPING_2ND) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN requires dual-time stepping.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (Kind_TimeIntScheme_Flow != EULER_IMPLICIT) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN currently requires TIME_DISCRE_FLOW= EULER_IMPLICIT.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (nMGLevels > 0) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN currently does not support multigrid.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (GetDynamic_Grid()) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN currently does not support dynamic grids.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (Restart || Restart_Flow) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN currently does not support restart computations.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (Multizone_Problem) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN currently does not support multizone computations.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (ContinuousAdjoint || DiscreteAdjoint || DirectDiff != NO_DERIVATIVE) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN currently does not support adjoint or direct differentiation.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (NewtonKrylov) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN currently does not support the Newton-Krylov solver.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (Kind_Species_Model != SPECIES_MODEL::NONE) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN currently does not support species transport.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (nMarker_Inlet > 0 || nMarker_Outlet > 0 || nMarker_FarField > 0 || nMarker_Riemann > 0 ||
+        nMarker_Giles > 0 || nMarker_Supersonic_Inlet > 0 || nMarker_Supersonic_Outlet > 0 ||
+        nMarker_EngineInflow > 0 || nMarker_EngineExhaust > 0 || nMarker_ActDiskInlet > 0 ||
+       	nMarker_ActDiskOutlet > 0 || nMarker_NearFieldBound > 0 || nMarker_Custom > 0 ||
+   	nMarker_Fluid_InterfaceBound > 0 || nMarker_MixingPlaneInterface > 0) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN requires a closed domain without open flow boundaries.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (Kind_Streamwise_Periodic != ENUM_STREAMWISE_PERIODIC::NONE) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN currently does not support the streamwise periodic formulation.",
+                     CURRENT_FUNCTION);
     }
   }
 

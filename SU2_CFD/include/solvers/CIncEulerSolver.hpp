@@ -47,6 +47,13 @@ protected:
   su2activematrix momentumCorrection;
   su2activevector EdgeMassFluxCorrection;
 
+  /*--- Thermodynamic pressure history for closed-domain simulations. ---*/
+
+  bool closed_domain = false;
+  su2double Pressure_Thermodynamic_time_n = 0.0;
+  su2double Pressure_Thermodynamic_time_n1 = 0.0;
+  unsigned long Pressure_Thermodynamic_TimeIter = 0;
+
   /*!
    * \brief Preprocessing actions common to the Euler and NS solvers.
    * \param[in] geometry - Geometrical definition of the problem.

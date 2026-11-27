@@ -581,6 +581,7 @@ private:
   bool ReconstructionGradientRequired; /*!< \brief Enable or disable a second gradient calculation for upwind reconstruction only. */
   bool LeastSquaresRequired;    /*!< \brief Enable or disable memory allocation for least-squares gradient methods. */
   bool Energy_Equation;         /*!< \brief Solve the energy equation for incompressible flows. */
+  bool Inc_Closed_Domain;       /*!< \brief Solve for incompressible flow in a closed domain. */
 
   UPWIND
   Kind_Upwind,                  /*!< \brief Upwind scheme (for the runtime eq. system). */
@@ -4191,6 +4192,12 @@ public:
    * \return Flag for energy equation
    */
   bool GetEnergy_Equation(void) const { return Energy_Equation; }
+
+  /*!
+   * \brief Flag for whether the incompressible flow is solved in a closed domain.
+   * \return Flag for closed domain
+   */
+  bool GetInc_Closed_Domain(void) const { return Inc_Closed_Domain; }
 
   /*!
    * \brief free stream option to initialize the solution
