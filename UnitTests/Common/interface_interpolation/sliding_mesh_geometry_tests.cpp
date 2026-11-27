@@ -163,19 +163,19 @@ TEST_CASE("Sliding mesh: triangle overlap with no contained vertex", "[SlidingMe
   CHECK(KernelOverlap(Q, P) == Approx(4.0 / 3.0));
 }
 
-/*--- The two cases below fail with the atan2 vertex ordering of develop (polygon vertices sorted by angle
- * around one of the polygon vertices, which wraps across +-pi). Tagged [!shouldfail] until fixed. ---*/
+/*--- The two cases below failed with the atan2 vertex ordering used before (polygon vertices sorted by angle
+ * around one of the polygon vertices, which wraps across +-pi): wrong area in ~14% of random pairs. ---*/
 
-TEST_CASE("Sliding mesh: triangle overlap, ordering across the branch cut", "[SlidingMesh][!shouldfail]") {
+TEST_CASE("Sliding mesh: triangle overlap, ordering across the branch cut", "[SlidingMesh]") {
   /*--- The first stored polygon point is Q's vertex (3,1); the other vertices lie on both sides of the
    * line y = 1 to its left, at finite angles around +-pi (not a round-off accident). Exact overlap 92/33;
-   * develop returns 34/33. ---*/
+   * the atan2 ordering returned 34/33. ---*/
   const Point2 P[3] = {{0.0, 0.0}, {4.0, 0.0}, {2.0, 4.0}};
   const Point2 Q[3] = {{3.0, 1.0}, {1.0, 2.5}, {1.0, -0.5}};
   CHECK(KernelOverlap(P, Q) == Approx(92.0 / 33.0));
 }
 
-TEST_CASE("Sliding mesh: triangle overlap, random pairs vs reference", "[SlidingMesh][!shouldfail]") {
+TEST_CASE("Sliding mesh: triangle overlap, random pairs vs reference", "[SlidingMesh]") {
   std::mt19937 gen(1234);
   std::uniform_real_distribution<double> uni(0.0, 1.0);
   int wrong = 0;

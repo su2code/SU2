@@ -28,7 +28,9 @@
 #pragma once
 
 #include <cmath>
+#include <utility>
 #include "../basic_types/datatype_structure.hpp"
+#include "../toolboxes/geometry_toolbox.hpp"
 
 /*!
  * \brief Geometric kernels used by CSlidingMesh to build the supermesh, as free functions so that
@@ -37,14 +39,14 @@
  */
 namespace SlidingMeshGeometry {
 
-/*--- Forward declarations (the kernels call each other). ---*/
-inline void ComputeLineIntersectionPoint(const su2double* A1, const su2double* A2, const su2double* B1,
-                                         const su2double* B2, su2double* IntersectionPoint);
-inline bool CheckPointInsideTriangle(const su2double* Point, const su2double* T1, const su2double* T2,
-                                     const su2double* T3);
-inline su2double ComputeIntersectionArea(const su2double* P1, const su2double* P2, const su2double* P3,
-                                         const su2double* Q1, const su2double* Q2, const su2double* Q3);
-
+/*!
+ * \brief For 2D grids (also usable in 3D): length of the intersection of two segments projected along a
+ *        direction.
+ * \param[in] nDim - Number of dimensions.
+ * \param[in] A1, A2 - End points of segment A (target).
+ * \param[in] B1, B2 - End points of segment B (donor).
+ * \param[in] Direction - Unit direction along which the segments are projected.
+ */
 inline su2double ComputeLineIntersectionLength(unsigned short nDim, const su2double* A1, const su2double* A2,
                                                const su2double* B1, const su2double* B2, const su2double* Direction) {
   /*--- Given 2 segments, each defined by 2 points, it projects them along a given direction
@@ -93,345 +95,134 @@ inline su2double ComputeLineIntersectionLength(unsigned short nDim, const su2dou
   return 0.0;
 }
 
+/*!
+ * \brief Twice the signed area of the 2D triangle (o, a, b), positive if counter-clockwise.
+ */
+inline su2double SignedArea2(const su2double* o, const su2double* a, const su2double* b) {
+  return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+}
+
+/*!
+ * \brief Area of the intersection of two triangles lying in the same plane (2D coordinates).
+ * \note Sutherland-Hodgman clipping of P by the three half-planes of Q. The clipped polygon is convex and its
+ *       vertices come out already ordered, so no sorting is needed (sorting by angle around a polygon vertex
+ *       breaks when the angles wrap across +-pi). Points on the boundary of Q count as inside.
+ * \param[in] P1, P2, P3 - Vertices of triangle P (any orientation).
+ * \param[in] Q1, Q2, Q3 - Vertices of triangle Q (any orientation).
+ * \return Area of P intersected with Q (0 if they do not overlap or if either triangle is degenerate).
+ */
+inline su2double TriangleIntersectionArea2D(const su2double* P1, const su2double* P2, const su2double* P3,
+                                            const su2double* Q1, const su2double* Q2, const su2double* Q3) {
+  /*--- Bounding-box rejection (most donor/target pairs visited by the ring search do not overlap). ---*/
+  for (int iDim = 0; iDim < 2; ++iDim) {
+    su2double pMin = P1[iDim], pMax = P1[iDim], qMin = Q1[iDim], qMax = Q1[iDim];
+    for (const su2double* p : {P2, P3}) {
+      if (p[iDim] < pMin) pMin = p[iDim];
+      if (p[iDim] > pMax) pMax = p[iDim];
+    }
+    for (const su2double* q : {Q2, Q3}) {
+      if (q[iDim] < qMin) qMin = q[iDim];
+      if (q[iDim] > qMax) qMax = q[iDim];
+    }
+    if (pMax <= qMin || qMax <= pMin) return 0.0;
+  }
+
+  /*--- Clip against a counter-clockwise Q; degenerate triangles have no area. ---*/
+  const su2double* Q[3] = {Q1, Q2, Q3};
+  const su2double areaQ = SignedArea2(Q1, Q2, Q3);
+  if (areaQ == 0.0 || SignedArea2(P1, P2, P3) == 0.0) return 0.0;
+  if (areaQ < 0.0) std::swap(Q[1], Q[2]);
+
+  /*--- Each clip adds at most one vertex to a convex polygon (3 -> 6); with round-off the bound is
+   * 2x per clip, hence the room for 24 vertices. ---*/
+  constexpr int maxVertex = 24;
+  su2double poly[2][maxVertex][2];
+  for (int iDim = 0; iDim < 2; ++iDim) {
+    poly[0][0][iDim] = P1[iDim];
+    poly[0][1][iDim] = P2[iDim];
+    poly[0][2][iDim] = P3[iDim];
+  }
+  int nVertex = 3, cur = 0;
+
+  for (int iEdge = 0; iEdge < 3; ++iEdge) {
+    const su2double* a = Q[iEdge];
+    const su2double* b = Q[(iEdge + 1) % 3];
+    const auto& in = poly[cur];
+    auto& out = poly[1 - cur];
+    int nOut = 0;
+
+    auto addIntersection = [&](const su2double* p, const su2double* c, su2double sp, su2double sc) {
+      const su2double t = sp / (sp - sc);
+      out[nOut][0] = p[0] + t * (c[0] - p[0]);
+      out[nOut][1] = p[1] + t * (c[1] - p[1]);
+      ++nOut;
+    };
+
+    for (int i = 0; i < nVertex; ++i) {
+      const su2double* c = in[i];
+      const su2double* p = in[(i + nVertex - 1) % nVertex];
+      const su2double sc = SignedArea2(a, b, c);
+      const su2double sp = SignedArea2(a, b, p);
+      if (sc >= 0.0) {
+        if (sp < 0.0) addIntersection(p, c, sp, sc);
+        out[nOut][0] = c[0];
+        out[nOut][1] = c[1];
+        ++nOut;
+      } else if (sp >= 0.0) {
+        addIntersection(p, c, sp, sc);
+      }
+    }
+    nVertex = nOut;
+    cur = 1 - cur;
+    if (nVertex < 3) return 0.0;
+  }
+
+  /*--- Shoelace formula on the (ordered) clipped polygon. ---*/
+  su2double area = 0.0;
+  for (int i = 0; i < nVertex; ++i) {
+    const auto* p = poly[cur][i];
+    const auto* q = poly[cur][(i + 1) % nVertex];
+    area += p[0] * q[1] - q[0] * p[1];
+  }
+  return 0.5 * fabs(area);
+}
+
+/*!
+ * \brief For 3D grids: area of the intersection of two triangles projected on the plane normal to "Direction".
+ * \param[in] A1, A2, A3 - Vertices of triangle A (target), A1 is the origin of the projection frame.
+ * \param[in] B1, B2, B3 - Vertices of triangle B (donor).
+ * \param[in] Direction - Normal of the projection plane (need not be unit).
+ */
 inline su2double Compute_Triangle_Intersection(const su2double* A1, const su2double* A2, const su2double* A3,
                                                const su2double* B1, const su2double* B2, const su2double* B3,
                                                const su2double* Direction) {
-  /* --- This routine is ONLY for 3D grids --- */
-  /* --- Projects triangle points onto a plane, specified by its normal "Direction", and calls the
-   * ComputeIntersectionArea routine --- */
+  using namespace GeometryToolbox;
+  constexpr int nDim = 3;
 
-  unsigned short iDim;
-  constexpr unsigned short nDim = 3;
+  /*--- Orthonormal frame: K along Direction, I along A1A2 projected on the plane, J = K x I. ---*/
+  su2double I[nDim], J[nDim], K[nDim], A12[nDim];
+  const su2double normK = Norm(nDim, Direction);
+  if (normK == 0.0) return 0.0;
+  for (int iDim = 0; iDim < nDim; ++iDim) K[iDim] = Direction[iDim] / normK;
 
-  su2double I[3], J[3], K[3];
-  su2double a1[3], a2[3], a3[3];
-  su2double b1[3], b2[3], b3[3];
-  su2double m1, m2;
+  Distance(nDim, A2, A1, A12);
+  const su2double alongK = DotProduct(nDim, A12, K);
+  for (int iDim = 0; iDim < nDim; ++iDim) I[iDim] = A12[iDim] - alongK * K[iDim];
+  const su2double normI = Norm(nDim, I);
+  if (normI == 0.0) return 0.0;
+  for (int iDim = 0; iDim < nDim; ++iDim) I[iDim] /= normI;
+  CrossProduct(K, I, J);
 
-  /* --- Reference frame is determined by: x = A1A2 y = x ^ ( -Direction ) --- */
-
-  for (iDim = 0; iDim < 3; iDim++) {
-    a1[iDim] = 0;
-    a2[iDim] = 0;
-    a3[iDim] = 0;
-
-    b1[iDim] = 0;
-    b2[iDim] = 0;
-    b3[iDim] = 0;
+  /*--- 2D coordinates of all points in the (I, J) frame centred at A1. ---*/
+  const su2double* points[6] = {A1, A2, A3, B1, B2, B3};
+  su2double xy[6][2];
+  for (int k = 0; k < 6; ++k) {
+    su2double r[nDim];
+    Distance(nDim, points[k], A1, r);
+    xy[k][0] = DotProduct(nDim, r, I);
+    xy[k][1] = DotProduct(nDim, r, J);
   }
-
-  m1 = 0;
-  for (iDim = 0; iDim < nDim; iDim++) {
-    K[iDim] = Direction[iDim];
-
-    m1 += K[iDim] * K[iDim];
-  }
-
-  for (iDim = 0; iDim < nDim; iDim++) K[iDim] /= sqrt(m1);
-
-  m2 = 0;
-  for (iDim = 0; iDim < nDim; iDim++) m2 += (A2[iDim] - A1[iDim]) * K[iDim];
-
-  m1 = 0;
-  for (iDim = 0; iDim < nDim; iDim++) {
-    I[iDim] = (A2[iDim] - A1[iDim]) - m2 * K[iDim];
-    m1 += I[iDim] * I[iDim];
-  }
-
-  for (iDim = 0; iDim < nDim; iDim++) I[iDim] /= sqrt(m1);
-
-  // Cross product to find Y
-  J[0] = K[1] * I[2] - K[2] * I[1];
-  J[1] = -(K[0] * I[2] - K[2] * I[0]);
-  J[2] = K[0] * I[1] - K[1] * I[0];
-
-  /* --- Project all points on the plane specified by Direction and change their reference frame taking A1 as origin ---
-   */
-
-  for (iDim = 0; iDim < nDim; iDim++) {
-    a2[0] += (A2[iDim] - A1[iDim]) * I[iDim];
-    a2[1] += (A2[iDim] - A1[iDim]) * J[iDim];
-    a2[2] += (A2[iDim] - A1[iDim]) * K[iDim];
-
-    a3[0] += (A3[iDim] - A1[iDim]) * I[iDim];
-    a3[1] += (A3[iDim] - A1[iDim]) * J[iDim];
-    a3[2] += (A3[iDim] - A1[iDim]) * K[iDim];
-
-    b1[0] += (B1[iDim] - A1[iDim]) * I[iDim];
-    b1[1] += (B1[iDim] - A1[iDim]) * J[iDim];
-    b1[2] += (B1[iDim] - A1[iDim]) * K[iDim];
-
-    b2[0] += (B2[iDim] - A1[iDim]) * I[iDim];
-    b2[1] += (B2[iDim] - A1[iDim]) * J[iDim];
-    b2[2] += (B2[iDim] - A1[iDim]) * K[iDim];
-
-    b3[0] += (B3[iDim] - A1[iDim]) * I[iDim];
-    b3[1] += (B3[iDim] - A1[iDim]) * J[iDim];
-    b3[2] += (B3[iDim] - A1[iDim]) * K[iDim];
-  }
-
-  /*--- Compute intersection area ---*/
-
-  return ComputeIntersectionArea(a1, a2, a3, b1, b2, b3);
-}
-
-inline su2double ComputeIntersectionArea(const su2double* P1, const su2double* P2, const su2double* P3,
-                                         const su2double* Q1, const su2double* Q2, const su2double* Q3) {
-  /* --- This routines computes the area of the polygonal element generated by the superimposition of 2 planar triangle
-   * --- */
-  /* --- The 2 triangle must lie on the same plane --- */
-
-  unsigned short iDim, nPoints = 0, i, j, k;
-  unsigned short min_theta_index;
-
-  su2double points[16][2], IntersectionPoint[2], theta[6];
-  su2double TriangleP[4][2], TriangleQ[4][2];
-  su2double Area, det, dot1, dot2, dtmp, min_theta;
-
-  constexpr unsigned short nDim = 2;
-
-  for (iDim = 0; iDim < nDim; iDim++) {
-    TriangleP[0][iDim] = 0;
-    TriangleP[1][iDim] = P2[iDim] - P1[iDim];
-    TriangleP[2][iDim] = P3[iDim] - P1[iDim];
-    TriangleP[3][iDim] = 0;
-
-    TriangleQ[0][iDim] = Q1[iDim] - P1[iDim];
-    TriangleQ[1][iDim] = Q2[iDim] - P1[iDim];
-    TriangleQ[2][iDim] = Q3[iDim] - P1[iDim];
-    TriangleQ[3][iDim] = Q1[iDim] - P1[iDim];
-  }
-
-  for (j = 0; j < 3; j++) {
-    if (CheckPointInsideTriangle(TriangleP[j], TriangleQ[0], TriangleQ[1], TriangleQ[2])) {
-      // Then P1 is also inside triangle Q, so store it
-      for (iDim = 0; iDim < nDim; iDim++) points[nPoints][iDim] = TriangleP[j][iDim];
-
-      nPoints++;
-    }
-  }
-
-  for (j = 0; j < 3; j++) {
-    if (CheckPointInsideTriangle(TriangleQ[j], TriangleP[0], TriangleP[1], TriangleP[2])) {
-      // Then Q1 is also inside triangle P, so store it
-      for (iDim = 0; iDim < nDim; iDim++) points[nPoints][iDim] = TriangleQ[j][iDim];
-
-      nPoints++;
-    }
-  }
-
-  // Compute all edge intersections
-
-  for (j = 0; j < 3; j++) {
-    for (i = 0; i < 3; i++) {
-      det = (TriangleP[j][0] - TriangleP[j + 1][0]) * (TriangleQ[i][1] - TriangleQ[i + 1][1]) -
-            (TriangleP[j][1] - TriangleP[j + 1][1]) * (TriangleQ[i][0] - TriangleQ[i + 1][0]);
-
-      if (det != 0.0) {
-        ComputeLineIntersectionPoint(TriangleP[j], TriangleP[j + 1], TriangleQ[i], TriangleQ[i + 1], IntersectionPoint);
-
-        dot1 = 0;
-        dot2 = 0;
-        for (iDim = 0; iDim < nDim; iDim++) {
-          dot1 += (TriangleP[j][iDim] - IntersectionPoint[iDim]) * (TriangleP[j + 1][iDim] - IntersectionPoint[iDim]);
-          dot2 += (TriangleQ[i][iDim] - IntersectionPoint[iDim]) * (TriangleQ[i + 1][iDim] - IntersectionPoint[iDim]);
-        }
-
-        if (dot1 <= 0 && dot2 <= 0) {  // It found one intersection
-
-          // Store temporarily the intersection point
-
-          for (iDim = 0; iDim < nDim; iDim++) points[nPoints][iDim] = IntersectionPoint[iDim];
-
-          nPoints++;
-        }
-      }
-    }
-  }
-
-  // Remove double points, if any
-
-  for (i = 0; i < nPoints; i++) {
-    for (j = i + 1; j < nPoints; j++) {
-      if (points[j][0] == points[i][0] && points[j][1] == points[i][1]) {
-        for (k = j; k < nPoints - 1; k++) {
-          points[k][0] = points[k + 1][0];
-          points[k][1] = points[k + 1][1];
-        }
-        nPoints--;
-        j--;
-      }
-    }
-  }
-
-  // Re-order nodes
-
-  for (i = 1; i < nPoints; i++) {  // Change again reference frame
-    for (iDim = 0; iDim < nDim; iDim++) points[i][iDim] -= points[0][iDim];
-
-    // Compute polar azimuth for each node but the first
-    theta[i] = atan2(points[i][1], points[i][0]);
-  }
-
-  for (iDim = 0; iDim < nDim; iDim++) points[0][iDim] = 0;
-
-  for (i = 1; i < nPoints; i++) {
-    min_theta = theta[i];
-    min_theta_index = 0;
-
-    for (j = i + 1; j < nPoints; j++) {
-      if (theta[j] < min_theta) {
-        min_theta = theta[j];
-        min_theta_index = j;
-      }
-    }
-
-    if (min_theta_index != 0) {
-      dtmp = theta[i];
-      theta[i] = theta[min_theta_index];
-      theta[min_theta_index] = dtmp;
-
-      dtmp = points[i][0];
-      points[i][0] = points[min_theta_index][0];
-      points[min_theta_index][0] = dtmp;
-
-      dtmp = points[i][1];
-      points[i][1] = points[min_theta_index][1];
-      points[min_theta_index][1] = dtmp;
-    }
-  }
-
-  // compute area using cross product rule, points position are referred to the
-  // 2-dimensional, local, reference frame centered in points[0]
-
-  Area = 0;
-
-  if (nPoints > 2) {
-    for (i = 1; i < nPoints - 1; i++) {
-      // Ax*By
-      Area += (points[i][0] - points[0][0]) * (points[i + 1][1] - points[0][1]);
-
-      // Ay*Bx
-      Area -= (points[i][1] - points[0][1]) * (points[i + 1][0] - points[0][0]);
-    }
-  }
-
-  return fabs(Area) / 2;
-}
-
-inline void ComputeLineIntersectionPoint(const su2double* A1, const su2double* A2, const su2double* B1,
-                                         const su2double* B2, su2double* IntersectionPoint) {
-  /* --- Uses determinant rule to compute the intersection point between 2 straight segments --- */
-  /* This works only for lines on a 2D plane, A1, A2 and B1, B2 are respectively the head and the tail points of each
-   * segment, since they're on a 2D plane they are defined by a 2-elements array containing their coordinates */
-
-  su2double det;
-
-  det = (A1[0] - A2[0]) * (B1[1] - B2[1]) - (A1[1] - A2[1]) * (B1[0] - B2[0]);
-
-  if (det != 0.0) {  // else there is no intersection point
-    IntersectionPoint[0] =
-        ((A1[0] * A2[1] - A1[1] * A2[0]) * (B1[0] - B2[0]) - (B1[0] * B2[1] - B1[1] * B2[0]) * (A1[0] - A2[0])) / det;
-    IntersectionPoint[1] =
-        ((A1[0] * A2[1] - A1[1] * A2[0]) * (B1[1] - B2[1]) - (B1[0] * B2[1] - B1[1] * B2[0]) * (A1[1] - A2[1])) / det;
-  }
-}
-
-inline bool CheckPointInsideTriangle(const su2double* Point, const su2double* T1, const su2double* T2,
-                                     const su2double* T3) {
-  /* --- Check whether a point "Point" lies inside or outside a triangle defined by 3 points "T1", "T2", "T3" --- */
-  /* For each edge it checks on which side the point lies:
-   * - Computes the unit vector pointing at the internal side of the edge
-   * - Comutes the vector that connects the point to a point along the edge
-   * - If the dot product is positive it means that the point is on the internal side of the edge
-   * - If the check is positive for all the 3 edges, then the point lies within the triangle
-   */
-
-  unsigned short iDim, check = 0;
-
-  su2double vect1[2], vect2[2], r[2];
-  su2double dot;
-
-  constexpr unsigned short nDim = 2;
-
-  /* --- Check first edge --- */
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) {
-    vect1[iDim] = T3[iDim] - T1[iDim];  // vec 1 is aligned to the edge
-    vect2[iDim] = T2[iDim] - T1[iDim];  // vect 2 is the vector connecting one edge point to the third triangle vertex
-
-    r[iDim] = Point[iDim] - T1[iDim];  // Connects point to vertex T1
-
-    dot += vect2[iDim] * vect2[iDim];
-  }
-  dot = sqrt(dot);
-
-  for (iDim = 0; iDim < nDim; iDim++) vect2[iDim] /= dot;
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) dot += vect1[iDim] * vect2[iDim];
-
-  for (iDim = 0; iDim < nDim; iDim++)
-    vect1[iDim] = T3[iDim] - (T1[iDim] + dot * vect2[iDim]);  // Computes the inward unit vector
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++)  // Checs that the point lies on the internal plane
-    dot += vect1[iDim] * r[iDim];
-
-  if (dot >= 0) check++;
-
-  /* --- Check second edge --- */
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) {
-    vect1[iDim] = T1[iDim] - T2[iDim];
-    vect2[iDim] = T3[iDim] - T2[iDim];
-
-    r[iDim] = Point[iDim] - T2[iDim];
-
-    dot += vect2[iDim] * vect2[iDim];
-  }
-  dot = sqrt(dot);
-
-  for (iDim = 0; iDim < nDim; iDim++) vect2[iDim] /= dot;
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) dot += vect1[iDim] * vect2[iDim];
-
-  for (iDim = 0; iDim < nDim; iDim++) vect1[iDim] = T1[iDim] - (T2[iDim] + dot * vect2[iDim]);
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) dot += vect1[iDim] * r[iDim];
-
-  if (dot >= 0) check++;
-
-  /* --- Check third edge --- */
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) {
-    vect1[iDim] = T2[iDim] - T3[iDim];
-    vect2[iDim] = T1[iDim] - T3[iDim];
-
-    r[iDim] = Point[iDim] - T3[iDim];
-
-    dot += vect2[iDim] * vect2[iDim];
-  }
-  dot = sqrt(dot);
-
-  for (iDim = 0; iDim < nDim; iDim++) vect2[iDim] /= dot;
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) dot += vect1[iDim] * vect2[iDim];
-
-  for (iDim = 0; iDim < nDim; iDim++) vect1[iDim] = T2[iDim] - (T3[iDim] + dot * vect2[iDim]);
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) dot += vect1[iDim] * r[iDim];
-
-  if (dot >= 0) check++;
-
-  return (check == 3);
+  return TriangleIntersectionArea2D(xy[0], xy[1], xy[2], xy[3], xy[4], xy[5]);
 }
 
 }  // namespace SlidingMeshGeometry
