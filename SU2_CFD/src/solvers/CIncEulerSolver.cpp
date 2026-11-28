@@ -559,9 +559,6 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
         break;
 
       case INC_IDEAL_GAS_POLY:
-        /*-- reference for the parsed Cp data (long name) --*/
-        const auto& CpPolyOptions = config->GetCpPolynomialParsedOptions(); 
-        const auto* Coeffs = CpPolyOptions.coefficients;
         if(CpPolyOptions.nasa_model)
           fluidModel = new CIdealGasNASA(Gas_ConstantND, Pressure_ThermodynamicND, STD_REF_TEMP / config->GetTemperature_Ref());
         else
