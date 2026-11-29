@@ -4922,8 +4922,10 @@ void CSolver::CouplePeriodicJacobian(CGeometry *geometry, const CConfig *config)
     return rotation.size() ? &rotation : nullptr;
   };
 
-  su2passivematrix block(nVar, nVar), zero(nVar, nVar);
-  zero = passivedouble(0.0);
+  /*--- Blocks are passive, except in forward AD where the Jacobian itself is active. ---*/
+  using BlockScalar = std::conditional_t<std::is_same<su2mixedfloat, su2double>::value, su2double, passivedouble>;
+  su2matrix<BlockScalar> block(nVar, nVar), zero(nVar, nVar);
+  zero = BlockScalar(0.0);
   auto ReadBlock = [&](unsigned long iRow, unsigned long iCol) {
     const auto view = Jacobian.GetBlockView(iRow, iCol);
     for (auto iVar = 0u; iVar < nVar; iVar++)
