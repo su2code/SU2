@@ -515,7 +515,7 @@ void CScalarSolver<VariableType>::SetTime_Step(CGeometry *geometry, CSolver **so
       const su2double cfl = nodes->GetLocalCFL(iPoint);
       const su2double dt_conv = cfl * vol / max(lambda_conv, EPS);
       const su2double dt_visc = cfl * 0.25 * vol * vol / max(flowNodes->GetMax_Lambda_Visc(iPoint), EPS);
-      dt = min({dt_conv, dt_visc, max_ratio * dt});
+      dt = min({dt_conv, dt_visc, su2double(max_ratio * dt)});
     }
     nodes->SetDelta_Time(iPoint, dt);
   }

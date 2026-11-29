@@ -740,7 +740,7 @@ unsigned long CSpeciesFlameletSolver::SetScalarSources(const CConfig* config, CF
    *   That value is zero exactly, but not after interpolation of the manifold. ---*/
   if (!variance_sources.empty()) {
     const bool tabulated = flamelet_config_options.tabulated_variance_source;
-    auto variance_source = [&](const vector<su2double>& sources, const pair<int, int>& var_mean) {
+    auto variance_source = [&](const vector<su2double>& sources, const pair<int, int>& var_mean) -> su2double {
       if (tabulated) return sources[var_mean.first];
       return 2.0 * (sources[var_mean.first] - scalars[var_mean.second] * sources[var_mean.second]);
     };
