@@ -384,6 +384,15 @@ def main():
     pywrapper_psi_quench.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     test_list.append(pywrapper_psi_quench)
 
+    # custom source: volumetric heat source with the P1 radiation model
+    pywrapper_p1_cavity = TestCase('p1_radiation_python')
+    pywrapper_p1_cavity.cfg_dir = "../Tutorials/multiphysics/P1_radiation_python"
+    pywrapper_p1_cavity.cfg_file = "cavity.cfg"
+    pywrapper_p1_cavity.test_iter = 20
+    pywrapper_p1_cavity.test_vals = [-7.710578, -8.043164, -7.883466, -2.603692, -3.354051, 9.082900]
+    pywrapper_p1_cavity.command = TestCase.Command("mpirun -np 2", "python", "run.py")
+    test_list.append(pywrapper_p1_cavity)
+
 
     ######################################
     ### RUN TESTS                      ###

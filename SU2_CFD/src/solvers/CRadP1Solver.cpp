@@ -125,6 +125,8 @@ CRadP1Solver::CRadP1Solver(CGeometry* geometry, CConfig *config) : CRadSolver(ge
   SetBaseClassPointerToNodes();
 
   SolverName = "RAD";
+
+  Surface_HF_Rad.resize(config->GetnMarker_Monitoring(), 0.0);
 }
 
 CRadP1Solver::~CRadP1Solver() {
@@ -184,6 +186,61 @@ void CRadP1Solver::Postprocessing(CGeometry *geometry, CSolver **solver_containe
     nodes->SetRadiative_SourceTerm(iPoint, 1, SourceTerm_Derivative);
 
   }
+
+  ComputeWallHeatFlux(geometry, solver_container, config);
+
+}
+
+void CRadP1Solver::ComputeWallHeatFlux(const CGeometry *geometry, CSolver **solver_container, const CConfig *config) {
+  SU2_ZONE_SCOPED
+
+  const auto nMarker_Monitoring = config->GetnMarker_Monitoring();
+  for (auto& hf : Surface_HF_Rad) hf = 0.0;
+
+  for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
+
+    if (config->GetMarker_All_Monitoring(iMarker) != YES) continue;
+
+    const auto KindBC = config->GetMarker_All_KindBC(iMarker);
+    if (KindBC != BC_TYPE::ISOTHERMAL && KindBC != BC_TYPE::HEAT_FLUX) continue;
+
+    const string Marker_Tag = config->GetMarker_All_TagBound(iMarker);
+
+    unsigned short iMarker_Monitoring = 0;
+    while (iMarker_Monitoring < nMarker_Monitoring &&
+           config->GetMarker_Monitoring_TagBound(iMarker_Monitoring) != Marker_Tag) {
+      iMarker_Monitoring++;
+    }
+    if (iMarker_Monitoring == nMarker_Monitoring) continue;
+
+    /*--- Same wall constant and wall temperature as in BC_Isothermal_Wall and BC_Marshak. ---*/
+    const su2double Wall_Emissivity = config->GetWall_Emissivity(Marker_Tag);
+    const su2double Theta = Wall_Emissivity / (2.0*(2.0 - Wall_Emissivity));
+    const bool isothermal = (KindBC == BC_TYPE::ISOTHERMAL);
+    const su2double Twall_iso = isothermal ? config->GetIsothermal_Temperature(Marker_Tag)/config->GetTemperature_Ref() : 0.0;
+
+    su2double HF_Local = 0.0;
+    for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; iVertex++) {
+      const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
+      if (!geometry->nodes->GetDomain(iPoint)) continue;
+
+      const su2double Area = GeometryToolbox::Norm(nDim, geometry->vertex[iMarker][iVertex]->GetNormal());
+      const su2double Twall = isothermal ? Twall_iso : solver_container[FLOW_SOL]->GetNodes()->GetTemperature(iPoint);
+      const su2double Ib_w = 4.0*STEFAN_BOLTZMANN*pow(Twall, 4.0);
+
+      HF_Local += Theta*(nodes->GetSolution(iPoint, 0) - Ib_w)*Area;
+    }
+    Surface_HF_Rad[iMarker_Monitoring] += HF_Local;
+  }
+
+  if (nMarker_Monitoring > 0) {
+    vector<su2double> Surface_HF_Rad_Local = Surface_HF_Rad;
+    SU2_MPI::Allreduce(Surface_HF_Rad_Local.data(), Surface_HF_Rad.data(), nMarker_Monitoring, MPI_DOUBLE, MPI_SUM,
+                       SU2_MPI::GetComm());
+  }
+
+  Total_HF_Rad = 0.0;
+  for (const auto hf : Surface_HF_Rad) Total_HF_Rad += hf;
 
 }
 

@@ -2376,6 +2376,19 @@ public:
   inline virtual su2double GetTotal_HeatFlux() const { return 0; }
 
   /*!
+   * \brief Get the radiative heat flux into all the monitored walls.
+   * \return Radiative heat flux, zero for solvers without a radiation model.
+   */
+  inline virtual su2double GetTotal_HeatFlux_Rad() const { return 0; }
+
+  /*!
+   * \brief Get the radiative heat flux into one monitored wall.
+   * \param[in] val_marker - Index of the monitoring marker.
+   * \return Radiative heat flux, zero for solvers without a radiation model.
+   */
+  inline virtual su2double GetSurface_HF_Rad(unsigned short val_marker) const { return 0; }
+
+  /*!
    * \brief A virtual member.
    * \return Value of the heat load (integrated heat flux).
    */
