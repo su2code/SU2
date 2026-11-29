@@ -87,7 +87,9 @@ class MonitorTests(unittest.TestCase):
 
     def test_first_time_step_has_inner_rows(self):
         names = '"Time_Iter","Outer_Iter","Inner_Iter","rms[Rho]"\n'
-        reader = self.reader(names + "".join(f"1, 0, {i}, {-0.1 * i}\n" for i in range(5)))
+        reader = self.reader(
+            names + "".join(f"1, 0, {i}, {-0.1 * i}\n" for i in range(5))
+        )
         self.assertTrue(reader.hasInnerRows())
         self.assertFalse(reader.stepsAdvance())
         np.testing.assert_array_equal(reader.select(0)[0], [4])

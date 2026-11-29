@@ -184,7 +184,9 @@ class HistoryReader:
                 iters = (
                     table[self.iter_col].to_numpy()
                     if self.iter_col is not None
-                    else np.arange(self.n + 1, self.n + len(table) + 1, dtype=np.float64)
+                    else np.arange(
+                        self.n + 1, self.n + len(table) + 1, dtype=np.float64
+                    )
                 )
                 times = (
                     table[self.time_col].to_numpy()
@@ -514,11 +516,20 @@ class PlotTab(QWidget):
         else:
             reason = "Not available: one row per time step, set HISTORY_WRT_FREQ_INNER"
         self.btn_inner.setToolTip(reason)
-        if has != self.btn_inner.isEnabled() or advance != self.inner_advance or not has:
+        if (
+            has != self.btn_inner.isEnabled()
+            or advance != self.inner_advance
+            or not has
+        ):
             self.btn_inner.setEnabled(has)
             self.btn_inner.setChecked(
                 (has and not advance)
-                or (reader is not None and reader.has_inner_col and not has and not advance)
+                or (
+                    reader is not None
+                    and reader.has_inner_col
+                    and not has
+                    and not advance
+                )
             )
         self.inner_advance = advance
 
