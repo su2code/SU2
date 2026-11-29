@@ -1966,13 +1966,15 @@ void CFlowOutput::SetHeatCoefficients(const CConfig* config, const CSolver* flow
   if (!config->GetViscous()) return;
 
   /*--- With a radiation model, the walls also absorb a radiative heat flux. ---*/
-  const su2double Total_HF_Rad = (rad_solver != nullptr) ? rad_solver->GetTotal_HeatFlux_Rad() : 0.0;
+  su2double Total_HF_Rad = 0.0;
+  if (rad_solver != nullptr) Total_HF_Rad = rad_solver->GetTotal_HeatFlux_Rad();
 
   SetHistoryOutputValue("TOTAL_HEATFLUX", flow_solver->GetTotal_HeatFlux() + Total_HF_Rad);
   SetHistoryOutputValue("MAXIMUM_HEATFLUX", flow_solver->GetTotal_MaxHeatFlux());
 
   for (auto iMarker = 0u; iMarker < config->GetnMarker_Monitoring(); iMarker++) {
-    const su2double Surface_HF_Rad = (rad_solver != nullptr) ? rad_solver->GetSurface_HF_Rad(iMarker) : 0.0;
+    su2double Surface_HF_Rad = 0.0;
+    if (rad_solver != nullptr) Surface_HF_Rad = rad_solver->GetSurface_HF_Rad(iMarker);
     SetHistoryOutputPerSurfaceValue("TOTAL_HEATFLUX_ON_SURFACE", flow_solver->GetSurface_HF_Visc(iMarker) + Surface_HF_Rad, iMarker);
     SetHistoryOutputPerSurfaceValue("MAXIMUM_HEATFLUX_ON_SURFACE", flow_solver->GetSurface_MaxHF_Visc(iMarker), iMarker);
   }

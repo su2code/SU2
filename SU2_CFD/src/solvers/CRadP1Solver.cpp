@@ -217,7 +217,8 @@ void CRadP1Solver::ComputeWallHeatFlux(const CGeometry *geometry, CSolver **solv
     const su2double Wall_Emissivity = config->GetWall_Emissivity(Marker_Tag);
     const su2double Theta = Wall_Emissivity / (2.0*(2.0 - Wall_Emissivity));
     const bool isothermal = (KindBC == BC_TYPE::ISOTHERMAL);
-    const su2double Twall_iso = isothermal ? config->GetIsothermal_Temperature(Marker_Tag)/config->GetTemperature_Ref() : 0.0;
+    su2double Twall_iso = 0.0;
+    if (isothermal) Twall_iso = config->GetIsothermal_Temperature(Marker_Tag)/config->GetTemperature_Ref();
 
     su2double HF_Local = 0.0;
     for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; iVertex++) {
@@ -225,7 +226,8 @@ void CRadP1Solver::ComputeWallHeatFlux(const CGeometry *geometry, CSolver **solv
       if (!geometry->nodes->GetDomain(iPoint)) continue;
 
       const su2double Area = GeometryToolbox::Norm(nDim, geometry->vertex[iMarker][iVertex]->GetNormal());
-      const su2double Twall = isothermal ? Twall_iso : solver_container[FLOW_SOL]->GetNodes()->GetTemperature(iPoint);
+      su2double Twall = Twall_iso;
+      if (!isothermal) Twall = solver_container[FLOW_SOL]->GetNodes()->GetTemperature(iPoint);
       const su2double Ib_w = 4.0*STEFAN_BOLTZMANN*pow(Twall, 4.0);
 
       HF_Local += Theta*(nodes->GetSolution(iPoint, 0) - Ib_w)*Area;
