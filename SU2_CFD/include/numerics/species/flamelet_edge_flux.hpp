@@ -56,8 +56,7 @@ class CScalarFlux_Flamelet final
    * \brief Preferential diffusion, two terms with the shape of the ordinary diffusion but of
    *        states the model synthesises: div(D grad(beta - phi)) for each controlling variable,
    *        and a thermal term div(beta_T D grad(T)) on the enthalpy equation.
-   * \note The Jacobian couples the controlling variables through the derivatives of beta - phi, with
-   *       the thermal term folded into the enthalpy row; the solver evaluates them from the manifold.
+   * \note The Jacobian uses d(beta - phi)/dphi from the solver, thermal term included in the enthalpy row.
    */
   template <class VariableType>
   FORCEINLINE void extraDiffusionTerms(const FlowIndices& idx, const ScalarFluxOptions& opt, Int iPoint,

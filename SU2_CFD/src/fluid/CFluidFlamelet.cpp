@@ -328,6 +328,12 @@ unsigned long CFluidFlamelet::EvaluateDataSet(const vector<su2double>& input_sca
         SU2_MPI::Error(string("Output vector size incompatible with manifold lookup operation."), CURRENT_FUNCTION);
       if (include_mixture_fraction) {
         inside = look_up_table->LookUp_XYZ(LUT_idx, output_refs, val_prog, val_enth, val_mixfrac);
+        /*--- Beyond the outer levels, beta_Z - Z keeps its boundary value. ---*/
+        if (lookup_type == FLAMELET_LOOKUP_OPS::PREFDIF) {
+          const auto limits_z = look_up_table->GetTableLimitsZ();
+          const su2double mixfrac_bound = min(max(val_mixfrac, limits_z.first), limits_z.second);
+          output_refs[FLAMELET_PREF_DIFF_SCALARS::I_BETA_MIXFRAC] += val_mixfrac - mixfrac_bound;
+        }
       } else {
         inside = look_up_table->LookUp_XY(LUT_idx, output_refs, val_prog, val_enth);
       }
@@ -356,15 +362,20 @@ su2double CFluidFlamelet::GetProgVarSourceJacobian(const vector<su2double>& inpu
     case ENUM_DATADRIVEN_METHOD::LUT: {
       const su2double delta = 1e-6;
       const unsigned long idx = LUT_idx_Sources[I_PROGVAR];
+      auto lookup = [&](const su2double pv, su2double& source) {
+        if (include_mixture_fraction) return look_up_table->LookUp_XYZ(idx, &source, pv, val_enth, val_mixfrac);
+        return look_up_table->LookUp_XY(idx, &source, pv, val_enth);
+      };
+      /*--- Forward difference, backward at the manifold edge, zero if neither stays inside. ---*/
       su2double source, source_pert;
-      if (include_mixture_fraction) {
-        look_up_table->LookUp_XYZ(idx, &source, val_prog, val_enth, val_mixfrac);
-        look_up_table->LookUp_XYZ(idx, &source_pert, val_prog + delta, val_enth, val_mixfrac);
+      lookup(val_prog, source);
+      if (lookup(val_prog + delta, source_pert)) {
+        source_pv_jac = (source_pert - source) / delta;
+      } else if (lookup(val_prog - delta, source_pert)) {
+        source_pv_jac = (source - source_pert) / delta;
       } else {
-        look_up_table->LookUp_XY(idx, &source, val_prog, val_enth);
-        look_up_table->LookUp_XY(idx, &source_pert, val_prog + delta, val_enth);
+        source_pv_jac = 0.0;
       }
-      source_pv_jac = (source_pert - source) / delta;
       break;
     }
     case ENUM_DATADRIVEN_METHOD::MLP: {

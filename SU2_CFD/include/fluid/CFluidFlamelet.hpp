@@ -140,7 +140,7 @@ class CFluidFlamelet final : public CFluidModel {
 
   /*!
    * \brief Derivative of the progress variable source term with respect to the progress variable.
-   * \note Analytic for the MLP method, forward difference for the lookup table.
+   * \note Analytic for the MLP method, one-sided difference for the lookup table.
    * \param[in] input_scalar - controlling variables used to interpolate manifold.
    */
   su2double GetProgVarSourceJacobian(const vector<su2double>& input_scalar) override;

@@ -91,7 +91,9 @@ void CSpeciesFlameletSolver::Preprocessing(CGeometry* geometry, CSolver** solver
                             n_not_in_domain_local = 0;)
 
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
-    pd_jacobian = flamelet_config_options.preferential_diffusion && (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
+    /*--- While recording, the Jacobian of the untaped pass before the recording is kept. ---*/
+    pd_jacobian = flamelet_config_options.preferential_diffusion &&
+                  (config->GetKind_TimeIntScheme() == EULER_IMPLICIT) && !AD::TapeActive();
     if (pd_jacobian) SetPrefDiffJacobianSteps();
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
@@ -447,7 +449,7 @@ void CSpeciesFlameletSolver::Source_Residual(CGeometry* geometry, CSolver** solv
      *   S_aux_i = source_prod_i + source_cons_i * Y_aux_i
      *   dS_aux_i/dY_aux_i = source_cons_i
      *   J_ii += -source_cons_i * V
-     *   The progress variable gets the decreasing part of its source, per unit of rho*PV. ---*/
+     *   Progress variable: only the decreasing part of its source. ---*/
     if (implicit) {
       const su2double density = solver_container[FLOW_SOL]->GetNodes()->GetDensity(i_point);
       const su2double dsource_dpv = fn->GetSourceJacobianPV(i_point);
@@ -715,8 +717,7 @@ unsigned long CSpeciesFlameletSolver::SetPreferentialDiffusionScalars(CFluidMode
   }
   if (!pd_jacobian) return misses;
 
-  /*--- Differences of the beta scalars and of the temperature, which drives the thermal term: central inside
-   * the manifold, one-sided towards it at its edges, and the ordinary diffusion Jacobian where neither fits. ---*/
+  /*--- Central differences of beta and temperature, one-sided at the manifold edge. ---*/
   const auto n_cv = flamelet_config_options.n_control_vars;
   auto beta_index = [](int i_cv) {
     if (i_cv == I_PROGVAR) return I_BETA_PROGVAR;
@@ -773,7 +774,8 @@ unsigned long CSpeciesFlameletSolver::SetPreferentialDiffusionScalars(CFluidMode
 
 void CSpeciesFlameletSolver::SetPrefDiffJacobianSteps() {
   const auto n_cv = flamelet_config_options.n_control_vars;
-  passivedouble local_min[MAXNVAR], local_max[MAXNVAR], global_min[MAXNVAR], global_max[MAXNVAR];
+  passivedouble local_min[MAXNVAR] = {0}, local_max[MAXNVAR] = {0}, global_min[MAXNVAR] = {0},
+                global_max[MAXNVAR] = {0};
   for (auto i_cv = 0u; i_cv < n_cv; i_cv++) {
     local_min[i_cv] = std::numeric_limits<passivedouble>::max();
     local_max[i_cv] = std::numeric_limits<passivedouble>::lowest();
