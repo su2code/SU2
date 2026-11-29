@@ -889,8 +889,11 @@ void CSpeciesFlameletSolver::SetPrefDiffJacobianSteps() {
   }
   SU2_MPI::Allreduce(local_min, global_min, n_cv, MPI_DOUBLE, MPI_MIN, SU2_MPI::GetComm());
   SU2_MPI::Allreduce(local_max, global_max, n_cv, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
-  for (auto i_cv = 0u; i_cv < n_cv; i_cv++)
-    pd_jacobian_step[i_cv] = max(1e-3 * (global_max[i_cv] - global_min[i_cv]), 1e-12);
+  /*--- The magnitude floor keeps the step finite when the field is still uniform. ---*/
+  for (auto i_cv = 0u; i_cv < n_cv; i_cv++) {
+    const passivedouble magnitude = max(fabs(global_min[i_cv]), fabs(global_max[i_cv]));
+    pd_jacobian_step[i_cv] = max({1e-3 * (global_max[i_cv] - global_min[i_cv]), 1e-5 * magnitude, 1e-10});
+  }
 }
 
 void CSpeciesFlameletSolver::Upwind_Residual(CGeometry* geometry, CSolver** solver_container, CNumerics**,

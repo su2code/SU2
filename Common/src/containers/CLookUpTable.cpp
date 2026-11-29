@@ -580,8 +580,8 @@ bool CLookUpTable::LookUp_XYZ(const std::vector<unsigned long>& idx_var, std::ve
     const unsigned long i_low = below ? 0 : n_table_levels - 2;
     const pair<unsigned long, unsigned long> outer_levels = make_pair(i_low, i_low + 1);
     const su2double dz = z_values_levels[i_low + 1] - z_values_levels[i_low];
-    const su2double z_extrap = below ? max(val_CV3, z_values_levels.front() - dz)
-                                     : min(val_CV3, z_values_levels.back() + dz);
+    const su2double z_extrap = below ? su2double(max(val_CV3, z_values_levels.front() - dz))
+                                     : su2double(min(val_CV3, z_values_levels.back() + dz));
     InterpolateBetweenLevels(idx_var, val_vars, val_CV1, val_CV2, z_extrap, outer_levels);
     return false;
   }
