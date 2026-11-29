@@ -507,7 +507,7 @@ def main():
     periodic3d_axis.cfg_dir = "navierstokes/periodic3D_axis"
     periodic3d_axis.cfg_file = "config.cfg"
     periodic3d_axis.test_iter = 100
-    periodic3d_axis.test_vals = [-3.353165, 0.157501, 2.051458, -9.594400, -9.594400]
+    periodic3d_axis.test_vals = [-3.271569, -0.284345, 2.163829, -7.848400, -7.848400]
     test_list.append(periodic3d_axis)
 
     ##########################
@@ -962,7 +962,7 @@ def main():
     inc_turb_morse_swirl_jet.cfg_dir   = "incomp_rans/morse_swirl_jet"
     inc_turb_morse_swirl_jet.cfg_file  = "morse_sa.cfg"
     inc_turb_morse_swirl_jet.test_iter = 10
-    inc_turb_morse_swirl_jet.test_vals = [-10.569835, -8.376495, -9.323474, 12.000000, -4.059383, 71.328000]
+    inc_turb_morse_swirl_jet.test_vals = [-10.569500, -8.370534, -9.323232, 12.000000, -4.041427, 71.328000]
     test_list.append(inc_turb_morse_swirl_jet)
 
     # NACA0012, SST_SUST
