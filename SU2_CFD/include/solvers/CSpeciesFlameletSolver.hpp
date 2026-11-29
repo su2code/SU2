@@ -58,12 +58,6 @@ class CSpeciesFlameletSolver final : public CSpeciesSolver {
    */
   void SetPrefDiffJacobianSteps();
   /*!
-   * \brief Compute the preconditioner for low-Mach flows.
-   * \param[in] geometry - Geometrical definition of the problem.
-   * \param[in] solver_container - Container vector with all the solutions.
-   * \param[in] config - Definition of the particular problem.
-   */
-  /*!
    * \brief Limit the scalar variances to the maximum of a two-point distribution on the range of their mean.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] solver_container - Container vector with all the solutions.
@@ -73,6 +67,12 @@ class CSpeciesFlameletSolver final : public CSpeciesSolver {
   void Postprocessing(CGeometry* geometry, CSolver** solver_container, CConfig* config,
                       unsigned short iMesh) override;
 
+  /*!
+   * \brief Compute the preconditioner for low-Mach flows.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] solver_container - Container vector with all the solutions.
+   * \param[in] config - Definition of the particular problem.
+   */
   void SetPreconditioner(CGeometry* geometry, CSolver** solver_container, CConfig* config);
 
   /*!

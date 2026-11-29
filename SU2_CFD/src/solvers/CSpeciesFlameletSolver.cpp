@@ -479,14 +479,15 @@ void CSpeciesFlameletSolver::Source_Residual(CGeometry* geometry, CSolver** solv
       LinSysRes(i_point, i_var) -= nodes->GetScalarSources(i_point)[i_var] * volume;
     }
 
-    /*--- Implicit: analytic Jacobian for auxiliary species from the split source form.
-     *   S_aux_i = source_prod_i + source_cons_i * Y_aux_i
-     *   dS_aux_i/d(rho Y_aux_i) = source_cons_i / rho
-     *   J_ii += -source_cons_i / rho * V ---*/
     if (implicit) {
       /*--- Only a source that decreases with the progress variable is made implicit. ---*/
       if (idx_progvar >= 0 && progvar_source_slope[i_point] < 0)
         Jacobian.AddVal2Diag(i_point, idx_progvar, -progvar_source_slope[i_point] / density * volume);
+
+      /*--- Analytic Jacobian for auxiliary species from the split source form.
+       *   S_aux_i = source_prod_i + source_cons_i * Y_aux_i
+       *   dS_aux_i/d(rho Y_aux_i) = source_cons_i / rho
+       *   J_ii += -source_cons_i / rho * V ---*/
       for (auto i_aux = 0u; i_aux < n_aux; i_aux++) {
         Jacobian.AddVal2Diag(i_point, n_CV + i_aux, -fn->GetAuxSourceCons(i_point, i_aux) / density * volume);
       }
@@ -512,7 +513,8 @@ void CSpeciesFlameletSolver::ScalarVarianceResidual(CGeometry* geometry, CSolver
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   const su2double Sc_t = config->GetSchmidt_Number_Turbulent();
   const su2double C_d = flamelet_config_options.variance_dissipation_coeff;
-  const su2double beta_star = solver_container[TURB_SOL]->GetConstants()[6];
+  constexpr int idx_sst_beta_star = 6; /*--- Position of beta* in the constants of CTurbSSTSolver. ---*/
+  const su2double beta_star = solver_container[TURB_SOL]->GetConstants()[idx_sst_beta_star];
   const auto* flowNodes = su2staticcast_p<const CFlowVariable*>(solver_container[FLOW_SOL]->GetNodes());
   const auto* turbNodes = solver_container[TURB_SOL]->GetNodes();
 
@@ -732,19 +734,31 @@ unsigned long CSpeciesFlameletSolver::SetScalarSources(const CConfig* config, CF
 
   vector<su2double> table_sources(flamelet_config_options.n_control_vars + 2 * flamelet_config_options.n_user_scalars);
   unsigned long misses = fluid_model_local->EvaluateDataSet(scalars, FLAMELET_LOOKUP_OPS::SOURCES, table_sources);
+  nodes->SetTableMisses(iPoint, misses);
+
+  /*--- Chemical variance source 2 (mean(phi S) - mean(phi) mean(S)), minus its value at zero variance.
+   *   That value is zero exactly, but not after interpolation of the manifold. ---*/
+  if (!variance_sources.empty()) {
+    const bool tabulated = flamelet_config_options.tabulated_variance_source;
+    auto variance_source = [&](const vector<su2double>& sources, const pair<int, int>& var_mean) {
+      if (tabulated) return sources[var_mean.first];
+      return 2.0 * (sources[var_mean.first] - scalars[var_mean.second] * sources[var_mean.second]);
+    };
+    vector<su2double> scalars_zero(scalars), sources_zero(table_sources.size());
+    for (const auto& var_mean : variance_sources) {
+      scalars_zero[var_mean.first] = 0.0;
+      fluid_model_local->EvaluateDataSet(scalars_zero, FLAMELET_LOOKUP_OPS::SOURCES, sources_zero);
+      scalars_zero[var_mean.first] = scalars[var_mean.first];
+      table_sources[var_mean.first] = variance_source(table_sources, var_mean) - variance_source(sources_zero, var_mean);
+    }
+  }
+
   /*--- The source term for progress variable is always positive, we clip from below to make sure. --- */
   if (idx_progvar >= 0) table_sources[idx_progvar] = fmax(0, table_sources[idx_progvar]);
 
   /*--- Derivative of the progress variable source, for its implicit treatment. ---*/
   if (idx_progvar >= 0 && config->GetKind_TimeIntScheme_Species() == EULER_IMPLICIT)
     progvar_source_slope[iPoint] = F * fluid_model_local->GetProgVarSourceJacobian(scalars);
-
-  /*--- Variance source 2 (mean(phi S) - mean(phi) mean(S)), from mean(phi S) unless the manifold holds it. ---*/
-  if (!flamelet_config_options.tabulated_variance_source)
-    for (const auto& var_mean : variance_sources)
-      table_sources[var_mean.first] =
-          2.0 * (table_sources[var_mean.first] - scalars[var_mean.second] * table_sources[var_mean.second]);
-  nodes->SetTableMisses(iPoint, misses);
 
   vector<su2double> source_scalar(flamelet_config_options.n_scalars);
   for (auto iCV = 0u; iCV < flamelet_config_options.n_control_vars; iCV++) source_scalar[iCV] = table_sources[iCV];
@@ -849,7 +863,7 @@ unsigned long CSpeciesFlameletSolver::SetPreferentialDiffusionScalars(CFluidMode
         if (static_cast<int>(i_cv) == idx_enth)
           d_state += beta_scalar[I_BETA_ENTH_THERMAL] * (temperature_plus - temperature_minus) / span;
         value = d_state - ((i_cv == j_cv) ? unity_lewis_part : 0.0);
-        /*--- The total diagonal, ordinary diffusion included, is kept positive. ---*/
+        /*--- The total diagonal, ordinary diffusion included, keeps at least a tenth of the ordinary one. ---*/
         if (i_cv == j_cv) value = max(value, su2double(-0.9));
       }
       nodes->SetPrefDiffJacobian(iPoint, i_cv * n_cv + j_cv, value);

@@ -151,6 +151,8 @@ class CLookUpTable {
 
   /*!
    * \brief Tabulate the range of the first controlling variable covered by each table level, from its boundary edges.
+   * \note The range at a value of the second controlling variable spans the outermost boundary edges, so a level
+   *       is assumed to cover a single interval there, without holes or notches.
    */
   void ComputeRangeCV1();
 
@@ -418,6 +420,13 @@ class CLookUpTable {
   inline std::pair<su2double*, su2double*> GetTableLimitsX(const unsigned long i_level = 0) const {
     return limits_table_x[i_level];
   }
+
+  /*!
+   * \brief Range of a controlling variable over all table levels.
+   * \param[in] i_cv - 0 and 1 for the axes of the levels, 2 for the variable of the levels.
+   * \returns Pair of minimum and maximum value.
+   */
+  std::pair<su2double, su2double> GetRangeCV(unsigned short i_cv) const;
 
   /*!
    * \brief Check whether requested set of variables are included in the table.

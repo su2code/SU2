@@ -491,6 +491,17 @@ bool CLookUpTable::GetRangeCV1(const su2double val_CV2, const su2double val_CV3,
   return true;
 }
 
+std::pair<su2double, su2double> CLookUpTable::GetRangeCV(const unsigned short i_cv) const {
+  if (i_cv == 2) return make_pair(*limits_table_z.first, *limits_table_z.second);
+  const auto& limits = (i_cv == 0) ? limits_table_x : limits_table_y;
+  su2double val_min = *limits[0].first, val_max = *limits[0].second;
+  for (auto i_level = 1ul; i_level < n_table_levels; i_level++) {
+    val_min = min(val_min, *limits[i_level].first);
+    val_max = max(val_max, *limits[i_level].second);
+  }
+  return make_pair(val_min, val_max);
+}
+
 std::pair<unsigned long, unsigned long> CLookUpTable::FindInclusionLevels(const su2double val_CV3) {
   /*--- Find the table levels with constant z-values directly below and above the query value val_CV3 ---*/
 

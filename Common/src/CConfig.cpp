@@ -6325,8 +6325,14 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       SU2_MPI::Error(string("CONTROLLING_VARIABLE_NAMES must include ") + FLAMELET_CV_NAME::PROGVAR + " or " +
                      FLAMELET_CV_NAME::MIXFRAC + ".", CURRENT_FUNCTION);
 
-    /*--- The thickened flame correction measures the progress variable gradient. ---*/
-    if (opts.idx_progvar < 0) opts.thickenedflame_correction = false;
+    /*--- The thickened flame correction is off where it does not apply, and an error where it was asked for. ---*/
+    auto disable_thickened_flame = [&](const string& reason) {
+      if (OptionIsSet("THICKENED_FLAME_CORRECTION") && opts.thickenedflame_correction)
+        SU2_MPI::Error("THICKENED_FLAME_CORRECTION= YES is not available " + reason + ".", CURRENT_FUNCTION);
+      opts.thickenedflame_correction = false;
+    };
+    if (opts.idx_progvar < 0)
+      disable_thickened_flame(string("without ") + FLAMELET_CV_NAME::PROGVAR);
 
     /*--- A variance needs its mean and the turbulence time scale omega of the SST model. ---*/
     if ((opts.idx_progvar_var >= 0) && (opts.idx_progvar < 0))
@@ -6340,7 +6346,7 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
         SU2_MPI::Error("Scalar variance transport requires KIND_TURB_MODEL= SST.", CURRENT_FUNCTION);
       if (opts.preferential_diffusion)
         SU2_MPI::Error("PREFERENTIAL_DIFFUSION is not available with scalar variance transport.", CURRENT_FUNCTION);
-      opts.thickenedflame_correction = false;
+      disable_thickened_flame("with scalar variance transport");
     }
 
     /*--- Check that spark ignition has required parameters defined ---*/

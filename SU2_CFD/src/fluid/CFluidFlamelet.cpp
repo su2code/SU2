@@ -54,6 +54,7 @@ CFluidFlamelet::CFluidFlamelet(CConfig* config, su2double value_pressure_operati
   }
   scalars_vector.resize(n_scalars);
   manifold_inputs.resize(n_control_vars);
+  bounds_key.resize(n_control_vars);
 
   table_scalar_names.resize(n_scalars);
   for (auto iCV = 0u; iCV < n_control_vars; iCV++)
@@ -308,15 +309,19 @@ void CFluidFlamelet::PreprocessLookUp(CConfig* config) {
                                                          : look_up_table->GetIndexOfVar(varnames_PD[iVar]));
       }
     }
+    /*--- Difference step of the source Jacobian, a fraction of the progress variable range of the table. ---*/
+    if (flamelet_options.idx_progvar >= 0) {
+      const auto range = look_up_table->GetRangeCV(flamelet_options.idx_progvar);
+      progvar_fd_step = 1e-3 * (range.second - range.first);
+    }
     if (!varnames_ProgVarBounds.empty()) {
       if (!look_up_table->CheckForVariables(varnames_ProgVarBounds))
         SU2_MPI::Error(string("Transporting ") + FLAMELET_CV_NAME::PROGVAR_VAR + " requires the variables " +
                            FLAMELET_PROGVAR_BOUNDS::MIN + " and " + FLAMELET_PROGVAR_BOUNDS::MAX + " in the table.",
                        CURRENT_FUNCTION);
       for (const auto& name : varnames_ProgVarBounds) LUT_idx_ProgVarBounds.push_back(look_up_table->GetIndexOfVar(name));
-      /*--- With table axes (c, h) and levels in the variance, the table edge bounds c at each h. ---*/
-      progvar_range_from_table = (n_control_vars == 3) && (flamelet_options.idx_progvar == 0) &&
-                                 (flamelet_options.idx_progvar_var == 2);
+      /*--- When the progress variable is the first table axis, the table edge also bounds it. ---*/
+      progvar_range_from_table = (flamelet_options.idx_progvar == 0);
     }
   }
 }
@@ -364,10 +369,11 @@ su2double CFluidFlamelet::GetProgVarSourceJacobian(const vector<su2double>& scal
   const int idx_var = flamelet_options.idx_progvar_var;
   const su2double c = scalars[i_c];
   su2double c_min, c_max;
-  su2double c_lo = c - 1e-3, c_hi = c + 1e-3, s_var = 0.0;
+  su2double c_lo = c - progvar_fd_step, c_hi = c + progvar_fd_step, s_var = 0.0;
   const bool bounded = GetProgressVariableBounds(scalars.data(), c_min, c_max) && (c_max > c_min);
   if (bounded) {
-    /*--- Both points lie strictly inside the range, at the normalized variance of the node. ---*/
+    /*--- Both points lie inside the range, a hundredth of the step away from its ends, at the normalized
+     *   variance of the node. ---*/
     const su2double delta = 1e-3 * (c_max - c_min);
     const su2double lower = c_min + 1e-2 * delta, upper = c_max - 1e-2 * delta;
     const su2double c_in = fmin(fmax(c, lower), upper);
@@ -403,12 +409,16 @@ bool CFluidFlamelet::SetManifoldInputs(const su2double* scalars) {
     manifold_inputs[i_zvar] = normalize(scalars[i_zvar], limit_mixfrac_var, 1.0);
   }
 
-  /*--- Moves the progress variable of the lookup just inside the table edge and below c_max. ---*/
+  /*--- Moves the progress variable of the lookup just inside the table edge and below c_max.
+   *   The margin keeps the query off the edge, where the point location is ambiguous. ---*/
   const int i_c = flamelet_options.idx_progvar;
+  bool outside_edge = false;
   auto clamp_to_table = [&](su2double c_max) {
     su2double edge_min, edge_max;
-    if (!look_up_table->GetRangeCV1(manifold_inputs[1], manifold_inputs[2], edge_min, edge_max)) return c_max;
+    const su2double val_CV3 = (n_control_vars > 2) ? manifold_inputs[2] : su2double(0.0);
+    if (!look_up_table->GetRangeCV1(manifold_inputs[1], val_CV3, edge_min, edge_max)) return c_max;
     const su2double margin = 1e-10 * (edge_max - edge_min);
+    outside_edge = (scalars[i_c] < edge_min) || (scalars[i_c] > edge_max);
     manifold_inputs[i_c] = fmin(fmax(scalars[i_c], edge_min + margin), fmin(edge_max, c_max) - margin);
     return edge_max;
   };
@@ -418,17 +428,37 @@ bool CFluidFlamelet::SetManifoldInputs(const su2double* scalars) {
   if (i_cvar >= 0) {
     /*--- The range of the progress variable does not depend on its variance. ---*/
     manifold_inputs[i_cvar] = 0.0;
-    su2double edge_max{0};
-    if (progvar_range_from_table) edge_max = clamp_to_table(std::numeric_limits<passivedouble>::max());
-    inside = LookUpManifold(FLAMELET_LOOKUP_OPS::PROGVAR_BOUNDS, manifold_inputs, val_vars_ProgVarBounds);
-    if (progvar_range_from_table) val_vars_ProgVarBounds[1] = fmin(val_vars_ProgVarBounds[1], edge_max);
+    if (!ProgVarBoundsCached(scalars)) {
+      su2double edge_max{0};
+      if (progvar_range_from_table) edge_max = clamp_to_table(std::numeric_limits<passivedouble>::max());
+      bounds_inside = LookUpManifold(FLAMELET_LOOKUP_OPS::PROGVAR_BOUNDS, manifold_inputs, val_vars_ProgVarBounds);
+      if (progvar_range_from_table) val_vars_ProgVarBounds[1] = fmin(val_vars_ProgVarBounds[1], edge_max);
+    }
+    inside = bounds_inside;
     const su2double c = scalars[i_c];
     limit_progvar_var = fmax((c - val_vars_ProgVarBounds[0]) * (val_vars_ProgVarBounds[1] - c), su2double(0.0));
     manifold_inputs[i_cvar] = normalize(scalars[i_cvar], limit_progvar_var,
                                         val_vars_ProgVarBounds[1] - val_vars_ProgVarBounds[0]);
     if (progvar_range_from_table) clamp_to_table(val_vars_ProgVarBounds[1]);
   }
-  return inside;
+  /*--- A progress variable beyond the table edge is outside the manifold, although the lookup is clamped. ---*/
+  return inside && !outside_edge;
+}
+
+bool CFluidFlamelet::ProgVarBoundsCached(const su2double* scalars) {
+#ifdef CODI_REVERSE_TYPE
+  return false;
+#else
+  /*--- The range depends on all controlling variables except the progress variable variance. ---*/
+  bool same = bounds_cached;
+  for (auto iCV = 0u; iCV < n_control_vars; iCV++) {
+    if (static_cast<int>(iCV) == flamelet_options.idx_progvar_var) continue;
+    same = same && (bounds_key[iCV] == scalars[iCV]);
+    bounds_key[iCV] = scalars[iCV];
+  }
+  bounds_cached = true;
+  return same;
+#endif
 }
 
 void CFluidFlamelet::ScaleReducedSources(const su2double* scalars, vector<su2double>& sources) const {

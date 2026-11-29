@@ -74,6 +74,16 @@ class CFluidFlamelet final : public CFluidModel {
   su2double limit_progvar_var = 0,   /*!< \brief Upper limit of the progress variable variance. */
       limit_mixfrac_var = 0;         /*!< \brief Upper limit of the mixture fraction variance. */
   bool progvar_range_from_table = false; /*!< \brief Bound the progress variable by the edge of the table. */
+  su2double progvar_fd_step = 0; /*!< \brief Difference step of the progress variable source Jacobian of the table. */
+  vector<su2double> bounds_key;  /*!< \brief Controlling variables of the last progress variable range lookup. */
+  bool bounds_cached = false;    /*!< \brief Whether bounds_key and val_vars_ProgVarBounds hold a lookup. */
+  bool bounds_inside = true;     /*!< \brief Whether the last progress variable range lookup was inside. */
+
+  /*!
+   * \brief Whether the progress variable range of the last lookup applies to these scalars, which become the key.
+   * \note Always false for reverse mode AD, where a stored value would not be part of the recorded preaccumulation.
+   */
+  bool ProgVarBoundsCached(const su2double* scalars);
 
   /*--- Class variables for the multi-layer perceptron method ---*/
 #ifdef USE_MLPCPP
@@ -186,7 +196,8 @@ class CFluidFlamelet final : public CFluidModel {
 
   /*!
    * \brief Derivative of the progress variable source at constant normalized variance, zero where it is clipped.
-   * \note Analytic for the MLP method, a central difference inside the progress variable range for the table.
+   * \note It approximates the derivative at constant variance, for the implicit diagonal only. Analytic for the
+   *       MLP method, a central difference inside the progress variable range for the table.
    */
   su2double GetProgVarSourceJacobian(const vector<su2double>& scalars) override;
 
