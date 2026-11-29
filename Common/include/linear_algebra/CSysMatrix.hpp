@@ -248,7 +248,7 @@ struct CBlockView {
         for (auto r = 0ul; r < nVar; ++r) {
           /*--- The old scale is kept because EncodeQuantRow overwrites qs[r] before re-reading the row. ---*/
           const auto scale = DecodeQuantScale(qs[r]);
-          const auto sum = [&](unsigned long i, unsigned long j) {
+          const auto sum = [&](unsigned long i, unsigned long j) -> T {
             return static_cast<T>(qv[i * nVar + j] * scale) + f(i, j);
           };
           EncodeQuantRow(sum, qs[r], qv + r * nVar, nVar, r);
