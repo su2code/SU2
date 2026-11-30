@@ -856,7 +856,7 @@ void CFlowCompOutput::WriteTurboSpanwisePerformance(su2vector<std::shared_ptr<CT
     else {
       file.width(30); file << BladePerf->GetOutletState().GetAbsFlowAngle()*180.0/PI_NUMBER;
     }
-    if(std::isnan(SU2_TYPE::GetValue(BladePerf->GetInletState().GetAbsFlowAngle()))){
+    if(std::isnan(SU2_TYPE::GetValue(BladePerf->GetOutletState().GetFlowAngle()))){
       file.width(30); file << "0.0000";
     }
     else{
