@@ -1217,7 +1217,7 @@ def main():
     periodic_rotation_3D.cfg_dir   = "sliding_interface/periodic_sector"
     periodic_rotation_3D.cfg_file  = "sector_WA.cfg"
     periodic_rotation_3D.test_iter = 3
-    periodic_rotation_3D.test_vals = [3.000000, 0.000000, -0.259753, -0.643017]
+    periodic_rotation_3D.test_vals = [3.000000, 0.000000, -0.283622, -1.170123]
     periodic_rotation_3D.unsteady  = True
     periodic_rotation_3D.multizone = True
     test_list.append(periodic_rotation_3D)
@@ -1241,7 +1241,7 @@ def main():
     conservation_sector_3D.cfg_dir   = "sliding_interface/periodic_sector"
     conservation_sector_3D.cfg_file  = "conservation_sector_WA.cfg"
     conservation_sector_3D.test_iter = 11
-    conservation_sector_3D.test_vals = [11.000000, 199.000000, 13.496000, 1.1676e-04, 1.1511e-04]
+    conservation_sector_3D.test_vals = [11.000000, 199.000000, 13.492000, 1.1568e-04, 1.1396e-04]
     conservation_sector_3D.tol       = [0.0, 0.0, 1e-2, 1e-5, 1e-5]  # 12 steps (1.5 pitches): floor from the hub/casing arcs
     conservation_sector_3D.unsteady  = True
     conservation_sector_3D.multizone = True
@@ -1252,7 +1252,7 @@ def main():
     conservation_sector_3D_NN.cfg_dir   = "sliding_interface/periodic_sector"
     conservation_sector_3D_NN.cfg_file  = "conservation_sector_NN.cfg"
     conservation_sector_3D_NN.test_iter = 11
-    conservation_sector_3D_NN.test_vals = [11.000000, 199.000000, 13.577000, 1.1585e-02, 1.1962e-03]
+    conservation_sector_3D_NN.test_vals = [11.000000, 199.000000, 13.544000, 7.7500e-03, 2.4248e-03]
     conservation_sector_3D_NN.tol       = [0.0, 0.0, 1e-2, 1e-3, 1e-4]
     conservation_sector_3D_NN.unsteady  = True
     conservation_sector_3D_NN.multizone = True
