@@ -224,6 +224,9 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
     if (sumLength > 0.0) {
       for (auto& w : weights) w /= sumLength;
     } else {
+      /*--- DELIBERATE POLICY (2D and 3D, see Supermesh3D): a target that overlaps no donor is NOT treated as a wall,
+       * nor with any other boundary condition. All its flux goes to the nearest donor. Consistent geometry and
+       * motion (interfaces that overlap) are the user's responsibility. Do not add a wall treatment here. ---*/
       donors.assign(1, donor_StartIndex);
       weights.assign(1, 1.0);
       nNoOverlapLocal++;
@@ -356,6 +359,8 @@ void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, cons
      * donor (instead of 0/0). ---*/
     coverage.push_back(SU2_TYPE::GetValue(targetDualArea > 0.0 ? Area / targetDualArea : 0.0));
     if (!(Area > 0.0)) {
+      /*--- DELIBERATE POLICY (as in Supermesh2D): no wall or other boundary treatment for a target that overlaps no
+       * donor; all its flux goes to the nearest donor, consistent motion being the user's responsibility. ---*/
       donors.assign(1, donor_StartIndex);
       areas.assign(1, 1.0);
       Area = 1.0;
