@@ -424,6 +424,13 @@ class CDriver : public CDriverBase {
   virtual void StartSolver() {}
 
   /*!
+   * \brief Stop with an error if a steady run ends while a static-pressure outlet still uses a fallback state
+   *        (sonic-limited backflow or the interior state).
+   * \note Called at the end of StartSolver; Python scripts that run the iterations themselves should call it too.
+   */
+  void CheckPressureOutletFallbacks() const;
+
+  /*!
    * \brief Deallocation routine
    */
   void Finalize() override;
@@ -490,15 +497,6 @@ class CDriver : public CDriverBase {
    * \return File name for the surface output.
    */
   string GetSurfaceFileName() const;
-
-  /*!
-   * \brief Set the position of the heat source.
-   * \param[in] alpha - Angle of rotation respect to Z axis.
-   * \param[in] pos_x - Position X.
-   * \param[in] pos_y - Position Y.
-   * \param[in] pos_z - Position Z.
-   */
-  void SetHeatSourcePosition(passivedouble alpha, passivedouble pos_x, passivedouble pos_y, passivedouble pos_z);
 
   /*!
    * \brief Set the direction of the inlet.
