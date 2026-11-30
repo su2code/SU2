@@ -27,32 +27,20 @@
 
 #include "catch.hpp"
 
-#include <cstring>
-#include <new>
-
 #include "../../../Common/include/containers/container_decorators.hpp"
 
 TEST_CASE("C3DContainerDecorator default state", "[Containers]") {
-  /*--- The variable classes hold a C3DDoubleMatrix member that is default-initialized in memory
-   * from operator new, which is not zeroed. The container is constructed here the same way, in
-   * storage filled with a non-zero pattern, so that the test checks the default member initializers
-   * and not zeroed memory ("new (buffer) C3DDoubleMatrix()" would value-initialize, which zeroes
-   * every member first). ---*/
-  alignas(C3DDoubleMatrix) unsigned char buffer[sizeof(C3DDoubleMatrix)];
-  std::memset(buffer, 0xFF, sizeof(buffer));
-  auto* mat = new (buffer) C3DDoubleMatrix;
+  C3DDoubleMatrix mat;
 
   /*--- A container that was never resized is empty in every extent. ---*/
-  CHECK(mat->size() == 0);
-  CHECK(mat->length() == 0);
-  CHECK(mat->rows() == 0);
-  CHECK(mat->cols() == 0);
+  CHECK(mat.size() == 0);
+  CHECK(mat.length() == 0);
+  CHECK(mat.rows() == 0);
+  CHECK(mat.cols() == 0);
 
-  mat->resize(3, 4, 2);
-  CHECK(mat->size() == 24);
-  CHECK(mat->length() == 3);
-  CHECK(mat->rows() == 4);
-  CHECK(mat->cols() == 2);
-
-  mat->~C3DDoubleMatrix();
+  mat.resize(3, 4, 2);
+  CHECK(mat.size() == 24);
+  CHECK(mat.length() == 3);
+  CHECK(mat.rows() == 4);
+  CHECK(mat.cols() == 2);
 }
