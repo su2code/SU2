@@ -375,7 +375,9 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
      * that overlaps the target one; stop at the first one that does not. At the end of an open chain the forward
      * walk takes the only neighbour, the backward walk the node it came from (the same node, kept as it was). ---*/
     auto march = [&](unsigned long donor_iPoint, unsigned long donor_OldiPoint, bool forwardWalk) {
-      while (donor_iPoint < donor.nVertex) {
+      /*--- At most nVertex steps: the walk terminates whatever the geometry (also on closed chains). ---*/
+      unsigned long nStep = 0;
+      while (donor_iPoint < donor.nVertex && nStep++ < donor.nVertex) {
         unsigned long donor_forward_point, donor_backward_point;
         if (donor.nLinked[donor_iPoint] == 1) {
           /*--- (donor_OldiPoint == donor_iPoint in a backward walk only after a jump across a periodic seam.) ---*/
@@ -401,7 +403,7 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
 
         const su2double LineIntersectionLength = SlidingMeshGeometry::ComputeLineIntersectionLength(
             nDim, target_iMidEdge, target_jMidEdge, donor_iMidEdge, donor_jMidEdge, Direction);
-        if (LineIntersectionLength == 0.0) break;
+        if (!(LineIntersectionLength > 0.0)) break;  // no overlap (or a non-finite one: degenerate geometry)
 
         donors.push_back(donor_iPoint);
         weights.push_back(LineIntersectionLength / length);
@@ -505,10 +507,24 @@ void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, cons
 
     const su2double* Coord_i = target_geometry->nodes->GetCoord(target_iPoint);
 
-    /*--- Unit normal of the target vertex (the projection direction). It also includes the parts of the vertex
-     * dual face that belong to other markers. ---*/
+    /*--- Unit normal of the target vertex (the projection direction): the normal of its dual face on this marker
+     * (vertex normals are built from the faces of their own marker only). ---*/
     target_geometry->vertex[markTarget][iVertex]->GetNormal(Normal);
     const su2double normalArea = GeometryToolbox::Norm(nDim, Normal);
+    if (!(normalArea > 0.0)) {
+      /*--- Degenerate target dual face (no area, no projection plane): nearest donor, as for no overlap. ---*/
+      const auto iDonor = closestDonor(Coord_i);
+      auto& info = targetVertices[markTarget][iVertex];
+      info.resize(1);
+      info.coefficient[0] = 1.0;
+      info.globalPoint[0] = donor.globalPoint[iDonor];
+      info.processor[0] = donor.proc[iDonor];
+      info.rotation.clear();
+      if (periodic) info.rotation.assign(1, donor.image[iDonor]);
+      coverage.push_back(0.0);
+      nNoOverlapLocal++;
+      continue;
+    }
     for (unsigned short iDim = 0; iDim < nDim; iDim++) Normal[iDim] /= normalArea;
 
     /*--- Dual surface element of the target vertex. ---*/
@@ -617,7 +633,8 @@ void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, cons
 }
 
 void CSlidingMesh::ComputeStatistics(const vector<passivedouble>& coverage) {
-  /*--- Statistics of the weights over all ranks, and stop on non-finite weights (e.g. an empty overlap). ---*/
+  /*--- Statistics of the weights over all ranks, and stop on non-finite weights (degenerate geometry: empty overlaps
+   * take the nearest donor and cannot produce them). ---*/
   unsigned long nTarget = 0, sumDonors = 0, nNonFinite = 0, nNoDonorLocal = 0;
   unsigned long minDonors = numeric_limits<unsigned long>::max(), maxDonors = 0;
   passivedouble minSum = numeric_limits<passivedouble>::max(), maxSum = -numeric_limits<passivedouble>::max();
@@ -642,12 +659,15 @@ void CSlidingMesh::ComputeStatistics(const vector<passivedouble>& coverage) {
   }
   passivedouble minCov = numeric_limits<passivedouble>::max(), maxCov = -numeric_limits<passivedouble>::max();
   passivedouble sumCov = 0.0;
+  unsigned long nCov = 0;
   for (const auto c : coverage) {
+    if (!std::isfinite(c)) continue;
     minCov = min(minCov, c);
     maxCov = max(maxCov, c);
     sumCov += c;
+    nCov++;
   }
-  unsigned long counts[4] = {nTarget, sumDonors, nNonFinite, nNoDonorLocal}, nCov = coverage.size(), countsGlobal[4];
+  unsigned long counts[4] = {nTarget, sumDonors, nNonFinite, nNoDonorLocal}, countsGlobal[4];
   unsigned long nCovGlobal = 0;
   SU2_MPI::Allreduce(counts, countsGlobal, 4, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
   SU2_MPI::Allreduce(&nCov, &nCovGlobal, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
@@ -671,7 +691,7 @@ void CSlidingMesh::ComputeStatistics(const vector<passivedouble>& coverage) {
   if (countsGlobal[2] > 0) {
     SU2_MPI::Error("The sliding-mesh interpolation produced " + to_string(countsGlobal[2]) +
                        " non-finite weights (zone " + to_string(donorZone) + " -> zone " + to_string(targetZone) +
-                       "), i.e. target points whose dual element does not overlap the donor surface.",
+                       "): degenerate interface geometry (non-finite coordinates or degenerate dual elements).",
                    CURRENT_FUNCTION);
   }
 }

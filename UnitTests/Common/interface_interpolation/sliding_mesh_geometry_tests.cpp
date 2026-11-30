@@ -346,3 +346,25 @@ TEST_CASE("Sliding mesh: periodic transformation powers and period offset", "[Sl
   CHECK(SlidingMeshGeometry::PeriodOffset(2, Tt, a2, b2) == 3);
   CHECK(SlidingMeshGeometry::PeriodOffset(2, Tt, b2, a2) == -3);
 }
+
+TEST_CASE("Sliding mesh: degenerate inputs give a zero overlap, never a non-finite one", "[SlidingMesh]") {
+  /*--- The supermesh relies on this: a zero overlap stops the 2D march and leads to the nearest-donor fallback. ---*/
+  const double nan = std::nan("");
+  const su2double A1[2] = {0.0, 0.0}, A2[2] = {0.0, 0.0}, B1[2] = {-1.0, 0.0}, B2[2] = {1.0, 0.0};
+  const su2double dirX[2] = {1.0, 0.0}, dirNaN[2] = {nan, nan};
+
+  /*--- Zero-length target segment (its direction would be 0/0). ---*/
+  CHECK(SlidingMeshGeometry::ComputeLineIntersectionLength(2, A1, A2, B1, B2, dirX) == 0.0);
+  CHECK(SlidingMeshGeometry::ComputeLineIntersectionLength(2, A1, A2, B1, B2, dirNaN) == 0.0);
+  const su2double C2[2] = {1.0, 0.0};
+  CHECK(SlidingMeshGeometry::ComputeLineIntersectionLength(2, A1, C2, B1, B2, dirNaN) == 0.0);
+
+  /*--- Collinear (zero-area) triangles and a zero projection normal. ---*/
+  const su2double T1[3] = {0.0, 0.0, 0.0}, T2[3] = {1.0, 0.0, 0.0}, T3[3] = {0.5, 1.0, 0.0};
+  const su2double L1[3] = {0.0, 0.5, 0.0}, L2[3] = {0.5, 0.5, 0.0}, L3[3] = {1.0, 0.5, 0.0};
+  const su2double nz[3] = {0.0, 0.0, 1.0}, n0[3] = {0.0, 0.0, 0.0};
+  CHECK(SlidingMeshGeometry::Compute_Triangle_Intersection(T1, T2, T3, L1, L2, L3, nz) == 0.0);
+  CHECK(SlidingMeshGeometry::Compute_Triangle_Intersection(L1, L2, L3, T1, T2, T3, nz) == 0.0);
+  CHECK(SlidingMeshGeometry::Compute_Triangle_Intersection(T1, T2, T3, T1, T2, T3, n0) == 0.0);
+  CHECK(SlidingMeshGeometry::Compute_Triangle_Intersection(T1, T2, T3, T1, T2, T3, nz) == Approx(0.5));
+}
