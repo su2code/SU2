@@ -201,6 +201,10 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
         donors.push_back(donor_iPoint);
         weights.push_back(LineIntersectionLength / length);
 
+        /*--- The end node of an open chain has nothing beyond it: stop there (its only neighbour is the node the walk
+         * came from, which would otherwise be added a second time), unless the walk started at it. ---*/
+        if (donor.nLinked[donor_iPoint] == 1 && donor_OldiPoint != donor_iPoint) break;
+
         donor_OldiPoint = donor_iPoint;
         donor_iPoint = donor_forward_point;
       }
