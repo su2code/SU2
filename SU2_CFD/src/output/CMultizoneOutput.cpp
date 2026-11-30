@@ -111,6 +111,62 @@ void CMultizoneOutput::LoadMultizoneHistoryData(const COutput* const* output, co
     }
   }
   SetHistoryOutputValue("COMBO", comboValue);
+
+  if (!interfaceBalance) return;
+
+  /*--- INTERFACE_BALANCE (see SetMultizoneHistoryOutputFields): flux of a fluid-interface marker, summed over the
+   * zones (the zones without that marker report 0), and totals of all zones. ---*/
+  auto markerFlux = [&](const string& field, const string& header, const string& tag) {
+    su2double flux = 0.0;
+    for (unsigned short iZone = 0; iZone < nZone; iZone++) {
+      const auto& fields = output[iZone]->GetHistoryPerSurfaceFields();
+      const auto it = fields.find(field);
+      if (it == fields.end()) continue;
+      for (const auto& surface : it->second)
+        if (surface.fieldName == header + "(" + tag + ")") flux += surface.value;
+    }
+    return flux;
+  };
+  auto imbalance = [](su2double fluxA, su2double fluxB) {
+    const su2double scale = max(fabs(fluxA), fabs(fluxB));
+    return scale > 0.0 ? su2double(fabs(fluxA + fluxB) / scale) : su2double(0.0);
+  };
+  for (size_t i = 0; i < fluidInterfacePairs.size(); i++) {
+    const auto idx = "[" + PrintingToolbox::to_string(i) + "]";
+    const auto& tagA = fluidInterfacePairs[i].first;
+    const auto& tagB = fluidInterfacePairs[i].second;
+    const su2double massA = markerFlux("INTERFACE_FLUX_MASS", "Flux_Mass", tagA);
+    const su2double massB = markerFlux("INTERFACE_FLUX_MASS", "Flux_Mass", tagB);
+    const su2double energyA = markerFlux("INTERFACE_FLUX_ENERGY", "Flux_Energy", tagA);
+    const su2double energyB = markerFlux("INTERFACE_FLUX_ENERGY", "Flux_Energy", tagB);
+    SetHistoryOutputValue("IMBALANCE_MASS" + idx, imbalance(massA, massB));
+    SetHistoryOutputValue("IMBALANCE_ENERGY" + idx, imbalance(energyA, energyB));
+    SetHistoryOutputValue("IFACE_MASS_FLUX" + idx, massA);
+  }
+
+  su2double mass = 0.0, energy = 0.0;
+  for (unsigned short iZone = 0; iZone < nZone; iZone++) {
+    const auto& fields = output[iZone]->GetHistoryFields();
+    const auto itMass = fields.find("TOTAL_MASS");
+    const auto itEnergy = fields.find("TOTAL_ENERGY");
+    if (itMass != fields.end()) mass += itMass->second.value;
+    if (itEnergy != fields.end()) energy += itEnergy->second.value;
+  }
+  /*--- Reference totals: the last output of the first time step, i.e. its converged state (an unconverged inner
+   * state does not conserve the totals; in steady runs the drift stays 0). ---*/
+  if (!initialTotalsSet) {
+    initialTimeIter = curTimeIter;
+    initialTotalsSet = true;
+  }
+  if (curTimeIter == initialTimeIter) {
+    initialMass = mass;
+    initialEnergy = energy;
+  }
+  auto drift = [](su2double value, su2double reference) {
+    return reference != 0.0 ? su2double(fabs(value - reference) / fabs(reference)) : su2double(0.0);
+  };
+  SetHistoryOutputValue("MASS_DRIFT", drift(mass, initialMass));
+  SetHistoryOutputValue("ENERGY_DRIFT", drift(energy, initialEnergy));
 }
 
 void CMultizoneOutput::SetMultizoneHistoryOutputFields(const COutput* const* output, const CConfig* const* config) {
@@ -194,6 +250,45 @@ void CMultizoneOutput::SetMultizoneHistoryOutputFields(const COutput* const* out
     }
   }
   AddHistoryOutput("COMBO", "ComboObj", ScreenOutputFormat::SCIENTIFIC, "COMBO", "Combined obj. function value.", HistoryFieldType::COEFFICIENT);
+
+  /*--- INTERFACE_BALANCE: conservation check of the fluid zone interfaces of MARKER_ZONE_INTERFACE. For interface i,
+   * IMBALANCE_MASS[i] and IMBALANCE_ENERGY[i] are |F_A + F_B| / max(|F_A|, |F_B|) of the numerical fluxes exchanged on
+   * its two sides (INTERFACE_FLUX of the zones, both outward: 0 if the interface is conservative), IFACE_MASS_FLUX[i]
+   * is F_A; MASS_DRIFT and ENERGY_DRIFT are |M - M0| / |M0| of the totals of all zones (CONSERVED_TOTALS), M0 being
+   * the totals at the end of the first time step. Needs zones that provide those fields (compressible flow). ---*/
+  interfaceBalance = false;
+  for (unsigned short iZone = 0; iZone < nZone; iZone++)
+    if (output[iZone]->GetHistoryPerSurfaceFields().count("INTERFACE_FLUX_MASS") &&
+        output[iZone]->GetHistoryFields().count("TOTAL_MASS"))
+      interfaceBalance = true;
+
+  fluidInterfacePairs.clear();
+  if (!interfaceBalance) return;
+  const CConfig* cfg = config[ZONE_0];
+  for (unsigned short iMarker = 0; iMarker + 1 < cfg->GetnMarker_ZoneInterface(); iMarker += 2) {
+    const auto tagA = cfg->GetMarkerTag_ZoneInterface(iMarker);
+    const auto tagB = cfg->GetMarkerTag_ZoneInterface(iMarker + 1);
+    if (cfg->GetMarker_CfgFile_KindBC(tagA) == FLUID_INTERFACE &&
+        cfg->GetMarker_CfgFile_KindBC(tagB) == FLUID_INTERFACE)
+      fluidInterfacePairs.emplace_back(tagA, tagB);
+  }
+  for (size_t i = 0; i < fluidInterfacePairs.size(); i++) {
+    const auto idx = "[" + PrintingToolbox::to_string(i) + "]";
+    const auto pair = fluidInterfacePairs[i].first + "/" + fluidInterfacePairs[i].second;
+    AddHistoryOutput("IMBALANCE_MASS" + idx, "Imb_Mass" + idx, ScreenOutputFormat::SCIENTIFIC, "INTERFACE_BALANCE",
+                     "Relative mass-flux imbalance of fluid interface " + pair, HistoryFieldType::COEFFICIENT);
+    AddHistoryOutput("IMBALANCE_ENERGY" + idx, "Imb_Energy" + idx, ScreenOutputFormat::SCIENTIFIC, "INTERFACE_BALANCE",
+                     "Relative energy-flux imbalance of fluid interface " + pair, HistoryFieldType::COEFFICIENT);
+    AddHistoryOutput("IFACE_MASS_FLUX" + idx, "IFlux_Mass" + idx, ScreenOutputFormat::SCIENTIFIC, "INTERFACE_BALANCE",
+                     "Mass flux through side " + fluidInterfacePairs[i].first + " of fluid interface " + pair,
+                     HistoryFieldType::COEFFICIENT);
+  }
+  AddHistoryOutput("MASS_DRIFT", "Mass_Drift", ScreenOutputFormat::SCIENTIFIC, "INTERFACE_BALANCE",
+                   "Relative change of the total mass of all zones since the first time step",
+                   HistoryFieldType::COEFFICIENT);
+  AddHistoryOutput("ENERGY_DRIFT", "Energy_Drift", ScreenOutputFormat::SCIENTIFIC, "INTERFACE_BALANCE",
+                   "Relative change of the total energy of all zones since the first time step",
+                   HistoryFieldType::COEFFICIENT);
 }
 
 bool CMultizoneOutput::WriteScreenHeader(const CConfig *config) {

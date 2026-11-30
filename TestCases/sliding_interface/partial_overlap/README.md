@@ -30,3 +30,10 @@ How each version behaves on this case:
   no donor, so the uniform flow was destroyed. In 3D the 0/0 weights stopped the run (non-finite weights).
 - After the fix: in 2D and 3D the weights are normalised by the covered length or area. A point that
   overlaps no donor takes the nearest donor, and the solver log reports how many points did so.
+
+Regression variants:
+- `conservation_partial_2D_WA.cfg`: the inclined case with 300 coupling iterations and the INTERFACE_BALANCE
+  fields on screen. The imbalance is about 0.185, the share of the flux through the part that overlaps nothing
+  (nearest-donor policy).
+- `consistency_partial_{2D,3D}_WA.cfg`: the uniform case. The residuals must stay at round-off, and the mass
+  imbalance must be exactly the uncovered fraction 0.2.

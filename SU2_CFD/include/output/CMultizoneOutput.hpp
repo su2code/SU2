@@ -39,6 +39,7 @@
 #include <cmath>
 
 #include "COutput.hpp"
+#include <utility>
 #include "../../../Common/include/CConfig.hpp"
 
 using namespace std;
@@ -55,6 +56,12 @@ protected:
 
   string bgs_res_name; //!< Block-Gauss Seidel residual name
   bool write_zone;     //!< Boolean indicating whether the individual zones write to screen
+  /*--- INTERFACE_BALANCE (conservation check of the fluid zone interfaces). ---*/
+  vector<std::pair<string, string>> fluidInterfacePairs; //!< Fluid zone interfaces (side A, side B).
+  bool interfaceBalance = false;  //!< Whether the zones provide INTERFACE_FLUX / CONSERVED_TOTALS fields.
+  bool initialTotalsSet = false;  //!< Whether the first time step of MASS_DRIFT / ENERGY_DRIFT is known.
+  unsigned long initialTimeIter = 0; //!< First time step of the run (the reference of MASS_DRIFT / ENERGY_DRIFT).
+  su2double initialMass = 0.0, initialEnergy = 0.0; //!< Totals of all zones at the last output of that step.
 
 public:
 

@@ -33,3 +33,7 @@ committed with the configs (`git add -f`, since `*.su2` and `*.dat` are ignored)
 The translational counterpart is `../bars_SST_2D/bars_translating_{WA,NN}.cfg`: the bars_SST_2D mesh
 (pitch 0.105 in y), inviscid, with the channel zone translating along the periodic direction at
 0.01 per time step.
+
+`conservation_sector_{WA,NN}.cfg` are the conservation regression variants: 200 coupling iterations per step and
+the INTERFACE_BALANCE fields on screen. `IMBALANCE_MASS[0]` = |F_A + F_B| / max(|F_A|, |F_B|) of the mass fluxes
+exchanged on the two sides; WA gives about 1.1e-4, from the hub and casing arcs; NN gives about 7e-4 to 1e-2.

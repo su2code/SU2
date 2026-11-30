@@ -1605,6 +1605,94 @@ def main():
     periodic_rotation_3D.multizone = True
     test_list.append(periodic_rotation_3D)
 
+    # Conservation of the sliding interface: INTERFACE_BALANCE fields (relative imbalance |F_A + F_B| / max(|F_A|, |F_B|)
+    # of the fluxes exchanged on the two sides of each interface), converged coupling, last outer iteration only.
+
+    # Interface conservation, planar interface sliding across a translational periodic boundary (exact up to the coupling)
+    conservation_translating_2D = TestCase('conservation_translating_2D')
+    conservation_translating_2D.cfg_dir   = "sliding_interface/bars_SST_2D"
+    conservation_translating_2D.cfg_file  = "conservation_translating_WA.cfg"
+    conservation_translating_2D.test_iter = 2
+    conservation_translating_2D.test_vals = [2.000000, 199.000000, 2.183000, 0.000000, 0.000000]
+    conservation_translating_2D.tol       = [0.0, 0.0, 1e-3, 1e-7, 1e-7]  # imbalances must be ~0 (|.| <= 1e-7; 1.8e-9 here)
+    conservation_translating_2D.unsteady  = True
+    conservation_translating_2D.multizone = True
+    test_list.append(conservation_translating_2D)
+
+    # Interface conservation, rotor-stator sector across a rotational periodic boundary (floor from the hub/casing arcs)
+    conservation_sector_3D = TestCase('conservation_sector_3D')
+    conservation_sector_3D.cfg_dir   = "sliding_interface/periodic_sector"
+    conservation_sector_3D.cfg_file  = "conservation_sector_WA.cfg"
+    conservation_sector_3D.test_iter = 3
+    conservation_sector_3D.test_vals = [3.000000, 199.000000, 13.909000, 1.1432e-04, 1.1414e-04]
+    conservation_sector_3D.tol       = [0.0, 0.0, 1e-2, 1e-5, 1e-5]  # floor from the hub/casing arcs
+    conservation_sector_3D.unsteady  = True
+    conservation_sector_3D.multizone = True
+    test_list.append(conservation_sector_3D)
+
+    # Same, nearest neighbour (control)
+    conservation_sector_3D_NN = TestCase('conservation_sector_3D_NN')
+    conservation_sector_3D_NN.cfg_dir   = "sliding_interface/periodic_sector"
+    conservation_sector_3D_NN.cfg_file  = "conservation_sector_NN.cfg"
+    conservation_sector_3D_NN.test_iter = 3
+    conservation_sector_3D_NN.test_vals = [3.000000, 199.000000, 13.910000, 7.2337e-04, 1.0637e-03]
+    conservation_sector_3D_NN.tol       = [0.0, 0.0, 1e-2, 1e-4, 1e-4]
+    conservation_sector_3D_NN.unsteady  = True
+    conservation_sector_3D_NN.multizone = True
+    test_list.append(conservation_sector_3D_NN)
+
+    # Interface conservation, curved non-matching interfaces in a closed box (geometric floors, global mass drift)
+    conservation_closed_2D = TestCase('conservation_closed_2D')
+    conservation_closed_2D.cfg_dir   = "sliding_interface/closed_rotating_cylinders"
+    conservation_closed_2D.cfg_file  = "conservation_closed_WA.cfg"
+    conservation_closed_2D.test_iter = 1
+    conservation_closed_2D.test_vals = [1.000000, 99.000000, 4.6474e-03, 6.5527e-04, 5.8252e-08]
+    conservation_closed_2D.tol       = [0.0, 0.0, 1e-4, 1e-5, 1e-7]  # geometric floors; mass drift since the end of step 0 must stay below ~1.6e-7
+    conservation_closed_2D.unsteady  = True
+    conservation_closed_2D.multizone = True
+    test_list.append(conservation_closed_2D)
+
+    # Same, nearest neighbour (control)
+    conservation_closed_2D_NN = TestCase('conservation_closed_2D_NN')
+    conservation_closed_2D_NN.cfg_dir   = "sliding_interface/closed_rotating_cylinders"
+    conservation_closed_2D_NN.cfg_file  = "conservation_closed_NN.cfg"
+    conservation_closed_2D_NN.test_iter = 1
+    conservation_closed_2D_NN.test_vals = [1.000000, 99.000000, 0.160350, 0.016042, 1.9609e-06]
+    conservation_closed_2D_NN.tol       = [0.0, 0.0, 1e-3, 1e-4, 1e-6]
+    conservation_closed_2D_NN.unsteady  = True
+    conservation_closed_2D_NN.multizone = True
+    test_list.append(conservation_closed_2D_NN)
+
+    # Interface conservation, partial overlap (imbalance = share of flux through the part that overlaps nothing, policy C4)
+    conservation_partial_2D = TestCase('conservation_partial_2D')
+    conservation_partial_2D.cfg_dir   = "sliding_interface/partial_overlap"
+    conservation_partial_2D.cfg_file  = "conservation_partial_2D_WA.cfg"
+    conservation_partial_2D.test_iter = 299
+    conservation_partial_2D.test_vals = [299.000000, 122.560000, 0.184810, 0.184200]
+    conservation_partial_2D.tol       = [0.0, 0.1, 1e-3, 1e-3]
+    conservation_partial_2D.multizone = True
+    test_list.append(conservation_partial_2D)
+
+    # Consistency, uniform flow through a partial overlap: residuals at round-off, imbalance exactly the uncovered fraction 0.2
+    consistency_partial_2D = TestCase('consistency_partial_2D')
+    consistency_partial_2D.cfg_dir   = "sliding_interface/partial_overlap"
+    consistency_partial_2D.cfg_file  = "consistency_partial_2D_WA.cfg"
+    consistency_partial_2D.test_iter = 1
+    consistency_partial_2D.test_vals = [1.000000, -15.000000, -15.000000, 0.200000]
+    consistency_partial_2D.tol       = [0.0, 2.5, 2.5, 1e-4]  # residuals at round-off (log10 in [-17.5, -12.5]), imbalance = uncovered fraction 0.2
+    consistency_partial_2D.multizone = True
+    test_list.append(consistency_partial_2D)
+
+    # Same, 3D extrusion
+    consistency_partial_3D = TestCase('consistency_partial_3D')
+    consistency_partial_3D.cfg_dir   = "sliding_interface/partial_overlap"
+    consistency_partial_3D.cfg_file  = "consistency_partial_3D_WA.cfg"
+    consistency_partial_3D.test_iter = 1
+    consistency_partial_3D.test_vals = [1.000000, -16.000000, -15.500000, 0.200000]
+    consistency_partial_3D.tol       = [0.0, 2.5, 2.5, 1e-4]  # residuals at round-off (log10 within 2.5 of -16 / -15.5), imbalance = uncovered fraction 0.2
+    consistency_partial_3D.multizone = True
+    test_list.append(consistency_partial_3D)
+
     # Sliding mesh with incompressible flows (steady)
     slinc_steady           = TestCase('slinc_steady')
     slinc_steady.cfg_dir   = "sliding_interface/incompressible_steady"
