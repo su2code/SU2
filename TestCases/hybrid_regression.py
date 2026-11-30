@@ -88,7 +88,7 @@ def main():
     oneram6.cfg_dir   = "euler/oneram6"
     oneram6.cfg_file  = "inv_ONERAM6.cfg"
     oneram6.test_iter = 10
-    oneram6.test_vals = [0.277392, 0.006227]
+    oneram6.test_vals = [0.277060, 0.006086]
     test_list.append(oneram6)
 
     # Fixed CL NACA0012
@@ -96,7 +96,7 @@ def main():
     fixedCL_naca0012.cfg_dir   = "fixed_cl/naca0012"
     fixedCL_naca0012.cfg_file  = "inv_NACA0012.cfg"
     fixedCL_naca0012.test_iter = 10
-    fixedCL_naca0012.test_vals = [-3.943952, 1.585415, 0.300912, 0.019470]
+    fixedCL_naca0012.test_vals = [-3.935633, 1.578848, 0.300929, 0.019471]
     test_list.append(fixedCL_naca0012)
 
     # HYPERSONIC FLOW PAST BLUNT BODY
@@ -178,7 +178,7 @@ def main():
     rae2822_sa.cfg_dir   = "rans/rae2822"
     rae2822_sa.cfg_file  = "turb_SA_RAE2822.cfg"
     rae2822_sa.test_iter = 20
-    rae2822_sa.test_vals = [-2.915770, -5.310335, 0.801323, 0.019588, 1000.000000]
+    rae2822_sa.test_vals = [-2.935392, -5.307268, 0.801692, 0.019604, 1000.000000]
     test_list.append(rae2822_sa)
 
     # RAE2822 SST

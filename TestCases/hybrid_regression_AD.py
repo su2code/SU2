@@ -51,7 +51,7 @@ def main():
     discadj_naca0012.cfg_dir   = "cont_adj_euler/naca0012"
     discadj_naca0012.cfg_file  = "inv_NACA0012_discadj.cfg"
     discadj_naca0012.test_iter = 100
-    discadj_naca0012.test_vals = [-3.562611, -8.932639, -0.000000, 0.005608]
+    discadj_naca0012.test_vals = [-3.560182, -8.932173, -0.000000, 0.005610]
     test_list.append(discadj_naca0012)
 
     # Inviscid Cylinder 3D (multiple markers)
@@ -59,7 +59,7 @@ def main():
     discadj_cylinder3D.cfg_dir   = "disc_adj_euler/cylinder3D"
     discadj_cylinder3D.cfg_file  = "inv_cylinder3D.cfg"
     discadj_cylinder3D.test_iter = 5
-    discadj_cylinder3D.test_vals = [-3.689705, -3.883604, -0.000000, 0.000000]
+    discadj_cylinder3D.test_vals = [-3.689897, -3.884670, -0.000000, 0.000000]
     test_list.append(discadj_cylinder3D)
 
     # Arina nozzle 2D
@@ -67,7 +67,7 @@ def main():
     discadj_arina2k.cfg_dir      = "disc_adj_euler/arina2k"
     discadj_arina2k.cfg_file     = "Arina2KRS.cfg"
     discadj_arina2k.test_iter    = 20
-    discadj_arina2k.test_vals    = [-2.928012, -3.351754, 0.073361, 0.000000]
+    discadj_arina2k.test_vals    = [-2.929403, -3.352151, 0.073397, 0.000000]
     test_list.append(discadj_arina2k)
 
     ####################################

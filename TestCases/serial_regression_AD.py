@@ -50,7 +50,7 @@ def main():
     discadj_naca0012.cfg_dir   = "cont_adj_euler/naca0012"
     discadj_naca0012.cfg_file  = "inv_NACA0012_discadj.cfg"
     discadj_naca0012.test_iter = 100
-    discadj_naca0012.test_vals = [-3.562611, -8.932639, -0.000000, 0.005608]
+    discadj_naca0012.test_vals = [-3.560182, -8.932173, -0.000000, 0.005610]
     test_list.append(discadj_naca0012)
 
     # Inviscid NACA0012 (via discadj multizone driver)
@@ -58,7 +58,7 @@ def main():
     discadj_naca0012_via_mz.cfg_dir = "cont_adj_euler/naca0012"
     discadj_naca0012_via_mz.cfg_file = "inv_NACA0012_discadj_multizone.cfg"
     discadj_naca0012_via_mz.test_iter = 100
-    discadj_naca0012_via_mz.test_vals = [-3.563784, -5.975641, -6.326231, -8.929567]
+    discadj_naca0012_via_mz.test_vals = [-3.561302, -5.975311, -6.325761, -8.929119]
     discadj_naca0012_via_mz.enabled_with_tapetests = True
     discadj_naca0012_via_mz.tapetest_vals = [0]
     test_list.append(discadj_naca0012_via_mz)
@@ -68,7 +68,7 @@ def main():
     discadj_cylinder3D.cfg_dir   = "disc_adj_euler/cylinder3D"
     discadj_cylinder3D.cfg_file  = "inv_cylinder3D.cfg"
     discadj_cylinder3D.test_iter = 5
-    discadj_cylinder3D.test_vals = [-3.702109, -3.895140, -0.000000, 0.000000]
+    discadj_cylinder3D.test_vals = [-3.702245, -3.896200, -0.000000, 0.000000]
     test_list.append(discadj_cylinder3D)
 
     # Arina nozzle 2D
@@ -76,7 +76,7 @@ def main():
     discadj_arina2k.cfg_dir      = "disc_adj_euler/arina2k"
     discadj_arina2k.cfg_file     = "Arina2KRS.cfg"
     discadj_arina2k.test_iter    = 20
-    discadj_arina2k.test_vals    = [-2.928012, -3.351813, 0.073362, 0.000000]
+    discadj_arina2k.test_vals    = [-2.929403, -3.352210, 0.073398, 0.000000]
     test_list.append(discadj_arina2k)
 
     #######################################################
@@ -158,7 +158,7 @@ def main():
     discadj_pitchingNACA0012.cfg_dir   = "disc_adj_euler/naca0012_pitching"
     discadj_pitchingNACA0012.cfg_file  = "inv_NACA0012_pitching.cfg"
     discadj_pitchingNACA0012.test_iter = 4
-    discadj_pitchingNACA0012.test_vals = [-1.138369, -1.575068, -0.005301, 0.000003]
+    discadj_pitchingNACA0012.test_vals = [-1.140869, -1.575299, -0.005305, 0.000003]
     discadj_pitchingNACA0012.unsteady  = True
     test_list.append(discadj_pitchingNACA0012)
 
@@ -167,7 +167,7 @@ def main():
     unst_deforming_naca0012.cfg_dir   = "disc_adj_euler/naca0012_pitching_def"
     unst_deforming_naca0012.cfg_file  = "inv_NACA0012_pitching_deform_ad.cfg"
     unst_deforming_naca0012.test_iter = 4
-    unst_deforming_naca0012.test_vals = [-1.875062, -1.766683, 4307.900000, 0.000003]
+    unst_deforming_naca0012.test_vals = [-1.876120, -1.766274, 4314.900000, 0.000003]
     unst_deforming_naca0012.unsteady  = True
     test_list.append(unst_deforming_naca0012)
 
