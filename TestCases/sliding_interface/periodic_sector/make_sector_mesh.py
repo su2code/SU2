@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Axial rotor-stator SECTOR without blades: two zones of an annular duct, rotationally periodic about x.
 
-  make_sector_mesh.py out.su2 [--inlet inlet_0.dat] [--sectors 18] [--n1 8 5 8] [--n2 8 4 10]
+  make_sector_mesh.py out.su2 [--inlet inlet_0.dat] [--sectors 18] [--sectors2 N] [--n1 8 5 8] [--n2 8 4 10]
 
 Duct: x in [0, L1 + L2], radius in [rh, rc], angle theta in [-pi/N, pi/N] (y = r cos(theta), z = r sin(theta)).
 zone 1 (stator side, static):   x in [0, L1],       n1 = (nx, nr, ntheta) hexahedra
@@ -79,6 +79,8 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--inlet", default=None, help="also write the zone-1 inlet profile to this file")
     ap.add_argument("--sectors", type=int, default=18)
+    ap.add_argument("--sectors2", type=int, default=None,
+                    help="sectors of zone 2 if different (unequal pitch: SU2 stops with an error, phase-lag missing)")
     ap.add_argument("--n1", type=int, nargs=3, default=[8, 5, 8], metavar=("NX", "NR", "NT"))
     ap.add_argument("--n2", type=int, nargs=3, default=[8, 4, 10], metavar=("NX", "NR", "NT"))
     ap.add_argument("--L1", type=float, default=0.5)
@@ -93,7 +95,8 @@ def main():
     a = ap.parse_args()
     half = math.pi / a.sectors
     p1, h1, f1 = zone(0.0, a.L1, a.rh, a.rc, half, *a.n1)
-    p2, h2, f2 = zone(a.L1, a.L1 + a.L2, a.rh, a.rc, half, *a.n2)
+    half2 = math.pi / a.sectors2 if a.sectors2 else half
+    p2, h2, f2 = zone(a.L1, a.L1 + a.L2, a.rh, a.rc, half2, *a.n2)
     assert volume_sign_ok(p1, h1) and volume_sign_ok(p2, h2), "negative volume"
     with open(a.out, "w") as f:
         f.write("NZONE= 2\nIZONE= 1\n")

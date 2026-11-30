@@ -94,12 +94,15 @@ class CSlidingMesh final : public CInterpolator {
    *        the target interfaces), with the coincident vertices of adjacent images linked as partners (the 2D march
    *        and the 3D layer growth cross the seam through them). Images keep the global index and rank of their
    *        original vertex; rotated images register the rotation of their vector quantities in periodicRotations.
+   *        Stops with an error if the target interface is periodic with a different pitch (unequal pitch).
    * \param[in] donorConfig - Configuration of the donor zone.
+   * \param[in] targetConfig - Configuration of the target zone.
    * \param[in] target - Target side of the interface.
    * \param[in,out] donor - Donor side, replaced by its images if periodic.
    * \return Whether images were built.
    */
-  bool BuildPeriodicImages(const CConfig* donorConfig, const InterfaceSide& target, InterfaceSide& donor);
+  bool BuildPeriodicImages(const CConfig* donorConfig, const CConfig* targetConfig, const InterfaceSide& target,
+                           InterfaceSide& donor);
 
   /*!
    * \brief 2D: weights of the target vertices of a marker (overlap of the target and donor dual segments).

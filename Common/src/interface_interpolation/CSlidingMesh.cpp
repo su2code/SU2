@@ -33,6 +33,7 @@
 #include "../../include/adt/CADTPointsOnlyClass.hpp"
 
 #include <array>
+#include <memory>
 #include <cmath>
 #include <limits>
 
@@ -89,53 +90,121 @@ void CSlidingMesh::GatherInterfaceSide(unsigned long zone, int marker, Interface
                                         side.vertexFaces);
 }
 
-bool CSlidingMesh::BuildPeriodicImages(const CConfig* donorConfig, const InterfaceSide& target, InterfaceSide& donor) {
+bool CSlidingMesh::BuildPeriodicImages(const CConfig* donorConfig, const CConfig* targetConfig,
+                                       const InterfaceSide& target, InterfaceSide& donor) {
   using SlidingMeshGeometry::PeriodicTransform;
+  using SeamPairs = vector<std::pair<unsigned long, unsigned long>>;
   const unsigned short nDim = donor_geometry->GetnDim();
   const unsigned long n = donor.nVertex;
   if (n < 2 || target.nVertex == 0 || donorConfig->GetnMarker_Periodic() == 0) return false;
 
-  /*--- Matching tolerance: a small fraction of the shortest donor edge. ---*/
-  su2double minEdge = -1.0;
-  for (unsigned long i = 0; i < n; i++)
-    for (unsigned long l = 0; l < donor.nLinked[i]; l++) {
-      const su2double d =
-          GeometryToolbox::Distance(nDim, donor.coord[i], donor.coord[donor.linked[donor.startLinked[i] + l]]);
-      if (d > 0.0 && (minEdge < 0.0 || d < minEdge)) minEdge = d;
+  /*--- Search tree of the vertices of one side (the whole side is on every rank: local tree), with a matching
+   * tolerance of a small fraction of its shortest edge. ---*/
+  struct SideSearch {
+    std::unique_ptr<CADTPointsOnlyClass> tree;
+    su2double tol = 0.0;
+  };
+  auto makeSearch = [nDim](const InterfaceSide& side) {
+    SideSearch search;
+    su2double minEdge = -1.0;
+    for (unsigned long i = 0; i < side.nVertex; i++)
+      for (unsigned long l = 0; l < side.nLinked[i]; l++) {
+        const su2double d =
+            GeometryToolbox::Distance(nDim, side.coord[i], side.coord[side.linked[side.startLinked[i] + l]]);
+        if (d > 0.0 && (minEdge < 0.0 || d < minEdge)) minEdge = d;
+      }
+    if (minEdge <= 0.0) return search;
+    vector<su2double> flatCoord(side.nVertex * nDim);
+    vector<unsigned long> ids(side.nVertex);
+    for (unsigned long i = 0; i < side.nVertex; i++) {
+      ids[i] = i;
+      for (unsigned short iDim = 0; iDim < nDim; iDim++) flatCoord[i * nDim + iDim] = side.coord(i, iDim);
     }
-  if (minEdge <= 0.0) return false;
-  const su2double tol = 1e-6 * minEdge;
+    search.tree = std::make_unique<CADTPointsOnlyClass>(nDim, side.nVertex, flatCoord.data(), ids.data(), false);
+    search.tol = 1e-6 * minEdge;
+    return search;
+  };
 
-  /*--- Search tree of the donor vertices (the whole side is on every rank: local tree). ---*/
-  vector<su2double> flatCoord(n * nDim);
-  vector<unsigned long> ids(n);
-  for (unsigned long i = 0; i < n; i++) {
-    ids[i] = i;
-    for (unsigned short iDim = 0; iDim < nDim; iDim++) flatCoord[i * nDim + iDim] = donor.coord(i, iDim);
-  }
-  CADTPointsOnlyClass tree(nDim, n, flatCoord.data(), ids.data(), false);
-
-  /*--- The periodic transformation (of the MARKER_PERIODIC list, the same on all ranks) that pairs the most donor
-   * vertices: T(x_a) = x_b for a and b on the two periodic edges of the donor interface. ---*/
-  PeriodicTransform T;
-  vector<std::pair<unsigned long, unsigned long>> seam, pairs;
-  for (unsigned short iPer = 0; iPer < donorConfig->GetnMarker_Periodic(); iPer++) {
-    const auto tag = donorConfig->GetMarker_PerBound(iPer);
-    const auto Tc =
-        PeriodicTransform::FromMarker(donorConfig->GetPeriodicRotAngles(tag), donorConfig->GetPeriodicRotCenter(tag),
-                                      donorConfig->GetPeriodicTranslation(tag));
+  /*--- Vertex pairs (a, b) of a side with T(x_a) = x_b: a and b lie on the two periodic edges of the interface. ---*/
+  auto seamPairs = [nDim](const InterfaceSide& side, SideSearch& search, const PeriodicTransform& T, SeamPairs& pairs) {
     pairs.clear();
-    for (unsigned long a = 0; a < n; a++) {
+    if (!search.tree) return;
+    for (unsigned long a = 0; a < side.nVertex; a++) {
       su2double y[3] = {0.0, 0.0, 0.0}, dist = 0.0;
       unsigned long b = 0;
       int rankID = 0;
-      Tc.Apply(nDim, donor.coord[a], y);
-      tree.DetermineNearestNode(y, dist, b, rankID);
-      if (dist < tol && b != a) pairs.emplace_back(a, b);
+      T.Apply(nDim, side.coord[a], y);
+      search.tree->DetermineNearestNode(y, dist, b, rankID);
+      if (dist < search.tol && b != a) pairs.emplace_back(a, b);
     }
-    if (pairs.size() > seam.size()) {
-      seam = pairs;
-      T = Tc;
+  };
+
+  /*--- Entries of the MARKER_PERIODIC list that are markers of a zone, on any rank (a rank may hold no element of a
+   * marker, and the list of a zone also holds the periodic markers of the other zones). Collective. ---*/
+  auto zoneEntries = [](const CConfig* config) {
+    const auto nPer = config->GetnMarker_Periodic();
+    vector<int> local(nPer, 0), global(nPer, 0);
+    for (unsigned short iPer = 0; iPer < nPer; iPer++) {
+      const auto tag = config->GetMarker_PerBound(iPer);
+      for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); iMarker++)
+        if (config->GetMarker_All_TagBound(iMarker) == tag) local[iPer] = 1;
+    }
+    SU2_MPI::Allreduce(local.data(), global.data(), nPer, MPI_INT, MPI_MAX, SU2_MPI::GetComm());
+    return global;
+  };
+
+  /*--- The periodic transformation of a zone (its own MARKER_PERIODIC entries) that pairs the most vertices of a
+   * side. ---*/
+  auto bestTransform = [&](const CConfig* config, const InterfaceSide& side, SideSearch& search, PeriodicTransform& T,
+                           SeamPairs& best) {
+    const auto own = zoneEntries(config);
+    SeamPairs pairs;
+    best.clear();
+    for (unsigned short iPer = 0; iPer < config->GetnMarker_Periodic(); iPer++) {
+      if (!own[iPer]) continue;
+      const auto tag = config->GetMarker_PerBound(iPer);
+      const auto Tc = PeriodicTransform::FromMarker(
+          config->GetPeriodicRotAngles(tag), config->GetPeriodicRotCenter(tag), config->GetPeriodicTranslation(tag));
+      seamPairs(side, search, Tc, pairs);
+      if (pairs.size() > best.size()) {
+        best = pairs;
+        T = Tc;
+      }
+    }
+  };
+
+  PeriodicTransform T;
+  SeamPairs seam;
+  auto donorSearch = makeSearch(donor);
+  bestTransform(donorConfig, donor, donorSearch, T, seam);
+
+  /*--- Unequal pitch: the target interface is periodic too (its own periodic edges), but the donor's transformation
+   * (or its inverse) does not map them onto each other: different periodic angle or translation on the two sides. ---*/
+  if (!seam.empty() && targetConfig->GetnMarker_Periodic() > 0) {
+    PeriodicTransform Tt;
+    SeamPairs targetSeam;
+    auto targetSearch = makeSearch(target);
+    bestTransform(targetConfig, target, targetSearch, Tt, targetSeam);
+    const auto Tinv = T.Inverse();
+    bool samePitch = true;
+    for (const auto& ab : targetSeam) {
+      su2double y[3] = {0.0, 0.0, 0.0}, yInv[3] = {0.0, 0.0, 0.0};
+      T.Apply(nDim, target.coord[ab.first], y);
+      Tinv.Apply(nDim, target.coord[ab.first], yInv);
+      if (GeometryToolbox::Distance(nDim, y, target.coord[ab.second]) > targetSearch.tol &&
+          GeometryToolbox::Distance(nDim, yInv, target.coord[ab.second]) > targetSearch.tol) {
+        samePitch = false;
+        break;
+      }
+    }
+    if (!samePitch) {
+      SU2_MPI::Error("The two sides of the sliding interface between zone " + to_string(donorZone) + " and zone " +
+                         to_string(targetZone) +
+                         " are periodic with different pitches (unequal pitch): the periodic transformation of one "
+                         "zone does not map the periodic edges of the other.\nThis is not supported: mesh a common "
+                         "sector, with the same periodic angle or translation on both sides (multi-passage).\n"
+                         "A phase-lag treatment for unequal pitch is to be implemented.",
+                     CURRENT_FUNCTION);
     }
   }
   if (seam.empty()) return false;
@@ -242,7 +311,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
     nGlobalVertex_Donor = donor.nVertex;
 
     /*--- Sliding across periodic boundaries: periodic images of the donor side. ---*/
-    BuildPeriodicImages(config[donorZone], target, donor);
+    BuildPeriodicImages(config[donorZone], config[targetZone], target, donor);
 
     if (markTarget != -1 && target_geometry->GetnVertex(markTarget))
       targetVertices[markTarget].resize(target_geometry->GetnVertex(markTarget));

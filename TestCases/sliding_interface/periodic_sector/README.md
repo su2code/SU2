@@ -21,6 +21,10 @@ and casing are slip walls, and the outlet is at static pressure.
 python3 make_sector_mesh.py sector.su2 --inlet inlet_0.dat
 ```
 
+With `--sectors2 N` the rotor zone gets a different pitch (unequal pitch). SU2 then stops with an error,
+because a phase-lag treatment for unequal pitch is not implemented yet. A common sector with the same
+periodic angle on both sides (multi-passage) is needed instead.
+
 Configs: `sector_WA.cfg` (WEIGHTED_AVERAGE, in the regression) and `sector_NN.cfg` (NEAREST_NEIGHBOR).
 The zone configs `zone_stator.cfg` and `zone_rotor.cfg` also write the conserved totals and the interface
 fluxes to the history, to measure the interface imbalance. The mesh (73 KB) and the inlet profile are
