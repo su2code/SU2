@@ -1067,6 +1067,17 @@ def main():
     uniform_flow.multizone = True
     test_list.append(uniform_flow)
 
+    # Uniform flow, sliding mesh (WEIGHTED_AVERAGE)
+    uniform_flow_WA = TestCase('uniform_flow_WA')
+    uniform_flow_WA.cfg_dir   = "sliding_interface/uniform_flow"
+    uniform_flow_WA.cfg_file  = "uniform_WA.cfg"
+    uniform_flow_WA.test_iter = 2
+    uniform_flow_WA.test_vals = [2.000000, 0.000000, -0.230680, -13.274774]
+    uniform_flow_WA.tol       = [0.0, 0.0, 0.0, 1.0]  # last column: zone-2 residual at round-off level (uniform flow)
+    uniform_flow_WA.unsteady  = True
+    uniform_flow_WA.multizone = True
+    test_list.append(uniform_flow_WA)
+
     # Channel_2D, native SU2 binary mesh format (.su2b)
     # channel_2D_WA.cfg loads channel_2D_su2bin.su2b directly, so SU2_DEF must
     # first convert channel_2D.su2 (3 zones) into that binary mesh.
@@ -1092,8 +1103,8 @@ def main():
     channel_3D.cfg_dir   = "sliding_interface/channel_3D"
     channel_3D.cfg_file  = "channel_3D_WA.cfg"
     channel_3D.test_iter = 1
-    channel_3D.test_vals = [1.000000, 0.000000, 0.620573, 0.810294, 0.718984]
-    channel_3D.test_vals_aarch64 = [1.000000, 0.000000, 0.611996, 0.798988, 0.702357]
+    channel_3D.test_vals = [1.000000, 0.000000, 0.620565, 0.810174, 0.719150]
+    channel_3D.test_vals_aarch64 = [1.000000, 0.000000, 0.620565, 0.810174, 0.719150]
     channel_3D.unsteady  = True
     channel_3D.multizone = True
     channel_3D.enabled_with_asan = False
@@ -1108,6 +1119,26 @@ def main():
     pipe.unsteady  = True
     pipe.multizone = True
     test_list.append(pipe)
+
+    # Pipe, sliding mesh (WEIGHTED_AVERAGE)
+    pipe_WA = TestCase('pipe_WA')
+    pipe_WA.cfg_dir   = "sliding_interface/pipe"
+    pipe_WA.cfg_file  = "pipe_WA.cfg"
+    pipe_WA.test_iter = 2
+    pipe_WA.test_vals = [2.000000, 0.000000, -1.566763, -0.408645, -0.407399, -0.040690, -0.267289]
+    pipe_WA.unsteady  = True
+    pipe_WA.multizone = True
+    test_list.append(pipe_WA)
+
+    # Single stage, sliding mesh (WEIGHTED_AVERAGE)
+    single_stage_WA = TestCase('single_stage_WA')
+    single_stage_WA.cfg_dir   = "sliding_interface/single_stage"
+    single_stage_WA.cfg_file  = "single_stage_WA.cfg"
+    single_stage_WA.test_iter = 2
+    single_stage_WA.test_vals = [2.000000, 0.000000, -0.831978, 0.066459]
+    single_stage_WA.unsteady  = True
+    single_stage_WA.multizone = True
+    test_list.append(single_stage_WA)
 
     # Rotating cylinders
     rotating_cylinders           = TestCase('rotating_cylinders')
@@ -1138,6 +1169,44 @@ def main():
     bars_SST_2D.multizone = True
     test_list.append(bars_SST_2D)
 
+    # Partially overlapping interface (open donor chain ends, normalised weights, nearest donor where nothing overlaps)
+    partial_overlap_2D = TestCase('partial_overlap_2D')
+    partial_overlap_2D.cfg_dir   = "sliding_interface/partial_overlap"
+    partial_overlap_2D.cfg_file  = "partial_2D_WA_inclined.cfg"
+    partial_overlap_2D.test_iter = 10
+    partial_overlap_2D.test_vals = [10.000000, 0.016637, 0.011013]
+    partial_overlap_2D.multizone = True
+    test_list.append(partial_overlap_2D)
+
+    # Partially overlapping interface, 3D extrusion (quadrilateral interface faces, targets without overlap)
+    partial_overlap_3D = TestCase('partial_overlap_3D')
+    partial_overlap_3D.cfg_dir   = "sliding_interface/partial_overlap"
+    partial_overlap_3D.cfg_file  = "partial_3D_WA_inclined.cfg"
+    partial_overlap_3D.test_iter = 10
+    partial_overlap_3D.test_vals = [10.000000, -2.337161, -2.272551]
+    partial_overlap_3D.multizone = True
+    test_list.append(partial_overlap_3D)
+
+    # Sliding interface across a translational periodic boundary (zone translating along the pitch)
+    periodic_translation_2D = TestCase('periodic_translation_2D')
+    periodic_translation_2D.cfg_dir   = "sliding_interface/bars_SST_2D"
+    periodic_translation_2D.cfg_file  = "bars_translating_WA.cfg"
+    periodic_translation_2D.test_iter = 3
+    periodic_translation_2D.test_vals = [3.000000, 0.000000, -1.081313, -0.838959]
+    periodic_translation_2D.unsteady  = True
+    periodic_translation_2D.multizone = True
+    test_list.append(periodic_translation_2D)
+
+    # Sliding interface across a rotational periodic boundary (rotor-stator sector, inlet profile)
+    periodic_rotation_3D = TestCase('periodic_rotation_3D')
+    periodic_rotation_3D.cfg_dir   = "sliding_interface/periodic_sector"
+    periodic_rotation_3D.cfg_file  = "sector_WA.cfg"
+    periodic_rotation_3D.test_iter = 3
+    periodic_rotation_3D.test_vals = [3.000000, 0.000000, -0.260712, -0.649900]
+    periodic_rotation_3D.unsteady  = True
+    periodic_rotation_3D.multizone = True
+    test_list.append(periodic_rotation_3D)
+
     # Sliding mesh with incompressible flows (steady)
     slinc_steady           = TestCase('slinc_steady')
     slinc_steady.cfg_dir   = "sliding_interface/incompressible_steady"
@@ -1149,14 +1218,14 @@ def main():
     test_list.append(slinc_steady)
 
     # Sliding mesh with incompressible flows (unsteady)
-    # slinc_unsteady           = TestCase('slinc_unsteady')
-    # slinc_unsteady.cfg_dir   = "sliding_interface/incompressible_unsteady"
-    # slinc_unsteady.cfg_file  = "config.cfg"
-    # slinc_unsteady.test_iter = 19
-    # slinc_unsteady.test_vals = [-3.515218,1.930028,0.000000,0.000000] #last 4 columns
-    # slinc_unsteady.timeout   = 100
-    # slinc_unsteady.unsteady  = True
-    # test_list.append(slinc_unsteady)
+    slinc_unsteady = TestCase('slinc_unsteady')
+    slinc_unsteady.cfg_dir   = "sliding_interface/incompressible_unsteady"
+    slinc_unsteady.cfg_file  = "config.cfg"
+    slinc_unsteady.test_iter = 2
+    slinc_unsteady.test_vals = [2.000000, 0.000000, -0.069039, -1.492149]
+    slinc_unsteady.unsteady  = True
+    slinc_unsteady.multizone = True
+    test_list.append(slinc_unsteady)
 
     ##########################
     ### FEA - FSI          ###

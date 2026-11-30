@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Two-zone 2D mesh with a PARTIALLY overlapping zone interface (quads).
 
-  make_partial_mesh.py out.su2 [--n1 20] [--n2 14] [--y0 0.2]
+  make_partial_mesh.py out.su2 [--n1 12] [--n2 9] [--y0 0.2]
 
 zone 1: [0, 1] x [0, 1],  n1 x n1 cells; markers inlet (x=0), bottom (y=0), top (y=1), interface_1 (x=1)
 zone 2: [1, 2] x [y0, 1], n2 x round(n2*(1-y0)) cells; markers interface_2 (x=1), bottom_2 (y=y0), top_2 (y=1),
@@ -45,8 +45,8 @@ def write_zone(f, pts, quads, markers):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
-    ap.add_argument("--n1", type=int, default=20)
-    ap.add_argument("--n2", type=int, default=14)
+    ap.add_argument("--n1", type=int, default=12)
+    ap.add_argument("--n2", type=int, default=9)
     ap.add_argument("--y0", type=float, default=0.2)
     a = ap.parse_args()
     p1, q1, e1 = block(0.0, 1.0, 0.0, 1.0, a.n1, a.n1)

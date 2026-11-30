@@ -1,0 +1,30 @@
+# periodic_sector
+
+Sliding interface with ROTATIONAL periodicity: an axial rotor-stator sector without blades. Two zones of an
+annular duct (axis x, hub radius 0.6, casing radius 1, 20 degree sector), both rotationally periodic about x.
+
+- zone 1 (stator side, static): x in [0, 0.5], 8 x 5 x 8 hexahedra (x, r, theta);
+- zone 2 (rotor side, `RIGID_MOTION` about x, 62.5 rad/s = 2.5 degrees per time step): x in [0.5, 1],
+  8 x 4 x 10 hexahedra. The interface faces (quadrilaterals) do not match radially or in theta.
+
+As the rotor turns, its interface slides along the periodic direction. Part of each interface then faces
+the periodic image of the other zone (wrap-around across the periodic boundary). The interpolation does not
+use the periodic transformation yet (backlog F1), so these targets currently take the nearest donor. The
+case is meant to track that behaviour and to verify F1 when it lands.
+
+Flow: inviscid, Mach 0.3 axial. The inlet profile (`inlet_0.dat`) is rotationally periodic: a 15 degree
+swirl and a hot streak (+15% total temperature) off the sector centre, which crosses the interface. Hub
+and casing are slip walls, and the outlet is at static pressure.
+
+```
+python3 make_sector_mesh.py sector.su2 --inlet inlet_0.dat
+```
+
+Configs: `sector_WA.cfg` (WEIGHTED_AVERAGE, in the regression) and `sector_NN.cfg` (NEAREST_NEIGHBOR).
+The zone configs `zone_stator.cfg` and `zone_rotor.cfg` also write the conserved totals and the interface
+fluxes to the history, to measure the interface imbalance. The mesh (73 KB) and the inlet profile are
+committed with the configs (`git add -f`, since `*.su2` and `*.dat` are ignored).
+
+The translational counterpart is `../bars_SST_2D/bars_translating_{WA,NN}.cfg`: the bars_SST_2D mesh
+(pitch 0.105 in y), inviscid, with the channel zone translating along the periodic direction at
+0.01 per time step.
