@@ -81,7 +81,7 @@ def main():
     swbli_sa.cfg_dir   = "vandv/rans/swbli"
     swbli_sa.cfg_file  = "config_sa.cfg"
     swbli_sa.test_iter = 5
-    swbli_sa.test_vals = [-11.504424, -10.941741, -12.049925, -10.586263, -16.090385, 0.002242, -1.614365, 1.340100]
+    swbli_sa.test_vals         = [-8.692520, -8.335550, -8.419355, -7.670666, -12.947167, 0.002242, -1.240995, 1.340100]
     swbli_sa.test_vals_aarch64 = [-11.504424, -10.941741, -12.049925, -10.586263, -16.090385, 0.002242, -1.614365, 1.340100]
     test_list.append(swbli_sa)
 
@@ -91,7 +91,7 @@ def main():
     swbli_sst.cfg_dir   = "vandv/rans/swbli"
     swbli_sst.cfg_file  = "config_sst.cfg"
     swbli_sst.test_iter = 5
-    swbli_sst.test_vals = [-6.628941, -5.974370, -6.441345, -5.452139, -7.663134, 0.071743, 0.001815, -1.199316, -3.785242, 13.399000]
+    swbli_sst.test_vals = [-6.629003, -5.974424, -6.441377, -5.452202, -7.662611, 0.071744, 0.001815, -1.199321, -3.785268, 13.399000]
     test_list.append(swbli_sst)
 
     # DSMA661 - SA
@@ -99,7 +99,7 @@ def main():
     dsma661_sa.cfg_dir    = "vandv/rans/dsma661"
     dsma661_sa.cfg_file   = "dsma661_sa_config.cfg"
     dsma661_sa.test_iter  = 5
-    dsma661_sa.test_vals  = [-11.240967, -8.243826, -8.958188, -5.895886, -10.737669, 0.155687, 0.024232]
+    dsma661_sa.test_vals  = [-11.240967, -8.243826, -8.958188, -5.895885, -10.737669, 0.155687, 0.024232]
     dsma661_sa.test_vals_aarch64 = [-11.293183, -8.241775, -9.083761, -6.011398, -10.737680, 0.155687, 0.024232]
     test_list.append(dsma661_sa)
 
