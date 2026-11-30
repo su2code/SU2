@@ -45,24 +45,26 @@ CSlidingMesh::CSlidingMesh(CGeometry**** geometry_container, const CConfig* cons
 
 namespace {
 
-/*--- Closest donor vertex to a point (brute force). ---*/
-unsigned long ClosestDonor(unsigned short nDim, const su2double* coord, const su2activematrix& donorCoord,
-                           unsigned long nDonor) {
-  su2double mindist = 1E6;
-  unsigned long closest = 0;
-  for (unsigned long iDonor = 0; iDonor < nDonor; iDonor++) {
-    const su2double dist = GeometryToolbox::Distance(nDim, coord, donorCoord[iDonor]);
-    if (dist < mindist) {
-      mindist = dist;
-      closest = iDonor;
-    }
-    if (dist == 0.0) {
-      closest = iDonor;
-      break;
-    }
+/*--- Search tree of the vertices of one side, for the closest vertex to a point (the side is gathered on every rank:
+ * local tree). ---*/
+class ClosestVertexSearch {
+ public:
+  ClosestVertexSearch(unsigned short nDim, const su2activematrix& coord, unsigned long nVertex) : ids(nVertex) {
+    for (unsigned long i = 0; i < nVertex; i++) ids[i] = i;
+    if (nVertex > 0) tree = std::make_unique<CADTPointsOnlyClass>(nDim, nVertex, coord.data(), ids.data(), false);
   }
-  return closest;
-}
+  unsigned long operator()(const su2double* coord) {
+    su2double dist = 0.0;
+    unsigned long closest = 0;
+    int rankID = 0;
+    if (tree) tree->DetermineNearestNode(coord, dist, closest, rankID);
+    return closest;
+  }
+
+ private:
+  vector<unsigned long> ids;
+  std::unique_ptr<CADTPointsOnlyClass> tree;
+};
 
 }  // namespace
 
@@ -336,13 +338,14 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
   vector<unsigned long> donors;
   vector<su2double> weights;
   const bool periodic = !donor.partner.empty();
+  ClosestVertexSearch closestDonor(nDim, donor.coord, donor.nVertex);
 
   for (unsigned long iVertex = 0; iVertex < target_geometry->GetnVertex(markTarget); iVertex++) {
     const auto target_iPoint = target_geometry->vertex[markTarget][iVertex]->GetNode();
     if (!target_geometry->nodes->GetDomain(target_iPoint)) continue;
 
     const su2double* Coord_i = target_geometry->nodes->GetCoord(target_iPoint);
-    const auto donor_StartIndex = ClosestDonor(nDim, Coord_i, donor.coord, donor.nVertex);
+    const auto donor_StartIndex = closestDonor(Coord_i);
 
     /*--- Target dual segment: from the mid-point of the edge to one neighbour to the mid-point of the other. ---*/
     const auto jVertexTarget = target.indexOfGlobalPoint.at(target_geometry->nodes->GetGlobalIndex(target_iPoint));
@@ -494,6 +497,7 @@ void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, cons
   vector<char> listed(donor.nVertex, 0);
   su2double Normal[3];
   const bool periodic = !donor.partner.empty();
+  ClosestVertexSearch closestDonor(nDim, donor.coord, donor.nVertex);
 
   for (unsigned long iVertex = 0; iVertex < target_geometry->GetnVertex(markTarget); iVertex++) {
     const auto target_iPoint = target_geometry->vertex[markTarget][iVertex]->GetNode();
@@ -541,7 +545,7 @@ void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, cons
 
     /*--- Start from the closest donor vertex, then add layers of neighbouring donor elements as long as the
      * covered area grows. ---*/
-    const auto donor_StartIndex = ClosestDonor(nDim, Coord_i, donor.coord, donor.nVertex);
+    const auto donor_StartIndex = closestDonor(Coord_i);
 
     su2double Area = overlap(donor_StartIndex);
     donors.assign(1, donor_StartIndex);
