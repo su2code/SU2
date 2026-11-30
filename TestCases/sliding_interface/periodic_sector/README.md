@@ -27,8 +27,8 @@ periodic angle on both sides (multi-passage) is needed instead.
 
 Configs: `sector_WA.cfg` (WEIGHTED_AVERAGE, in the regression) and `sector_NN.cfg` (NEAREST_NEIGHBOR).
 The zone configs `zone_stator.cfg` and `zone_rotor.cfg` also write the conserved totals and the interface
-fluxes to the history, to measure the interface imbalance. The mesh (73 KB) and the inlet profile are
-committed with the configs (`git add -f`, since `*.su2` and `*.dat` are ignored).
+fluxes to the history, to measure the interface imbalance. The mesh and the inlet profile are in the TestCases
+repository (`sliding_interface/periodic_sector/`); the command above regenerates both.
 
 The translational counterpart is `../bars_SST_2D/bars_translating_{WA,NN}.cfg`: the bars_SST_2D mesh
 (pitch 0.105 in y), inviscid, with the channel zone translating along the periodic direction at

@@ -19,7 +19,8 @@ python3 ../rotating_cylinders_3D/extrude_su2.py partial_2D.su2 partial_3D.su2 --
 Configs: `partial_{2D,3D}_{WA,NN}.cfg` (WEIGHTED_AVERAGE / NEAREST_NEIGHBOR, steady, 40 outer iterations;
 the 3D ones add symmetry on `z_min`, `z_max`). `partial_{2D,3D}_WA_inclined.cfg` are the regression variants:
 the same setup with the inflow inclined by 10 degrees, so that the monitored residuals are not at round-off
-level. The meshes are small enough to be committed with the configs (`git add -f`, `*.su2` is ignored).
+level. The meshes are in the TestCases repository (`sliding_interface/partial_overlap/`); the commands above
+regenerate them.
 
 Metric of the uniform case: the maximum over all nodes of |q - median(q)| / |median(q)| for q = rho,
 rho*u, and max |rho*v| / |rho*u| (round-off level when the coupling is consistent).
