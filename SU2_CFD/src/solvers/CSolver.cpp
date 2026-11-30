@@ -215,7 +215,7 @@ void CSolver::GetPeriodicCommCountAndType(const CConfig* config,
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case PERIODIC_IMPLICIT:
-      COUNT_PER_POINT  = nVar;
+      COUNT_PER_POINT  = 2*nVar;
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case PERIODIC_LAPLACIAN:
@@ -303,6 +303,27 @@ void CSolver::GetPeriodicCommCountAndType(const CConfig* config,
 }
 
 namespace PeriodicCommHelpers {
+  /*--- B = Ql*B*Qr^T on the momentum rows and columns of B, a null matrix leaves that side alone. ---*/
+  template <class Matrix, class Scalar>
+  void RotateMomentumBlock(const Matrix* Ql, const Matrix* Qr, unsigned short nDim, unsigned short nVar,
+                           su2matrix<Scalar>& B) {
+    auto rotate = [nDim](const Matrix& Q, auto&& component) {
+      Scalar vec[3];
+      for (auto iDim = 0u; iDim < nDim; iDim++) vec[iDim] = component(iDim);
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        Scalar sum = 0.0;
+        for (auto jDim = 0u; jDim < nDim; jDim++) sum += Q[iDim][jDim] * vec[jDim];
+        component(iDim) = sum;
+      }
+    };
+    if (Ql)
+      for (auto jVar = 0u; jVar < nVar; jVar++)
+        rotate(*Ql, [&](unsigned iDim) -> Scalar& { return B(1 + iDim, jVar); });
+    if (Qr)
+      for (auto iVar = 0u; iVar < nVar; iVar++)
+        rotate(*Qr, [&](unsigned iDim) -> Scalar& { return B(iVar, 1 + iDim); });
+  }
+
   CVectorOfMatrix& selectGradient(CVariable* nodes, unsigned short commType) {
     switch(commType) {
       case PERIODIC_PRIM_GG:
@@ -354,6 +375,25 @@ namespace PeriodicCommHelpers {
       default:
         return nodes->GetLimiter();
         break;
+    }
+  }
+
+  /*--- Replaces a rotation matrix by the matrix that applies the same rotation nRot times. ---*/
+  void applyRotationNTimes(unsigned long nRot, su2double rotMatrix[3][3]) {
+    su2double rotOnce[3][3], rotPrev[3][3];
+    for (auto iDim = 0u; iDim < 3; iDim++)
+      for (auto jDim = 0u; jDim < 3; jDim++)
+        rotOnce[iDim][jDim] = rotMatrix[iDim][jDim];
+
+    for (auto iRot = 1ul; iRot < nRot; iRot++) {
+      for (auto iDim = 0u; iDim < 3; iDim++)
+        for (auto jDim = 0u; jDim < 3; jDim++)
+          rotPrev[iDim][jDim] = rotMatrix[iDim][jDim];
+
+      for (auto iDim = 0u; iDim < 3; iDim++)
+        for (auto jDim = 0u; jDim < 3; jDim++)
+          rotMatrix[iDim][jDim] = rotOnce[iDim][0]*rotPrev[0][jDim] + rotOnce[iDim][1]*rotPrev[1][jDim] +
+                                  rotOnce[iDim][2]*rotPrev[2][jDim];
     }
   }
 }
@@ -565,6 +605,32 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
           GeometryToolbox::RotationMatrix(Theta, Phi, Psi, rotMatrix3D);
         }
 
+        /*--- Points on a rotation axis are their own periodic match, they send once for every
+         other copy of their control volume, i.e. with the rotation applied more than once. ---*/
+
+        const auto nRot = geometry->Local_Copy_PeriodicSend[msg_offset + iSend];
+
+        if (nRot > 1) {
+          if (nDim==2) {
+            const su2double PsiTotal = nRot*Psi;
+            GeometryToolbox::RotationMatrix(PsiTotal, rotMatrix2D);
+          } else {
+            PeriodicCommHelpers::applyRotationNTimes(nRot, rotMatrix3D);
+          }
+        }
+
+        /*--- The neighbors on periodic faces are skipped where edges must be counted once, because
+         the periodic match also has these edges. From the second copy of a point on a rotation
+         axis onwards, the edges on the face of this marker (not along the axis) are new. ---*/
+
+        const auto donorMarker = (nRot > 1) ? config->GetMarker_Periodic_Donor(Marker_Tag) : 0;
+
+        auto sharedEdge = [&](unsigned long jPoint) {
+          if (!geometry->nodes->GetPeriodicBoundary(jPoint)) return false;
+          return (nRot < 2) || (geometry->nodes->GetVertex(jPoint, iPeriodic) < 0) ||
+                 (geometry->nodes->GetVertex(jPoint, donorMarker) >= 0);
+        };
+
         /*--- Whether the vector components of the solution are rotated for this marker. ---*/
 
         const bool rotation = rotate_periodic && GeometryToolbox::HasRotation(angles);
@@ -598,7 +664,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
                that we avoid double counting neighbors on both sides. If
                not, increment the count of neighbors for the donor. ---*/
 
-              if (!geometry->nodes->GetPeriodicBoundary(jPoint))
+              if (!sharedEdge(jPoint))
                 nNeighbor++;
             }
 
@@ -643,31 +709,11 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
                 }
               }
 
-              /*--- Rotate the momentum rows and columns of the Jacobian, the residual of the
-               periodic match is Q*R(Q^T*U), so its Jacobian is Q*J*Q^T. First the rows. ---*/
+              /*--- The residual of the periodic match is Q*R(Q^T*U), so its Jacobian is Q*J*Q^T. ---*/
 
               if (rotate_periodic) {
-                for (iVar = 0; iVar < nVar; iVar++) {
-                  if (nDim == 2) {
-                    jacBlock[1][iVar] = rotMatrix2D[0][0]*block(1, iVar) + rotMatrix2D[0][1]*block(2, iVar);
-                    jacBlock[2][iVar] = rotMatrix2D[1][0]*block(1, iVar) + rotMatrix2D[1][1]*block(2, iVar);
-                  } else {
-                    jacBlock[1][iVar] = rotMatrix3D[0][0]*block(1, iVar) + rotMatrix3D[0][1]*block(2, iVar) +
-                                        rotMatrix3D[0][2]*block(3, iVar);
-                    jacBlock[2][iVar] = rotMatrix3D[1][0]*block(1, iVar) + rotMatrix3D[1][1]*block(2, iVar) +
-                                        rotMatrix3D[1][2]*block(3, iVar);
-                    jacBlock[3][iVar] = rotMatrix3D[2][0]*block(1, iVar) + rotMatrix3D[2][1]*block(2, iVar) +
-                                        rotMatrix3D[2][2]*block(3, iVar);
-                  }
-                }
-
-                /*--- Then the columns, i.e. the momentum part of each row. ---*/
-
-                for (auto iRow = 0u; iRow < nVar; iRow++) {
-                  su2double rotated[3] = {0.0};
-                  Rotate(zeros, &jacBlock[iRow][1], rotated);
-                  for (auto jDim = 0u; jDim < nDim; jDim++) jacBlock[iRow][1+jDim] = rotated[jDim];
-                }
+                if (nDim == 2) PeriodicCommHelpers::RotateMomentumBlock(&rotMatrix2D, &rotMatrix2D, nDim, nVar, jacBlock);
+                else PeriodicCommHelpers::RotateMomentumBlock(&rotMatrix3D, &rotMatrix3D, nDim, nVar, jacBlock);
               }
 
               /*--- Load the Jacobian terms into the buffer for sending. ---*/
@@ -692,12 +738,14 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
             for (iVar = 0; iVar < nVar; iVar++) {
               bufDSend[buf_offset+iVar] = base_nodes->GetSolution(iPoint, iVar);
+              bufDSend[buf_offset+nVar+iVar] = LinSysRes(iPoint, iVar);
             }
 
-            /*--- Rotate the momentum components of the solution array. ---*/
+            /*--- Rotate the momentum components of the solution and of the residual. ---*/
 
             if (rotate_periodic) {
               Rotate(zeros, &base_nodes->GetSolution(iPoint)[1], &bufDSend[buf_offset+1]);
+              Rotate(zeros, &LinSysRes(iPoint, 1), &bufDSend[buf_offset+nVar+1]);
             }
 
             break;
@@ -716,7 +764,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
               /*--- Avoid periodic boundary points so that we do not
                duplicate edges on both sides of the periodic BC. ---*/
 
-              if (!geometry->nodes->GetPeriodicBoundary(jPoint)) {
+              if (!sharedEdge(jPoint)) {
 
                 /*--- Solution differences ---*/
 
@@ -782,7 +830,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
               /*--- Avoid halos and boundary points so that we don't
                duplicate edges on both sides of the periodic BC. ---*/
 
-              if (geometry->nodes->GetPeriodicBoundary(jPoint)) continue;
+              if (sharedEdge(jPoint)) continue;
 
               /*--- Use density instead of pressure for incomp. flows. ---*/
 
@@ -927,7 +975,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
               /*--- Avoid periodic boundary points so that we do not
                duplicate edges on both sides of the periodic BC. ---*/
 
-              if (!geometry->nodes->GetPeriodicBoundary(jPoint)) {
+              if (!sharedEdge(jPoint)) {
 
                 /*--- Get coordinates for the neighbor point. ---*/
 
@@ -1217,13 +1265,20 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
       nRecv = (geometry->nPoint_PeriodicRecv[jRecv+1] -
                geometry->nPoint_PeriodicRecv[jRecv]);
 
-      SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
+      /*--- Points on a rotation axis receive more than once, in that case
+       the loop is not shared by the threads (one chunk). ---*/
+
+      SU2_OMP_FOR_STAT(geometry->PeriodicAxisPoints ? nRecv + 1 : size_t(OMP_MIN_SIZE))
       for (iRecv = 0; iRecv < nRecv; iRecv++) {
 
         /*--- Get the local index for this communicated data. ---*/
 
         iPoint    = geometry->Local_Point_PeriodicRecv[msg_offset  + iRecv];
         iPeriodic = geometry->Local_Marker_PeriodicRecv[msg_offset + iRecv];
+
+        /*--- For points on a rotation axis, which copy of the control volume this is (0 otherwise). ---*/
+
+        const auto iCopy = geometry->Local_Copy_PeriodicRecv[msg_offset + iRecv];
 
         /*--- While all periodic face data was accumulated, we only store
          the values for the current pair of periodic faces. This is slightly
@@ -1277,7 +1332,7 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
                 base_nodes->SetDelta_Time(iPoint,bufDRecv[buf_offset]);
               buf_offset++;
 
-              /*--- For implicit integration, we choose the first
+              /*--- For implicit integration, we choose the second
                periodic face of each pair to be the master/owner of
                the solution for the linear system while fixing the
                solution at the matching face during the solve. Here,
@@ -1296,6 +1351,18 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
 
                 Jacobian.AddBlock2Diag(iPoint, Jacobian_i);
 
+                /*--- A point on a rotation axis accumulates the residual and the diagonal block of all
+                 the copies of its control volume, the blocks of its neighbors (which are the same in
+                 all copies, up to the rotation) need the same factor, iCopy+1 after this copy. ---*/
+
+                if (iCopy > 0) {
+                  const passivedouble factor = (iCopy + 1.0) / iCopy;
+                  for (auto jPoint : geometry->nodes->GetPoints(iPoint)) {
+                    auto* block = Jacobian.GetBlock(iPoint, jPoint);
+                    for (auto iEntry = 0; iEntry < nVar*nVar; iEntry++) block[iEntry] *= factor;
+                  }
+                }
+
                 if (iPeriodic == val_periodic_index + nPeriodic/2) {
                   for (iVar = 0; iVar < nVar; iVar++) {
                     LinSysRes(iPoint, iVar) = 0.0;
@@ -1309,7 +1376,7 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
 
             case PERIODIC_IMPLICIT:
 
-              /*--- For implicit integration, we choose the first
+              /*--- For implicit integration, we choose the second
                periodic face of each pair to be the master/owner of
                the solution for the linear system while fixing the
                solution at the matching face during the solve. Here,
@@ -1328,6 +1395,29 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
                   buf_offset++;
                 }
 
+                /*--- The passive point shows the residual of the combined control volume of its master. ---*/
+
+                for (iVar = 0; iVar < nVar; iVar++) {
+                  LinSysRes(iPoint, iVar) = bufDRecv[buf_offset];
+                  buf_offset++;
+                }
+
+              }
+
+              /*--- A point on a rotation axis takes the average over all the copies of its control
+               volume (running average over the copies received), which removes the velocity
+               normal to the axis: a vector that is the same in all the copies is along the axis. ---*/
+
+              else if (iCopy > 0) {
+
+                for (auto iField = 0u; iField < nVar; iField++) {
+                  const su2double average = base_nodes->GetSolution(iPoint, iField) +
+                    (bufDRecv[buf_offset] - base_nodes->GetSolution(iPoint, iField)) / su2double(iCopy + 1);
+                  base_nodes->SetSolution(iPoint, iField, average);
+                  base_nodes->SetSolution_Old(iPoint, iField, average);
+                  buf_offset++;
+                }
+
               }
 
               break;
@@ -1337,8 +1427,8 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
               /*--- Adjust the undivided Laplacian. The accumulation was
                with a subtraction before communicating, so now just add. ---*/
 
-              for (iVar = 0; iVar < nVar; iVar++)
-                base_nodes->AddUnd_Lapl(iPoint, iVar, bufDRecv[buf_offset+iVar]);
+              for (auto iField = 0u; iField < nVar; iField++)
+                base_nodes->AddUnd_Lapl(iPoint, iField, bufDRecv[buf_offset+iField]);
 
               break;
 
@@ -4736,6 +4826,141 @@ void CSolver::SavelibROM(CGeometry *geometry, CConfig *config, bool converged) {
 
 }
 
+void CSolver::CommunicatePeriodicVolume(CGeometry *geometry, const CConfig *config) {
+  for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); iPoint++) geometry->nodes->SetPeriodicVolume(iPoint, 0.0);
+  for (unsigned short iPeriodic = 1; iPeriodic <= config->GetnMarker_Periodic() / 2; iPeriodic++) {
+    InitiatePeriodicComms(geometry, config, iPeriodic, PERIODIC_VOLUME);
+    CompletePeriodicComms(geometry, config, iPeriodic, PERIODIC_VOLUME);
+  }
+}
+
+void CSolver::SetPeriodicMaster(CGeometry *geometry, const CConfig *config) {
+  const auto nPeriodic = config->GetnMarker_Periodic();
+
+  PeriodicMaster.assign(nPoint, -1);
+  PeriodicMasterMarker.assign(nPoint, 0);
+  vector<unsigned short> nPeriodicMarker(nPoint, 0);
+  vector<bool> passive(nPoint, false);
+
+  for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
+    if (config->GetMarker_All_KindBC(iMarker) != PERIODIC_BOUNDARY) continue;
+    /*--- Points receiving from the second marker of a pair have their rows removed (CompletePeriodicComms). ---*/
+    const bool isPassive = config->GetMarker_All_PerBound(iMarker) <= nPeriodic / 2;
+    for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; iVertex++) {
+      const auto* vertex = geometry->vertex[iMarker][iVertex];
+      const auto iPoint = vertex->GetNode();
+      nPeriodicMarker[iPoint]++;
+      if (!isPassive) continue;
+      passive[iPoint] = true;
+      if (vertex->GetDonorProcessor() == rank && vertex->GetDonorPoint() >= 0) {
+        PeriodicMaster[iPoint] = vertex->GetDonorPoint();
+        PeriodicMasterMarker[iPoint] = iMarker;
+      }
+    }
+  }
+
+  /*--- Points on several periodic markers keep the treatment of the comms only. ---*/
+  for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
+    const auto master = PeriodicMaster[iPoint];
+    if (master < 0) continue;
+    if (nPeriodicMarker[iPoint] != 1 || nPeriodicMarker[master] != 1 || passive[master]) PeriodicMaster[iPoint] = -1;
+  }
+
+  /*--- A point is coupled only if all its blocks fit in the sparsity pattern of its master. Columns of passive
+   * points without a master are ignored, their increment is zero in the linear system. ---*/
+  for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
+    const auto master = PeriodicMaster[iPoint];
+    if (master < 0) continue;
+    const bool ownRow = iPoint < nPointDomain;
+    bool fits = true;
+    for (const auto kPoint : geometry->nodes->GetPoints(iPoint)) {
+      const bool kCoupled = PeriodicMaster[kPoint] >= 0;
+      if (ownRow && (!passive[kPoint] || kCoupled)) {
+        const unsigned long col = kCoupled ? PeriodicMaster[kPoint] : kPoint;
+        fits = fits && Jacobian.GetBlockView(master, col);
+      }
+      if (kPoint < nPointDomain && !passive[kPoint]) fits = fits && Jacobian.GetBlockView(kPoint, master);
+    }
+    if (!fits) PeriodicMaster[iPoint] = -1;
+  }
+
+  PeriodicPassive.clear();
+  for (auto iPoint = 0ul; iPoint < nPoint; iPoint++)
+    if (PeriodicMaster[iPoint] >= 0) PeriodicPassive.push_back(iPoint);
+
+  /*--- Rotation from the frame of each periodic marker to the frame of its match, empty if none. ---*/
+  PeriodicRotation.assign(config->GetnMarker_All(), su2passivematrix());
+  for (auto iMarker = 0u; iMarker < config->GetnMarker_All() && rotate_periodic; iMarker++) {
+    if (config->GetMarker_All_KindBC(iMarker) != PERIODIC_BOUNDARY) continue;
+    const auto* angles = config->GetPeriodicRotAngles(config->GetMarker_All_TagBound(iMarker));
+    if (!GeometryToolbox::HasRotation(angles)) continue;
+    auto& rotation = PeriodicRotation[iMarker];
+    rotation.resize(3, 3) = passivedouble(0.0);
+    const auto theta = SU2_TYPE::GetValue(angles[0]);
+    const auto phi = SU2_TYPE::GetValue(angles[1]);
+    const auto psi = SU2_TYPE::GetValue(angles[2]);
+    if (nDim == 2) GeometryToolbox::RotationMatrix(psi, rotation);
+    else GeometryToolbox::RotationMatrix(theta, phi, psi, rotation);
+  }
+}
+
+void CSolver::CouplePeriodicJacobian(CGeometry *geometry, const CConfig *config) {
+  SU2_ZONE_SCOPED
+  if (!implicit_periodic || config->GetnMarker_Periodic() == 0) return;
+
+  /*--- The table is built on the first call, the sparsity pattern of the Jacobian is fixed by then. ---*/
+  const bool built = PeriodicMaster.size() == nPoint;
+  if (built && PeriodicPassive.empty()) return;
+
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+
+  if (!built) SetPeriodicMaster(geometry, config);
+
+  auto Rotation = [&](unsigned long iPoint) -> const su2passivematrix* {
+    if (PeriodicMaster[iPoint] < 0) return nullptr;
+    const auto& rotation = PeriodicRotation[PeriodicMasterMarker[iPoint]];
+    return rotation.size() ? &rotation : nullptr;
+  };
+
+  /*--- Blocks are passive, except in forward AD where the Jacobian itself is active. ---*/
+  using BlockScalar = std::conditional_t<std::is_same<su2mixedfloat, su2double>::value, su2double, passivedouble>;
+  su2matrix<BlockScalar> block(nVar, nVar), zero(nVar, nVar);
+  zero = BlockScalar(0.0);
+  auto ReadBlock = [&](unsigned long iRow, unsigned long iCol) {
+    const auto view = Jacobian.GetBlockView(iRow, iCol);
+    for (auto iVar = 0u; iVar < nVar; iVar++)
+      for (auto jVar = 0u; jVar < nVar; jVar++) block(iVar, jVar) = view(iVar, jVar);
+  };
+
+  /*--- Rows of passive points go to the rows of their masters. ---*/
+  for (const auto iPoint : PeriodicPassive) {
+    if (iPoint >= nPointDomain) continue;
+    const auto master = PeriodicMaster[iPoint];
+    for (const auto kPoint : geometry->nodes->GetPoints(iPoint)) {
+      const unsigned long col = PeriodicMaster[kPoint] >= 0 ? PeriodicMaster[kPoint] : kPoint;
+      if (!Jacobian.GetBlockView(master, col)) continue;
+      ReadBlock(iPoint, kPoint);
+      PeriodicCommHelpers::RotateMomentumBlock(Rotation(iPoint), Rotation(kPoint), nDim, nVar, block);
+      Jacobian.AddBlock(master, col, block);
+    }
+  }
+
+  /*--- Columns of passive points go to the columns of their masters. ---*/
+  for (const auto iPoint : PeriodicPassive) {
+    const auto master = PeriodicMaster[iPoint];
+    for (const auto jPoint : geometry->nodes->GetPoints(iPoint)) {
+      if (jPoint >= nPointDomain || PeriodicMaster[jPoint] >= 0) continue;
+      if (!Jacobian.GetBlockView(jPoint, master)) continue;
+      ReadBlock(jPoint, iPoint);
+      PeriodicCommHelpers::RotateMomentumBlock<su2passivematrix>(nullptr, Rotation(iPoint), nDim, nVar, block);
+      Jacobian.AddBlock(jPoint, master, block);
+      Jacobian.SetBlock(jPoint, iPoint, zero);
+    }
+  }
+
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+}
 
 void CSolver::ComputeAdaptiveMetric(CGeometry *geometry, const CConfig *config, bool restartMetric) {
   /*--- TODO: - goal-oriented metric ---*/
