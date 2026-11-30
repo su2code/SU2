@@ -366,10 +366,11 @@ su2double CFluidFlamelet::GetProgVarSourceJacobian(const vector<su2double>& inpu
         if (include_mixture_fraction) return look_up_table->LookUp_XYZ(idx, &source, pv, val_enth, val_mixfrac);
         return look_up_table->LookUp_XY(idx, &source, pv, val_enth);
       };
-      /*--- Forward difference, backward at the manifold edge, zero if neither stays inside. ---*/
+      /*--- Forward difference, backward at the manifold edge, zero for a point outside. ---*/
       su2double source, source_pert;
-      lookup(val_prog, source);
-      if (lookup(val_prog + delta, source_pert)) {
+      if (!lookup(val_prog, source)) {
+        source_pv_jac = 0.0;
+      } else if (lookup(val_prog + delta, source_pert)) {
         source_pv_jac = (source_pert - source) / delta;
       } else if (lookup(val_prog - delta, source_pert)) {
         source_pv_jac = (source - source_pert) / delta;

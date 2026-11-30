@@ -717,8 +717,17 @@ unsigned long CSpeciesFlameletSolver::SetPreferentialDiffusionScalars(CFluidMode
   }
   if (!pd_jacobian) return misses;
 
-  /*--- Central differences of beta and temperature, one-sided at the manifold edge. ---*/
   const auto n_cv = flamelet_config_options.n_control_vars;
+  if (misses != 0) {
+    for (auto i_cv = 0u; i_cv < n_cv; i_cv++) {
+      for (auto j_cv = 0u; j_cv < n_cv; j_cv++)
+        nodes->SetPrefDiffJacobian(iPoint, i_cv * n_cv + j_cv, (i_cv == j_cv) ? su2double(1.0) : su2double(0.0));
+      nodes->SetPrefDiffJacobian(iPoint, n_cv * n_cv + i_cv, 0.0);
+    }
+    return misses;
+  }
+
+  /*--- Central differences of beta and temperature, one-sided at the manifold edge. ---*/
   auto beta_index = [](int i_cv) {
     if (i_cv == I_PROGVAR) return I_BETA_PROGVAR;
     if (i_cv == I_ENTH) return I_BETA_ENTH;
@@ -752,21 +761,20 @@ unsigned long CSpeciesFlameletSolver::SetPreferentialDiffusionScalars(CFluidMode
       temperature_minus = temperature;
       span = step;
     }
-    const bool usable = (misses == 0) && (inside_plus || inside_minus);
+    const bool usable = inside_plus || inside_minus;
 
     for (auto i_cv = 0u; i_cv < n_cv; i_cv++) {
       su2double value = (i_cv == j_cv) ? su2double(1.0) : su2double(0.0);
       if (usable) {
         const auto i_beta = beta_index(i_cv);
-        su2double d_state = (beta_plus[i_beta] - beta_minus[i_beta]) / span;
-        if (i_cv == I_ENTH)
-          d_state += beta_scalar[I_BETA_ENTH_THERMAL] * (temperature_plus - temperature_minus) / span;
-        value = d_state - ((i_cv == j_cv) ? 1.0 : 0.0);
+        value = (beta_plus[i_beta] - beta_minus[i_beta]) / span - ((i_cv == j_cv) ? 1.0 : 0.0);
         /*--- The total diagonal, ordinary diffusion included, is kept positive. ---*/
         if (i_cv == j_cv) value = max(value, su2double(-0.9));
       }
       nodes->SetPrefDiffJacobian(iPoint, i_cv * n_cv + j_cv, value);
     }
+    const su2double d_temperature = usable ? (temperature_plus - temperature_minus) / span : su2double(0.0);
+    nodes->SetPrefDiffJacobian(iPoint, n_cv * n_cv + j_cv, d_temperature);
   }
   fluid_model_local->SetTDState_T(temperature, scalars.data());
   return misses;
