@@ -298,3 +298,51 @@ TEST_CASE("Sliding mesh: dual surface element on triangles and mixed faces", "[S
   CHECK(total == Approx(4.0));
   CHECK(mixed.DualArea(4) == Approx(3 * 0.25 + 0.5 / 3.0));  // 3 quads (1/4 each) + 1 triangle (1/3 of 1/2)
 }
+
+TEST_CASE("Sliding mesh: periodic transformation powers and period offset", "[SlidingMesh]") {
+  using SlidingMeshGeometry::PeriodicTransform;
+  const double deg = std::acos(-1.0) / 180.0;
+
+  /*--- Rotation by 20 degrees about the x axis: 18 periods are the identity, T^-1 T is the identity, and T^3 equals
+   * three successive applications. ---*/
+  const su2double angles[3] = {20.0 * deg, 0.0, 0.0}, center[3] = {0.0, 0.0, 0.0}, zero[3] = {0.0, 0.0, 0.0};
+  const auto T = PeriodicTransform::FromMarker(angles, center, zero);
+  CHECK(T.Rotates());
+  const su2double x[3] = {0.3, 0.8, -0.1};
+  su2double y[3], z[3], w[3];
+  T.Power(18).Apply(3, x, y);
+  for (int i = 0; i < 3; i++) CHECK(y[i] == Approx(x[i]).margin(1e-12));
+  T.Inverse().After(T).Apply(3, x, y);
+  for (int i = 0; i < 3; i++) CHECK(y[i] == Approx(x[i]).margin(1e-14));
+  T.Apply(3, x, y);
+  T.Apply(3, y, z);
+  T.Apply(3, z, w);
+  T.Power(3).Apply(3, x, y);
+  for (int i = 0; i < 3; i++) CHECK(y[i] == Approx(w[i]).margin(1e-14));
+
+  /*--- Rotation about z through a point off the origin (2D), 30 degrees: 12 periods are the identity. ---*/
+  const su2double anglesZ[3] = {0.0, 0.0, 30.0 * deg}, centerZ[3] = {1.0, 2.0, 0.0};
+  const auto Tz = PeriodicTransform::FromMarker(anglesZ, centerZ, zero);
+  const su2double p[2] = {1.5, 2.2};
+  Tz.Power(12).Apply(2, p, y);
+  for (int i = 0; i < 2; i++) CHECK(y[i] == Approx(p[i]).margin(1e-12));
+  Tz.Power(-5).After(Tz.Power(5)).Apply(2, p, y);
+  for (int i = 0; i < 2; i++) CHECK(y[i] == Approx(p[i]).margin(1e-12));
+
+  /*--- Translation by the pitch 0.105 in y: powers are multiples; no rotation. ---*/
+  const su2double trans[3] = {0.0, 0.105, 0.0};
+  const auto Tt = PeriodicTransform::FromMarker(zero, zero, trans);
+  CHECK_FALSE(Tt.Rotates());
+  const auto Tm2 = Tt.Power(-2);
+  CHECK(Tm2.translation[1] == Approx(-0.21));
+  CHECK(Tm2.translation[0] == 0.0);
+
+  /*--- Period offset: rotated point 3 periods (+4 degrees) away; translated point 0.33 = 3.14 pitches away. ---*/
+  const su2double a[3] = {0.0, std::cos(10.0 * deg), std::sin(10.0 * deg)};
+  const su2double b[3] = {0.5, std::cos(74.0 * deg), std::sin(74.0 * deg)};
+  CHECK(SlidingMeshGeometry::PeriodOffset(3, T, a, b) == 3);
+  CHECK(SlidingMeshGeometry::PeriodOffset(3, T, b, a) == -3);
+  const su2double a2[2] = {0.0, 0.0}, b2[2] = {0.1, 0.33};
+  CHECK(SlidingMeshGeometry::PeriodOffset(2, Tt, a2, b2) == 3);
+  CHECK(SlidingMeshGeometry::PeriodOffset(2, Tt, b2, a2) == -3);
+}

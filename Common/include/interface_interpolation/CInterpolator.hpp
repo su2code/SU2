@@ -27,6 +27,7 @@
 #pragma once
 
 #include "../../include/basic_types/datatype_structure.hpp"
+#include <array>
 #include "../../include/containers/C2DContainer.hpp"
 #include "../../include/containers/container_decorators.hpp"
 #include <vector>
@@ -95,6 +96,10 @@ class CInterpolator {
     vector<int> processor;
     vector<unsigned long> globalPoint;
     vector<su2double> coefficient;
+    /*! \brief Optional (empty unless periodic images of the donor are used): per donor, 0 if its state is used as
+     *         is, otherwise 1 + index in periodicRotations of the rotation to apply to its vector quantities (the donor
+     *         was found in a rotated periodic image of the donor interface). Not resized by resize(). */
+    vector<unsigned short> rotation;
 
     unsigned long nDonor() const { return processor.size(); }
 
@@ -105,6 +110,8 @@ class CInterpolator {
     }
   };
   vector<vector<CDonorInfo>> targetVertices; /*! \brief Donor information per marker per vertex of the target. */
+  /*! \brief Rotations referenced by CDonorInfo::rotation (periodic images of the donor interface). */
+  vector<std::array<std::array<su2double, 3>, 3>> periodicRotations;
 
   struct CSpanDonorInfo {
     size_t donorSpan;       // Refers to donor span

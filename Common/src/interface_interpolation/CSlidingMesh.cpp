@@ -30,6 +30,7 @@
 #include "../../include/geometry/CGeometry.hpp"
 #include "../../include/toolboxes/geometry_toolbox.hpp"
 #include "../../include/interface_interpolation/sliding_mesh_geometry.hpp"
+#include "../../include/adt/CADTPointsOnlyClass.hpp"
 
 #include <array>
 #include <cmath>
@@ -88,6 +89,129 @@ void CSlidingMesh::GatherInterfaceSide(unsigned long zone, int marker, Interface
                                         side.vertexFaces);
 }
 
+bool CSlidingMesh::BuildPeriodicImages(const CConfig* donorConfig, const InterfaceSide& target, InterfaceSide& donor) {
+  using SlidingMeshGeometry::PeriodicTransform;
+  const unsigned short nDim = donor_geometry->GetnDim();
+  const unsigned long n = donor.nVertex;
+  if (n < 2 || target.nVertex == 0 || donorConfig->GetnMarker_Periodic() == 0) return false;
+
+  /*--- Matching tolerance: a small fraction of the shortest donor edge. ---*/
+  su2double minEdge = -1.0;
+  for (unsigned long i = 0; i < n; i++)
+    for (unsigned long l = 0; l < donor.nLinked[i]; l++) {
+      const su2double d =
+          GeometryToolbox::Distance(nDim, donor.coord[i], donor.coord[donor.linked[donor.startLinked[i] + l]]);
+      if (d > 0.0 && (minEdge < 0.0 || d < minEdge)) minEdge = d;
+    }
+  if (minEdge <= 0.0) return false;
+  const su2double tol = 1e-6 * minEdge;
+
+  /*--- Search tree of the donor vertices (the whole side is on every rank: local tree). ---*/
+  vector<su2double> flatCoord(n * nDim);
+  vector<unsigned long> ids(n);
+  for (unsigned long i = 0; i < n; i++) {
+    ids[i] = i;
+    for (unsigned short iDim = 0; iDim < nDim; iDim++) flatCoord[i * nDim + iDim] = donor.coord(i, iDim);
+  }
+  CADTPointsOnlyClass tree(nDim, n, flatCoord.data(), ids.data(), false);
+
+  /*--- The periodic transformation (of the MARKER_PERIODIC list, the same on all ranks) that pairs the most donor
+   * vertices: T(x_a) = x_b for a and b on the two periodic edges of the donor interface. ---*/
+  PeriodicTransform T;
+  vector<std::pair<unsigned long, unsigned long>> seam, pairs;
+  for (unsigned short iPer = 0; iPer < donorConfig->GetnMarker_Periodic(); iPer++) {
+    const auto tag = donorConfig->GetMarker_PerBound(iPer);
+    const auto Tc =
+        PeriodicTransform::FromMarker(donorConfig->GetPeriodicRotAngles(tag), donorConfig->GetPeriodicRotCenter(tag),
+                                      donorConfig->GetPeriodicTranslation(tag));
+    pairs.clear();
+    for (unsigned long a = 0; a < n; a++) {
+      su2double y[3] = {0.0, 0.0, 0.0}, dist = 0.0;
+      unsigned long b = 0;
+      int rankID = 0;
+      Tc.Apply(nDim, donor.coord[a], y);
+      tree.DetermineNearestNode(y, dist, b, rankID);
+      if (dist < tol && b != a) pairs.emplace_back(a, b);
+    }
+    if (pairs.size() > seam.size()) {
+      seam = pairs;
+      T = Tc;
+    }
+  }
+  if (seam.empty()) return false;
+
+  /*--- Period offset between the donor and the target interfaces (centroids). ---*/
+  su2double cDonor[3] = {0.0, 0.0, 0.0}, cTarget[3] = {0.0, 0.0, 0.0};
+  for (unsigned long i = 0; i < n; i++)
+    for (unsigned short iDim = 0; iDim < nDim; iDim++) cDonor[iDim] += donor.coord(i, iDim) / n;
+  for (unsigned long i = 0; i < target.nVertex; i++)
+    for (unsigned short iDim = 0; iDim < nDim; iDim++) cTarget[iDim] += target.coord(i, iDim) / target.nVertex;
+  const long k0 = SlidingMeshGeometry::PeriodOffset(nDim, T, cDonor, cTarget);
+
+  /*--- Images k0 - 1, k0, k0 + 1 of the donor side. ---*/
+  constexpr unsigned long nCopy = 3;
+  const unsigned long nLink = donor.linked.size(), nFace = donor.nFaceNodes.size();
+  InterfaceSide ext;
+  ext.nVertex = nCopy * n;
+  ext.coord.resize(ext.nVertex, nDim);
+  ext.globalPoint.resize(ext.nVertex);
+  ext.proc.resize(ext.nVertex);
+  ext.nLinked.resize(ext.nVertex);
+  ext.startLinked.resize(ext.nVertex);
+  ext.linked.resize(nCopy * nLink);
+  ext.nFaceNodes.resize(nCopy * nFace);
+  ext.faceNodes.resize(nCopy * donor.faceNodes.size());
+  ext.partner.assign(ext.nVertex, -1);
+  ext.image.assign(ext.nVertex, 0);
+
+  for (unsigned long c = 0; c < nCopy; c++) {
+    const long k = k0 - 1 + static_cast<long>(c);
+    const auto Tk = T.Power(k);
+    unsigned short rotation = 0;
+    if (Tk.Rotates()) {
+      std::array<std::array<su2double, 3>, 3> R;
+      for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) R[i][j] = Tk.R[i][j];
+      periodicRotations.push_back(R);
+      rotation = periodicRotations.size();
+    }
+    for (unsigned long j = 0; j < n; j++) {
+      const auto idx = c * n + j;
+      Tk.Apply(nDim, donor.coord[j], ext.coord[idx]);
+      ext.globalPoint[idx] = donor.globalPoint[j];
+      ext.proc[idx] = donor.proc[j];
+      ext.nLinked[idx] = donor.nLinked[j];
+      ext.startLinked[idx] = c * nLink + donor.startLinked[j];
+      ext.image[idx] = rotation;
+    }
+    for (unsigned long l = 0; l < nLink; l++) ext.linked[c * nLink + l] = donor.linked[l] + c * n;
+    for (unsigned long f = 0; f < nFace; f++) {
+      ext.nFaceNodes[c * nFace + f] = donor.nFaceNodes[f];
+      for (unsigned long iNode = 0; iNode < 4; iNode++) {
+        const auto v = donor.faceNodes[4 * f + iNode];
+        ext.faceNodes[4 * (c * nFace + f) + iNode] = v < n ? v + c * n : ext.nVertex;
+      }
+    }
+  }
+
+  /*--- Vertex b of image k sits where vertex a of image k + 1 is (T^k(x_b) = T^(k+1)(x_a)). ---*/
+  for (unsigned long c = 0; c + 1 < nCopy; c++)
+    for (const auto& ab : seam) {
+      ext.partner[c * n + ab.second] = static_cast<long>((c + 1) * n + ab.first);
+      ext.partner[(c + 1) * n + ab.first] = static_cast<long>(c * n + ab.second);
+    }
+
+  SlidingMeshGeometry::BuildVertexFaces(ext.nVertex, ext.nFaceNodes, ext.faceNodes, ext.vertexFaceStart,
+                                        ext.vertexFaces);
+  donor = std::move(ext);
+
+  PeriodicImages = true;
+  PeriodicRotation = T.Rotates();
+  PeriodOffset = k0;
+  nSeamPairs = seam.size();
+  return true;
+}
+
 void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const* config) {
   targetVertices.resize(config[targetZone]->GetnMarker_All());
 
@@ -95,6 +219,10 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
    * area / dual area in 3D. Only used for the statistics. ---*/
   vector<passivedouble> coverage;
   nNoOverlapLocal = 0;
+  periodicRotations.clear();
+  PeriodicImages = PeriodicRotation = false;
+  PeriodOffset = 0;
+  nSeamPairs = 0;
 
   const unsigned short nDim = donor_geometry->GetnDim();
   const auto nMarkerInt = config[donorZone]->GetMarker_n_ZoneInterface() / 2;
@@ -112,6 +240,9 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
     nGlobalVertex_Target = target.nVertex;
     GatherInterfaceSide(donorZone, markDonor, donor);
     nGlobalVertex_Donor = donor.nVertex;
+
+    /*--- Sliding across periodic boundaries: periodic images of the donor side. ---*/
+    BuildPeriodicImages(config[donorZone], target, donor);
 
     if (markTarget != -1 && target_geometry->GetnVertex(markTarget))
       targetVertices[markTarget].resize(target_geometry->GetnVertex(markTarget));
@@ -137,6 +268,7 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
   su2double Direction[3];
   vector<unsigned long> donors;
   vector<su2double> weights;
+  const bool periodic = !donor.partner.empty();
 
   for (unsigned long iVertex = 0; iVertex < target_geometry->GetnVertex(markTarget); iVertex++) {
     const auto target_iPoint = target_geometry->vertex[markTarget][iVertex]->GetNode();
@@ -177,7 +309,10 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
       while (donor_iPoint < donor.nVertex) {
         unsigned long donor_forward_point, donor_backward_point;
         if (donor.nLinked[donor_iPoint] == 1) {
-          donor_forward_point = forwardWalk ? donor.linked[donor.startLinked[donor_iPoint]] : donor_OldiPoint;
+          /*--- (donor_OldiPoint == donor_iPoint in a backward walk only after a jump across a periodic seam.) ---*/
+          donor_forward_point = (forwardWalk || donor_OldiPoint == donor_iPoint)
+                                    ? donor.linked[donor.startLinked[donor_iPoint]]
+                                    : donor_OldiPoint;
           donor_backward_point = donor_iPoint;
         } else {
           const unsigned long* uptr = &donor.linked[donor.startLinked[donor_iPoint]];
@@ -203,8 +338,15 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
         weights.push_back(LineIntersectionLength / length);
 
         /*--- The end node of an open chain has nothing beyond it: stop there (its only neighbour is the node the walk
-         * came from, which would otherwise be added a second time), unless the walk started at it. ---*/
-        if (donor.nLinked[donor_iPoint] == 1 && donor_OldiPoint != donor_iPoint) break;
+         * came from, which would otherwise be added a second time), unless the walk started at it. With periodic
+         * images, continue instead at the coincident end node of the adjacent image (across the seam). ---*/
+        if (donor.nLinked[donor_iPoint] == 1 && donor_OldiPoint != donor_iPoint) {
+          if (periodic && donor.partner[donor_iPoint] >= 0) {
+            donor_iPoint = donor_OldiPoint = static_cast<unsigned long>(donor.partner[donor_iPoint]);
+            continue;
+          }
+          break;
+        }
 
         donor_OldiPoint = donor_iPoint;
         donor_iPoint = donor_forward_point;
@@ -212,8 +354,13 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
     };
 
     march(donor_StartIndex, donor_StartIndex, true);
-    if (donor.nLinked[donor_StartIndex] == 2)
+    if (donor.nLinked[donor_StartIndex] == 2) {
       march(donor.linked[donor.startLinked[donor_StartIndex] + 1], donor_StartIndex, false);
+    } else if (periodic && donor.partner[donor_StartIndex] >= 0) {
+      /*--- Seed at the end of an image: the other direction continues in the adjacent image. ---*/
+      const auto p = static_cast<unsigned long>(donor.partner[donor_StartIndex]);
+      march(p, p, true);
+    }
 
     /*--- Normalize the weights by the covered length, as in 3D: a partially covered target segment gets a consistent
      * flux from the donors it overlaps (instead of a flux reduced by the uncovered fraction). A target segment that
@@ -235,10 +382,14 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
     auto& info = targetVertices[markTarget][iVertex];
     info.resize(donors.size());
 
+    info.rotation.clear();
+    if (periodic) info.rotation.resize(donors.size());
+
     for (size_t iDonor = 0; iDonor < donors.size(); iDonor++) {
       info.coefficient[iDonor] = weights[iDonor];
       info.globalPoint[iDonor] = donor.globalPoint[donors[iDonor]];
       info.processor[iDonor] = donor.proc[donors[iDonor]];
+      if (periodic) info.rotation[iDonor] = donor.image[donors[iDonor]];
     }
   }
 }
@@ -276,6 +427,7 @@ void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, cons
   vector<su2double> areas;
   vector<char> listed(donor.nVertex, 0);
   su2double Normal[3];
+  const bool periodic = !donor.partner.empty();
 
   for (unsigned long iVertex = 0; iVertex < target_geometry->GetnVertex(markTarget); iVertex++) {
     const auto target_iPoint = target_geometry->vertex[markTarget][iVertex]->GetNode();
@@ -350,6 +502,19 @@ void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, cons
           areas.push_back(tmp_Area);
           Area += tmp_Area;
         }
+        /*--- Periodic images: the coincident vertex of the adjacent image is a neighbour across the seam. ---*/
+        if (periodic && donor.partner[vPoint] >= 0) {
+          const auto donor_iPoint = static_cast<unsigned long>(donor.partner[vPoint]);
+          if (!listed[donor_iPoint]) {
+            listed[donor_iPoint] = 1;
+            layers.push_back(donor_iPoint);
+
+            const su2double tmp_Area = overlap(donor_iPoint);
+            donors.push_back(donor_iPoint);
+            areas.push_back(tmp_Area);
+            Area += tmp_Area;
+          }
+        }
       }
       StartVisited = nAlreadyVisited;
     }
@@ -370,10 +535,14 @@ void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, cons
     auto& info = targetVertices[markTarget][iVertex];
     info.resize(donors.size());
 
+    info.rotation.clear();
+    if (periodic) info.rotation.resize(donors.size());
+
     for (size_t iDonor = 0; iDonor < donors.size(); iDonor++) {
       info.coefficient[iDonor] = areas[iDonor] / Area;
       info.globalPoint[iDonor] = donor.globalPoint[donors[iDonor]];
       info.processor[iDonor] = donor.proc[donors[iDonor]];
+      if (periodic) info.rotation[iDonor] = donor.image[donors[iDonor]];
     }
   }
 }
@@ -448,4 +617,8 @@ void CSlidingMesh::PrintStatistics() const {
   if (nNoDonor) cout << "  Target points without donors: " << nNoDonor << endl;
   if (nNoOverlap)
     cout << "  Target points not overlapping the donor surface (nearest donor used): " << nNoOverlap << endl;
+  if (PeriodicImages)
+    cout << "  Periodic images of the donor interface (" << (PeriodicRotation ? "rotation" : "translation")
+         << "): periods " << PeriodOffset - 1 << " to " << PeriodOffset + 1 << ", " << nSeamPairs
+         << " seam vertex pairs." << endl;
 }

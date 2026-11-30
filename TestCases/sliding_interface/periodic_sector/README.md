@@ -8,9 +8,10 @@ annular duct (axis x, hub radius 0.6, casing radius 1, 20 degree sector), both r
   8 x 4 x 10 hexahedra. The interface faces (quadrilaterals) do not match radially or in theta.
 
 As the rotor turns, its interface slides along the periodic direction. Part of each interface then faces
-the periodic image of the other zone (wrap-around across the periodic boundary). The interpolation does not
-use the periodic transformation yet (backlog F1), so these targets currently take the nearest donor. The
-case is meant to track that behaviour and to verify F1 when it lands.
+the periodic image of the other zone (wrap-around across the periodic boundary). WEIGHTED_AVERAGE finds
+those donors in periodic images of the donor interface (F1), and rotates the velocity of image donors.
+Before F1 these targets took the nearest donor, and the interface mass imbalance grew to ~1% as the rotor
+turned. With F1 it stays at the aligned level (~1e-4 with converged coupling).
 
 Flow: inviscid, Mach 0.3 axial. The inlet profile (`inlet_0.dat`) is rotationally periodic: a 15 degree
 swirl and a hot streak (+15% total temperature) off the sector centre, which crosses the interface. Hub

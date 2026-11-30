@@ -210,6 +210,11 @@ void CInterface::BroadcastData(const CInterpolator& interpolator,
         /*--- Recover the Target_Variable from the buffer of variables. ---*/
         RecoverTarget_Variable(donorVar[idx], donorCoeff);
 
+        /*--- Donor found in a rotated periodic image of the donor interface: rotate its vector quantities. ---*/
+        if (!targetVertex.rotation.empty() && targetVertex.rotation[iDonorPoint] > 0)
+          RotateTarget_Velocity(interpolator.periodicRotations[targetVertex.rotation[iDonorPoint] - 1],
+                                target_geometry->GetnDim());
+
         /*--- If the value is not directly aggregated in the previous function. ---*/
         if (!valAggregated)
           SetTarget_Variable(target_solution, target_geometry, target_config, markTarget, iVertex, iPoint);

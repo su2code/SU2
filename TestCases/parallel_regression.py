@@ -1590,7 +1590,7 @@ def main():
     periodic_translation_2D.cfg_dir   = "sliding_interface/bars_SST_2D"
     periodic_translation_2D.cfg_file  = "bars_translating_WA.cfg"
     periodic_translation_2D.test_iter = 3
-    periodic_translation_2D.test_vals = [3.000000, 0.000000, -1.081313, -0.838959]
+    periodic_translation_2D.test_vals = [3.000000, 0.000000, -1.067089, -0.800669]
     periodic_translation_2D.unsteady  = True
     periodic_translation_2D.multizone = True
     test_list.append(periodic_translation_2D)
@@ -1600,7 +1600,7 @@ def main():
     periodic_rotation_3D.cfg_dir   = "sliding_interface/periodic_sector"
     periodic_rotation_3D.cfg_file  = "sector_WA.cfg"
     periodic_rotation_3D.test_iter = 3
-    periodic_rotation_3D.test_vals = [3.000000, 0.000000, -0.260712, -0.649900]
+    periodic_rotation_3D.test_vals = [3.000000, 0.000000, -0.259753, -0.643017]
     periodic_rotation_3D.unsteady  = True
     periodic_rotation_3D.multizone = True
     test_list.append(periodic_rotation_3D)

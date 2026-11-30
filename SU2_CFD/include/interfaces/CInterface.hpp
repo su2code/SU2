@@ -37,6 +37,7 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <vector>
 #include <stdlib.h>
@@ -160,6 +161,14 @@ protected:
   inline virtual void RecoverTarget_Variable(const su2double *bcastVariable, su2double donorCoeff) {
     for (auto iVar = 0u; iVar < nVar; iVar++) Target_Variable[iVar] += donorCoeff * bcastVariable[iVar];
   }
+
+  /*!
+   * \brief Rotate the vector quantities of the donor state just recovered (donor taken from a rotated periodic image
+   *        of the donor interface). Default: nothing to rotate.
+   * \param[in] R - Rotation matrix.
+   * \param[in] nDim - Number of dimensions.
+   */
+  inline virtual void RotateTarget_Velocity(const std::array<std::array<su2double, 3>, 3>& R, unsigned short nDim) { }
 
   /*!
    * \brief Recovers the target variable at the endwall from the buffer of su2doubles that was broadcast for mixing plane interfaces.

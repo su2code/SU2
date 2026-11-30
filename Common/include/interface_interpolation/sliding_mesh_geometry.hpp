@@ -28,6 +28,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdlib>
 #include <utility>
 #include "../basic_types/datatype_structure.hpp"
 #include "../containers/C2DContainer.hpp"
@@ -389,6 +390,148 @@ inline int BuildDualSurfaceElement(const su2vector<unsigned long>& map, const su
   }
 
   return static_cast<int>(iElementNode);
+}
+
+/*!
+ * \brief Periodic transformation T(x) = R (x - center) + center + translation (the convention of MARKER_PERIODIC:
+ *        it maps the points of a periodic marker onto its donor marker), and its integer powers.
+ */
+struct PeriodicTransform {
+  su2double R[3][3] = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+  su2double center[3] = {0.0, 0.0, 0.0};
+  su2double translation[3] = {0.0, 0.0, 0.0};
+
+  /*! \brief Transformation from the angles (radians, about x, y, then z), center and translation of a marker. */
+  static PeriodicTransform FromMarker(const su2double* angles, const su2double* rotCenter, const su2double* trans) {
+    PeriodicTransform T;
+    GeometryToolbox::RotationMatrix(angles[0], angles[1], angles[2], T.R);
+    for (int iDim = 0; iDim < 3; iDim++) {
+      T.center[iDim] = rotCenter[iDim];
+      T.translation[iDim] = trans[iDim];
+    }
+    return T;
+  }
+
+  /*! \brief Whether the transformation rotates (otherwise it is a pure translation). */
+  bool Rotates() const {
+    for (int i = 0; i < 3; i++)
+      for (int j = 0; j < 3; j++)
+        if (R[i][j] != (i == j ? 1.0 : 0.0)) return true;
+    return false;
+  }
+
+  /*! \brief Apply to a point (nDim components; in 2D the third component is taken as 0). */
+  void Apply(unsigned short nDim, const su2double* x, su2double* y) const {
+    su2double d[3] = {0.0, 0.0, 0.0}, r[3];
+    for (unsigned short iDim = 0; iDim < nDim; iDim++) d[iDim] = x[iDim] - center[iDim];
+    for (int i = 0; i < 3; i++) r[i] = R[i][0] * d[0] + R[i][1] * d[1] + R[i][2] * d[2];
+    for (unsigned short iDim = 0; iDim < nDim; iDim++) y[iDim] = r[iDim] + center[iDim] + translation[iDim];
+  }
+
+  /*! \brief The inverse transformation: x = R^T (y - center - translation) + center. */
+  PeriodicTransform Inverse() const {
+    PeriodicTransform T;
+    for (int i = 0; i < 3; i++) {
+      T.center[i] = center[i];
+      for (int j = 0; j < 3; j++) T.R[i][j] = R[j][i];
+    }
+    for (int i = 0; i < 3; i++) {
+      T.translation[i] = 0.0;
+      for (int j = 0; j < 3; j++) T.translation[i] -= T.R[i][j] * translation[j];
+    }
+    return T;
+  }
+
+  /*! \brief Composition (this after other): x -> this(other(x)). */
+  PeriodicTransform After(const PeriodicTransform& other) const {
+    /*--- this(other(x)) = R (Ro (x - c) + c + to - c) + c + t, with a common center c. ---*/
+    PeriodicTransform T;
+    for (int i = 0; i < 3; i++) {
+      T.center[i] = center[i];
+      for (int j = 0; j < 3; j++) {
+        T.R[i][j] = 0.0;
+        for (int k = 0; k < 3; k++) T.R[i][j] += R[i][k] * other.R[k][j];
+      }
+    }
+    su2double shift[3];
+    for (int i = 0; i < 3; i++) shift[i] = other.center[i] + other.translation[i] - center[i];
+    for (int i = 0; i < 3; i++) {
+      T.translation[i] = translation[i];
+      for (int j = 0; j < 3; j++) T.translation[i] += R[i][j] * shift[j];
+      /*--- Express "other" about this center: Ro (x - co) = Ro (x - c) + Ro (c - co). ---*/
+      for (int j = 0; j < 3; j++)
+        for (int k = 0; k < 3; k++) T.translation[i] += R[i][j] * other.R[j][k] * (center[k] - other.center[k]);
+    }
+    return T;
+  }
+
+  /*! \brief k-th power (k < 0: power of the inverse; k = 0: identity about the same center). */
+  PeriodicTransform Power(long k) const {
+    PeriodicTransform result;
+    for (int i = 0; i < 3; i++) result.center[i] = center[i];
+    const PeriodicTransform step = k < 0 ? Inverse() : *this;
+    for (long n = 0; n < std::labs(k); n++) result = step.After(result);
+    return result;
+  }
+};
+
+/*!
+ * \brief Number of periods (nearest integer) by which a point a must be transformed to come closest to a point b:
+ *        the k minimizing |T^k(a) - b|, searched around an estimate (axial angle for rotations, projection on the
+ *        translation for translations).
+ * \param[in] nDim - Number of dimensions.
+ * \param[in] T - Periodic transformation.
+ * \param[in] a, b - The two points (e.g. the centroids of the donor and target interfaces).
+ */
+inline long PeriodOffset(unsigned short nDim, const PeriodicTransform& T, const su2double* a, const su2double* b) {
+  long estimate = 0;
+  if (T.Rotates()) {
+    /*--- Axis and angle of R; signed angle from a to b about the axis, in units of the rotation angle. ---*/
+    su2double cosAngle = 0.5 * (T.R[0][0] + T.R[1][1] + T.R[2][2] - 1.0);
+    if (cosAngle > 1.0) cosAngle = 1.0;
+    if (cosAngle < -1.0) cosAngle = -1.0;
+    const su2double angle = acos(cosAngle);
+    su2double axis[3] = {T.R[2][1] - T.R[1][2], T.R[0][2] - T.R[2][0], T.R[1][0] - T.R[0][1]};
+    const su2double axisNorm = GeometryToolbox::Norm(3, axis);
+    if (angle > 0.0 && axisNorm > 0.0) {
+      for (auto& v : axis) v /= axisNorm;
+      su2double u[3] = {0.0, 0.0, 0.0}, v[3] = {0.0, 0.0, 0.0};
+      for (unsigned short iDim = 0; iDim < nDim; iDim++) {
+        u[iDim] = a[iDim] - T.center[iDim];
+        v[iDim] = b[iDim] - T.center[iDim];
+      }
+      /*--- Components normal to the axis. ---*/
+      const su2double ua = GeometryToolbox::DotProduct(3, u, axis), va = GeometryToolbox::DotProduct(3, v, axis);
+      for (int i = 0; i < 3; i++) {
+        u[i] -= ua * axis[i];
+        v[i] -= va * axis[i];
+      }
+      su2double uxv[3];
+      GeometryToolbox::CrossProduct(u, v, uxv);
+      const su2double theta = atan2(GeometryToolbox::DotProduct(3, uxv, axis), GeometryToolbox::DotProduct(3, u, v));
+      estimate = lround(SU2_TYPE::GetValue(theta / angle));
+    }
+  } else {
+    const su2double tt = GeometryToolbox::SquaredNorm(3, T.translation);
+    if (tt > 0.0) {
+      su2double st = 0.0;
+      for (unsigned short iDim = 0; iDim < nDim; iDim++) st += (b[iDim] - a[iDim]) * T.translation[iDim];
+      estimate = lround(SU2_TYPE::GetValue(st / tt));
+    }
+  }
+  /*--- Refine: the closest of estimate - 1, estimate, estimate + 1. ---*/
+  long best = estimate;
+  su2double bestDist = -1.0;
+  for (long k = estimate - 1; k <= estimate + 1; k++) {
+    su2double y[3];
+    T.Power(k).Apply(nDim, a, y);
+    const su2double dist = GeometryToolbox::Distance(nDim, y, b);
+    if (bestDist < 0.0 || dist < bestDist) {
+      bestDist = dist;
+      best = k;
+    }
+  }
+  return best;
 }
 
 }  // namespace SlidingMeshGeometry

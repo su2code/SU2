@@ -53,8 +53,8 @@ class CSlidingMesh final : public CInterpolator {
 
   /*!
    * \brief Print statistics of the weights: donors per target point, sum of the weights, coverage of the target
-   *        dual elements (overlapped length or area / dual length or area, before the weights are normalized) and
-   *        the number of target points that overlap no donor (they take the nearest donor).
+   *        dual elements (overlapped length or area / dual length or area, before the weights are normalized), the
+   *        number of target points that overlap no donor (they take the nearest donor) and the periodic images.
    */
   void PrintStatistics(void) const override;
 
@@ -74,6 +74,9 @@ class CSlidingMesh final : public CInterpolator {
     su2vector<unsigned long> faceNodes;       /*!< \brief 3D: face nodes, 4 slots per face. */
     su2vector<unsigned long> vertexFaceStart; /*!< \brief 3D: faces of each vertex (CSR start). */
     su2vector<unsigned long> vertexFaces;     /*!< \brief 3D: faces of each vertex. */
+    /*--- Periodic images (donor side only, empty otherwise), see BuildPeriodicImages. ---*/
+    vector<long> partner;         /*!< \brief Coincident vertex of the adjacent image across the seam, or -1. */
+    vector<unsigned short> image; /*!< \brief 0, or 1 + index in periodicRotations of the image rotation. */
   };
 
   /*!
@@ -83,6 +86,20 @@ class CSlidingMesh final : public CInterpolator {
    * \param[out] side - Gathered interface side.
    */
   void GatherInterfaceSide(unsigned long zone, int marker, InterfaceSide& side);
+
+  /*!
+   * \brief Periodic images of the donor interface (sliding across periodic boundaries): if a periodic transformation
+   *        T of MARKER_PERIODIC pairs donor vertices (T(x_a) = x_b, the two periodic edges of the donor interface),
+   *        replace the donor side by its images T^k, k = k0 - 1, k0, k0 + 1 (k0: period offset between the donor and
+   *        the target interfaces), with the coincident vertices of adjacent images linked as partners (the 2D march
+   *        and the 3D layer growth cross the seam through them). Images keep the global index and rank of their
+   *        original vertex; rotated images register the rotation of their vector quantities in periodicRotations.
+   * \param[in] donorConfig - Configuration of the donor zone.
+   * \param[in] target - Target side of the interface.
+   * \param[in,out] donor - Donor side, replaced by its images if periodic.
+   * \return Whether images were built.
+   */
+  bool BuildPeriodicImages(const CConfig* donorConfig, const InterfaceSide& target, InterfaceSide& donor);
 
   /*!
    * \brief 2D: weights of the target vertices of a marker (overlap of the target and donor dual segments).
@@ -114,4 +131,8 @@ class CSlidingMesh final : public CInterpolator {
   unsigned long nNoOverlapLocal = 0; /*!< \brief Same, this rank, current update. */
   passivedouble AvgDonors = 0.0, MinWeightSum = 0.0, MaxWeightSum = 0.0;
   passivedouble MinCoverage = 0.0, AvgCoverage = 0.0, MaxCoverage = 0.0;
+  /*--- Periodic images of the last update (same on all ranks). ---*/
+  bool PeriodicImages = false, PeriodicRotation = false;
+  long PeriodOffset = 0;
+  unsigned long nSeamPairs = 0;
 };
