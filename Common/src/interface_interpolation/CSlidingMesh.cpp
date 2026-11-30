@@ -94,6 +94,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
   /*--- Coverage of each (local, domain) target dual element: overlapped length / dual length in 2D, overlapped
    * area / dual area in 3D. Only used for the statistics. ---*/
   vector<passivedouble> coverage;
+  nNoOverlapLocal = 0;
 
   const unsigned short nDim = donor_geometry->GetnDim();
   const auto nMarkerInt = config[donorZone]->GetMarker_n_ZoneInterface() / 2;
@@ -214,13 +215,22 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
     if (donor.nLinked[donor_StartIndex] == 2)
       march(donor.linked[donor.startLinked[donor_StartIndex] + 1], donor_StartIndex, false);
 
-    /*--- Store the weights (not normalized: their sum is the covered fraction of the target segment). ---*/
-    auto& info = targetVertices[markTarget][iVertex];
-    info.resize(donors.size());
-
+    /*--- Normalize the weights by the covered length, as in 3D: a partially covered target segment gets a consistent
+     * flux from the donors it overlaps (instead of a flux reduced by the uncovered fraction). A target segment that
+     * overlaps no donor takes the nearest donor. The coverage (sum before normalization) goes to the statistics. ---*/
     su2double sumLength = 0.0;
     for (const auto& w : weights) sumLength += w;
     coverage.push_back(SU2_TYPE::GetValue(sumLength));
+    if (sumLength > 0.0) {
+      for (auto& w : weights) w /= sumLength;
+    } else {
+      donors.assign(1, donor_StartIndex);
+      weights.assign(1, 1.0);
+      nNoOverlapLocal++;
+    }
+
+    auto& info = targetVertices[markTarget][iVertex];
+    info.resize(donors.size());
 
     for (size_t iDonor = 0; iDonor < donors.size(); iDonor++) {
       info.coefficient[iDonor] = weights[iDonor];
@@ -342,10 +352,18 @@ void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, cons
     }
     for (const auto v : layers) listed[v] = 0;
 
-    /*--- Store the weights, normalized by the covered area. ---*/
+    /*--- Store the weights, normalized by the covered area; a target element that overlaps no donor takes the nearest
+     * donor (instead of 0/0). ---*/
+    coverage.push_back(SU2_TYPE::GetValue(targetDualArea > 0.0 ? Area / targetDualArea : 0.0));
+    if (!(Area > 0.0)) {
+      donors.assign(1, donor_StartIndex);
+      areas.assign(1, 1.0);
+      Area = 1.0;
+      nNoOverlapLocal++;
+    }
+
     auto& info = targetVertices[markTarget][iVertex];
     info.resize(donors.size());
-    coverage.push_back(SU2_TYPE::GetValue(targetDualArea > 0.0 ? Area / targetDualArea : 0.0));
 
     for (size_t iDonor = 0; iDonor < donors.size(); iDonor++) {
       info.coefficient[iDonor] = areas[iDonor] / Area;
@@ -398,6 +416,7 @@ void CSlidingMesh::ComputeStatistics(const vector<passivedouble>& coverage) {
   SU2_MPI::Allreduce(&sumCov, &sumCovG, 1, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
 
   nNoDonor = countsGlobal[3];
+  SU2_MPI::Allreduce(&nNoOverlapLocal, &nNoOverlap, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
   AvgDonors = countsGlobal[0] ? passivedouble(countsGlobal[1]) / countsGlobal[0] : 0.0;
   MinWeightSum = minsG[0];
   MaxWeightSum = maxsG[0];
@@ -422,4 +441,6 @@ void CSlidingMesh::PrintStatistics() const {
   cout << "  Min/avg/max coverage of the target dual elements: " << MinCoverage << "/" << AvgCoverage << "/"
        << MaxCoverage << endl;
   if (nNoDonor) cout << "  Target points without donors: " << nNoDonor << endl;
+  if (nNoOverlap)
+    cout << "  Target points not overlapping the donor surface (nearest donor used): " << nNoOverlap << endl;
 }

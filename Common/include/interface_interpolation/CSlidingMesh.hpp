@@ -52,8 +52,9 @@ class CSlidingMesh final : public CInterpolator {
   void SetTransferCoeff(CGeometry**** geometry, const CConfig* const* config) override;
 
   /*!
-   * \brief Print statistics of the weights: donors per target point, sum of the weights and coverage of the target
-   *        dual elements (overlapped length or area / dual length or area).
+   * \brief Print statistics of the weights: donors per target point, sum of the weights, coverage of the target
+   *        dual elements (overlapped length or area / dual length or area, before the weights are normalized) and
+   *        the number of target points that overlap no donor (they take the nearest donor).
    */
   void PrintStatistics(void) const override;
 
@@ -109,6 +110,8 @@ class CSlidingMesh final : public CInterpolator {
 
   /*--- Statistics of the last call to SetTransferCoeff (all ranks). ---*/
   unsigned long MinDonors = 0, MaxDonors = 0, nNoDonor = 0;
+  unsigned long nNoOverlap = 0;      /*!< \brief Target points without any overlap (all ranks): nearest donor used. */
+  unsigned long nNoOverlapLocal = 0; /*!< \brief Same, this rank, current update. */
   passivedouble AvgDonors = 0.0, MinWeightSum = 0.0, MaxWeightSum = 0.0;
   passivedouble MinCoverage = 0.0, AvgCoverage = 0.0, MaxCoverage = 0.0;
 };
