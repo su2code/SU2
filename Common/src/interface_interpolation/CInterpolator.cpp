@@ -251,7 +251,7 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
   /*--- Now these arrays of all processes must be joined to a single/global arrays. For this,
    * the entries of StartLinkedNodes must be shifted.
    * Furthermore, the global point IDs in LinkedNodes are replaced by global vertex IDs.
-   * For this, the master process collects the data from all processes, joins them and broadcasts them again. ---*/
+   * For this, every process gathers the data of all processes (Allgatherv) and joins them. ---*/
 
   /*--- Allocate global arrays. ---*/
   unsigned long nGlobalLinkedNodes;
@@ -266,87 +266,47 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
   Buffer_Receive_LinkedNodes.resize(nGlobalLinkedNodes);
   Buffer_Receive_StartLinkedNodes.resize(nGlobalVertex);
 
-  /*--- Master process gathers data from all ranks ---*/
-#ifdef HAVE_MPI
-  int nProcessor = size, iRank;
-  unsigned long received_nLocalLinkedNodes, received_nLocalVertex;
-
-  if (rank == MASTER_NODE) {
-    /*--- "Receive" from master process, i.e. copy. ---*/
-    for (unsigned long iVertex = 0; iVertex < nLocalVertex; iVertex++)
-      for (unsigned long iDim = 0; iDim < nDim; iDim++)
-        Buffer_Receive_Coord(iVertex, iDim) = Buffer_Send_Coord(iVertex, iDim);
-
-    for (unsigned long iVertex = 0; iVertex < nLocalVertex; iVertex++) {
-      Buffer_Receive_GlobalPoint[iVertex] = Buffer_Send_GlobalPoint[iVertex];
-      Buffer_Receive_Proc[iVertex] = MASTER_NODE;
-      Buffer_Receive_nLinkedNodes[iVertex] = Buffer_Send_nLinkedNodes[iVertex];
-      Buffer_Receive_StartLinkedNodes[iVertex] = Buffer_Send_StartLinkedNodes[iVertex];
+  /*--- Every rank gathers the data of all ranks, in rank order (the order of the former master gather), shifts the
+   * StartLinkedNodes of each rank by the linked nodes of the previous ranks and records the owner rank. ---*/
+  vector<int> nVertexOf(size), nLinkedOf(size), countCoord(size), displVertex(size, 0), displLinked(size, 0),
+      displCoord(size, 0);
+  const int nLocalVertexInt = nLocalVertex, nLocalLinkedInt = nLocalLinkedNodes;
+  SU2_MPI::Allgather(&nLocalVertexInt, 1, MPI_INT, nVertexOf.data(), 1, MPI_INT, SU2_MPI::GetComm());
+  SU2_MPI::Allgather(&nLocalLinkedInt, 1, MPI_INT, nLinkedOf.data(), 1, MPI_INT, SU2_MPI::GetComm());
+  for (int iRank = 0; iRank < size; iRank++) {
+    if (iRank > 0) {
+      displVertex[iRank] = displVertex[iRank - 1] + nVertexOf[iRank - 1];
+      displLinked[iRank] = displLinked[iRank - 1] + nLinkedOf[iRank - 1];
     }
-
-    for (unsigned long iVertex = 0; iVertex < nLocalLinkedNodes; iVertex++)
-      Buffer_Receive_LinkedNodes[iVertex] = Buffer_Send_LinkedNodes[iVertex];
-
-    unsigned long received_nLocalVertex_sum = nLocalVertex;
-    unsigned long received_nLocalLinkedNodes_sum = nLocalLinkedNodes;
-
-    /*--- Receive from other processes to the appropriate position in the buffers and shift StartLinkedNodes indices.
-     * ---*/
-    for (iRank = 1; iRank < nProcessor; iRank++) {
-      SU2_MPI::Recv(&received_nLocalLinkedNodes, 1, MPI_UNSIGNED_LONG, iRank, 0, SU2_MPI::GetComm(), MPI_STATUS_IGNORE);
-      SU2_MPI::Recv(&Buffer_Receive_LinkedNodes[received_nLocalLinkedNodes_sum], received_nLocalLinkedNodes,
-                    MPI_UNSIGNED_LONG, iRank, 1, SU2_MPI::GetComm(), MPI_STATUS_IGNORE);
-
-      SU2_MPI::Recv(&received_nLocalVertex, 1, MPI_UNSIGNED_LONG, iRank, 0, SU2_MPI::GetComm(), MPI_STATUS_IGNORE);
-      SU2_MPI::Recv(Buffer_Receive_Coord[received_nLocalVertex_sum], nDim * received_nLocalVertex, MPI_DOUBLE, iRank, 1,
-                    SU2_MPI::GetComm(), MPI_STATUS_IGNORE);
-
-      SU2_MPI::Recv(&Buffer_Receive_GlobalPoint[received_nLocalVertex_sum], received_nLocalVertex, MPI_UNSIGNED_LONG,
-                    iRank, 1, SU2_MPI::GetComm(), MPI_STATUS_IGNORE);
-      SU2_MPI::Recv(&Buffer_Receive_nLinkedNodes[received_nLocalVertex_sum], received_nLocalVertex, MPI_UNSIGNED_LONG,
-                    iRank, 1, SU2_MPI::GetComm(), MPI_STATUS_IGNORE);
-      SU2_MPI::Recv(&Buffer_Receive_StartLinkedNodes[received_nLocalVertex_sum], received_nLocalVertex,
-                    MPI_UNSIGNED_LONG, iRank, 1, SU2_MPI::GetComm(), MPI_STATUS_IGNORE);
-
-      for (unsigned long iVertex = 0; iVertex < received_nLocalVertex; iVertex++) {
-        Buffer_Receive_Proc[received_nLocalVertex_sum + iVertex] = iRank;
-        Buffer_Receive_StartLinkedNodes[received_nLocalVertex_sum + iVertex] += received_nLocalLinkedNodes_sum;
-      }
-
-      received_nLocalVertex_sum += received_nLocalVertex;
-      received_nLocalLinkedNodes_sum += received_nLocalLinkedNodes;
-    }
-  } else {
-    SU2_MPI::Send(&nLocalLinkedNodes, 1, MPI_UNSIGNED_LONG, 0, 0, SU2_MPI::GetComm());
-    SU2_MPI::Send(Buffer_Send_LinkedNodes.data(), nLocalLinkedNodes, MPI_UNSIGNED_LONG, 0, 1, SU2_MPI::GetComm());
-
-    SU2_MPI::Send(&nLocalVertex, 1, MPI_UNSIGNED_LONG, 0, 0, SU2_MPI::GetComm());
-    SU2_MPI::Send(Buffer_Send_Coord.data(), Buffer_Send_Coord.size(), MPI_DOUBLE, 0, 1, SU2_MPI::GetComm());
-
-    SU2_MPI::Send(Buffer_Send_GlobalPoint.data(), nLocalVertex, MPI_UNSIGNED_LONG, 0, 1, SU2_MPI::GetComm());
-    SU2_MPI::Send(Buffer_Send_nLinkedNodes.data(), nLocalVertex, MPI_UNSIGNED_LONG, 0, 1, SU2_MPI::GetComm());
-    SU2_MPI::Send(Buffer_Send_StartLinkedNodes.data(), nLocalVertex, MPI_UNSIGNED_LONG, 0, 1, SU2_MPI::GetComm());
-  }
-#else
-  for (unsigned long iVertex = 0; iVertex < nLocalVertex; iVertex++)
-    for (unsigned long iDim = 0; iDim < nDim; iDim++)
-      Buffer_Receive_Coord(iVertex, iDim) = Buffer_Send_Coord(iVertex, iDim);
-
-  for (unsigned long iVertex = 0; iVertex < nGlobalVertex; iVertex++) {
-    Buffer_Receive_GlobalPoint[iVertex] = Buffer_Send_GlobalPoint[iVertex];
-    Buffer_Receive_Proc[iVertex] = MASTER_NODE;
-    Buffer_Receive_nLinkedNodes[iVertex] = Buffer_Send_nLinkedNodes[iVertex];
-    Buffer_Receive_StartLinkedNodes[iVertex] = Buffer_Send_StartLinkedNodes[iVertex];
+    countCoord[iRank] = nDim * nVertexOf[iRank];
+    displCoord[iRank] = nDim * displVertex[iRank];
   }
 
-  for (unsigned long iVertex = 0; iVertex < nGlobalLinkedNodes; iVertex++)
-    Buffer_Receive_LinkedNodes[iVertex] = Buffer_Send_LinkedNodes[iVertex];
-#endif
+  SU2_MPI::Allgatherv(Buffer_Send_Coord.data(), nDim * nLocalVertex, MPI_DOUBLE, Buffer_Receive_Coord.data(),
+                      countCoord.data(), displCoord.data(), MPI_DOUBLE, SU2_MPI::GetComm());
+  SU2_MPI::Allgatherv(Buffer_Send_GlobalPoint.data(), nLocalVertex, MPI_UNSIGNED_LONG,
+                      Buffer_Receive_GlobalPoint.data(), nVertexOf.data(), displVertex.data(), MPI_UNSIGNED_LONG,
+                      SU2_MPI::GetComm());
+  SU2_MPI::Allgatherv(Buffer_Send_nLinkedNodes.data(), nLocalVertex, MPI_UNSIGNED_LONG,
+                      Buffer_Receive_nLinkedNodes.data(), nVertexOf.data(), displVertex.data(), MPI_UNSIGNED_LONG,
+                      SU2_MPI::GetComm());
+  SU2_MPI::Allgatherv(Buffer_Send_StartLinkedNodes.data(), nLocalVertex, MPI_UNSIGNED_LONG,
+                      Buffer_Receive_StartLinkedNodes.data(), nVertexOf.data(), displVertex.data(), MPI_UNSIGNED_LONG,
+                      SU2_MPI::GetComm());
+  SU2_MPI::Allgatherv(Buffer_Send_LinkedNodes.data(), nLocalLinkedNodes, MPI_UNSIGNED_LONG,
+                      Buffer_Receive_LinkedNodes.data(), nLinkedOf.data(), displLinked.data(), MPI_UNSIGNED_LONG,
+                      SU2_MPI::GetComm());
 
-  /*--- Master process replaces global point indices in Buffer_Receive_LinkedNodes by their indices in
-   * Buffer_Receive_GlobalPoint, Buffer_Receive_nLinkedNodes etc. ---*/
-  if (rank == MASTER_NODE) {
-    /*--- Index of each global point in the reconstructed vertices (first occurrence, as a linear search). ---*/
+  for (int iRank = 0; iRank < size; iRank++) {
+    for (int iVertex = 0; iVertex < nVertexOf[iRank]; iVertex++) {
+      Buffer_Receive_Proc[displVertex[iRank] + iVertex] = iRank;
+      Buffer_Receive_StartLinkedNodes[displVertex[iRank] + iVertex] += displLinked[iRank];
+    }
+  }
+
+  /*--- Every rank (same data, same result) replaces the global point indices in Buffer_Receive_LinkedNodes by
+   * their indices in Buffer_Receive_GlobalPoint, Buffer_Receive_nLinkedNodes etc. (first occurrence). ---*/
+  {
     unordered_map<unsigned long, unsigned long> vertexOfGlobalPoint;
     vertexOfGlobalPoint.reserve(nGlobalVertex);
     for (unsigned long kVertex = 0; kVertex < nGlobalVertex; kVertex++)
@@ -357,10 +317,9 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
 
       for (unsigned long jLinkedNode = 0; jLinkedNode < Buffer_Receive_nLinkedNodes[iVertex]; jLinkedNode++) {
         const auto it = vertexOfGlobalPoint.find(uptr[jLinkedNode]);
-        const bool found = it != vertexOfGlobalPoint.end();  // Global point index has been found
-        if (found) uptr[jLinkedNode] = it->second;
-
-        if (!found) {  // remove from list
+        if (it != vertexOfGlobalPoint.end()) {
+          uptr[jLinkedNode] = it->second;
+        } else {  // remove from list
           for (unsigned long kVertex = jLinkedNode; kVertex < Buffer_Receive_nLinkedNodes[iVertex] - 1; kVertex++) {
             uptr[kVertex] = uptr[kVertex + 1];
           }
@@ -370,14 +329,6 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
       }
     }
   }
-
-  SU2_MPI::Bcast(Buffer_Receive_GlobalPoint.data(), nGlobalVertex, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
-  SU2_MPI::Bcast(Buffer_Receive_Coord.data(), Buffer_Receive_Coord.size(), MPI_DOUBLE, 0, SU2_MPI::GetComm());
-  SU2_MPI::Bcast(Buffer_Receive_Proc.data(), nGlobalVertex, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
-
-  SU2_MPI::Bcast(Buffer_Receive_nLinkedNodes.data(), nGlobalVertex, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
-  SU2_MPI::Bcast(Buffer_Receive_StartLinkedNodes.data(), nGlobalVertex, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
-  SU2_MPI::Bcast(Buffer_Receive_LinkedNodes.data(), nGlobalLinkedNodes, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
 
   /*--- 3D only: the faces (boundary elements) of the marker, needed to build the median-dual surface elements on
    * quadrilateral and mixed surfaces. Every rank collects the faces of all ranks, keeps each face once (an element
