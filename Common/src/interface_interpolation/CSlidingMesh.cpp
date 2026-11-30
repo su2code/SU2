@@ -64,14 +64,6 @@ unsigned long ClosestDonor(unsigned short nDim, const su2double* coord, const su
   return closest;
 }
 
-/*--- Index, in the gathered arrays, of the vertex with a given global point index (linear search). ---*/
-unsigned long FindVertex(unsigned long globalPoint, const su2vector<unsigned long>& globalPoints, unsigned long n) {
-  unsigned long iVertex = 0;
-  for (; iVertex < n; iVertex++)
-    if (globalPoints[iVertex] == globalPoint) break;
-  return iVertex;
-}
-
 }  // namespace
 
 void CSlidingMesh::GatherInterfaceSide(unsigned long zone, int marker, InterfaceSide& side) {
@@ -88,6 +80,12 @@ void CSlidingMesh::GatherInterfaceSide(unsigned long zone, int marker, Interface
   side.faceNodes = Buffer_Receive_FaceNodes;
   SlidingMeshGeometry::BuildVertexFaces(side.nVertex, side.nFaceNodes, side.faceNodes, side.vertexFaceStart,
                                         side.vertexFaces);
+
+  /*--- Vertex of each global point (first occurrence, as the linear search it replaces). ---*/
+  side.indexOfGlobalPoint.clear();
+  side.indexOfGlobalPoint.reserve(side.nVertex);
+  for (unsigned long iVertex = 0; iVertex < side.nVertex; iVertex++)
+    side.indexOfGlobalPoint.emplace(side.globalPoint[iVertex], iVertex);
 }
 
 bool CSlidingMesh::BuildPeriodicImages(const CConfig* donorConfig, const CConfig* targetConfig,
@@ -347,8 +345,7 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
     const auto donor_StartIndex = ClosestDonor(nDim, Coord_i, donor.coord, donor.nVertex);
 
     /*--- Target dual segment: from the mid-point of the edge to one neighbour to the mid-point of the other. ---*/
-    const auto jVertexTarget =
-        FindVertex(target_geometry->nodes->GetGlobalIndex(target_iPoint), target.globalPoint, target.nVertex);
+    const auto jVertexTarget = target.indexOfGlobalPoint.at(target_geometry->nodes->GetGlobalIndex(target_iPoint));
     unsigned long target_segment[2];
     target_segment[0] = target.linked[target.startLinked[jVertexTarget]];
     target_segment[1] =
@@ -511,8 +508,7 @@ void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, cons
     for (unsigned short iDim = 0; iDim < nDim; iDim++) Normal[iDim] /= normalArea;
 
     /*--- Dual surface element of the target vertex. ---*/
-    const auto jVertexTarget =
-        FindVertex(target_geometry->nodes->GetGlobalIndex(target_iPoint), target.globalPoint, target.nVertex);
+    const auto jVertexTarget = target.indexOfGlobalPoint.at(target_geometry->nodes->GetGlobalIndex(target_iPoint));
     const auto maxPoints = 2 * (target.nLinked[jVertexTarget] + 1);
     targetBuffer.resize(maxPoints);
     target_element.resize(maxPoints);

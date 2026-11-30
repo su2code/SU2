@@ -27,6 +27,7 @@
 #pragma once
 
 #include "CInterpolator.hpp"
+#include <unordered_map>
 
 /*!
  * \brief Sliding mesh approach.
@@ -74,6 +75,7 @@ class CSlidingMesh final : public CInterpolator {
     su2vector<unsigned long> faceNodes;       /*!< \brief 3D: face nodes, 4 slots per face. */
     su2vector<unsigned long> vertexFaceStart; /*!< \brief 3D: faces of each vertex (CSR start). */
     su2vector<unsigned long> vertexFaces;     /*!< \brief 3D: faces of each vertex. */
+    unordered_map<unsigned long, unsigned long> indexOfGlobalPoint; /*!< \brief Vertex of each global point. */
     /*--- Periodic images (donor side only, empty otherwise), see BuildPeriodicImages. ---*/
     vector<long> partner;         /*!< \brief Coincident vertex of the adjacent image across the seam, or -1. */
     vector<unsigned short> image; /*!< \brief 0, or 1 + index in periodicRotations of the image rotation. */

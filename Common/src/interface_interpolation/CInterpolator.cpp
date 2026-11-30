@@ -346,19 +346,19 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
   /*--- Master process replaces global point indices in Buffer_Receive_LinkedNodes by their indices in
    * Buffer_Receive_GlobalPoint, Buffer_Receive_nLinkedNodes etc. ---*/
   if (rank == MASTER_NODE) {
+    /*--- Index of each global point in the reconstructed vertices (first occurrence, as a linear search). ---*/
+    unordered_map<unsigned long, unsigned long> vertexOfGlobalPoint;
+    vertexOfGlobalPoint.reserve(nGlobalVertex);
+    for (unsigned long kVertex = 0; kVertex < nGlobalVertex; kVertex++)
+      vertexOfGlobalPoint.emplace(Buffer_Receive_GlobalPoint[kVertex], kVertex);
+
     for (unsigned long iVertex = 0; iVertex < nGlobalVertex; iVertex++) {
       unsigned long* uptr = &Buffer_Receive_LinkedNodes[Buffer_Receive_StartLinkedNodes[iVertex]];
 
       for (unsigned long jLinkedNode = 0; jLinkedNode < Buffer_Receive_nLinkedNodes[iVertex]; jLinkedNode++) {
-        const auto jPoint = uptr[jLinkedNode];
-        bool found = false;  // Global point index has been found
-        for (unsigned long kVertex = 0; kVertex < nGlobalVertex; kVertex++) {
-          if (Buffer_Receive_GlobalPoint[kVertex] == jPoint) {
-            uptr[jLinkedNode] = kVertex;
-            found = true;
-            break;
-          }
-        }
+        const auto it = vertexOfGlobalPoint.find(uptr[jLinkedNode]);
+        const bool found = it != vertexOfGlobalPoint.end();  // Global point index has been found
+        if (found) uptr[jLinkedNode] = it->second;
 
         if (!found) {  // remove from list
           for (unsigned long kVertex = jLinkedNode; kVertex < Buffer_Receive_nLinkedNodes[iVertex] - 1; kVertex++) {
