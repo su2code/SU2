@@ -774,8 +774,9 @@ unsigned long CSpeciesFlameletSolver::SetPreferentialDiffusionScalars(CFluidMode
 
 void CSpeciesFlameletSolver::SetPrefDiffJacobianSteps() {
   const auto n_cv = flamelet_config_options.n_control_vars;
-  passivedouble local_min[MAXNVAR] = {0}, local_max[MAXNVAR] = {0}, global_min[MAXNVAR] = {0},
-                global_max[MAXNVAR] = {0};
+  /*--- su2double buffers, since MPI_DOUBLE is the AD type in AD builds. ---*/
+  su2double local_min[MAXNVAR] = {0}, local_max[MAXNVAR] = {0}, global_min[MAXNVAR] = {0},
+            global_max[MAXNVAR] = {0};
   for (auto i_cv = 0u; i_cv < n_cv; i_cv++) {
     local_min[i_cv] = std::numeric_limits<passivedouble>::max();
     local_max[i_cv] = std::numeric_limits<passivedouble>::lowest();
@@ -783,16 +784,18 @@ void CSpeciesFlameletSolver::SetPrefDiffJacobianSteps() {
   for (auto i_point = 0u; i_point < nPointDomain; i_point++) {
     for (auto i_cv = 0u; i_cv < n_cv; i_cv++) {
       const passivedouble value = SU2_TYPE::GetValue(nodes->GetSolution(i_point, i_cv));
-      local_min[i_cv] = min(local_min[i_cv], value);
-      local_max[i_cv] = max(local_max[i_cv], value);
+      local_min[i_cv] = min(SU2_TYPE::GetValue(local_min[i_cv]), value);
+      local_max[i_cv] = max(SU2_TYPE::GetValue(local_max[i_cv]), value);
     }
   }
   SU2_MPI::Allreduce(local_min, global_min, n_cv, MPI_DOUBLE, MPI_MIN, SU2_MPI::GetComm());
   SU2_MPI::Allreduce(local_max, global_max, n_cv, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
   /*--- The magnitude floor keeps the step finite when the field is still uniform. ---*/
   for (auto i_cv = 0u; i_cv < n_cv; i_cv++) {
-    const passivedouble magnitude = max(fabs(global_min[i_cv]), fabs(global_max[i_cv]));
-    pd_jacobian_step[i_cv] = max({1e-3 * (global_max[i_cv] - global_min[i_cv]), 1e-5 * magnitude, 1e-10});
+    const passivedouble g_min = SU2_TYPE::GetValue(global_min[i_cv]);
+    const passivedouble g_max = SU2_TYPE::GetValue(global_max[i_cv]);
+    const passivedouble magnitude = max(fabs(g_min), fabs(g_max));
+    pd_jacobian_step[i_cv] = max({1e-3 * (g_max - g_min), 1e-5 * magnitude, 1e-10});
   }
 }
 
