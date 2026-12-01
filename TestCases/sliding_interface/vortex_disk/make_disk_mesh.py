@@ -60,14 +60,14 @@ def inner_zone(n, R):
         ring[(k, 0)] = core_boundary(k)
         ps = pts[ring[(k, 0)]]
         pc = (R * math.cos(theta[k]), R * math.sin(theta[k]))
-        for l in range(1, m + 1):
-            s = l / m
-            ring[(k, l)] = len(pts)
+        for jr in range(1, m + 1):
+            s = jr / m
+            ring[(k, jr)] = len(pts)
             pts.append((ps[0] + s * (pc[0] - ps[0]), ps[1] + s * (pc[1] - ps[1])))
     for k in range(K):
         k1 = (k + 1) % K
-        for l in range(m):
-            quads.append([ring[(k, l)], ring[(k1, l)], ring[(k1, l + 1)], ring[(k, l + 1)]])
+        for jr in range(m):
+            quads.append([ring[(k, jr)], ring[(k1, jr)], ring[(k1, jr + 1)], ring[(k, jr + 1)]])
     circle = [ring[(k, m)] for k in range(K)]
     edges = [[circle[k], circle[(k + 1) % K]] for k in range(K)]
     return pts, quads, dict(inner_interface=edges), circle
@@ -79,19 +79,19 @@ def outer_zone(n, R, L, growth=1.06):
     h = 2 * math.pi * R / K
     dmax = max(math.dist((R * math.cos(t), R * math.sin(t)), ray_square(t, L)) for t in theta)
     m = math.ceil(math.log(1 + dmax * (growth - 1) / h) / math.log(growth))
-    s = [(growth ** l - 1) / (growth ** m - 1) for l in range(m + 1)]
+    s = [(growth ** jr - 1) / (growth ** m - 1) for jr in range(m + 1)]
     pts, grid = [], {}
     for k in range(K):
         pc = (R * math.cos(theta[k]), R * math.sin(theta[k]))
         pq = ray_square(theta[k], L)
-        for l in range(m + 1):
-            grid[(k, l)] = len(pts)
-            pts.append((pc[0] + s[l] * (pq[0] - pc[0]), pc[1] + s[l] * (pq[1] - pc[1])))
+        for jr in range(m + 1):
+            grid[(k, jr)] = len(pts)
+            pts.append((pc[0] + s[jr] * (pq[0] - pc[0]), pc[1] + s[jr] * (pq[1] - pc[1])))
     quads = []
     for k in range(K):
         k1 = (k + 1) % K
-        for l in range(m):
-            quads.append([grid[(k, l)], grid[(k1, l)], grid[(k1, l + 1)], grid[(k, l + 1)]])
+        for jr in range(m):
+            quads.append([grid[(k, jr)], grid[(k1, jr)], grid[(k1, jr + 1)], grid[(k, jr + 1)]])
     circle = [grid[(k, 0)] for k in range(K)]
     far = [grid[(k, m)] for k in range(K)]
     markers = dict(outer_interface=[[circle[k], circle[(k + 1) % K]] for k in range(K)],

@@ -28,7 +28,10 @@ def zone(x0, x1, rh, rc, half, nx, nr, nt):
             for i in range(nx + 1):
                 x = x0 + (x1 - x0) * i / nx
                 pts.append((x, r * math.cos(t), r * math.sin(t)))
-    p = lambda i, j, k: (k * (nr + 1) + j) * (nx + 1) + i
+
+    def p(i, j, k):
+        return (k * (nr + 1) + j) * (nx + 1) + i
+
     hexa = [[p(i, j, k), p(i + 1, j, k), p(i + 1, j + 1, k), p(i, j + 1, k),
              p(i, j, k + 1), p(i + 1, j, k + 1), p(i + 1, j + 1, k + 1), p(i, j + 1, k + 1)]
             for k in range(nt) for j in range(nr) for i in range(nx)]

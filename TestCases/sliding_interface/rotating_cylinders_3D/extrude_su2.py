@@ -96,7 +96,10 @@ def signed_area(pts, nodes):
 
 def extrude_zone(z, layers, lz, zmin_tag, zmax_tag):
     pts2, n2 = z["points"], len(z["points"])
-    pid = lambda p, k: k * n2 + p  # point p of layer k
+
+    def pid(p, k):  # point p of layer k
+        return k * n2 + p
+
     points = [(x, y, lz * k / layers) for k in range(layers + 1) for (x, y) in pts2]
 
     vol, bot, top = [], [], []

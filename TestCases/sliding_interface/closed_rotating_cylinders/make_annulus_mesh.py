@@ -24,7 +24,10 @@ def ring(ra, rb, nr, nt, dim, dz, layers):
             for i in range(nr + 1):
                 r = ra + (rb - ra) * i / nr
                 pts.append((r * math.cos(t), r * math.sin(t)) + ((k * dz / layers,) if dim == 3 else ()))
-    p = lambda i, j, k=0: (k * nt + (j % nt)) * (nr + 1) + i
+
+    def p(i, j, k=0):
+        return (k * nt + (j % nt)) * (nr + 1) + i
+
     if dim == 2:
         elems = [(QUAD, [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)]) for j in range(nt) for i in range(nr)]
         inner = [(LINE, [p(0, j + 1), p(0, j)]) for j in range(nt)]
@@ -72,11 +75,13 @@ def main():
     with open(a.out, "w") as f:
         f.write("NZONE= 2\nIZONE= 1\n")
         m1 = {"interface_outer": io, "wall_outer": oo}
-        if a.dim == 3: m1["sym_1"] = so
+        if a.dim == 3:
+            m1["sym_1"] = so
         write_zone(f, a.dim, po, eo, m1)
         f.write("IZONE= 2\n")
         m2 = {"interface_inner": oi, "wall_inner": ii}
-        if a.dim == 3: m2["sym_2"] = si
+        if a.dim == 3:
+            m2["sym_2"] = si
         write_zone(f, a.dim, pi, ei, m2)
     print(f"{a.dim}D: zone 1 {len(po)} points, zone 2 {len(pi)} points; interface {a.nt[1]} / {a.nt[0]} edges")
 

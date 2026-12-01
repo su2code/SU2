@@ -16,7 +16,10 @@ QUAD, LINE = 9, 3
 
 def block(x0, x1, y0, y1, nx, ny):
     pts = [(x0 + (x1 - x0) * i / nx, y0 + (y1 - y0) * j / ny) for j in range(ny + 1) for i in range(nx + 1)]
-    idx = lambda i, j: j * (nx + 1) + i
+
+    def idx(i, j):
+        return j * (nx + 1) + i
+
     quads = [[idx(i, j), idx(i + 1, j), idx(i + 1, j + 1), idx(i, j + 1)] for j in range(ny) for i in range(nx)]
     edges = dict(
         left=[[idx(0, j + 1), idx(0, j)] for j in range(ny)],
