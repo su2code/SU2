@@ -33,7 +33,7 @@ using namespace std;
 
 /*!
  * \class CIdealGasNASA
- * \brief Child class for defining the ideal gas with NASA 9-coefficient polynomial model
+ * \brief Child class for defining the ideal gas with NASA 9-coefficient polynomial model (https://ntrs.nasa.gov/citations/20020085330)
  * \author: E. L. Gevard
  */
 
@@ -70,10 +70,10 @@ class CIdealGasNASA final : public CFluidModel{
   su2double Enthalpy_Ref{0}; /*!< \brief Nondimensional standard reference enthalpy*/
 
   /*!
-   * \brief Compute dimensionless Cp and Enthalpy given a dimensionless temperature
+   * \brief Compute dimensionless Cp and Enthalpy given a dimensionless temperature based on NASA 9-coefficient model
    * \param[in] t - static temperature
    * \param[out] cp - reference to specific heat Cp
    * \param[out] h - reference to specific enthalpy h
   */
-  void Compute_CpH(su2double t, su2double& cp, su2double& h);
+  void ComputeCaloricProperties(su2double t, su2double& cp, su2double& h);
 };
