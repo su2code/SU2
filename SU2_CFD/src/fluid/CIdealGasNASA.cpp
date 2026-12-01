@@ -63,7 +63,7 @@ void CIdealGasNASA::SetTDState_T(su2double t, const su2double *val_scalars)
 {
     /* The EoS only depends upon temperature. */
     if (t < Temperature_Min || t > Temperature_Max)
-      cout << "Warning: temperature outside valid range for NASA polynomial.";
+      cout << "Warning: temperature outside valid range for NASA polynomial." << endl;
 
     Temperature = t;
     Density = Pressure / (Temperature * Gas_Constant);
