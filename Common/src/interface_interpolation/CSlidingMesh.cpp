@@ -607,7 +607,7 @@ void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, cons
 
     /*--- Store the weights, normalized by the covered area; a target element that overlaps no donor takes the nearest
      * donor (instead of 0/0). ---*/
-    coverage.push_back(SU2_TYPE::GetValue(targetDualArea > 0.0 ? Area / targetDualArea : 0.0));
+    coverage.push_back(targetDualArea > 0.0 ? SU2_TYPE::GetValue(Area / targetDualArea) : 0.0);
     if (!(Area > 0.0)) {
       /*--- DELIBERATE POLICY (as in Supermesh2D): no wall or other boundary treatment for a target that overlaps no
        * donor; all its flux goes to the nearest donor, consistent motion being the user's responsibility. ---*/
@@ -673,18 +673,20 @@ void CSlidingMesh::ComputeStatistics(const vector<passivedouble>& coverage) {
   SU2_MPI::Allreduce(&nCov, &nCovGlobal, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
   SU2_MPI::Allreduce(&minDonors, &MinDonors, 1, MPI_UNSIGNED_LONG, MPI_MIN, SU2_MPI::GetComm());
   SU2_MPI::Allreduce(&maxDonors, &MaxDonors, 1, MPI_UNSIGNED_LONG, MPI_MAX, SU2_MPI::GetComm());
-  passivedouble mins[2] = {minSum, minCov}, maxs[2] = {maxSum, maxCov}, minsG[2], maxsG[2], sumCovG = 0.0;
+  /*--- The statistics are passive, but SU2_MPI with MPI_DOUBLE expects su2double in the AD builds. ---*/
+  su2double mins[2] = {minSum, minCov}, maxs[2] = {maxSum, maxCov}, sums[1] = {sumCov}, minsG[2], maxsG[2], sumsG[1];
   SU2_MPI::Allreduce(mins, minsG, 2, MPI_DOUBLE, MPI_MIN, SU2_MPI::GetComm());
   SU2_MPI::Allreduce(maxs, maxsG, 2, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
-  SU2_MPI::Allreduce(&sumCov, &sumCovG, 1, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(sums, sumsG, 1, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
+  const passivedouble sumCovG = SU2_TYPE::GetValue(sumsG[0]);
 
   nNoDonor = countsGlobal[3];
   SU2_MPI::Allreduce(&nNoOverlapLocal, &nNoOverlap, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
   AvgDonors = countsGlobal[0] ? passivedouble(countsGlobal[1]) / countsGlobal[0] : 0.0;
-  MinWeightSum = minsG[0];
-  MaxWeightSum = maxsG[0];
-  MinCoverage = minsG[1];
-  MaxCoverage = maxsG[1];
+  MinWeightSum = SU2_TYPE::GetValue(minsG[0]);
+  MaxWeightSum = SU2_TYPE::GetValue(maxsG[0]);
+  MinCoverage = SU2_TYPE::GetValue(minsG[1]);
+  MaxCoverage = SU2_TYPE::GetValue(maxsG[1]);
   AvgCoverage = nCovGlobal ? sumCovG / nCovGlobal : 0.0;
   if (countsGlobal[0] == 0) MinDonors = MaxDonors = 0;
 
