@@ -13,7 +13,7 @@ uniform state shows up immediately as a departure from it.
 
 ```
 python3 make_partial_mesh.py partial_2D.su2
-python3 ../rotating_cylinders_3D/extrude_su2.py partial_2D.su2 partial_3D.su2 --dz 0.05 --layers 2   # hexahedra, quad interface faces
+# partial_3D.su2: partial_2D.su2 extruded in z, 2 layers, dz = 0.05 (hexahedra, quad interface faces)
 ```
 
 Configs: `partial_{2D,3D}_{WA,NN}.cfg` (WEIGHTED_AVERAGE / NEAREST_NEIGHBOR, steady, 40 outer iterations;

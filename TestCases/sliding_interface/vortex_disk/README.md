@@ -10,9 +10,8 @@ for n in 16 32 64; do
   python3 make_disk_mesh.py disk_L$((n/16))_nonmatch.su2 --n $n --n-outer $((n*3/2)) # outer side 1.5x finer
   python3 make_disk_mesh.py disk_L$((n/16))_single.su2   --n $n --merged             # single zone, no interface
 done
-# 3D extrusion (hexahedra, quadrilateral interface faces, z symmetry):
-python3 ../rotating_cylinders_3D/extrude_su2.py disk_L1_nonmatch.su2 disk3D_L1_nonmatch.su2 --dz 0.04 --layers 2
-python3 ../rotating_cylinders_3D/extrude_su2.py disk_L1_match.su2    disk3D_L1_match.su2    --dz 0.04 --layers 2
+# 3D variants disk3D_L1_{nonmatch,match}.su2: disk_L1_{nonmatch,match}.su2 extruded in z, 2 layers, dz = 0.04
+# (hexahedra, quadrilateral interface faces, z symmetry)
 ```
 
 Configs: `vortex_mz.cfg` (two zones), `vortex_mz_3D.cfg`, `vortex_single.cfg` (reference without
