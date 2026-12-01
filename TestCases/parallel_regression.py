@@ -256,7 +256,7 @@ def main():
     partial_cat.cfg_dir = "nonequilibrium/visc_wedge"
     partial_cat.cfg_file = "partial_cat.cfg"
     partial_cat.test_iter = 10
-    partial_cat.test_vals = [-5.210302, -5.735065, -20.880448, -20.825861, -23.475266, 1.806201, -2.813952, -0.078400, 0.495606, 29020.000000]
+    partial_cat.test_vals = [-5.219296, -5.756717, -6.819849, -6.978839, -6.925015, 1.815161, -2.419277, -0.079000, 0.502738, 30881.000000]
     test_list.append(partial_cat)
 
     # Viscous cylinder, ionization, Gupta-Yos, marched 100 iterations from its restart.

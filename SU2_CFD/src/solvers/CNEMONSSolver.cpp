@@ -286,11 +286,8 @@ void CNEMONSSolver::BC_HeatFluxNonCatalytic_Wall(CGeometry *geometry,
     /*--- Initialize the convective & viscous residuals to zero ---*/
     for (auto iVar = 0ul; iVar < nVar; iVar++) {Res_Visc[iVar] = 0.0;}
 
-    /*--- Set the residual on the boundary with the specified heat flux. The total energy
-     receives the specified flux, which is the sum of the conduction of both energy modes.
-     The vib.-el. energy receives the part conducted by the vib.-el. mode. With one
-     specified flux this part is not known, it is taken in proportion to the thermal
-     conductivities (same normal gradient of both temperatures at the wall). ---*/
+    /*--- Use the specified total heat flux and split off the vib.-el. contribution
+     assuming equal normal temperature gradients. ---*/
     const su2double ktr = nodes->GetThermalConductivity(iPoint);
     const su2double kve = nodes->GetThermalConductivity_ve(iPoint);
 
@@ -739,10 +736,7 @@ void CNEMONSSolver::BC_Smoluchowski_Maxwell(CGeometry *geometry,
     /*--- Calculate molecular mean free path ---*/
     const su2double Lambda = Viscosity/Density*sqrt(PI_NUMBER/(2.0*GasConstant*Ti));
 
-    /*--- Calculate Temperature Slip. The jump of the vib.-el. temperature is the
-     jump of the temperature times the ratio of the thermal diffusivities and of
-     the normal gradients. It is written without the division by dTn, which can be
-     zero. A gas with no vib.-el. heat capacity has no jump. ---*/
+    /*--- Use the vib.-el. temperature gradient directly so the slip is defined when dTn is zero. ---*/
     const su2double SlipCoeff = ((2.0-TAC)/TAC)*2.0*Gamma/(Gamma+1.0)/Prandtl_Lam*Lambda;
 
     su2double Tslip = SlipCoeff*dTn+Twall;

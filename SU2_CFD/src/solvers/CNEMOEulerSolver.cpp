@@ -1382,6 +1382,14 @@ void CNEMOEulerSolver::BC_Sym_Plane(CGeometry *geometry, CSolver **solver_contai
 
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
 
+  /*--- Coarse grids have marker vertices but no viscous-boundary flags. ---*/
+  std::vector<unsigned short> coarseViscousMarkers;
+  if (geometry->GetMGLevel() != MESH_0) {
+    for (unsigned short iMarker = 0; iMarker < geometry->GetnMarker(); ++iMarker) {
+      if (config->GetViscous_Wall(iMarker)) coarseViscousMarkers.push_back(iMarker);
+    }
+  }
+
   /*--- Loop over all the vertices on this boundary (val_marker) ---*/
   for (auto iVertex = 0ul; iVertex < geometry->nVertex[val_marker]; iVertex++) {
     const auto iPoint = geometry->vertex[val_marker][iVertex]->GetNode();
@@ -1389,11 +1397,11 @@ void CNEMOEulerSolver::BC_Sym_Plane(CGeometry *geometry, CSolver **solver_contai
     /*--- Check if the node belongs to the domain (i.e, not a halo node) ---*/
     if (geometry->nodes->GetDomain(iPoint)) {
 
-      /*--- Skip the nodes that are also on a viscous wall. The wall imposes the velocity strongly
-       (zero momentum residual, identity rows in the Jacobian) and it is applied before this
-       condition. Adding the pressure flux here would make the momentum equations active again,
-       and the velocity of the node would be set and reset in every iteration. ---*/
-      if (geometry->nodes->GetViscousBoundary(iPoint)) continue;
+      /*--- Skip nodes where the viscous wall has already fixed the velocity. ---*/
+      if (geometry->nodes->GetViscousBoundary(iPoint) ||
+          std::any_of(coarseViscousMarkers.begin(), coarseViscousMarkers.end(),
+                      [&](unsigned short iMarker) { return geometry->nodes->GetVertex(iPoint, iMarker) >= 0; }))
+        continue;
 
       /*--- Normal vector for this vertex (negative for outward convention) ---*/
       geometry->vertex[val_marker][iVertex]->GetNormal(Normal);
