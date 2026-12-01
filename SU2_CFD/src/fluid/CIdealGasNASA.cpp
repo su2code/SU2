@@ -30,11 +30,11 @@
 CIdealGasNASA::CIdealGasNASA(su2double val_gas_constant, su2double val_operating_pressure, su2double val_Temperature_Ref)
     : CFluidModel()
 {
-    /* In the incompressible ideal gas model, the thermodynamic pressure is decoupled
+    /*--- In the incompressible ideal gas model, the thermodynamic pressure is decoupled
     from the governing equations and held constant. The density is therefore only a
     function of temperature variations. We also use a molecular weight (g/mol) and the
     universal gas constant to compute the specific gas constant for the fluid. The gas
-    is incompressible, so Cp = Cv (gamma = 1). */
+    is incompressible, so Cp = Cv (gamma = 1). ---*/
 
     Gas_Constant = val_gas_constant;
     Pressure = val_operating_pressure;
@@ -55,20 +55,20 @@ void CIdealGasNASA::SetCpModel(const CConfig* config, su2double val_Temperature_
     Temperature_Max = CpPolyOptions.temperature_limits[1] / val_Temperature_Ref;
 
     /*--- Precompute reference enthalpy for sensible enthalpy (incompressible) ---*/
-    Compute_CpH(Std_Ref_Temp_ND, Cp, Enthalpy_Ref);
+    ComputeCaloricProperties(Std_Ref_Temp_ND, Cp, Enthalpy_Ref);
 }
 
 
 void CIdealGasNASA::SetTDState_T(su2double t, const su2double *val_scalars)
 {
-    /* The EoS only depends upon temperature. */
+    /*--- The EoS only depends upon temperature. ---*/
     if (t < Temperature_Min || t > Temperature_Max)
       cout << "Warning: temperature outside valid range for NASA polynomial." << endl;
 
     Temperature = t;
     Density = Pressure / (Temperature * Gas_Constant);
 
-    Compute_CpH(Temperature, Cp, Enthalpy);
+    ComputeCaloricProperties(Temperature, Cp, Enthalpy);
     Enthalpy -= Enthalpy_Ref;
 
     Cv = Cp / Gamma;
@@ -91,10 +91,10 @@ void CIdealGasNASA::SetTDState_h(su2double val_enthalpy, const su2double* val_sc
 
     /*--- Compute temperature given enthalpy using Newton-Raphson. ---*/
     while ((abs(delta_temp_iter) > toll) && (counter++ < counter_limit)) {
-      /* Evaluate the new Cp and enthalpy from the coefficients and temperature. */
+      /*--- Evaluate the new Cp and enthalpy from the coefficients and temperature. ---*/
       
       /*--- Compute sensible enthalpy ---*/
-      Compute_CpH(temp_iter, Cp_iter, Enthalpy_iter);
+      ComputeCaloricProperties(temp_iter, Cp_iter, Enthalpy_iter);
       Enthalpy_iter -= Enthalpy_Ref;
 
       delta_enthalpy_iter = Enthalpy - Enthalpy_iter;
@@ -116,14 +116,14 @@ void CIdealGasNASA::SetTDState_h(su2double val_enthalpy, const su2double* val_sc
     }
 
     Temperature = temp_iter;
-    Compute_CpH(Temperature, Cp, Enthalpy_iter); /* use Enthalpy_iter as Enthalpy is already prescribed */
+    ComputeCaloricProperties(Temperature, Cp, Enthalpy_iter); /*--- use Enthalpy_iter as Enthalpy is already prescribed ---*/
 
     Density = Pressure / (Temperature * Gas_Constant);
     Cv = Cp / Gamma;
 }
   
 
-void CIdealGasNASA::Compute_CpH(su2double t, su2double& cp, su2double& h)
+void CIdealGasNASA::ComputeCaloricProperties(su2double t, su2double& cp, su2double& h)
 {
     const auto& A = coeffs_;
     const su2double invT = 1.0 / t;
