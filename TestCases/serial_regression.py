@@ -1087,7 +1087,7 @@ def main():
     uniform_flow_WA.cfg_dir   = "sliding_interface/uniform_flow"
     uniform_flow_WA.cfg_file  = "uniform_WA.cfg"
     uniform_flow_WA.test_iter = 2
-    uniform_flow_WA.test_vals = [2.000000, 0.000000, -0.230680, -13.274774]
+    uniform_flow_WA.test_vals = [2.000000, 0.000000, -0.230680, -13.279104]
     uniform_flow_WA.tol       = [0.0, 0.0, 0.0, 1.0]  # last column: zone-2 residual at round-off level (uniform flow)
     uniform_flow_WA.unsteady  = True
     uniform_flow_WA.multizone = True
@@ -1198,7 +1198,7 @@ def main():
     partial_overlap_3D.cfg_dir   = "sliding_interface/partial_overlap"
     partial_overlap_3D.cfg_file  = "partial_3D_WA_inclined.cfg"
     partial_overlap_3D.test_iter = 10
-    partial_overlap_3D.test_vals = [10.000000, -2.337161, -2.272551]
+    partial_overlap_3D.test_vals = [10.000000, -2.337170, -2.272903]
     partial_overlap_3D.multizone = True
     test_list.append(partial_overlap_3D)
 

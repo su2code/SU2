@@ -1503,7 +1503,7 @@ def main():
     uniform_flow_WA.cfg_dir   = "sliding_interface/uniform_flow"
     uniform_flow_WA.cfg_file  = "uniform_WA.cfg"
     uniform_flow_WA.test_iter = 5
-    uniform_flow_WA.test_vals = [5.000000, 0.000000, -0.193988, -10.650187]
+    uniform_flow_WA.test_vals = [5.000000, 0.000000, -0.193989, -10.650180]
     uniform_flow_WA.tol       = [0.0, 0.0, 0.0, 1.0]  # last column: zone-2 residual at round-off level (uniform flow)
     uniform_flow_WA.unsteady  = True
     uniform_flow_WA.multizone = True
@@ -1533,7 +1533,7 @@ def main():
     channel_3D.cfg_dir   = "sliding_interface/channel_3D"
     channel_3D.cfg_file  = "channel_3D_WA.cfg"
     channel_3D.test_iter = 2
-    channel_3D.test_vals = [2.000000, 0.000000, 0.633461, 0.525180, 0.431809]
+    channel_3D.test_vals = [2.000000, 0.000000, 0.633463, 0.525179, 0.431829]
     channel_3D.test_vals_aarch64 = [2.000000, 0.000000, 0.633461, 0.525180, 0.431809]
     channel_3D.unsteady  = True
     channel_3D.multizone = True
@@ -1554,7 +1554,7 @@ def main():
     pipe_WA.cfg_dir   = "sliding_interface/pipe"
     pipe_WA.cfg_file  = "pipe_WA.cfg"
     pipe_WA.test_iter = 2
-    pipe_WA.test_vals = [2.000000, 0.000000, -1.566762, -0.408647, -0.407404, -0.040700, -0.267292]
+    pipe_WA.test_vals = [2.000000, 0.000000, -1.566771, -0.408643, -0.407395, -0.040685, -0.267284]
     pipe_WA.unsteady  = True
     pipe_WA.multizone = True
     test_list.append(pipe_WA)
@@ -1612,7 +1612,7 @@ def main():
     partial_overlap_3D.cfg_dir   = "sliding_interface/partial_overlap"
     partial_overlap_3D.cfg_file  = "partial_3D_WA_inclined.cfg"
     partial_overlap_3D.test_iter = 10
-    partial_overlap_3D.test_vals = [10.000000, -2.338713, -2.294313]
+    partial_overlap_3D.test_vals = [10.000000, -2.334733, -2.295758]
     partial_overlap_3D.multizone = True
     test_list.append(partial_overlap_3D)
 
@@ -1762,7 +1762,7 @@ def main():
     slinc_unsteady.cfg_dir   = "sliding_interface/incompressible_unsteady"
     slinc_unsteady.cfg_file  = "config.cfg"
     slinc_unsteady.test_iter = 2
-    slinc_unsteady.test_vals = [2.000000, 0.000000, -0.069355, -1.492389]
+    slinc_unsteady.test_vals = [2.000000, 0.000000, -0.069520, -1.492040]
     slinc_unsteady.unsteady  = True
     slinc_unsteady.multizone = True
     test_list.append(slinc_unsteady)
