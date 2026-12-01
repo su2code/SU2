@@ -27,7 +27,8 @@ def strip(line):
 
 
 def read_su2(path):
-    lines = open(path).read().split("\n")
+    with open(path) as f:
+        lines = f.read().split("\n")
     zones, i = [], 0
     nzone = 1
     cur = None

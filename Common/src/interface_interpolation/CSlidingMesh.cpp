@@ -294,7 +294,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
   nSeamPairs = 0;
 
   const unsigned short nDim = donor_geometry->GetnDim();
-  const auto nMarkerInt = config[donorZone]->GetMarker_n_ZoneInterface() / 2;
+  const unsigned short nMarkerInt = config[donorZone]->GetMarker_n_ZoneInterface() / 2;
 
   for (unsigned short iMarkerInt = 0; iMarkerInt < nMarkerInt; iMarkerInt++) {
     /*--- Markers of the interface on both sides (-1 if this rank has no part of it). ---*/
@@ -638,7 +638,7 @@ void CSlidingMesh::ComputeStatistics(const vector<passivedouble>& coverage) {
   unsigned long nTarget = 0, sumDonors = 0, nNonFinite = 0, nNoDonorLocal = 0;
   unsigned long minDonors = numeric_limits<unsigned long>::max(), maxDonors = 0;
   passivedouble minSum = numeric_limits<passivedouble>::max(), maxSum = -numeric_limits<passivedouble>::max();
-  for (unsigned short iMarker = 0; iMarker < targetVertices.size(); iMarker++) {
+  for (size_t iMarker = 0; iMarker < targetVertices.size(); iMarker++) {
     for (unsigned long iVertex = 0; iVertex < targetVertices[iMarker].size(); iVertex++) {
       if (!target_geometry->nodes->GetDomain(target_geometry->vertex[iMarker][iVertex]->GetNode())) continue;
       const auto& donors = targetVertices[iMarker][iVertex];
