@@ -2,7 +2,7 @@
  * \file CTransLMSolver.cpp
  * \brief Main subroutines for Langtry-Menter Transition model solver.
  * \author A. Aranake, S. Kang.
- * \version 8.4.0 "Harrier"
+ * \version 8.5.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -26,9 +26,11 @@
  */
 
 #include "../../include/solvers/CTransLMSolver.hpp"
+#include "../../include/solvers/CScalarSolver.inl"
 #include "../../include/variables/CTransLMVariable.hpp"
 #include "../../include/variables/CFlowVariable.hpp"
 #include "../../include/variables/CTurbSAVariable.hpp"
+#include "../../include/numerics/turbulent/transition/trans_edge_flux.hpp"
 #include "../../../Common/include/parallelization/omp_structure.hpp"
 #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
 
@@ -38,8 +40,9 @@
 
 // Note: TransLM seems to use rho*gamma, rho*Re_sigma as Solution variables, thus Conservative=true
 
-CTransLMSolver::CTransLMSolver(CGeometry *geometry, CConfig *config, unsigned short iMesh)
-    : CTurbSolver(geometry, config, true) {
+CTransLMSolver::CTransLMSolver(CGeometry *geometry, CConfig *config, const CSolver* flow_solver,
+                               unsigned short iMesh)
+    : CTurbSolver(geometry, config, flow_solver, true) {
   SU2_ZONE_SCOPED
   unsigned long iPoint;
   ifstream restart_file;
@@ -64,18 +67,15 @@ CTransLMSolver::CTransLMSolver(CGeometry *geometry, CConfig *config, unsigned sh
 
   nVarGrad = nVar;
 
-  /*--- Define geometry constants in the solver structure ---*/
-
-  nDim = geometry->GetnDim();
-
   /*--- Define variables needed for transition from config file */
   options = config->GetLMParsedOptions();
   TransCorrelations.SetOptions(options);
   TurbFamily = TurbModelFamily(config->GetKind_Turb_Model());
 
-  /*--- Single grid simulation ---*/
+  /*--- Single grid simulation, and every level of a Full-MG startup, which solves the transition
+   *    equations on whichever grid the flow solver is currently on. ---*/
 
-  if (iMesh == MESH_0) {
+  if (iMesh == MESH_0 || config->GetMGCycle() == MG_CYCLE::FULL) {
 
     /*--- Define some auxiliary vector related with the residual ---*/
 
@@ -92,8 +92,10 @@ CTransLMSolver::CTransLMSolver(CGeometry *geometry, CConfig *config, unsigned sh
     LinSysRes.Initialize(nPoint, nPointDomain, nVar, 0.0);
     System.SetxIsZero(true);
 
-    if (ReducerStrategy)
+    if (ReducerStrategy) {
       EdgeFluxes.Initialize(geometry->GetnEdge(), geometry->GetnEdge(), nVar, nullptr);
+      EdgeFluxesDiff.Initialize(geometry->GetnEdge(), geometry->GetnEdge(), nVar, nullptr);
+    }
 
     /*--- Initialize the BGS residuals in multizone problems. ---*/
     if (multizone){
@@ -147,6 +149,13 @@ CTransLMSolver::CTransLMSolver(CGeometry *geometry, CConfig *config, unsigned sh
   /*--- Initialize the solution to the far-field state everywhere. ---*/
   nodes = new CTransLMVariable(Intermittency_Inf, ReThetaT_Inf, 1.0, 1.0, A_r_Inf, nPoint, nDim, nVar, config);
   SetBaseClassPointerToNodes();
+
+  /*--- Ghost states for boundary conditions, sized to the largest marker (see BoundaryFluxResidual). ---*/
+  unsigned long maxMarkerVertices = 0;
+  for (unsigned long iMarker = 0; iMarker < nMarker; iMarker++)
+    maxMarkerVertices = max(maxMarkerVertices, nVertex[iMarker]);
+  ghostNodes = make_unique<CTransLMVariable>(Intermittency_Inf, ReThetaT_Inf, 1.0, 1.0, A_r_Inf,
+                                         maxMarkerVertices, nDim, nVar, config);
 
   /*--- MPI solution ---*/
 
@@ -286,19 +295,39 @@ void CTransLMSolver::Postprocessing(CGeometry *geometry, CSolver **solver_contai
 }
 
 
-void CTransLMSolver::Viscous_Residual(const unsigned long iEdge, const CGeometry* geometry, CSolver** solver_container,
-                                     CNumerics* numerics, const CConfig* config) {
+void CTransLMSolver::Upwind_Residual(CGeometry* geometry, CSolver** solver_container, CNumerics**,
+                                     CConfig* config, unsigned short iMesh) {
   SU2_ZONE_SCOPED
 
-  /*--- Define an object to set solver specific numerics contribution. ---*/
+  /*--- LM's diffusion coefficients depend on the flow's mu and mu_t, not on gamma or Re_theta,
+   * so there is no accurate-Jacobian correction to apply. ---*/
+  const auto opt = ScalarFluxOptions::Interior(*config, config->GetBounded_Turb());
 
-  auto SolverSpecificNumerics = [&](unsigned long iPoint, unsigned long jPoint) {};
-
-  /*--- Now instantiate the generic implementation with the functor above. ---*/
-
-  Viscous_Residual_impl(SolverSpecificNumerics, iEdge, geometry, solver_container, numerics, config);
+  if (options.LMROUGH) {
+    DispatchScheme<CScalarFlux_TransLM, 3>(config, [&](auto tag) {
+      EdgeFluxResidual<typename decltype(tag)::type>(geometry, solver_container, config, opt);
+    });
+  } else {
+    DispatchScheme<CScalarFlux_TransLM, 2>(config, [&](auto tag) {
+      EdgeFluxResidual<typename decltype(tag)::type>(geometry, solver_container, config, opt);
+    });
+  }
 }
 
+void CTransLMSolver::BoundaryFlux(CGeometry* geometry, CSolver** solver_container, CConfig* config,
+                                  const ScalarFluxOptions& opt, unsigned short val_marker) {
+  if (options.LMROUGH) {
+    DispatchScheme<CScalarFlux_TransLM, 3>(config, [&](auto tag) {
+      BoundaryFluxResidual<typename decltype(tag)::type>(
+          geometry, solver_container, config, opt, val_marker);
+    });
+  } else {
+    DispatchScheme<CScalarFlux_TransLM, 2>(config, [&](auto tag) {
+      BoundaryFluxResidual<typename decltype(tag)::type>(
+          geometry, solver_container, config, opt, val_marker);
+    });
+  }
+}
 
 void CTransLMSolver::Source_Residual(CGeometry *geometry, CSolver **solver_container,
                                      CNumerics **numerics_container, CConfig *config, unsigned short iMesh) {
@@ -392,102 +421,58 @@ void CTransLMSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_cont
                                       CNumerics *visc_numerics, CConfig *config, unsigned short val_marker) {
   SU2_ZONE_SCOPED
 
-  const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
+  auto* flowSolver = solver_container[FLOW_SOL];
 
-  bool rough_wall = false;
-  string Marker_Tag = config->GetMarker_All_TagBound(val_marker);
-  WALL_TYPE WallType; su2double Roughness_Height;
-  tie(WallType, Roughness_Height) = config->GetWallRoughnessProperties(Marker_Tag);
-  if (WallType == WALL_TYPE::ROUGH) rough_wall = true;
-
+  /*--- The ghost row is the far-field state; wall-normal zero flux, convective only. ---*/
   SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
   for (auto iVertex = 0u; iVertex < geometry->nVertex[val_marker]; iVertex++) {
+    const auto* V_infty = flowSolver->GetCharacPrimVar(val_marker, iVertex);
 
+    for (auto iVar = 0u; iVar < nVar; iVar++) {
+      ghostNodes->SetSolution(iVertex, iVar, Solution_Inf[iVar]);
+    }
+
+    SetGhostPrimitives(iVertex, V_infty);
+    SetGhostGeometry(geometry, val_marker, iVertex);
+  }
+  END_SU2_OMP_FOR
+
+  BoundaryFlux(geometry, solver_container, config, ScalarFluxOptions::BoundaryConvective(*config, false),
+               val_marker);
+  /*--- Standard LM has no roughness amplification variable. ---*/
+  if (!options.LMROUGH) return;
+
+  const auto Marker_Tag = config->GetMarker_All_TagBound(val_marker);
+  WALL_TYPE WallType;
+  su2double Roughness_Height;
+  tie(WallType, Roughness_Height) = config->GetWallRoughnessProperties(Marker_Tag);
+
+  if (WallType != WALL_TYPE::ROUGH) return;
+
+  const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
+
+  /*--- Prescribe A_r = 8 k+ at rough wall nodes. ---*/
+  SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
+  for (auto iVertex = 0u; iVertex < geometry->nVertex[val_marker]; iVertex++) {
     const auto iPoint = geometry->vertex[val_marker][iVertex]->GetNode();
 
-    /*--- Check if the node belongs to the domain (i.e, not a halo node) ---*/
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
 
-    if (geometry->nodes->GetDomain(iPoint)) {
+    const su2double density = flowSolver->GetNodes()->GetDensity(iPoint);
+    const su2double laminar_viscosity = flowSolver->GetNodes()->GetLaminarViscosity(iPoint);
+    const su2double WallShearStress = flowSolver->GetWallShearStress(val_marker, iVertex);
 
-      /*--- Allocate the value at the infinity ---*/
+    const su2double FrictionVel = sqrt(fabs(WallShearStress) / density);
+    const su2double kPlus = FrictionVel * Roughness_Height * density / laminar_viscosity;
+    const su2double A_r_wall = 8.0 * kPlus;
 
-      auto V_infty = solver_container[FLOW_SOL]->GetCharacPrimVar(val_marker, iVertex);
+    nodes->SetSolution(iPoint, 2, A_r_wall);
+    nodes->SetSolution_Old(iPoint, 2, A_r_wall);
 
-      /*--- Retrieve solution at the farfield boundary node ---*/
+    LinSysRes(iPoint, 2) = 0.0;
 
-      auto V_domain = solver_container[FLOW_SOL]->GetNodes()->GetPrimitive(iPoint);
-
-      conv_numerics->SetPrimitive(V_domain, V_infty);
-
-      /*--- Set turbulent variable at the wall, and at infinity ---*/
-
-      conv_numerics->SetScalarVar(nodes->GetSolution(iPoint), Solution_Inf);
-
-      /*--- Set Normal (it is necessary to change the sign) ---*/
-      /*--- It's mean wall normal zero flux. */
-
-      su2double Normal[MAXNDIM] = {0.0};
-      for (auto iDim = 0u; iDim < nDim; iDim++)
-        Normal[iDim] = -geometry->vertex[val_marker][iVertex]->GetNormal(iDim);
-      conv_numerics->SetNormal(Normal);
-
-      /*--- Grid Movement ---*/
-
-      if (dynamic_grid)
-        conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint),
-                                  geometry->nodes->GetGridVel(iPoint));
-
-      /*--- Compute residuals and Jacobians ---*/
-
-      auto residual = conv_numerics->ComputeResidual(config);
-
-      /*--- Add residuals and Jacobians ---*/
-
-      LinSysRes.AddBlock(iPoint, residual);
-      //if (implicit) Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
-    
-      options = config->GetLMParsedOptions();
-      if (rough_wall) {
-        
-        /*--- Set wall values ---*/
-        su2double density = solver_container[FLOW_SOL]->GetNodes()->GetDensity(iPoint);
-        su2double laminar_viscosity = solver_container[FLOW_SOL]->GetNodes()->GetLaminarViscosity(iPoint);
-        su2double WallShearStress = solver_container[FLOW_SOL]->GetWallShearStress(val_marker, iVertex);
-
-        /*--- Compute non-dimensional velocity ---*/
-        su2double FrictionVel = sqrt(fabs(WallShearStress)/density);
-
-        /*--- Compute roughness in wall units. ---*/
-        su2double kPlus = FrictionVel*Roughness_Height*density/laminar_viscosity;
-        su2double Solution[3];
-        Solution[0] = nodes->GetSolution(iPoint, 0); // Intermittency remains unchanged
-        Solution[1] = nodes->GetSolution(iPoint, 1); // ReThetaT remains unchanged
-        Solution[2] = 8.0*kPlus;               // Set A_r explicitly
-
-        // Apply the solution values at the wall
-        
-        nodes->SetSolution_Old(iPoint, Solution);
-        nodes->SetSolution(iPoint, Solution);
-        //LinSysRes.SetBlock_Zero(iPoint);
-
-        LinSysRes.AddBlock(iPoint, residual); 
-
-        
-
-      
-        if (implicit) {
-          Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
-        }
-       
-      }  else {
-        /*--- Compute residuals and Jacobians ---*/
-        auto residual = conv_numerics->ComputeResidual(config);
-        /*--- Add residuals and Jacobians ---*/
-
-        LinSysRes.AddBlock(iPoint, residual);
-
-        if (implicit) Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
-      }
+    if (implicit) {
+      Jacobian.DeleteValsRowi(iPoint, 2);
     }
   }
   END_SU2_OMP_FOR
@@ -502,40 +487,15 @@ void CTransLMSolver::BC_Isothermal_Wall(CGeometry *geometry, CSolver **solver_co
 
 }
 
-void CTransLMSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container, CNumerics *conv_numerics, CNumerics *visc_numerics, CConfig *config,
+void CTransLMSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container, CNumerics*, CNumerics*, CConfig *config,
                                 unsigned short val_marker) {
   SU2_ZONE_SCOPED
-  const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
 
-  /*--- Loop over all the vertices on this boundary marker ---*/
+  auto* flowSolver = solver_container[FLOW_SOL];
 
   SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
   for (auto iVertex = 0u; iVertex < geometry->nVertex[val_marker]; iVertex++) {
-
-    const auto iPoint = geometry->vertex[val_marker][iVertex]->GetNode();
-
-    /*--- Check if the node belongs to the domain (i.e., not a halo node) ---*/
-
-    if (geometry->nodes->GetDomain(iPoint)) {
-
-      /*--- Normal vector for this vertex (negate for outward convention) ---*/
-
-      su2double Normal[MAXNDIM] = {0.0};
-      for (auto iDim = 0u; iDim < nDim; iDim++)
-        Normal[iDim] = -geometry->vertex[val_marker][iVertex]->GetNormal(iDim);
-      conv_numerics->SetNormal(Normal);
-
-      /*--- Allocate the value at the inlet ---*/
-
-      auto V_inlet = solver_container[FLOW_SOL]->GetCharacPrimVar(val_marker, iVertex);
-
-      /*--- Retrieve solution at the farfield boundary node ---*/
-
-      auto V_domain = solver_container[FLOW_SOL]->GetNodes()->GetPrimitive(iPoint);
-
-      /*--- Set various quantities in the solver class ---*/
-
-      conv_numerics->SetPrimitive(V_domain, V_inlet);
+    const auto* V_inlet = flowSolver->GetCharacPrimVar(val_marker, iVertex);
 
       /*--- Non-dimensionalize Inlet_TurbVars if Inlet-Files are used. ---*/
       su2double Inlet_Vars[MAXNVAR];
@@ -549,29 +509,16 @@ void CTransLMSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container, C
         Inlet_Vars[1] *= config->GetViscosity_Ref() / (config->GetDensity_Ref() * pow(config->GetVelocity_Ref(), 2));
       }
 
-      /*--- Set the LM variable states. ---*/
-      /*--- Load the inlet transition LM model variables (uniform by default). ---*/
+    for (auto iVar = 0u; iVar < nVar; iVar++) ghostNodes->SetSolution(iVertex, iVar, Inlet_Vars[iVar]);
 
-      conv_numerics->SetScalarVar(nodes->GetSolution(iPoint), Inlet_Vars);
+    SetGhostPrimitives(iVertex, V_inlet);
 
-      /*--- Set various other quantities in the solver class ---*/
-
-      if (dynamic_grid)
-        conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint),
-                                  geometry->nodes->GetGridVel(iPoint));
-
-      /*--- Compute the residual using an upwind scheme ---*/
-
-      auto residual = conv_numerics->ComputeResidual(config);
-      LinSysRes.AddBlock(iPoint, residual);
-
-      /*--- Jacobian contribution for implicit integration ---*/
-
-      if (implicit) Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
-    }
+    SetGhostGeometry(geometry, val_marker, iVertex);
   }
   END_SU2_OMP_FOR
 
+  BoundaryFlux(geometry, solver_container, config, ScalarFluxOptions::BoundaryConvective(*config, false),
+               val_marker);
 }
 
 void CTransLMSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container, CNumerics *conv_numerics,
@@ -579,6 +526,56 @@ void CTransLMSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container, 
   SU2_ZONE_SCOPED
   BC_Far_Field(geometry, solver_container, conv_numerics, visc_numerics, config, val_marker);
 }
+
+void CTransLMSolver::BC_Far_Field(CGeometry *geometry, CSolver **solver_container, CNumerics*, CNumerics*,
+                                  CConfig *config, unsigned short val_marker) {
+  SU2_ZONE_SCOPED
+
+  auto* flowSolver = solver_container[FLOW_SOL];
+
+  /*--- Ghost row is the far-field state. Unlike the wall and inlet sites of this solver, this
+   * one applies the bounded scheme's mass-flux correction. ---*/
+  SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
+  for (auto iVertex = 0u; iVertex < geometry->nVertex[val_marker]; iVertex++) {
+    const auto* V_infty = flowSolver->GetCharacPrimVar(val_marker, iVertex);
+
+    for (auto iVar = 0u; iVar < nVar; iVar++) ghostNodes->SetSolution(iVertex, iVar, Solution_Inf[iVar]);
+
+    SetGhostPrimitives(iVertex, V_infty);
+
+    SetGhostGeometry(geometry, val_marker, iVertex);
+  }
+  END_SU2_OMP_FOR
+
+  BoundaryFlux(geometry, solver_container, config,
+               ScalarFluxOptions::BoundaryConvective(*config, config->GetBounded_Turb()), val_marker);
+}
+
+void CTransLMSolver::BC_Fluid_Interface(CGeometry *geometry, CSolver **solver_container, CNumerics*,
+                                        CNumerics*, CConfig *config) {
+  SU2_ZONE_SCOPED
+
+  if (solver_container[FLOW_SOL] == nullptr) return;
+
+  const auto optConv = ScalarFluxOptions::BoundaryConvective(*config, config->GetBounded_Turb());
+  const auto optVisc = ScalarFluxOptions::BoundaryDiffusive(*config, true);
+
+  /*--- LM's diffusion coefficients read no auxiliary ghost field. ---*/
+  const auto fillGhostExtras = [](unsigned long, unsigned long) {};
+
+  if (options.LMROUGH) {
+    DispatchScheme<CScalarFlux_TransLM, 3>(config, [&](auto tag) {
+      FluidInterfaceFluxResidual<typename decltype(tag)::type>(
+          geometry, solver_container, config, optConv, optVisc, fillGhostExtras);
+    });
+  } else {
+    DispatchScheme<CScalarFlux_TransLM, 2>(config, [&](auto tag) {
+      FluidInterfaceFluxResidual<typename decltype(tag)::type>(
+          geometry, solver_container, config, optConv, optVisc, fillGhostExtras);
+    });
+  }
+}
+
 
 void CTransLMSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfig* config, int val_iter,
                                   bool val_update_geo) {
@@ -656,7 +653,7 @@ void CTransLMSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfi
   /*--- For turbulent+species simulations the solver Pre-/Postprocessing is done by the species solver. ---*/
   if (config->GetKind_Species_Model() == SPECIES_MODEL::NONE) {
     solver[MESH_0][FLOW_SOL]->Preprocessing(geometry[MESH_0], solver[MESH_0], config, MESH_0, NO_RK_ITER,
-                                            RUNTIME_FLOW_SYS, false);
+                                            RUNTIME_FLOW_SYS, true);
     solver[MESH_0][TURB_SOL]->Postprocessing(geometry[MESH_0], solver[MESH_0], config, MESH_0);
     solver[MESH_0][TRANS_SOL]->Postprocessing(geometry[MESH_0], solver[MESH_0], config, MESH_0);
   }
@@ -672,7 +669,7 @@ void CTransLMSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfi
 
     if (config->GetKind_Species_Model() == SPECIES_MODEL::NONE) {
       solver[iMesh][FLOW_SOL]->Preprocessing(geometry[iMesh], solver[iMesh], config, iMesh, NO_RK_ITER, RUNTIME_FLOW_SYS,
-                                            false);
+                                             true);
       solver[iMesh][TRANS_SOL]->Postprocessing(geometry[iMesh], solver[iMesh], config, iMesh);
     }
   }
