@@ -78,12 +78,11 @@ protected:
   /*!
    * \brief Determine the file size
    * \param[in] filename - Name of the file.
-   * \return
+   * \return File size in bytes, or zero when stat fails.
    */
-  inline unsigned long DetermineFilesize(std::string filename){
-      struct stat stat_buf;
-      int rc = stat(filename.c_str(), &stat_buf);
-      return rc == 0 ? stat_buf.st_size : -1;
+  inline unsigned long DetermineFilesize(const std::string& filename) {
+    struct stat stat_buf;
+    return stat(filename.c_str(), &stat_buf) == 0 ? stat_buf.st_size : 0;
   }
 
   /*!
@@ -169,9 +168,8 @@ protected:
    * \param sizeInBytes - The size of the data in bytes on this processor.
    * \param totalSizeInBytes - The total size of the array accumulated over all processors.
    * \param offset - The offset in bytes of the chunk of data the current processor owns within the global array.
-   * \return Boolean indicating whether the writing was successful.
    */
-  bool WriteMPIBinaryDataAll(const void *data, unsigned long sizeInBytes, unsigned long totalSizeInBytes, unsigned long offset);
+  void WriteMPIBinaryDataAll(const void *data, unsigned long sizeInBytes, unsigned long totalSizeInBytes, unsigned long offset);
 
   /*!
    * \brief Write a binary data array to a currently opened file using MPI I/O. Note: routine must be called collectively,
@@ -179,18 +177,16 @@ protected:
    * \param[in] data - Pointer to the beginning of the data. Can be NULL for all processors that do not write.
    * \param[in] sizeInBytes - The size of the data in bytes.
    * \param[in] processor - Rank of the processor that should write its data.
-   * \return Boolean indicating whether the writing was successful.
    */
-  bool WriteMPIBinaryData(const void *data, unsigned long sizeInBytes, unsigned short processor);
+  void WriteMPIBinaryData(const void *data, unsigned long sizeInBytes, unsigned short processor);
 
   /*!
    * \brief Write a string to a currently opened file using MPI I/O. Note: routine must be called collectively,
    *  although only one processor writes the string.
    * \param[in] str - The string to write to file.
-   * \param[in] processor - Rank of the processor that should the string.
-   * \return
+   * \param[in] processor - Rank of the processor that should write the string.
    */
-  bool WriteMPIString(const std::string& str, unsigned short processor);
+  void WriteMPIString(const std::string& str, unsigned short processor);
 
   /*!
    * \brief Get the position of the data of this rank in an array that holds the data of all ranks in rank order.
@@ -203,9 +199,8 @@ protected:
   /*!
    * \brief Write a string of each rank to the file, one after the other in rank order.
    * \param[in] str - The string of this rank.
-   * \return <code>TRUE</code> if the writing was successful.
    */
-  bool WriteMPIStringAll(const std::string& str);
+  void WriteMPIStringAll(const std::string& str);
 
   /*!
    * \brief Open a file to write using MPI I/O. Already existing file is deleted.
@@ -216,9 +211,8 @@ protected:
 
   /*!
    * \brief Close a file using MPI I/O.
-   * \return Boolean indicating whether the closing was successful.
    */
-  bool CloseMPIFile();
+  void CloseMPIFile();
 
   /*!
    * \brief Remove the double quotes from a field name.

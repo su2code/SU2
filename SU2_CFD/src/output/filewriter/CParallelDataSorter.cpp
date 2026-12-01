@@ -30,8 +30,12 @@
 #include <numeric>
 #include <limits>
 
+bool CParallelDataSorter::FitsIntCount(unsigned long count, unsigned long entries) {
+  return entries == 0 || count <= static_cast<unsigned long>(std::numeric_limits<int>::max()) / entries;
+}
+
 void CParallelDataSorter::CheckIntCount(unsigned long count, unsigned long entries) {
-  if (entries && count > static_cast<unsigned long>(std::numeric_limits<int>::max()) / entries)
+  if (!FitsIntCount(count, entries))
     SU2_MPI::Error("Output exceeds the supported 32-bit node ID or MPI count range", CURRENT_FUNCTION);
 }
 
@@ -65,7 +69,7 @@ CParallelDataSorter::CParallelDataSorter(CConfig *config, const vector<string> &
   nPoint_Recv = new int[size+1]();
   nElem_Send  = new int[size+1]();
   nElem_Cum  = new int[size+1]();
-  nElemConn_Send = new unsigned long[size+1]();
+  nElemOffsets = new unsigned long[size+1]();
   nElemConn_Cum = new unsigned long[size+1]();
 
   nElemPerType.fill(0);
@@ -79,7 +83,7 @@ CParallelDataSorter::~CParallelDataSorter(){
   delete [] nPoint_Recv;
   delete [] nElem_Send;
   delete [] nElem_Cum;
-  delete [] nElemConn_Send;
+  delete [] nElemOffsets;
   delete [] nElemConn_Cum;
 
   /*--- Deallocate memory for connectivity data on each processor. ---*/
@@ -388,7 +392,6 @@ void CParallelDataSorter::SetTotalElements(){
 
   nElemGlobal = std::accumulate(nElemPerTypeGlobal.begin(), nElemPerTypeGlobal.end(), 0ul);
   nElem  = std::accumulate(nElemPerType.begin(), nElemPerType.end(), 0ul);
-  CheckIntCount(nElemGlobal);
 
   nConn = 0;
   nConnGlobal   = 0;
@@ -410,27 +413,13 @@ void CParallelDataSorter::SetTotalElements(){
    many cells will be written before its location in the file and the
    offsets can be correctly set. ---*/
 
-  nElem_Send[0] = 0; nElemConn_Send[0] = 0;
-  nElem_Cum[0] = 0; nElemConn_Cum[0] = 0;
-  for (int ii=1; ii <= size; ii++) {
-    nElem_Send[ii]     = int(nElem);
-    nElemConn_Send[ii] = nConn;
-    nElem_Cum[ii] = 0;
-    nElemConn_Cum[ii] = 0;
-  }
-
-  /*--- Communicate the local counts to all ranks for building offsets. ---*/
-
-  SU2_MPI::Alltoall(&(nElem_Send[1]), 1, MPI_INT,
-                    &(nElem_Cum[1]), 1, MPI_INT, SU2_MPI::GetComm());
-
-  SU2_MPI::Alltoall(&(nElemConn_Send[1]), 1, MPI_UNSIGNED_LONG,
-                    &(nElemConn_Cum[1]), 1, MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
+  SU2_MPI::Allgather(&nElem, 1, MPI_UNSIGNED_LONG, nElemOffsets + 1, 1, MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
+  SU2_MPI::Allgather(&nConn, 1, MPI_UNSIGNED_LONG, nElemConn_Cum + 1, 1, MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
 
   /*--- Put the counters into cumulative storage format. ---*/
 
   for (int ii = 0; ii < size; ii++) {
-    nElem_Cum[ii+1]     += nElem_Cum[ii];
+    nElemOffsets[ii+1] += nElemOffsets[ii];
     nElemConn_Cum[ii+1] += nElemConn_Cum[ii];
   }
 

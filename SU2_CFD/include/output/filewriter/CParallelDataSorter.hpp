@@ -98,8 +98,8 @@ protected:
   int *nPoint_Send;                    //!< Number of points this processor has to send to other processors
   int *nPoint_Recv;                    //!< Number of points this processor receives from other processors
   int *nElem_Send;                     //!< Number of elements this processor has to send to other processors
-  int *nElem_Cum;                      //!< Cumulative number of elements
-  unsigned long *nElemConn_Send;       //!< Number of element connectivity this processor has to send to other processors
+  int *nElem_Cum;                      //!< Cumulative element counts during the connectivity exchange
+  unsigned long *nElemOffsets;         //!< Cumulative element offsets across ranks in the output
   unsigned long *nElemConn_Cum;        //!< Cumulative number of element connectivity entries
   unsigned long *Index;                //!< Index each point has in the send buffer
   passivedouble *connSend;             //!< Send buffer holding the data that will be send to other processors
@@ -123,9 +123,12 @@ protected:
 
 public:
   /*!
+   * \brief Check whether the product of the item count and the entries per item fits in a 32-bit MPI count.
+   */
+  static bool FitsIntCount(unsigned long count, unsigned long entries = 1);
+
+  /*!
    * \brief Stop with an error if count * entries does not fit in an int (node IDs and MPI counts are int).
-   * \param[in] count - Number of items.
-   * \param[in] entries - Number of int entries per item.
    */
   static void CheckIntCount(unsigned long count, unsigned long entries = 1);
 
@@ -234,7 +237,7 @@ public:
    * \return The cumulated number of elements
    */
   unsigned long GetnElemCumulative(unsigned short rank) const {
-    return nElem_Cum[rank];
+    return nElemOffsets[rank];
   }
 
   /*!
