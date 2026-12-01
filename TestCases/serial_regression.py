@@ -1302,7 +1302,7 @@ def main():
     conservation_annulus_3D.multizone = True
     test_list.append(conservation_annulus_3D)
 
-    # Interface conservation, partial overlap (imbalance = share of flux through the part that overlaps nothing, policy C4)
+    # Interface conservation, partial overlap (imbalance = share of the flux through the part that overlaps nothing)
     conservation_partial_2D = TestCase('conservation_partial_2D')
     conservation_partial_2D.cfg_dir = "sliding_interface/partial_overlap"
     conservation_partial_2D.cfg_file = "conservation_partial_2D_WA.cfg"
