@@ -241,7 +241,7 @@ class CEulerVariable : public CFlowVariable {
   /*--- Ideal-gas rho*k, used by centered dissipation and low-Mach preconditioning. ---*/
   inline su2double GetRhoTke(unsigned long iPoint) const override {
     su2double rhoK = Solution(iPoint, nVar - 1) - GetPressure(iPoint) / (Gamma - 1.0);
-    for (unsigned short iDim = 0; iDim < nDim; ++iDim)
+    for (unsigned long iDim = 0; iDim < nDim; ++iDim)
       rhoK -= 0.5 * Solution(iPoint, iDim + 1) * Solution(iPoint, iDim + 1) / Solution(iPoint, 0);
     return rhoK;
   }
