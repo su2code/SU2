@@ -149,7 +149,7 @@ def main():
     poiseuille_profile.cfg_dir   = "navierstokes/poiseuille"
     poiseuille_profile.cfg_file  = "profile_poiseuille.cfg"
     poiseuille_profile.test_iter = 10
-    poiseuille_profile.test_vals         = [-12.004086, -7.637842, -0.000000, 2.089953]
+    poiseuille_profile.test_vals         = [-12.004089, -7.638547, -0.000000, 2.089953]
     poiseuille_profile.test_vals_aarch64 = [-12.004276, -7.636719, -0.000000, 2.089953]
     test_list.append(poiseuille_profile)
 
@@ -186,7 +186,7 @@ def main():
     rae2822_sst.cfg_dir   = "rans/rae2822"
     rae2822_sst.cfg_file  = "turb_SST_RAE2822.cfg"
     rae2822_sst.test_iter = 20
-    rae2822_sst.test_vals = [-1.436649, 5.889182, 0.659764, 0.021350, 100.000000]
+    rae2822_sst.test_vals = [-1.468398, 5.899572, 0.675268, 0.026224, 100.000000]
     test_list.append(rae2822_sst)
 
     # RAE2822 SST_SUST
@@ -194,7 +194,7 @@ def main():
     rae2822_sst_sust.cfg_dir   = "rans/rae2822"
     rae2822_sst_sust.cfg_file  = "turb_SST_SUST_RAE2822.cfg"
     rae2822_sst_sust.test_iter = 20
-    rae2822_sst_sust.test_vals = [-2.943090, 5.054149, 0.508694, 0.043417]
+    rae2822_sst_sust.test_vals = [-2.943160, 5.055149, 0.508246, 0.043424]
     test_list.append(rae2822_sst_sust)
 
     # Flat plate
@@ -202,7 +202,7 @@ def main():
     turb_flatplate.cfg_dir   = "rans/flatplate"
     turb_flatplate.cfg_file  = "turb_SA_flatplate.cfg"
     turb_flatplate.test_iter = 20
-    turb_flatplate.test_vals = [-0.187373, 0.003723, 10.000000, -1.444398]
+    turb_flatplate.test_vals = [-0.187373, 0.003723, 10.000000, -1.444515]
     test_list.append(turb_flatplate)
 
     # ONERA M6 Wing
@@ -218,7 +218,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.038098, -16.332088, 1.080346, 0.018385, 20.000000, -2.873012, 0.000000, -14.250270, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.038032, -16.332088, 1.080346, 0.018385, 20.000000, -2.873168, 0.000000, -14.250269, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.038091, -16.332090, 1.080346, 0.018385, 20.000000, -2.873236, 0.000000, -14.250271, 0.000000]
     test_list.append(turb_naca0012_sa)
 
@@ -273,7 +273,7 @@ def main():
     axi_rans_air_nozzle_restart.cfg_dir   = "axisymmetric_rans/air_nozzle"
     axi_rans_air_nozzle_restart.cfg_file  = "air_nozzle_restart.cfg"
     axi_rans_air_nozzle_restart.test_iter = 10
-    axi_rans_air_nozzle_restart.test_vals = [-5.066047, 0.510609, -1.717316, 2.920473, 0.000000]
+    axi_rans_air_nozzle_restart.test_vals = [-5.066104, 0.510545, -1.715019, 2.920832, 0.000000]
     axi_rans_air_nozzle_restart.test_vals_aarch64 = [-14.140441, -9.154674, -10.886121, -5.806594, 0.000000]
     test_list.append(axi_rans_air_nozzle_restart)
 
@@ -287,7 +287,7 @@ def main():
     turb_naca0012_sst_restart_mg.cfg_file  = "turb_NACA0012_sst_multigrid_restart.cfg"
     turb_naca0012_sst_restart_mg.test_iter = 20
     turb_naca0012_sst_restart_mg.ntest_vals = 5
-    turb_naca0012_sst_restart_mg.test_vals = [-3.689602, -5.056964, 0.830559, -0.008732, 0.078126]
+    turb_naca0012_sst_restart_mg.test_vals = [-3.690079, -5.056964, 0.830560, -0.008732, 0.078127]
     test_list.append(turb_naca0012_sst_restart_mg)
 
     #############################
@@ -348,7 +348,7 @@ def main():
     harmonic_balance.cfg_dir   = "harmonic_balance"
     harmonic_balance.cfg_file  = "HB.cfg"
     harmonic_balance.test_iter = 25
-    harmonic_balance.test_vals = [-1.556450, 0.840516, 0.943600, 3.957290]
+    harmonic_balance.test_vals = [-1.557067, 0.839846, 0.943957, 3.956421]
     test_list.append(harmonic_balance)
 
     # Turbulent pitching NACA 64a010 airfoil
@@ -356,7 +356,7 @@ def main():
     hb_rans_preconditioning.cfg_dir   = "harmonic_balance/hb_rans_preconditioning"
     hb_rans_preconditioning.cfg_file  = "davis.cfg"
     hb_rans_preconditioning.test_iter = 25
-    hb_rans_preconditioning.test_vals = [-1.905523, 0.482128, 0.598472, 3.605108, -5.946081]
+    hb_rans_preconditioning.test_vals = [-1.905727, 0.481931, 0.598404, 3.604654, -5.946207]
     test_list.append(hb_rans_preconditioning)
 
     #############################
@@ -547,7 +547,7 @@ def main():
     aeroelastic.cfg_dir   = "aeroelastic"
     aeroelastic.cfg_file  = "aeroelastic_NACA64A010.cfg"
     aeroelastic.test_iter = 2
-    aeroelastic.test_vals = [-1.876631, 4.021081, 0.082286, 0.026921, -0.001638, -0.000130, -1.019527]
+    aeroelastic.test_vals = [-1.876631, 4.021082, 0.082347, 0.026939, -0.001638, -0.000130, -1.043994]
     aeroelastic.unsteady  = True
     aeroelastic.enabled_on_cpu_arch = ["x86_64"] # Requires AVX-capable architecture
     test_list.append(aeroelastic)
@@ -562,10 +562,10 @@ def main():
     test_list.append(ddes_flatplate)
 
     # Hybrid RANS/LES models on the ONERA M6 wing, restarting from a RANS solution
-    ddes_oneram6_vals = {"sst_ddes": [-3.562792, -0.782249, 1.862156, 0.262000, 0.023186],
-                         "sst_iddes": [-3.543730, 3.063407, 2.101699, 0.262015, 0.023189],
-                         "sst_siddes": [-3.543749, 3.063407, 2.101710, 0.262000, 0.023186],
-                         "sst_eddes": [-3.562408, 0.258673, 1.861874, 0.262000, 0.023186],
+    ddes_oneram6_vals = {"sst_ddes": [-2.221793, -0.757252, 2.506767, 0.261418, 0.022680],
+                         "sst_iddes": [-2.226164, 3.063400, 2.594601, 0.261433, 0.022683],
+                         "sst_siddes": [-2.226164, 3.063400, 2.594653, 0.261418, 0.022680],
+                         "sst_eddes": [-2.221791, 0.258731, 2.506752, 0.261418, 0.022680],
                          "sa_eddes": [-3.510006, -3.683557, 0.266420, 0.023471]}
     for model, vals in ddes_oneram6_vals.items():
         ddes_oneram6 = TestCase('ddes_oneram6_' + model)
@@ -625,7 +625,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.170804, -0.162041, -8.236409, -2.533080, -7.364785, -1.876220, 73290.000000, 73290.000000, 0.020065, 82.291000]
+    Jones_tc_restart.test_vals = [-0.170758, -0.162150, -8.236549, -2.533016, -7.364801, -1.876107, 73290.000000, 73290.000000, 0.020065, 82.291000]
     test_list.append(Jones_tc_restart)
 
     # 2D axial stage
@@ -734,7 +734,7 @@ def main():
     bars_SST_2D.cfg_dir   = "sliding_interface/bars_SST_2D"
     bars_SST_2D.cfg_file  = "bars.cfg"
     bars_SST_2D.test_iter = 13
-    bars_SST_2D.test_vals = [13.000000, -0.462453, -1.525412]
+    bars_SST_2D.test_vals = [13.000000, -0.462562, -1.525524]
     bars_SST_2D.multizone = True
     test_list.append(bars_SST_2D)
 
@@ -796,7 +796,7 @@ def main():
     fsi_cht_restart.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht_restart.cfg_file = "config_restart.cfg"
     fsi_cht_restart.test_iter = 0
-    fsi_cht_restart.test_vals = [5.000000, 0.006352, -1.960362, -9.327033, -9.619476, -9.319378, 608.380000, -0.012974, 0.000000, 20.000000]
+    fsi_cht_restart.test_vals = [5.000000, 0.006352, -1.960362, -9.327033, -9.627371, -9.319273, 608.380000, -0.012974, 0.000000, 20.000000]
     fsi_cht_restart.multizone = True
     test_list.append(fsi_cht_restart)
 

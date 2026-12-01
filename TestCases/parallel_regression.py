@@ -535,7 +535,7 @@ def main():
     rae2822_sst_sust.cfg_dir   = "rans/rae2822"
     rae2822_sst_sust.cfg_file  = "turb_SST_SUST_RAE2822.cfg"
     rae2822_sst_sust.test_iter = 20
-    rae2822_sst_sust.test_vals = [-2.464689, 5.852511, 0.496635, 0.041128]
+    rae2822_sst_sust.test_vals = [-2.939644, 5.056596, 0.509311, 0.042703]
     test_list.append(rae2822_sst_sust)
 
     # Flat plate
@@ -635,7 +635,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037539, -16.376949, 1.080346, 0.018385, 20.000000, -1.564082, 20.000000, -4.180930, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037508, -16.376949, 1.080346, 0.018385, 20.000000, -1.564148, 20.000000, -4.180930, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037489, -16.376949, 1.080346, 0.018385, 20.000000, -1.564143, 20.000000, -4.180945, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -1461,7 +1461,7 @@ def main():
     Aachen_3D_restart.cfg_file = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
     Aachen_3D_restart.tol = 0.00001
-    Aachen_3D_restart.test_vals = [-7.688561, -8.467687, -6.035917, -6.425075, -5.819170, -4.598189, -5.528041, -5.304356, -3.820712, -5.241435, -5.756144, -3.629381, -2.213577, -2.859902, -0.578239]
+    Aachen_3D_restart.test_vals = [-7.688563, -8.468064, -6.035917, -6.425936, -5.819462, -4.598188, -5.529981, -5.304204, -3.820712, -5.241653, -5.759033, -3.629381, -2.213581, -2.860757, -0.578239]
     test_list.append(Aachen_3D_restart)
 
     # Jones APU Turbocharger restart

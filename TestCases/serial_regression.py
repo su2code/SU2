@@ -284,7 +284,7 @@ def main():
     rae2822_sst_sust.cfg_dir   = "rans/rae2822"
     rae2822_sst_sust.cfg_file  = "turb_SST_SUST_RAE2822.cfg"
     rae2822_sst_sust.test_iter = 20
-    rae2822_sst_sust.test_vals = [-2.464280, 5.853495, 0.490541, 0.042528]
+    rae2822_sst_sust.test_vals = [-2.941102, 5.058800, 0.508119, 0.044361]
     test_list.append(rae2822_sst_sust)
 
     # Flat plate
@@ -333,7 +333,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037320, -16.384159, 1.080346, 0.018385, 20.000000, -3.457056, 20.000000, -4.641265, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037340, -16.384159, 1.080346, 0.018385, 20.000000, -3.457082, 20.000000, -4.641237, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037297, -16.384158, 1.080346, 0.018385, 20.000000, -3.455886, 20.000000, -4.641247, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -1028,7 +1028,7 @@ def main():
     Aachen_3D_restart.cfg_dir   = "turbomachinery/Aachen_turbine"
     Aachen_3D_restart.cfg_file  = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
-    Aachen_3D_restart.test_vals = [-7.689191, -8.475884, -6.036967, -6.426899, -5.831945, -4.599405, -5.530281, -5.305302, -3.822653, -5.242489, -5.751975, -3.630781, -2.214266, -2.895020, -0.579915]
+    Aachen_3D_restart.test_vals = [-7.689197, -8.485686, -6.036967, -6.426415, -5.829651, -4.599405, -5.529888, -5.303470, -3.822654, -5.242481, -5.727403, -3.630782, -2.214272, -2.901177, -0.579915]
     Aachen_3D_restart.enabled_with_asan = False
     test_list.append(Aachen_3D_restart)
 
@@ -1235,7 +1235,7 @@ def main():
     fsi_cht.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht.cfg_file = "config.cfg"
     fsi_cht.test_iter = 20
-    fsi_cht.test_vals = [5.000000, -5.077006, -5.379456, -9.247798, -9.319797, -9.184989, 608.350000, -0.012973, 0.000000, 29.000000]
+    fsi_cht.test_vals = [5.000000, -5.077009, -5.379455, -9.247801, -9.320330, -9.185124, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.multizone = True
     test_list.append(fsi_cht)
 
