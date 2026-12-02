@@ -39,10 +39,10 @@ void SetupNASAConfig(CConfig* config, su2double Temperature_ref, su2double GasCo
   config->SetGas_Constant_Ref(GasConstant_ref);
   config->SetGas_ConstantND(config->GetGas_Constant() / config->GetGas_Constant_Ref());
 
-  const auto& CpPolyOptions = config->GetCpPolynomialParsedOptions();
-  const auto* Coeffs = CpPolyOptions.coefficients;
+  const auto& cp_poly_options = config->GetCpPolynomialParsedOptions();
+  const auto* Coeffs = cp_poly_options.coefficients;
   /*--- Iterate from a1 to a7 and non-dim. ---*/
-  for (int i = 0; i < CpPolyOptions.n_coeffs - 2; i++)
+  for (int i = 0; i < cp_poly_options.n_coeffs - 2; i++)
     config->SetCp_PolyCoeffND(Coeffs[i] * pow(config->GetTemperature_Ref(), i - 2), i);
   /*--- Non-dim. b1 (enthalpy) and b2 (entropy) ---*/
   const su2double b1 = (Coeffs[7] + Coeffs[1] * log(config->GetTemperature_Ref())) / config->GetTemperature_Ref();
@@ -103,6 +103,7 @@ void CheckNASAInc(CConfig* config, su2double T, su2double p_TD, su2double expect
 TEST_CASE("Test case for NASA polynomial: incompressible, dimensional, air", "[Polynomial_Gas]") {
   std::stringstream config_options;
 
+  /*--- Set up configuration ----*/
   config_options << "SOLVER= INC_NAVIER_STOKES" << std::endl;
   config_options << "GAS_CONSTANT= 287.058" << std::endl;
   config_options << "INC_DENSITY_MODEL= VARIABLE" << std::endl;
@@ -112,10 +113,9 @@ TEST_CASE("Test case for NASA polynomial: incompressible, dimensional, air", "[P
   config_options << "-7.940297970e-9, 2.185231910e-12, -1.767967310e2, -3.921504225)" << std::endl;
   config_options << "TEMPERATURE_LIMITS_NASA= (200.0, 1000.0007)" << std::endl;
 
-  /* Set up configuration */
   CConfig* config = new CConfig(config_options, SU2_COMPONENT::SU2_CFD, false);
 
-  /* Run checks */
+  /*--- Run checks ---*/
   CheckNASAInc(config, 500.0, 101325.0, 1029.56, 204.8e3);
 
   delete config;
@@ -124,6 +124,7 @@ TEST_CASE("Test case for NASA polynomial: incompressible, dimensional, air", "[P
 TEST_CASE("Test case for NASA polynomial: incompressible, dimensionless, air", "[Polynomial_Gas]") {
   std::stringstream config_options;
 
+  /*--- Set up configuration ----*/
   config_options << "SOLVER= INC_NAVIER_STOKES" << std::endl;
   config_options << "GAS_CONSTANT= 287.058" << std::endl;
   config_options << "INC_DENSITY_MODEL= VARIABLE" << std::endl;
@@ -137,10 +138,9 @@ TEST_CASE("Test case for NASA polynomial: incompressible, dimensionless, air", "
   config_options << "-7.940297970e-9, 2.185231910e-12, -1.767967310e2, -3.921504225)" << std::endl;
   config_options << "TEMPERATURE_LIMITS_NASA= (200.0, 1000.0007)" << std::endl;
 
-  /* Set up configuration */
   CConfig* config = new CConfig(config_options, SU2_COMPONENT::SU2_CFD, false);
 
-  /* Run checks */
+  /*--- Run checks ---*/
   CheckNASAInc(config, 500.0, 101325.0, 1029.56, 204.8e3);
 
   delete config;
