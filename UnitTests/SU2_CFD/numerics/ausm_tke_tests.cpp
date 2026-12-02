@@ -35,7 +35,7 @@
 
 namespace {
 
-constexpr su2double gamma = 1.4;
+constexpr su2double Gamma = 1.4;
 
 std::unique_ptr<CConfig> MakeConfig(bool implicit = false) {
   std::stringstream options;
@@ -55,8 +55,8 @@ void Primitives(unsigned short nDim, su2double rho, const su2double* vel, su2dou
   V[0] = p / (rho * 287.058);
   V[nDim + 1] = p;
   V[nDim + 2] = rho;
-  V[nDim + 3] = gamma / (gamma - 1) * p / rho + 0.5 * q2 + k;
-  V[nDim + 4] = sqrt(gamma * p / rho);
+  V[nDim + 3] = Gamma / (Gamma - 1) * p / rho + 0.5 * q2 + k;
+  V[nDim + 4] = sqrt(Gamma * p / rho);
 }
 
 /*--- k changes neither the pressure nor the speed of sound: with the same density, velocity and pressure, the mass
@@ -97,7 +97,7 @@ su2double JacobianError(CNumerics& numerics, const CConfig* config, su2double k)
     for (int side = 0; side < 2; side++) {
       const State& U = side ? Uj : Ui;
       const su2double vel[2] = {U[1] / U[0], U[2] / U[0]};
-      const su2double p = (gamma - 1) * (U[3] - 0.5 * (U[1] * U[1] + U[2] * U[2]) / U[0] - U[0] * k);
+      const su2double p = (Gamma - 1) * (U[3] - 0.5 * (U[1] * U[1] + U[2] * U[2]) / U[0] - U[0] * k);
       Primitives(nDim, U[0], vel, p, k, side ? Vj : Vi);
     }
     numerics.SetPrimitive(Vi, Vj);
@@ -112,8 +112,8 @@ su2double JacobianError(CNumerics& numerics, const CConfig* config, su2double k)
         }
     }
   };
-  const State Ui = {1.2, 0.72, 0.24, 1.1 / (gamma - 1) + 0.5 * (0.72 * 0.72 + 0.24 * 0.24) / 1.2 + 1.2 * k};
-  const State Uj = {0.9, 0.36, -0.18, 0.8 / (gamma - 1) + 0.5 * (0.36 * 0.36 + 0.18 * 0.18) / 0.9 + 0.9 * k};
+  const State Ui = {1.2, 0.72, 0.24, 1.1 / (Gamma - 1) + 0.5 * (0.72 * 0.72 + 0.24 * 0.24) / 1.2 + 1.2 * k};
+  const State Uj = {0.9, 0.36, -0.18, 0.8 / (Gamma - 1) + 0.5 * (0.36 * 0.36 + 0.18 * 0.18) / 0.9 + 0.9 * k};
   su2double flux[nVar], jac_i[nVar][nVar], jac_j[nVar][nVar];
   evaluate(Ui, Uj, flux, jac_i, jac_j);
   su2double maxErr = 0.0, maxJac = 0.0;

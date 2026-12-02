@@ -530,6 +530,15 @@ def main():
     rae2822_sst.test_vals = [-1.490389, 5.887511, 0.612423, 0.020606, 100.000000]
     test_list.append(rae2822_sst)
 
+    # RAE2822 SST with JST matrix dissipation (rho*k Laplacian and its MPI exchange)
+    # TODO: placeholder values copied from rae2822_sst, replace them with the values from CI
+    rae2822_sst_jst_mat           = TestCase('rae2822_sst_jst_mat')
+    rae2822_sst_jst_mat.cfg_dir   = "rans/rae2822"
+    rae2822_sst_jst_mat.cfg_file  = "turb_SST_JST_MAT_RAE2822.cfg"
+    rae2822_sst_jst_mat.test_iter = 20
+    rae2822_sst_jst_mat.test_vals = [-1.490389, 5.887511, 0.612423, 0.020606, 100.000000]
+    test_list.append(rae2822_sst_jst_mat)
+
     # RAE2822 SST_SUST
     rae2822_sst_sust           = TestCase('rae2822_sst_sust')
     rae2822_sst_sust.cfg_dir   = "rans/rae2822"
@@ -761,7 +770,7 @@ def main():
     axi_rans_air_nozzle_density_velocity.cfg_dir = "axisymmetric_rans/air_nozzle"
     axi_rans_air_nozzle_density_velocity.cfg_file = "air_nozzle_density_velocity.cfg"
     axi_rans_air_nozzle_density_velocity.test_iter = 10
-    axi_rans_air_nozzle_density_velocity.test_vals = [-1.879323, 4.022709, 0.513957, 4.415534, 702.550000, 702.550000]
+    axi_rans_air_nozzle_density_velocity.test_vals = [702.550000, -1.879323, 4.022709, 0.513957, 4.415534]
     test_list.append(axi_rans_air_nozzle_density_velocity)
 
     #################################

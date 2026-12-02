@@ -123,6 +123,101 @@ void CheckContactsWithTkeJump(const char* name, bool implicit = true, bool shear
   }
 }
 
+/*--- Vectorized primitive variables (T, u, v, [w], p, rho, h, c), same state as Primitives. ---*/
+template <size_t nDim>
+CCompressiblePrimitives<nDim, nDim + 5> SimdPrimitives(su2double rho, const su2double* vel, su2double p, su2double k) {
+  su2double V[10] = {0.0};
+  Primitives(nDim, rho, vel, p, k, V);
+  CCompressiblePrimitives<nDim, nDim + 5> W;
+  for (size_t iVar = 0; iVar < nDim + 5; ++iVar) W.all(iVar) = V[iVar];
+  return W;
+}
+
+/*--- Vectorized P and P^-1: P * P^-1 = I, and the columns of P are eigenvectors of the convective Jacobian with
+ k held fixed (A * P = P * Lambda). ---*/
+template <size_t nDim>
+void CheckSimdEigenvectors(su2double k) {
+  constexpr size_t nVar = nDim + 2;
+  const su2double vel[3] = {0.4, -0.3, 0.2}, n2[2] = {0.6, 0.8}, n3[3] = {2.0 / 7, 3.0 / 7, 6.0 / 7};
+  const su2double* n = (nDim == 2) ? n2 : n3;
+  VectorDbl<nDim> unitNormal;
+  for (size_t iDim = 0; iDim < nDim; ++iDim) unitNormal(iDim) = n[iDim];
+
+  const Double gam = gammaSST, tke = k;
+  const auto V = SimdPrimitives<nDim>(1.1, vel, 0.9, k);
+  const Double projVel = dot(V.velocity(), unitNormal);
+  const auto P = pMatrix(gam, V.density(), V.velocity(), projVel, V.speedSound(), unitNormal, tke);
+  const auto Pinv = pMatrixInv(gam, V.density(), V.velocity(), projVel, V.speedSound(), unitNormal, tke);
+  const auto A =
+      inviscidProjJac(gam, V.velocity(), compressibleConservatives(V).energy(), unitNormal, Double(1.0), tke);
+
+  VectorDbl<nVar> lambda;
+  for (size_t iDim = 0; iDim < nDim; ++iDim) lambda(iDim) = projVel;
+  lambda(nDim) = projVel + V.speedSound();
+  lambda(nDim + 1) = projVel - V.speedSound();
+
+  for (size_t i = 0; i < nVar; ++i) {
+    for (size_t j = 0; j < nVar; ++j) {
+      Double PPinv = 0.0, AP = 0.0;
+      for (size_t l = 0; l < nVar; ++l) {
+        PPinv += P(i, l) * Pinv(l, j);
+        AP += A(i, l) * P(l, j);
+      }
+      for (size_t lane = 0; lane < Double::Size; ++lane) {
+        CAPTURE(nDim, k, i, j);
+        CHECK(PPinv[lane] == Approx(i == j ? 1.0 : 0.0).margin(1e-11));
+        CHECK(AP[lane] == Approx(P(i, j)[lane] * lambda(j)[lane]).epsilon(1e-11).margin(1e-10));
+      }
+    }
+  }
+}
+
+/*--- Vectorized convective Jacobian against central differences of the convective flux with respect to the
+ conservative variables, with k held fixed. ---*/
+template <size_t nDim>
+void CheckSimdConvectiveJacobian(su2double k) {
+  constexpr size_t nVar = nDim + 2;
+  const su2double vel[3] = {0.4, -0.3, 0.2}, n2[2] = {1.2, -0.7}, n3[3] = {1.0, 2.0, -0.5};  // area-weighted
+  const su2double* n = (nDim == 2) ? n2 : n3;
+  VectorDbl<nDim> normal;
+  for (size_t iDim = 0; iDim < nDim; ++iDim) normal(iDim) = n[iDim];
+
+  const Double gam = gammaSST, tke = k;
+  const auto V = SimdPrimitives<nDim>(1.1, vel, 0.9, k);
+  const auto U = compressibleConservatives(V);
+  const auto jac = inviscidProjJac(gam, V.velocity(), U.energy(), normal, Double(1.0), tke);
+
+  /*--- Flux of a conservative state, p = (gamma-1) (rho E - |rho u|^2 / (2 rho) - rho k) at fixed k. ---*/
+  auto flux = [&](const CCompressibleConservatives<nDim>& W) {
+    CCompressiblePrimitives<nDim, nDim + 5> Vw;
+    Vw.all = Double(0.0);
+    Vw.density() = W.density();
+    Double q2 = 0.0;
+    for (size_t iDim = 0; iDim < nDim; ++iDim) {
+      Vw.velocity(iDim) = W.momentum(iDim) / W.density();
+      q2 += Vw.velocity(iDim) * Vw.velocity(iDim);
+    }
+    Vw.pressure() = (gammaSST - 1) * (W.rhoEnergy() - W.density() * (0.5 * q2 + tke));
+    Vw.enthalpy() = (W.rhoEnergy() + Vw.pressure()) / W.density();
+    return inviscidProjFlux(Vw, W, normal);
+  };
+
+  const su2double h = 1e-6;
+  for (size_t jVar = 0; jVar < nVar; ++jVar) {
+    auto Up = U, Um = U;
+    Up.all(jVar) += h;
+    Um.all(jVar) -= h;
+    const auto fp = flux(Up);
+    const auto fm = flux(Um);
+    for (size_t iVar = 0; iVar < nVar; ++iVar) {
+      for (size_t lane = 0; lane < Double::Size; ++lane) {
+        CAPTURE(nDim, k, iVar, jVar);
+        CHECK(jac(iVar, jVar)[lane] == Approx((fp(iVar)[lane] - fm(iVar)[lane]) / (2 * h)).margin(1e-7));
+      }
+    }
+  }
+}
+
 }  // namespace
 
 TEST_CASE("Roe schemes resolve a contact with a jump of k exactly", "[Roe][SST]") {
@@ -221,5 +316,19 @@ TEST_CASE("JST enthalpy dissipation Jacobian holds k fixed", "[JST][SST]") {
     const auto rhoH = [&](su2double rho) { return gammaSST * 7.0 - (gammaSST - 1) * (0.245 / rho + rho * k); };
     const su2double fd = (rhoH(1.4 + 1e-5) - rhoH(1.4 - 1e-5)) / 2e-5;
     for (size_t lane = 0; lane < Double::Size; ++lane) CHECK(jac(3, 0)[lane] == Approx(fd).margin(1e-9));
+  }
+}
+
+TEST_CASE("Vectorized eigenvector matrices hold k fixed", "[Roe][SST]") {
+  for (const su2double k : {0.0, 0.3, 10.0}) {
+    CheckSimdEigenvectors<2>(k);
+    CheckSimdEigenvectors<3>(k);
+  }
+}
+
+TEST_CASE("Vectorized convective Jacobian holds k fixed", "[SST]") {
+  for (const su2double k : {0.0, 0.3}) {
+    CheckSimdConvectiveJacobian<2>(k);
+    CheckSimdConvectiveJacobian<3>(k);
   }
 }
