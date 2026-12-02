@@ -266,8 +266,8 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
   Buffer_Receive_LinkedNodes.resize(nGlobalLinkedNodes);
   Buffer_Receive_StartLinkedNodes.resize(nGlobalVertex);
 
-  /*--- Every rank gathers the data of all ranks, in rank order (the order of the former master gather), shifts the
-   * StartLinkedNodes of each rank by the linked nodes of the previous ranks and records the owner rank. ---*/
+  /*--- Every rank gathers the data of all ranks, in rank order, shifts the StartLinkedNodes of each rank by the linked
+   * nodes of the previous ranks and records the owner rank. ---*/
   vector<int> nVertexOf(size), nLinkedOf(size), countCoord(size), displVertex(size, 0), displLinked(size, 0),
       displCoord(size, 0);
   const int nLocalVertexInt = nLocalVertex, nLocalLinkedInt = nLocalLinkedNodes;

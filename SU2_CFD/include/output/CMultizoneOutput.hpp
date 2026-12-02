@@ -37,9 +37,9 @@
 #endif
 #include <fstream>
 #include <cmath>
+#include <utility>
 
 #include "COutput.hpp"
-#include <utility>
 #include "../../../Common/include/CConfig.hpp"
 
 using namespace std;

@@ -1,7 +1,7 @@
 /*!
  * \file sliding_mesh_geometry.hpp
  * \brief Geometric kernels of the sliding-mesh (supermesh) interpolation.
- * \author H. Kline
+ * \author H. Kline, G. Gori
  * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
@@ -107,8 +107,7 @@ inline su2double SignedArea2(const su2double* o, const su2double* a, const su2do
 /*!
  * \brief Area of the intersection of two triangles lying in the same plane (2D coordinates).
  * \note Sutherland-Hodgman clipping of P by the three half-planes of Q. The clipped polygon is convex and its
- *       vertices come out already ordered, so no sorting is needed (sorting by angle around a polygon vertex
- *       breaks when the angles wrap across +-pi). Points on the boundary of Q count as inside.
+ *       vertices come out already ordered, so no sorting is needed. Points on the boundary of Q count as inside.
  * \param[in] P1, P2, P3 - Vertices of triangle P (any orientation).
  * \param[in] Q1, Q2, Q3 - Vertices of triangle Q (any orientation).
  * \return Area of P intersected with Q (0 if they do not overlap or if either triangle is degenerate).
@@ -256,8 +255,6 @@ inline void BuildVertexFaces(unsigned long nVertex, const su2vector<unsigned lon
  *       consecutive in the ring when they share a face with the central node. For each pair of consecutive
  *       neighbours the element gets the mid-point of the edge to the first one and the centroid of the shared face
  *       (3 nodes for a triangle, 4 for a quadrilateral, whose fourth node is not a neighbour of the central node).
- *       On triangle-only surfaces this is the element built previously from edge connectivity alone, with the same
- *       start node, orientation and arithmetic.
  * \param[in] map - Neighbours (vertex indices) of all vertices, see startIndex and nNeighbor.
  * \param[in] startIndex - For each vertex, the start of its neighbours in map.
  * \param[in] nNeighbor - For each vertex, the number of its neighbours (on the surface).

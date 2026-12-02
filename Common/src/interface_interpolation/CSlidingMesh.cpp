@@ -316,7 +316,6 @@ void CSlidingMesh::StoreDonors(const vector<unsigned long>& donors, const vector
 
 void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, const InterfaceSide& donor,
                                vector<passivedouble>& coverage) {
-  /*--- nDim deliberately not a compile-time constant: same code generation (and bits) as the original loops. ---*/
   const unsigned short nDim = donor_geometry->GetnDim();
   su2double target_iMidEdge[3], target_jMidEdge[3], donor_iMidEdge[3], donor_jMidEdge[3];
   su2double Direction[3];
@@ -418,18 +417,15 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
       march(p, p, true);
     }
 
-    /*--- Normalize the weights by the covered length, as in 3D: a partially covered target segment gets a consistent
-     * flux from the donors it overlaps (instead of a flux reduced by the uncovered fraction). A target segment that
-     * overlaps no donor takes the nearest donor. The coverage (sum before normalization) goes to the statistics. ---*/
+    /*--- Normalize the weights by the covered length, as in 3D. The coverage (sum before normalization) goes to the
+     * statistics. ---*/
     su2double sumLength = 0.0;
     for (const auto& w : weights) sumLength += w;
     coverage.push_back(SU2_TYPE::GetValue(sumLength));
     if (sumLength > 0.0) {
       for (auto& w : weights) w /= sumLength;
     } else {
-      /*--- DELIBERATE POLICY (2D and 3D, see Supermesh3D): a target that overlaps no donor is NOT treated as a wall,
-       * nor with any other boundary condition. All its flux goes to the nearest donor. Consistent geometry and
-       * motion (interfaces that overlap) are the user's responsibility. Do not add a wall treatment here. ---*/
+      /*--- No overlap: the nearest donor takes all the flux (the target is not treated as a wall). ---*/
       donors.assign(1, donor_StartIndex);
       weights.assign(1, 1.0);
       nNoOverlapLocal++;
@@ -441,7 +437,6 @@ void CSlidingMesh::Supermesh2D(int markTarget, const InterfaceSide& target, cons
 
 void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, const InterfaceSide& donor,
                                vector<passivedouble>& coverage) {
-  /*--- nDim deliberately not a compile-time constant: same code generation (and bits) as the original loops. ---*/
   const unsigned short nDim = donor_geometry->GetnDim();
 
   /*--- Dual surface elements of the donor vertices, built once per update when first needed (cache). ---*/
@@ -563,12 +558,10 @@ void CSlidingMesh::Supermesh3D(int markTarget, const InterfaceSide& target, cons
     }
     for (const auto v : layers) listed[v] = 0;
 
-    /*--- Store the weights, normalized by the covered area; a target element that overlaps no donor takes the nearest
-     * donor (instead of 0/0). ---*/
+    /*--- Store the weights, normalized by the covered area. ---*/
     coverage.push_back(targetDualArea > 0.0 ? SU2_TYPE::GetValue(Area / targetDualArea) : 0.0);
     if (!(Area > 0.0)) {
-      /*--- DELIBERATE POLICY (as in Supermesh2D): no wall or other boundary treatment for a target that overlaps no
-       * donor; all its flux goes to the nearest donor, consistent motion being the user's responsibility. ---*/
+      /*--- No overlap: the nearest donor takes all the flux (the target is not treated as a wall). ---*/
       donors.assign(1, donor_StartIndex);
       areas.assign(1, 1.0);
       Area = 1.0;
