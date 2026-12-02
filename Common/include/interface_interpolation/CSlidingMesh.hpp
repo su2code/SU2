@@ -27,7 +27,9 @@
 #pragma once
 
 #include "CInterpolator.hpp"
+#include "sliding_mesh_geometry.hpp"
 #include <unordered_map>
+#include <utility>
 
 /*!
  * \brief Sliding mesh approach.
@@ -81,6 +83,9 @@ class CSlidingMesh final : public CInterpolator {
     vector<unsigned short> image; /*!< \brief 0, or 1 + index in periodicRotations of the image rotation. */
   };
 
+  using PeriodicTransform = SlidingMeshGeometry::PeriodicTransform;
+  using SeamPairs = vector<std::pair<unsigned long, unsigned long>>; /*!< \brief Vertex pairs (a, b), T(x_a) = x_b. */
+
   /*!
    * \brief Reconstruct one side of the interface (all ranks) and store it.
    * \param[in] zone - Zone index.
@@ -105,6 +110,48 @@ class CSlidingMesh final : public CInterpolator {
    */
   bool BuildPeriodicImages(const CConfig* donorConfig, const CConfig* targetConfig, const InterfaceSide& target,
                            InterfaceSide& donor);
+
+  /*!
+   * \brief The periodic transformation of a zone (its own MARKER_PERIODIC entries) that pairs the most vertices of an
+   *        interface side: T(x_a) = x_b for vertices a and b on the two periodic edges of the side. Collective.
+   * \param[in] config - Configuration of the zone.
+   * \param[in] side - Interface side.
+   * \param[out] T - The transformation (unchanged if none pairs vertices).
+   * \param[out] seam - The vertex pairs (empty if no transformation pairs vertices).
+   * \return Matching tolerance: a small fraction of the shortest edge of the side (0 for a degenerate side).
+   */
+  su2double FindPeriodicSeam(const CConfig* config, const InterfaceSide& side, PeriodicTransform& T,
+                             SeamPairs& seam) const;
+
+  /*!
+   * \brief Stop with an error if the target interface is periodic (its own periodic edges) with a pitch that the
+   *        donor transformation T (or its inverse) does not map: unequal pitch.
+   * \param[in] targetConfig - Configuration of the target zone.
+   * \param[in] target - Target side of the interface.
+   * \param[in] T - Periodic transformation of the donor side.
+   */
+  void CheckEqualPitch(const CConfig* targetConfig, const InterfaceSide& target, const PeriodicTransform& T) const;
+
+  /*!
+   * \brief Replace the donor side by its images T^k, k = k0 - 1, k0, k0 + 1, linking the coincident vertices of
+   *        adjacent images as partners; rotated images register their rotation in periodicRotations.
+   * \param[in] T - Periodic transformation of the donor side.
+   * \param[in] k0 - Period offset between the donor and the target interfaces.
+   * \param[in] seam - Vertex pairs of T on the donor side.
+   * \param[in,out] donor - Donor side, replaced by its images.
+   */
+  void ReplicatePeriodicImages(const PeriodicTransform& T, long k0, const SeamPairs& seam, InterfaceSide& donor);
+
+  /*!
+   * \brief Store the donors of a target vertex and their weights (and, for periodic images, their rotations).
+   * \param[in] donors - Donor vertices (indices in the donor side).
+   * \param[in] weights - Their weights, before normalization.
+   * \param[in] normalization - The weights are divided by it.
+   * \param[in] donor - Donor side of the interface.
+   * \param[out] info - Donor information of the target vertex.
+   */
+  static void StoreDonors(const vector<unsigned long>& donors, const vector<su2double>& weights,
+                          su2double normalization, const InterfaceSide& donor, CDonorInfo& info);
 
   /*!
    * \brief 2D: weights of the target vertices of a marker (overlap of the target and donor dual segments).

@@ -305,38 +305,39 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
   }
 
   /*--- Every rank (same data, same result) replaces the global point indices in Buffer_Receive_LinkedNodes by
-   * their indices in Buffer_Receive_GlobalPoint, Buffer_Receive_nLinkedNodes etc. (first occurrence). ---*/
-  {
-    unordered_map<unsigned long, unsigned long> vertexOfGlobalPoint;
-    vertexOfGlobalPoint.reserve(nGlobalVertex);
-    for (unsigned long kVertex = 0; kVertex < nGlobalVertex; kVertex++)
-      vertexOfGlobalPoint.emplace(Buffer_Receive_GlobalPoint[kVertex], kVertex);
+   * their indices in Buffer_Receive_GlobalPoint, Buffer_Receive_nLinkedNodes etc. (each global point is the domain
+   * vertex of one rank, so it occurs once). ---*/
+  auto& vertexOfGlobalPoint = Buffer_Receive_VertexOfGlobalPoint;
+  vertexOfGlobalPoint.clear();
+  vertexOfGlobalPoint.reserve(nGlobalVertex);
+  for (unsigned long kVertex = 0; kVertex < nGlobalVertex; kVertex++)
+    vertexOfGlobalPoint.emplace(Buffer_Receive_GlobalPoint[kVertex], kVertex);
 
-    for (unsigned long iVertex = 0; iVertex < nGlobalVertex; iVertex++) {
-      unsigned long* uptr = &Buffer_Receive_LinkedNodes[Buffer_Receive_StartLinkedNodes[iVertex]];
+  for (unsigned long iVertex = 0; iVertex < nGlobalVertex; iVertex++) {
+    unsigned long* uptr = &Buffer_Receive_LinkedNodes[Buffer_Receive_StartLinkedNodes[iVertex]];
 
-      for (unsigned long jLinkedNode = 0; jLinkedNode < Buffer_Receive_nLinkedNodes[iVertex]; jLinkedNode++) {
-        const auto it = vertexOfGlobalPoint.find(uptr[jLinkedNode]);
-        if (it != vertexOfGlobalPoint.end()) {
-          uptr[jLinkedNode] = it->second;
-        } else {  // remove from list
-          for (unsigned long kVertex = jLinkedNode; kVertex < Buffer_Receive_nLinkedNodes[iVertex] - 1; kVertex++) {
-            uptr[kVertex] = uptr[kVertex + 1];
-          }
-          Buffer_Receive_nLinkedNodes[iVertex]--;
-          jLinkedNode--;
+    for (unsigned long jLinkedNode = 0; jLinkedNode < Buffer_Receive_nLinkedNodes[iVertex]; jLinkedNode++) {
+      const auto it = vertexOfGlobalPoint.find(uptr[jLinkedNode]);
+      if (it != vertexOfGlobalPoint.end()) {
+        uptr[jLinkedNode] = it->second;
+      } else {  // remove from list
+        for (unsigned long kVertex = jLinkedNode; kVertex < Buffer_Receive_nLinkedNodes[iVertex] - 1; kVertex++) {
+          uptr[kVertex] = uptr[kVertex + 1];
         }
+        Buffer_Receive_nLinkedNodes[iVertex]--;
+        jLinkedNode--;
       }
     }
   }
 
-  /*--- 3D only: the faces (boundary elements) of the marker, needed to build the median-dual surface elements on
-   * quadrilateral and mixed surfaces. Every rank collects the faces of all ranks, keeps each face once (an element
-   * can be present on several ranks) and replaces the global point IDs by indices of the reconstructed vertices. ---*/
   Buffer_Receive_nFaceNodes.resize(0);
   Buffer_Receive_FaceNodes.resize(0);
-  if (nDim != 3) return;
+  if (nDim == 3) ReconstructBoundaryFaces(geom, val_marker, nElems);
+}
 
+void CInterpolator::ReconstructBoundaryFaces(const CGeometry* geom, int val_marker, unsigned long nElems) {
+  /*--- The faces are needed to build the median-dual surface elements on quadrilateral and mixed surfaces. An element
+   * can be present on several ranks: each face is kept once. ---*/
   constexpr unsigned short slots = 5;  // number of nodes + 4 global point IDs (0 if unused)
   vector<unsigned long> sendFaces;
   sendFaces.reserve(slots * nElems);
@@ -356,10 +357,7 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
   SU2_MPI::Allgatherv(sendFaces.data(), nSend, MPI_UNSIGNED_LONG, allFaces.data(), nRecv.data(), displ.data(),
                       MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
 
-  unordered_map<unsigned long, unsigned long> vertexOfPoint;
-  for (unsigned long iVertex = 0; iVertex < nGlobalVertex; iVertex++)
-    vertexOfPoint[Buffer_Receive_GlobalPoint[iVertex]] = iVertex;
-
+  const auto& vertexOfPoint = Buffer_Receive_VertexOfGlobalPoint;
   set<array<unsigned long, 4> > faceKeys;
   vector<unsigned long> nFaceNodes, faceNodes;
   for (size_t iFace = 0; iFace < allFaces.size(); iFace += slots) {

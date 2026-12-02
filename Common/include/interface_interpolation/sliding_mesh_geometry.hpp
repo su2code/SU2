@@ -354,7 +354,7 @@ inline int BuildDualSurfaceElement(const su2vector<unsigned long>& map, const su
 
     if (nFaceNodes[Face] == 3) {
       for (unsigned short iDim = 0; iDim < nDim; iDim++)
-        element[iElementNode][iDim] = (element[0][iDim] + coord[cur][iDim] + coord(next, iDim)) / 3.;
+        element[iElementNode][iDim] = (element[0][iDim] + coord(cur, iDim) + coord(next, iDim)) / 3.;
     } else {
       const unsigned long* nodes = &faceNodes[4 * Face];
       unsigned long opposite = nodes[0];
