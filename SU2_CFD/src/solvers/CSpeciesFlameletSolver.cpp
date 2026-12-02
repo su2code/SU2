@@ -448,14 +448,14 @@ void CSpeciesFlameletSolver::Source_Residual(CGeometry* geometry, CSolver** solv
     /*--- Implicit: analytic Jacobian for auxiliary species from the split source form.
      *   S_aux_i = source_prod_i + source_cons_i * Y_aux_i
      *   dS_aux_i/dY_aux_i = source_cons_i
-     *   J_ii += -source_cons_i * V
+     *   J_ii += -source_cons_i / rho * V
      *   Progress variable: only the decreasing part of its source. ---*/
     if (implicit) {
       const su2double density = solver_container[FLOW_SOL]->GetNodes()->GetDensity(i_point);
       const su2double dsource_dpv = fn->GetSourceJacobianPV(i_point);
       Jacobian.AddVal2Diag(i_point, I_PROGVAR, fmax(0.0, -dsource_dpv) / density * volume);
       for (auto i_aux = 0u; i_aux < n_aux; i_aux++) {
-        Jacobian.AddVal2Diag(i_point, n_CV + i_aux, -fn->GetAuxSourceCons(i_point, i_aux) * volume);
+        Jacobian.AddVal2Diag(i_point, n_CV + i_aux, -fn->GetAuxSourceCons(i_point, i_aux) / density * volume);
       }
     }
   }
