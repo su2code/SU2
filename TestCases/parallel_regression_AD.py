@@ -259,7 +259,7 @@ def main():
     discadj_trans_stator.cfg_dir   = "disc_adj_turbomachinery/transonic_stator_2D"
     discadj_trans_stator.cfg_file  = "transonic_stator.cfg"
     discadj_trans_stator.test_iter = 79
-    discadj_trans_stator.test_vals = [79.000000, -7.554772, -10.335151, -10.357769, -13.628908]
+    discadj_trans_stator.test_vals = [79.000000, -7.555093, -10.335187, -10.357771, -13.629182]
     discadj_trans_stator.test_vals_aarch64 = [79.000000, -7.555647, -10.335486, -10.356919, -13.629543]
     test_list.append(discadj_trans_stator)
 
@@ -268,7 +268,7 @@ def main():
     discadj_axial_stage.cfg_dir   = "disc_adj_turbomachinery/axial_stage_2D"
     discadj_axial_stage.cfg_file  = "Axial_stage2D.cfg"
     discadj_axial_stage.test_iter = 79
-    discadj_axial_stage.test_vals = [79.000000, -6.605179, -7.180296]
+    discadj_axial_stage.test_vals = [79.000000, -6.500066, -6.635655]
     discadj_axial_stage.test_vals_aarch64 = [79.000000, -6.606356, -7.139726]
     test_list.append(discadj_axial_stage)
 

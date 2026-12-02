@@ -530,6 +530,14 @@ def main():
     rae2822_sst.test_vals = [-1.490389, 5.887511, 0.612423, 0.020606, 100.000000]
     test_list.append(rae2822_sst)
 
+    # RAE2822 SST with JST matrix dissipation (rho*k Laplacian and its MPI exchange)
+    rae2822_sst_jst_mat           = TestCase('rae2822_sst_jst_mat')
+    rae2822_sst_jst_mat.cfg_dir   = "rans/rae2822"
+    rae2822_sst_jst_mat.cfg_file  = "turb_SST_JST_MAT_RAE2822.cfg"
+    rae2822_sst_jst_mat.test_iter = 20
+    rae2822_sst_jst_mat.test_vals = [-1.629500, 5.867810, 0.701293, 0.065872, 100.000000]
+    test_list.append(rae2822_sst_jst_mat)
+
     # RAE2822 SST_SUST
     rae2822_sst_sust           = TestCase('rae2822_sst_sust')
     rae2822_sst_sust.cfg_dir   = "rans/rae2822"
@@ -769,7 +777,7 @@ def main():
     axi_rans_air_nozzle_density_velocity.cfg_dir = "axisymmetric_rans/air_nozzle"
     axi_rans_air_nozzle_density_velocity.cfg_file = "air_nozzle_density_velocity.cfg"
     axi_rans_air_nozzle_density_velocity.test_iter = 10
-    axi_rans_air_nozzle_density_velocity.test_vals = [-1.879323, 4.022709, 0.513957, 4.415534, 702.550000, 702.550000]
+    axi_rans_air_nozzle_density_velocity.test_vals = [702.550000, -1.879323, 4.022709, 0.513957, 4.415534]
     test_list.append(axi_rans_air_nozzle_density_velocity)
 
     #################################
@@ -1080,7 +1088,7 @@ def main():
     turbmod_sa_neg_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_neg_rae2822.cfg_file  = "turb_SA_NEG_RAE2822.cfg"
     turbmod_sa_neg_rae2822.test_iter = 10
-    turbmod_sa_neg_rae2822.test_vals = [1.264995, 1.058389, -2.453365, 1.339822, 0.494298, 0.000000]
+    turbmod_sa_neg_rae2822.test_vals = [1.262984, 1.057729, -2.485714, 1.347422, 0.499608, 0.000000]
     turbmod_sa_neg_rae2822.test_vals_aarch64 = [-1.345593, 1.448310, 1.208721, -0.846597, 1.248410, 0.489117, 0.000000]
     test_list.append(turbmod_sa_neg_rae2822)
 
@@ -1469,7 +1477,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.170763, -0.162144, -8.236555, -2.533021, -7.364800, -1.876104, 73290.000000, 73290.000000, 0.020065, 82.291000]
+    Jones_tc_restart.test_vals = [-0.151378, -0.171653, -8.195262, -2.499033, -7.362884, -1.883837, 73291.000000, 73291.000000, 0.020062, 82.380000]
     # The second BGS residual is near the numerical floor and varies between builds.
     Jones_tc_restart.tol = [1e-5, 5e-4] + [1e-5] * 8
     test_list.append(Jones_tc_restart)
@@ -1479,7 +1487,7 @@ def main():
     axial_stage2D.cfg_dir   = "turbomachinery/axial_stage_2D"
     axial_stage2D.cfg_file  = "Axial_stage2D.cfg"
     axial_stage2D.test_iter = 20
-    axial_stage2D.test_vals = [1.166016, 1.598547, -2.928563, 2.573651, -2.527330, 3.016254, 106370.000000, 106370.000000, 5.726800, 64.395000]
+    axial_stage2D.test_vals = [1.166012, 1.598547, -2.928567, 2.573647, -2.527331, 3.016254, 106370.000000, 106370.000000, 5.726800, 64.384000]
     test_list.append(axial_stage2D)
 
     # 2D transonic stator restart
@@ -1487,7 +1495,7 @@ def main():
     transonic_stator_restart.cfg_dir   = "turbomachinery/transonic_stator_2D"
     transonic_stator_restart.cfg_file  = "transonic_stator_restart.cfg"
     transonic_stator_restart.test_iter = 20
-    transonic_stator_restart.test_vals = [-4.361754, -2.479177, -2.080217, 1.732474, -1.467446, 3.229306, -471620.000000, 94.837000, -0.093140]
+    transonic_stator_restart.test_vals = [-4.361988, -2.478653, -2.080473, 1.732234, -1.467441, 3.229155, -471620.000000, 94.838000, -0.064875]
     transonic_stator_restart.test_vals_aarch64 = [-4.437809, -2.553049, -2.164729, 1.657542, -1.356823, 3.178788, -471620.000000, 94.842000, -0.040365]
     test_list.append(transonic_stator_restart)
 

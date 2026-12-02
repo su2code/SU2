@@ -219,8 +219,9 @@ void CSolver::GetPeriodicCommCountAndType(const CConfig* config,
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case PERIODIC_LAPLACIAN:
-      COUNT_PER_POINT = base_nodes->GetUndivided_Laplacian().cols();
-      MPI_TYPE = COMM_TYPE::DOUBLE;
+      /*--- With SST and JST_MAT the Laplacian has an extra column for rho*k. ---*/
+      COUNT_PER_POINT  = base_nodes->GetUndivided_Laplacian().cols();
+      MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case PERIODIC_MAX_EIG:
       COUNT_PER_POINT  = 1;
@@ -756,9 +757,11 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
              consistently by using the complete control volume info
              from both sides of the periodic face. ---*/
 
-            for (iVar = 0; iVar < COUNT_PER_POINT; iVar++) Und_Lapl[iVar] = 0.0;
+            for (iVar = 0; iVar < COUNT_PER_POINT; iVar++)
+              Und_Lapl[iVar] = 0.0;
 
             for (auto jPoint : geometry->nodes->GetPoints(iPoint)) {
+
               /*--- Avoid periodic boundary points so that we do not
                duplicate edges on both sides of the periodic BC. ---*/
 
@@ -775,11 +778,14 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
                 if (!(config->GetKind_Regime() == ENUM_REGIME::INCOMPRESSIBLE)) {
                   Pressure_i   = base_nodes->GetPressure(iPoint);
                   Pressure_j   = base_nodes->GetPressure(jPoint);
-                  Diff[nVar - 1] = ((base_nodes->GetSolution(iPoint, nVar - 1) + Pressure_i) -
-                                    (base_nodes->GetSolution(jPoint, nVar - 1) + Pressure_j));
+                  Diff[nVar-1] = ((base_nodes->GetSolution(iPoint,nVar-1) + Pressure_i) -
+                                  (base_nodes->GetSolution(jPoint,nVar-1) + Pressure_j));
                 }
 
-                if (COUNT_PER_POINT > nVar) Diff[nVar] = base_nodes->GetRhoTke(iPoint) - base_nodes->GetRhoTke(jPoint);
+                /*--- Extra column (SST with JST_MAT): rho*k. ---*/
+
+                if (COUNT_PER_POINT > nVar)
+                  Diff[nVar] = base_nodes->GetRhoTke(iPoint) - base_nodes->GetRhoTke(jPoint);
 
                 boundary_i = geometry->nodes->GetPhysicalBoundary(iPoint);
                 boundary_j = geometry->nodes->GetPhysicalBoundary(jPoint);
@@ -788,8 +794,9 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
                 /*--- iPoint inside the domain, jPoint on the boundary ---*/
 
                 if (!boundary_i || boundary_j) {
-                  if (geometry->nodes->GetDomain(iPoint)) {
-                    for (iVar = 0; iVar < COUNT_PER_POINT; iVar++) Und_Lapl[iVar] -= Diff[iVar];
+                  if (geometry->nodes->GetDomain(iPoint)){
+                    for (iVar = 0; iVar< COUNT_PER_POINT; iVar++)
+                    Und_Lapl[iVar] -= Diff[iVar];
                   }
                 }
               }
@@ -797,7 +804,8 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
             /*--- Store the components to be communicated in the buffer. ---*/
 
-            for (iVar = 0; iVar < COUNT_PER_POINT; iVar++) bufDSend[buf_offset + iVar] = Und_Lapl[iVar];
+            for (iVar = 0; iVar < COUNT_PER_POINT; iVar++)
+              bufDSend[buf_offset+iVar] = Und_Lapl[iVar];
 
             /*--- Rotate the momentum components of the Laplacian. ---*/
 
@@ -1579,16 +1587,17 @@ void CSolver::GetCommCountAndType(const CConfig* config,
     case MPI_QUANTITIES::SOLUTION:
     case MPI_QUANTITIES::SOLUTION_OLD:
     case MPI_QUANTITIES::SOLUTION_LIMITER:
-      COUNT_PER_POINT = nVar;
-      MPI_TYPE = COMM_TYPE::DOUBLE;
+      COUNT_PER_POINT  = nVar;
+      MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case MPI_QUANTITIES::UNDIVIDED_LAPLACIAN:
-      COUNT_PER_POINT = base_nodes->GetUndivided_Laplacian().cols();
-      MPI_TYPE = COMM_TYPE::DOUBLE;
+      /*--- With SST and JST_MAT the Laplacian has an extra column for rho*k. ---*/
+      COUNT_PER_POINT  = base_nodes->GetUndivided_Laplacian().cols();
+      MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case MPI_QUANTITIES::MAX_EIGENVALUE:
     case MPI_QUANTITIES::SENSOR:
-      COUNT_PER_POINT = 1;
+      COUNT_PER_POINT  = 1;
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case MPI_QUANTITIES::SOLUTION_GRADIENT:
@@ -1780,7 +1789,7 @@ void CSolver::InitiateComms(CGeometry *geometry,
             break;
           case MPI_QUANTITIES::UNDIVIDED_LAPLACIAN:
             for (iVar = 0; iVar < COUNT_PER_POINT; iVar++)
-              bufDSend[buf_offset + iVar] = base_nodes->GetUndivided_Laplacian(iPoint, iVar);
+              bufDSend[buf_offset+iVar] = base_nodes->GetUndivided_Laplacian(iPoint, iVar);
             break;
           case MPI_QUANTITIES::SOLUTION_LIMITER:
           case MPI_QUANTITIES::PRIMITIVE_LIMITER:
@@ -1959,7 +1968,7 @@ void CSolver::CompleteComms(CGeometry *geometry,
             break;
           case MPI_QUANTITIES::UNDIVIDED_LAPLACIAN:
             for (iVar = 0; iVar < COUNT_PER_POINT; iVar++)
-              base_nodes->SetUnd_Lapl(iPoint, iVar, bufDRecv[buf_offset + iVar]);
+              base_nodes->SetUnd_Lapl(iPoint, iVar, bufDRecv[buf_offset+iVar]);
             break;
           case MPI_QUANTITIES::SOLUTION_LIMITER:
           case MPI_QUANTITIES::PRIMITIVE_LIMITER:
@@ -3213,8 +3222,7 @@ void CSolver::Read_SU2_Restart_ASCII(CGeometry *geometry, const CConfig *config,
 
   /*--- First, check that this is not a binary restart file. ---*/
 
-  char fname[100];
-  strcpy(fname, val_filename.c_str());
+  const char* fname = val_filename.c_str();
   int magic_number;
 
 #ifndef HAVE_MPI
@@ -3362,8 +3370,8 @@ void CSolver::Read_SU2_Restart_ASCII(CGeometry *geometry, const CConfig *config,
 void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config, string val_filename) {
   SU2_ZONE_SCOPED
 
-  char str_buf[CGNS_STRING_SIZE], fname[100];
-  strcpy(fname, val_filename.c_str());
+  char str_buf[CGNS_STRING_SIZE];
+  const char* fname = val_filename.c_str();
   const int nRestart_Vars = SU2_RESTART_HEADER_SIZE;
   Restart_Vars.resize(nRestart_Vars);
   fields.clear();

@@ -433,7 +433,7 @@ def main():
     axi_rans_air_nozzle_density_velocity.cfg_dir = "axisymmetric_rans/air_nozzle"
     axi_rans_air_nozzle_density_velocity.cfg_file = "air_nozzle_density_velocity.cfg"
     axi_rans_air_nozzle_density_velocity.test_iter = 10
-    axi_rans_air_nozzle_density_velocity.test_vals = [-1.879849, 4.023872, 0.501073, 4.420427, 704.800000, 704.800000]
+    axi_rans_air_nozzle_density_velocity.test_vals = [704.800000, -1.879849, 4.023872, 0.501073, 4.420427]
     test_list.append(axi_rans_air_nozzle_density_velocity)
 
     # Axisymmetric air nozzle species
@@ -1037,7 +1037,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.170753, -0.162149, -8.236544, -2.533012, -7.364800, -1.876106, 73290.000000, 73290.000000, 0.020065, 82.291000]
+    Jones_tc_restart.test_vals = [-0.151366, -0.171658, -8.195252, -2.499024, -7.362886, -1.883840, 73291.000000, 73291.000000, 0.020062, 82.380000]
     test_list.append(Jones_tc_restart)
 
     # 2D axial stage
@@ -1045,7 +1045,7 @@ def main():
     axial_stage2D.cfg_dir   = "turbomachinery/axial_stage_2D"
     axial_stage2D.cfg_file  = "Axial_stage2D.cfg"
     axial_stage2D.test_iter = 20
-    axial_stage2D.test_vals = [1.166038, 1.598537, -2.928565, 2.573650, -2.527330, 3.016254, 106370.000000, 106370.000000, 5.726800, 64.395000]
+    axial_stage2D.test_vals = [1.166034, 1.598537, -2.928569, 2.573646, -2.527330, 3.016254, 106370.000000, 106370.000000, 5.726800, 64.384000]
     test_list.append(axial_stage2D)
 
     # 2D transonic stator restart
@@ -1053,7 +1053,7 @@ def main():
     transonic_stator_restart.cfg_dir   = "turbomachinery/transonic_stator_2D"
     transonic_stator_restart.cfg_file  = "transonic_stator_restart.cfg"
     transonic_stator_restart.test_iter = 20
-    transonic_stator_restart.test_vals         = [-4.363858, -2.489999, -2.081340, 1.730232, -1.467013, 3.223220, -471620.000000, 94.839000, -0.100140]
+    transonic_stator_restart.test_vals         = [-4.364091, -2.489509, -2.081581, 1.729990, -1.467009, 3.223101, -471620.000000, 94.839000, -0.071910]
     transonic_stator_restart.test_vals_aarch64 = [-4.367784, -2.492912, -2.082414, 1.727491, -1.466974, 3.224730, -471620.000000, 94.839000, -0.052082]
     test_list.append(transonic_stator_restart)
 
@@ -1083,7 +1083,7 @@ def main():
     uniform_flow.cfg_dir   = "sliding_interface/uniform_flow"
     uniform_flow.cfg_file  = "uniform_NN.cfg"
     uniform_flow.test_iter = 2
-    uniform_flow.test_vals = [2.000000, 0.000000, -0.230680, -13.252551]
+    uniform_flow.test_vals = [2.000000, 0.000000, -0.230680, -13.250344]
     uniform_flow.test_vals_aarch64 = [2.000000, 0.000000, -0.230641, -13.249000]
     uniform_flow.tol       = 0.000001
     uniform_flow.unsteady  = True

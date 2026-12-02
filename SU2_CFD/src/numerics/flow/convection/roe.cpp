@@ -584,7 +584,8 @@ CNumerics::ResidualType<> CUpwTurkel_Flow::ComputeResidual(const CConfig* config
   }
   RoeEnthalpy = (R*Enthalpy_j+Enthalpy_i)/(R+1);
   /*--- With SST the total enthalpy contains k, which is not part of the speed of sound. ---*/
-  RoeSoundSpeed = sqrt(fabs((Gamma-1)*(RoeEnthalpy-0.5*sq_vel-(R*turb_ke_j+turb_ke_i)/(R+1))));
+  const su2double roeTke = (R * turb_ke_j + turb_ke_i) / (R + 1);
+  RoeSoundSpeed = sqrt(fabs((Gamma-1)*(RoeEnthalpy-0.5*sq_vel-roeTke)));
   RoePressure = RoeDensity/Gamma*RoeSoundSpeed*RoeSoundSpeed;
 
   /*--- Compute ProjFlux_i ---*/
@@ -643,7 +644,6 @@ CNumerics::ResidualType<> CUpwTurkel_Flow::ComputeResidual(const CConfig* config
   GetPrecondJacobian(Beta2, r_hat, s_hat, t_hat, rhoB2a2, Lambda, UnitNormal, absPeJac);
 
   /*--- Compute the matrix from entropic variables to conserved variables ---*/
-  const su2double roeTke = (R * turb_ke_j + turb_ke_i) / (R + 1);
   GetinvRinvPe(Beta2, RoeEnthalpy - roeTke, RoeSoundSpeed, RoeDensity, RoeVelocity, invRinvPe);
   for (iVar = 0; iVar < nVar; ++iVar) invRinvPe[nVar - 1][iVar] += roeTke * invRinvPe[0][iVar];
 
@@ -861,8 +861,7 @@ CNumerics::ResidualType<> CUpwGeneralRoe_Flow::ComputeResidual(const CConfig* co
 
   /*--- Compute P and Lambda (do it with the Normal) ---*/
 
-  GetPMatrix(&RoeDensity, RoeVelocity, &RoeSoundSpeed, &RoeEnthalpy, &RoeChi, &RoeKappa, UnitNormal, P_Tensor,
-             (R*turb_ke_j+turb_ke_i)/(R+1));
+  GetPMatrix(&RoeDensity, RoeVelocity, &RoeSoundSpeed, &RoeEnthalpy, &RoeChi, &RoeKappa, UnitNormal, P_Tensor, RoeTke);
 
   ProjVelocity = 0.0; ProjVelocity_i = 0.0; ProjVelocity_j = 0.0;
   for (iDim = 0; iDim < nDim; iDim++) {
@@ -965,8 +964,7 @@ CNumerics::ResidualType<> CUpwGeneralRoe_Flow::ComputeResidual(const CConfig* co
 
     /*--- Compute inverse P ---*/
 
-    GetPMatrix_inv(invP_Tensor, &RoeDensity, RoeVelocity, &RoeSoundSpeed, &RoeChi , &RoeKappa, UnitNormal,
-                   (R*turb_ke_j+turb_ke_i)/(R+1));
+    GetPMatrix_inv(invP_Tensor, &RoeDensity, RoeVelocity, &RoeSoundSpeed, &RoeChi , &RoeKappa, UnitNormal, RoeTke);
 
      /*--- Jacobians of the inviscid flux, scaled by
       0.5 because val_resconv ~ 0.5*(fc_i+fc_j)*Normal ---*/
@@ -1060,6 +1058,8 @@ void CUpwGeneralRoe_Flow::ComputeRoeAverage() {
 //
 //  }
 
-  RoeSoundSpeed2 = RoeChi + RoeKappa*(RoeEnthalpy-0.5*sq_vel-(R*turb_ke_j+turb_ke_i)/(R+1));  // SST: H contains k
+  /*--- With SST the total enthalpy contains k, which is not part of the speed of sound. ---*/
+  RoeTke = (R*turb_ke_j+turb_ke_i)/(R+1);
+  RoeSoundSpeed2 = RoeChi + RoeKappa*(RoeEnthalpy-0.5*sq_vel-RoeTke);
 
 }

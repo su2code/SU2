@@ -287,17 +287,24 @@ public:
   /*!
    * \brief Compute Jacobian of the energy flux, except the part due to the work of viscous forces.
    */
-  template <size_t nVar, size_t nDim, class PrimitiveType, class VariableType>
-  FORCEINLINE VectorDbl<nVar> energyJacobian(const PrimitiveType& V, const MatrixDbl<nDim, nVar>& dtau,
-                                             const Double& thermalCond, const Double& area, const Double& dist_ij,
-                                             const Int& iPoint, const Int& jPoint, const VariableType&) const {
+  template<size_t nVar, size_t nDim, class PrimitiveType, class VariableType>
+  FORCEINLINE VectorDbl<nVar> energyJacobian(const PrimitiveType& V,
+                                             const MatrixDbl<nDim,nVar>& dtau,
+                                             const Double& thermalCond,
+                                             const Double& area,
+                                             const Double& dist_ij,
+                                             const Int& iPoint,
+                                             const Int& jPoint,
+                                             const VariableType&) const {
     Double vel2 = 0.5 * squaredNorm<nDim>(V.velocity());
-    Double phi = (gamma - 1) / V.density();
+    Double phi = (gamma-1) / V.density();
+    /*--- With SST the total energy contains k, held fixed: R dT/drho = phi (|u|^2/2 - k) - p/rho^2. ---*/
     Double tke = 0.0;
-    if (this->tkeInEnergy)
+    if (this->tkeInEnergy) {
       tke = 0.5 * (gatherVariables(iPoint, this->turbVars->GetSolution()) +
                    gatherVariables(jPoint, this->turbVars->GetSolution()));
-    Double RdTdrho = phi * (vel2 - tke) - V.pressure() / pow(V.density(), 2);
+    }
+    Double RdTdrho = phi*(vel2-tke) - V.pressure() / pow(V.density(),2);
     Double condOnRd = thermalCond / (gasConst * dist_ij);
     Double contraction = 0.0;
     for (size_t iDim = 0; iDim < nDim; ++iDim) {

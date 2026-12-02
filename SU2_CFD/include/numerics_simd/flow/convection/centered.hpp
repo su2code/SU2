@@ -55,18 +55,15 @@ protected:
   const CVariable* const tkeVars; /*!< \brief SST turbulence variables (k is part of the total energy), else nullptr. */
 
   /*!
-   * \brief Constructor, store some constants and forward args to base.
+   * \brief Constructor, store some constants and pass the arguments to base.
+   * \param[in] turbVars - Variables of the turbulence solver, or nullptr.
    */
-  template <class... Ts>
-  CCenteredBase(const CConfig& config, Ts&... args)
-      : Base(config, args...),
-        gamma(config.GetGamma()),
-        fixFactor(config.GetCent_Jac_Fix_Factor()),
-        dynamicGrid(config.GetDynamic_Grid()),
-        tkeVars(config.GetKind_Turb_Model() == TURB_MODEL::SST ? findTurbVars(args...) : nullptr) {}
-
-  FORCEINLINE Double getTke(const Int& point) const {
-    return tkeVars ? gatherVariables(point, tkeVars->GetSolution()) : Double(0.0);
+  CCenteredBase(const CConfig& config, int iMesh, const CVariable* turbVars = nullptr) :
+    Base(config, iMesh, turbVars),
+    gamma(config.GetGamma()),
+    fixFactor(config.GetCent_Jac_Fix_Factor()),
+    dynamicGrid(config.GetDynamic_Grid()),
+    tkeVars(config.GetKind_Turb_Model() == TURB_MODEL::SST ? turbVars : nullptr) {
   }
 
   /*!
@@ -147,11 +144,8 @@ public:
     MatrixDbl<nVar> jac_i, jac_j;
     if (implicit) {
       /*--- With SST the total energy contains k, held fixed in the Jacobian. ---*/
-      Double tke_i = 0.0, tke_j = 0.0;
-      if (tkeVars) {
-        tke_i = gatherVariables(iPoint, tkeVars->GetSolution());
-        tke_j = gatherVariables(jPoint, tkeVars->GetSolution());
-      }
+      const Double tke_i = gatherTke(iPoint, tkeVars);
+      const Double tke_j = gatherTke(jPoint, tkeVars);
       jac_i = inviscidProjJac(gamma, V.i.velocity(), U.i.energy(), normal, 0.5, tke_i);
       jac_j = inviscidProjJac(gamma, V.j.velocity(), U.j.energy(), normal, 0.5, tke_j);
     }
@@ -216,6 +210,7 @@ private:
   using Base::gamma;
   using Base::fixFactor;
   using Base::stretchParam;
+  using Base::tkeVars;
   const su2double kappa2;
   const su2double kappa4;
 
@@ -274,10 +269,10 @@ public:
     }
 
     if (implicit) {
-      const Double dissip_i = fixFactor * (eps2 + eps4 * (ni + 1)) * lambda;
-      const Double dissip_j = -fixFactor * (eps2 + eps4 * (nj + 1)) * lambda;
-      scalarDissipationJacobian(V.i, gamma, dissip_i, jac_i, Base::getTke(iPoint));
-      scalarDissipationJacobian(V.j, gamma, dissip_j, jac_j, Base::getTke(jPoint));
+      const Double dissip_i = fixFactor * (eps2 + eps4*(ni+1)) * lambda;
+      const Double dissip_j = -fixFactor * (eps2 + eps4*(nj+1)) * lambda;
+      scalarDissipationJacobian(V.i, gamma, dissip_i, jac_i, gatherTke(iPoint, tkeVars));
+      scalarDissipationJacobian(V.j, gamma, dissip_j, jac_j, gatherTke(jPoint, tkeVars));
     }
   }
 };
@@ -349,20 +344,17 @@ public:
 
     VectorDbl<nVar> scalarDissip;
     for (size_t iVar = 0; iVar < nVar; ++iVar) {
-      scalarDissip(iVar) = eps2 * diffU(iVar) - eps4 * (lapl_i(iVar) - lapl_j(iVar));
+      scalarDissip(iVar) = eps2*diffU(iVar) - eps4*(lapl_i(iVar)-lapl_j(iVar));
     }
 
-    Double tke_i = 0.0, tke_j = 0.0;
-    if (tkeVars) {
-      tke_i = gatherVariables(iPoint, tkeVars->GetSolution());
-      tke_j = gatherVariables(jPoint, tkeVars->GetSolution());
-    }
+    const Double tke_i = gatherTke(iPoint, tkeVars);
+    const Double tke_j = gatherTke(jPoint, tkeVars);
     const Double avgTke = 0.5 * (tke_i + tke_j);
 
     MatrixDbl<nVar> scalarJac;
     if (implicit) {
       scalarJac = Double(0.0);
-      Double factor = fixFactor * (eps2 + 0.5 * eps4 * (ni + nj + 2));
+      Double factor = fixFactor * (eps2 + 0.5*eps4*(ni+nj+2));
       scalarDissipationJacobian(avgV, gamma, factor, scalarJac, avgTke);
     }
 
@@ -370,15 +362,18 @@ public:
 
     const auto unitProjVel = dot(avgV.velocity(), unitNormal);
 
-    // Remove changes in k before acoustic projection, including the fourth-order term.
+    /*--- With SST, the part of the rho*E dissipation due to the jump of k (2nd and 4th order) is not an
+     * acoustic jump: remove it before the projection and add it back with the velocity eigenvalue. ---*/
     Double rhoDeltaTke = eps2 * avgV.density() * (tke_i - tke_j);
     if (tkeVars) {
       const auto lapK_i = gatherVariables(iPoint, solution.GetUndivided_Laplacian(), nVar);
       const auto lapK_j = gatherVariables(jPoint, solution.GetUndivided_Laplacian(), nVar);
       rhoDeltaTke -= eps4 * (lapK_i - lapK_j - avgTke * (lapl_i(0) - lapl_j(0)));
     }
-    scalarDissip(nVar - 1) -= rhoDeltaTke;
-    auto pMat = pMatrix(gamma, avgV.density(), avgV.velocity(), unitProjVel, avgV.speedSound(), unitNormal, avgTke);
+    scalarDissip(nVar-1) -= rhoDeltaTke;
+
+    auto pMat = pMatrix(gamma, avgV.density(), avgV.velocity(),
+                        unitProjVel, avgV.speedSound(), unitNormal, avgTke);
 
     auto pMatInv = pMatrixInv(gamma, avgV.density(), avgV.velocity(),
                               unitProjVel, avgV.speedSound(), unitNormal, avgTke);
@@ -439,6 +434,7 @@ private:
   using Base::gamma;
   using Base::fixFactor;
   using Base::stretchParam;
+  using Base::tkeVars;
   const su2double kappa2;
 
 public:
@@ -490,8 +486,8 @@ public:
     }
 
     if (implicit) {
-      scalarDissipationJacobian(V.i, gamma, fixFactor * dissip, jac_i, Base::getTke(iPoint));
-      scalarDissipationJacobian(V.j, gamma, -fixFactor * dissip, jac_j, Base::getTke(jPoint));
+      scalarDissipationJacobian(V.i, gamma, fixFactor*dissip, jac_i, gatherTke(iPoint, tkeVars));
+      scalarDissipationJacobian(V.j, gamma, -fixFactor*dissip, jac_j, gatherTke(jPoint, tkeVars));
     }
   }
 };
@@ -510,6 +506,7 @@ private:
   using Base::gamma;
   using Base::fixFactor;
   using Base::stretchParam;
+  using Base::tkeVars;
   const su2double kappa0;
 
 public:
@@ -557,8 +554,8 @@ public:
     }
 
     if (implicit) {
-      scalarDissipationJacobian(V.i, gamma, fixFactor * dissip, jac_i, Base::getTke(iPoint));
-      scalarDissipationJacobian(V.j, gamma, -fixFactor * dissip, jac_j, Base::getTke(jPoint));
+      scalarDissipationJacobian(V.i, gamma, fixFactor*dissip, jac_i, gatherTke(iPoint, tkeVars));
+      scalarDissipationJacobian(V.j, gamma, -fixFactor*dissip, jac_j, gatherTke(jPoint, tkeVars));
     }
   }
 };

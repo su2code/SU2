@@ -5258,6 +5258,15 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                    CURRENT_FUNCTION);
   }
 
+  /*--- JST_MAT and the low-Mach (Roe-Turkel) preconditioner recover rho*k from the total energy with the
+   ideal-gas equation of state (CEulerVariable::GetRhoTke). ---*/
+  if (Kind_Turb_Model == TURB_MODEL::SST && Kind_Regime == ENUM_REGIME::COMPRESSIBLE && !nemo &&
+      Kind_FluidModel != STANDARD_AIR && Kind_FluidModel != IDEAL_GAS &&
+      (Kind_Centered_Flow == CENTERED::JST_MAT || Kind_Upwind_Flow == UPWIND::TURKEL || Low_Mach_Precon)) {
+    SU2_MPI::Error("With the SST model, CONV_NUM_METHOD_FLOW= JST_MAT, TURKEL_PREC and LOW_MACH_PREC= YES\n"
+                   "require FLUID_MODEL= STANDARD_AIR or IDEAL_GAS.", CURRENT_FUNCTION);
+  }
+
   Kappa_2nd_Flow = jst_coeff[0];
   Kappa_4th_Flow = jst_coeff[1];
   Kappa_2nd_AdjFlow = jst_adj_coeff[0];

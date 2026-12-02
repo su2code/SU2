@@ -457,6 +457,21 @@ protected:
                        unsigned short iMesh) final;
 
   /*!
+   * \brief Get the turbulent kinetic energy of a node, which the total energy contains with SST.
+   * \note Boundary states use this value, not the free-stream k, which decays quickly in the domain.
+   *       Add or subtract it only under SST (if (tkeNeeded) x += tke): with -ffast-math, an unconditional
+   *       "+ 0" lets the compiler reorder the sum and changes the rounding of runs without SST.
+   * \param[in] solver_container - Container vector with all the solutions.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iPoint - Index of the node.
+   * \return k of the node with SST, zero otherwise.
+   */
+  static inline su2double GetNodeTke(CSolver **solver_container, const CConfig *config, unsigned long iPoint) {
+    if (config->GetKind_Turb_Model() != TURB_MODEL::SST) return 0.0;
+    return solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
+  }
+
+  /*!
    * \brief Recompute the extrapolated quantities, after MUSCL reconstruction,
    *        in a more thermodynamically consistent way.
    * \note This method is static to improve the chances of it being used in a
@@ -946,8 +961,9 @@ protected:
    * \brief Compute a suitable under-relaxation parameter to limit the change in the solution variables over
    * a nonlinear iteration for stability.
    * \param[in] config - Definition of the particular problem.
+   * \param[in] solver_container - Container vector with all the solutions.
    */
-  void ComputeUnderRelaxationFactor(const CConfig* config, CSolver** solver_container) final;
+  void ComputeUnderRelaxationFactor(const CConfig *config, CSolver **solver_container) final;
 
   /*!
    * \brief Identify points where the static temperature is an outlier to treat them

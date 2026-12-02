@@ -1945,6 +1945,7 @@ void CEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_contain
       bool neg_pres_or_rho_j = nonPositive(Primitive_j[prim_idx.Pressure()]) || nonPositive(Primitive_j[prim_idx.Density()]);
 
       if (!neg_pres_or_rho_i && !neg_pres_or_rho_j) {
+
         /*--- Recompute the reconstructed quantities in a thermodynamically consistent way.
          With SST the total enthalpy contains k, taken from the cells (as the vectorized reconstruction does). ---*/
 
@@ -1976,8 +1977,9 @@ void CEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_contain
       }
       su2double RoeEnthalpy = (R * Primitive_j[prim_idx.Enthalpy()] + Primitive_i[prim_idx.Enthalpy()]) / (R+1);
 
-      const su2double RoeTke = (R * tke_j + tke_i) / (R+1);  // SST: the total enthalpy contains k
-      /*--- Speed of sound of the Roe average and of each side (schemes such as HLLC use both). ---*/
+      /*--- Speed of sound of the Roe average and of each side (schemes such as HLLC use both).
+       With SST the total enthalpy contains k. ---*/
+      const su2double RoeTke = (R * tke_j + tke_i) / (R+1);
       auto negSoundSpeed2 = [&](const su2double* prim, su2double tke) {
         const su2double vel2 = GeometryToolbox::SquaredNorm(nDim, &prim[prim_idx.Velocity()]);
         return (Gamma-1)*(prim[prim_idx.Enthalpy()] - 0.5*vel2 - tke) < 0.0;
@@ -2401,11 +2403,13 @@ void CEulerSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *co
     const su2double Pressure_i = nodes->GetPressure(iPoint);
 
     /*--- Initialize. ---*/
-    for (unsigned short iVar = 0; iVar < nVar; iVar++) nodes->SetUnd_Lapl(iPoint, iVar, 0.0);
+    for (unsigned short iVar = 0; iVar < nVar; iVar++)
+      nodes->SetUnd_Lapl(iPoint, iVar, 0.0);
     if (nodes->GetUndivided_Laplacian().cols() > nVar) nodes->SetUnd_Lapl(iPoint, nVar, 0.0);
 
     /*--- Loop over the neighbors of point i. ---*/
     for (auto jPoint : geometry->nodes->GetPoints(iPoint)) {
+
       bool boundary_j = geometry->nodes->GetPhysicalBoundary(jPoint);
 
       /*--- If iPoint is boundary it only takes contributions from other boundary points. ---*/
@@ -2417,7 +2421,7 @@ void CEulerSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *co
         nodes->AddUnd_Lapl(iPoint, iVar, nodes->GetSolution(jPoint,iVar)-nodes->GetSolution(iPoint,iVar));
 
       su2double Pressure_j = nodes->GetPressure(jPoint);
-      nodes->AddUnd_Lapl(iPoint, nVar - 1, Pressure_j - Pressure_i);
+      nodes->AddUnd_Lapl(iPoint, nVar-1, Pressure_j-Pressure_i);
       if (nodes->GetUndivided_Laplacian().cols() > nVar)
         nodes->AddUnd_Lapl(iPoint, nVar, nodes->GetRhoTke(jPoint) - nodes->GetRhoTke(iPoint));
     }
@@ -2568,8 +2572,9 @@ void CEulerSolver::ComputeUnderRelaxationFactor(const CConfig* config, CSolver**
       e_old -= 0.5 * pow(nodes->GetSolution(iPoint, jVar), 2) / rho_old;
       e_new -= 0.5 * pow(nodes->GetSolution(iPoint, jVar) + LinSysSol(iPoint, jVar), 2) / rho_new;
     }
+    /*--- SST: rho*E also contains rho*k, with k held fixed here. ---*/
     if (config->GetKind_Turb_Model() == TURB_MODEL::SST) {
-      const su2double tke = solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
+      const su2double tke = GetNodeTke(solver_container, config, iPoint);
       e_old -= rho_old * tke;
       e_new -= rho_new * tke;
     }
@@ -2741,25 +2746,29 @@ void CEulerSolver::SetPreconditioner(const CConfig *config, unsigned long iPoint
   soundspeed = nodes->GetSoundSpeed(iPoint);
   sq_vel = nodes->GetVelocity2(iPoint);
 
+  /*--- SST: the total energy contains k. ---*/
   const su2double tke =
       config->GetKind_Turb_Model() == TURB_MODEL::SST ? su2double(nodes->GetRhoTke(iPoint) / rho) : su2double(0.0);
 
   /*---Calculating the inverse of the preconditioning matrix that multiplies the time derivative  */
-  preconditioner[0][0] = 0.5 * sq_vel - tke;
-  preconditioner[0][nVar - 1] = 1.0;
-  for (iDim = 0; iDim < nDim; iDim++) preconditioner[0][1 + iDim] = -1.0 * U_i[iDim + 1] / rho;
+  preconditioner[0][0] = 0.5*sq_vel - tke;
+  preconditioner[0][nVar-1] = 1.0;
+  for (iDim = 0; iDim < nDim; iDim ++)
+    preconditioner[0][1+iDim] = -1.0*U_i[iDim+1]/rho;
 
-  for (iDim = 0; iDim < nDim; iDim++) {
-    preconditioner[iDim + 1][0] = (0.5 * sq_vel - tke) * U_i[iDim + 1] / rho;
-    preconditioner[iDim + 1][nVar - 1] = U_i[iDim + 1] / rho;
-    for (jDim = 0; jDim < nDim; jDim++) {
-      preconditioner[iDim + 1][1 + jDim] = -1.0 * U_i[jDim + 1] / rho * U_i[iDim + 1] / rho;
+  for (iDim = 0; iDim < nDim; iDim ++) {
+    preconditioner[iDim+1][0] = (0.5*sq_vel - tke)*U_i[iDim+1]/rho;
+    preconditioner[iDim+1][nVar-1] = U_i[iDim+1]/rho;
+    for (jDim = 0; jDim < nDim; jDim ++) {
+      preconditioner[iDim+1][1+jDim] = -1.0*U_i[jDim+1]/rho*U_i[iDim+1]/rho;
     }
   }
 
-  preconditioner[nVar - 1][0] = (0.5 * sq_vel - tke) * enthalpy;
-  preconditioner[nVar - 1][nVar - 1] = enthalpy;
-  for (iDim = 0; iDim < nDim; iDim++) preconditioner[nVar - 1][1 + iDim] = -1.0 * U_i[iDim + 1] / rho * enthalpy;
+  preconditioner[nVar-1][0] = (0.5*sq_vel - tke)*enthalpy;
+  preconditioner[nVar-1][nVar-1] = enthalpy;
+  for (iDim = 0; iDim < nDim; iDim ++)
+    preconditioner[nVar-1][1+iDim] = -1.0*U_i[iDim+1]/rho*enthalpy;
+
 
   for (iVar = 0; iVar < nVar; iVar ++ ) {
     for (jVar = 0; jVar < nVar; jVar ++ ) {
@@ -5034,9 +5043,7 @@ void CEulerSolver::BC_Far_Field(CGeometry *geometry, CSolver **solver_container,
 
   bool implicit       = config->GetKind_TimeIntScheme() == EULER_IMPLICIT;
   bool viscous        = config->GetViscous();
-  bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
-  CVariable* turbNodes = nullptr;
-  if (tkeNeeded) turbNodes = solver_container[TURB_SOL]->GetNodes();
+  bool tkeNeeded = config->GetKind_Turb_Model() == TURB_MODEL::SST;
 
   auto *Normal = new su2double[nDim];
 
@@ -5186,8 +5193,9 @@ void CEulerSolver::BC_Far_Field(CGeometry *geometry, CSolver **solver_container,
       }
       Pressure = Density*SoundSpeed*SoundSpeed/Gamma;
       Energy   = Pressure/(Gamma_Minus_One*Density) + 0.5*Velocity2;
-      /*--- k of the boundary node, not the free-stream value, which decays right away in the domain (#1851). ---*/
-      if (tkeNeeded) Energy += turbNodes->GetSolution(iPoint,0);
+      /*--- SST: the boundary state uses the k of the node. ---*/
+      const su2double tke = GetNodeTke(solver_container, config, iPoint);
+      if (tkeNeeded) Energy += tke;
 
       /*--- Store new primitive state for computing the flux. ---*/
 
@@ -5203,16 +5211,7 @@ void CEulerSolver::BC_Far_Field(CGeometry *geometry, CSolver **solver_container,
       /*--- Set various quantities in the numerics class ---*/
 
       conv_numerics->SetPrimitive(V_domain, V_infty);
-
-      /*--- SST: both states contain the k of the node in their total enthalpy. ---*/
-
-      if (config->GetKind_Turb_Model() == TURB_MODEL::SST) {
-
-        const su2double tke = solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
-
-        conv_numerics->SetTurbKineticEnergy(tke, tke);
-
-      }
+      if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
 
       if (dynamic_grid) {
         conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint),
@@ -5257,9 +5256,7 @@ void CEulerSolver::BC_Far_Field(CGeometry *geometry, CSolver **solver_container,
 
         /*--- Turbulent kinetic energy ---*/
 
-        if (config->GetKind_Turb_Model() == TURB_MODEL::SST)
-          visc_numerics->SetTurbKineticEnergy(solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0),
-                                              solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0));
+        if (tkeNeeded) visc_numerics->SetTurbKineticEnergy(tke, tke);
 
         /*--- Compute and update viscous residual ---*/
 
@@ -5666,8 +5663,6 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
              tkeNeeded    = config->GetKind_Turb_Model() == TURB_MODEL::SST,
              ideal_gas    = config->GetKind_FluidModel() == STANDARD_AIR ||
                             config->GetKind_FluidModel() == IDEAL_GAS;
-  CVariable* turbNodes = nullptr;
-  if (tkeNeeded) turbNodes = solver_container[TURB_SOL]->GetNodes();
 
   su2double **P_Tensor = new su2double*[nVar],
             **invP_Tensor = new su2double*[nVar];
@@ -5714,8 +5709,10 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
 
       const auto Energy_i = nodes->GetEnergy(iPoint);
       const bool pressureOutflow = config->GetKind_Data_Riemann(Marker_Tag) == STATIC_PRESSURE;
+      /*--- SST: the total energy contains k. The boundary state uses the k of the node, held fixed. ---*/
+      const su2double tke = GetNodeTke(solver_container, config, iPoint);
       su2double StaticEnergy_i = Energy_i - 0.5*Velocity2_i;
-      if (tkeNeeded) StaticEnergy_i -= turbNodes->GetSolution(iPoint, 0);
+      if (tkeNeeded) StaticEnergy_i -= tke;
 
       GetFluidModel()->SetTDState_rhoe(Density_i, StaticEnergy_i);
 
@@ -5835,9 +5832,9 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
 
         for (auto iDim = 0u; iDim < nDim; iDim++)
           Velocity_e[iDim] = VelMag_e*Flow_Dir[iDim];
-        /*--- The total energy of the node already contains k, which is added below to every case. ---*/
+        /*--- k is added below to every case. ---*/
         Energy_e = Energy_i;
-        if (tkeNeeded) Energy_e -= turbNodes->GetSolution(iPoint, 0);
+        if (tkeNeeded) Energy_e -= tke;
         break;
 
       case STATIC_PRESSURE:
@@ -5851,20 +5848,18 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
         break;
       }
 
-      /*--- k of the boundary node, not the free-stream value, which decays right away in the domain (#1851).
-       It is also removed from the static energy of the boundary state. ---*/
-      const su2double Tke_e = tkeNeeded ? turbNodes->GetSolution(iPoint, 0) : 0.0;
-      Energy_e += Tke_e;
+      Energy_e += tke;
 
       /*--- The eigenvectors give the characteristic jump and the implicit matrix. ---*/
       if (!pressureOutflow || implicit) {
         /*--- Compute P (matrix of right eigenvectors) ---*/
         conv_numerics->GetPMatrix(&Density_i, Velocity_i, &SoundSpeed_i, &Enthalpy_i, &Chi_i, &Kappa_i, UnitNormal,
-                                  P_Tensor, Tke_e);
+                                  P_Tensor, tke);
 
         /*--- Compute inverse P (matrix of left eigenvectors)---*/
         conv_numerics->GetPMatrix_inv(invP_Tensor, &Density_i, Velocity_i, &SoundSpeed_i, &Chi_i, &Kappa_i, UnitNormal,
-                                      Tke_e);
+                                      tke);
+
       }
 
       /*--- eigenvalues contribution due to grid motion ---*/
@@ -5895,7 +5890,7 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
             dynamic_grid ? GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), UnitNormal)
                          : su2double(0.0);
         /*--- As for the other Riemann kinds, the SST k of the node is held fixed and kept out of the EOS energy. ---*/
-        BuildPressureOutletState(config, val_marker, u_i, UnitNormal, gridNormal, Pressure_e, Tke_e, ideal_gas, u_b);
+        BuildPressureOutletState(config, val_marker, u_i, UnitNormal, gridNormal, Pressure_e, tke, ideal_gas, u_b);
       } else {
         /*--- Compute the characteristic jumps ---*/
         for (auto iVar = 0u; iVar < nVar; iVar++){
@@ -5922,7 +5917,7 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
       const auto Velocity2_b = GeometryToolbox::SquaredNorm(nDim, Velocity_b);
 
       const su2double Energy_b = u_b[nVar-1]/Density_b;
-      const su2double StaticEnergy_b = Energy_b - 0.5*Velocity2_b - Tke_e;
+      const su2double StaticEnergy_b = Energy_b - 0.5*Velocity2_b - tke;
       GetFluidModel()->SetTDState_rhoe(Density_b, StaticEnergy_b);
 
       /*--- Store number of Newton iterations at BC ---*/
@@ -5973,7 +5968,7 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
         OutgoingWaveProjection(nVar, P_Tensor, invP_Tensor, Lambda_i, DubDu);
 
         /*--- Compute flux Jacobian in state b ---*/
-        conv_numerics->GetInviscidProjJac(Velocity_b, &Enthalpy_b, &Chi_b, &Kappa_b, Normal, 1.0, Jacobian_b, Tke_e);
+        conv_numerics->GetInviscidProjJac(Velocity_b, &Enthalpy_b, &Chi_b, &Kappa_b, Normal, 1.0, Jacobian_b, tke);
 
         /*--- Jacobian contribution due to grid motion ---*/
         if (dynamic_grid){
@@ -6054,9 +6049,7 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
 
         /*--- Turbulent kinetic energy ---*/
 
-        if (tkeNeeded)
-          visc_numerics->SetTurbKineticEnergy(solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0),
-                                              solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0));
+        if (tkeNeeded) visc_numerics->SetTurbKineticEnergy(tke, tke);
 
         /*--- Compute and update residual ---*/
         auto residual = visc_numerics->ComputeResidual(config);
@@ -6113,8 +6106,6 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
   const bool pressureOutflow = dataKind == STATIC_PRESSURE || dataKind == RADIAL_EQUILIBRIUM;
   const bool ideal_gas = config->GetKind_FluidModel() == STANDARD_AIR ||
                          config->GetKind_FluidModel() == IDEAL_GAS;
-  CVariable* turbNodes = nullptr;
-  if (tkeNeeded) turbNodes = solver_container[TURB_SOL]->GetNodes();
 
   su2double *Normal, *turboNormal, *UnitNormal, *FlowDirMix, FlowDirMixMag, *turboVelocity;
   Normal = new su2double[nDim];
@@ -6187,8 +6178,10 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
         Density_i = nodes->GetDensity(iPoint);
 
         Energy_i = nodes->GetEnergy(iPoint);
+        /*--- SST: the total energy contains k. The boundary state uses the k of the node, held fixed. ---*/
+        const su2double tke = GetNodeTke(solver_container, config, iPoint);
         StaticEnergy_i = Energy_i - 0.5*Velocity2_i;
-        if (tkeNeeded) StaticEnergy_i -= turbNodes->GetSolution(iPoint, 0);
+        if (tkeNeeded) StaticEnergy_i -= tke;
 
         GetFluidModel()->SetTDState_rhoe(Density_i, StaticEnergy_i);
 
@@ -6255,7 +6248,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
             Density_e = GetFluidModel()->GetDensity();
             StaticEnergy_e = GetFluidModel()->GetStaticEnergy();
             Energy_e = StaticEnergy_e + 0.5 * Velocity2_e;
-            if (tkeNeeded) Energy_e += turbNodes->GetSolution(iPoint, 0);
+            if (tkeNeeded) Energy_e += tke;
             break;
 
           case MIXING_IN:
@@ -6290,7 +6283,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
             Density_e = GetFluidModel()->GetDensity();
             StaticEnergy_e = GetFluidModel()->GetStaticEnergy();
             Energy_e = StaticEnergy_e + 0.5 * Velocity2_e;
-            if (tkeNeeded) Energy_e += turbNodes->GetSolution(iPoint, 0);
+            if (tkeNeeded) Energy_e += tke;
             break;
 
 
@@ -6308,7 +6301,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
               Velocity2_e += Velocity_e[iDim]*Velocity_e[iDim];
             }
             Energy_e = GetFluidModel()->GetStaticEnergy() + 0.5*Velocity2_e;
-            if (tkeNeeded) Energy_e += turbNodes->GetSolution(iPoint, 0);
+            if (tkeNeeded) Energy_e += tke;
             break;
 
           case STATIC_PRESSURE: case RADIAL_EQUILIBRIUM:
@@ -6325,15 +6318,14 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
             break;
         }
 
-        const su2double Tke_i = tkeNeeded ? turbNodes->GetSolution(iPoint, 0) : 0.0;  // SST: k in the total energy
         if (!pressureOutflow || implicit) {
           /*--- Compute P (matrix of right eigenvectors) ---*/
           conv_numerics->GetPMatrix(&Density_i, Velocity_i, &SoundSpeed_i, &Enthalpy_i, &Chi_i, &Kappa_i, UnitNormal,
-                                    P_Tensor, Tke_i);
+                                    P_Tensor, tke);
 
           /*--- Compute inverse P (matrix of left eigenvectors)---*/
           conv_numerics->GetPMatrix_inv(invP_Tensor, &Density_i, Velocity_i, &SoundSpeed_i, &Chi_i, &Kappa_i, UnitNormal,
-                                        Tke_i);
+                                        tke);
         }
 
         /*--- eigenvalues contribution due to grid motion ---*/
@@ -6362,7 +6354,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
           /*--- Each vertex uses the pressure of its span. ---*/
           const su2double gridNormal = dynamic_grid ? GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), UnitNormal) : su2double(0.0);
           /*--- As for the other Riemann kinds, the SST k of the node is held fixed and kept out of the EOS energy. ---*/
-          BuildPressureOutletState(config, val_marker, u_i, UnitNormal, gridNormal, Pressure_e, Tke_i, ideal_gas, u_b);
+          BuildPressureOutletState(config, val_marker, u_i, UnitNormal, gridNormal, Pressure_e, tke, ideal_gas, u_b);
         } else {
           /* --- Compute the boundary state u_e --- */
           u_e[0] = Density_e;
@@ -6395,7 +6387,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
           Velocity2_b += Velocity_b[iDim]*Velocity_b[iDim];
         }
         Energy_b = u_b[nVar-1]/Density_b;
-        StaticEnergy_b = Energy_b - 0.5*Velocity2_b - Tke_i;  // SST: k in the total energy
+        StaticEnergy_b = Energy_b - 0.5*Velocity2_b - tke;
         GetFluidModel()->SetTDState_rhoe(Density_b, StaticEnergy_b);
         Pressure_b = GetFluidModel()->GetPressure();
         Temperature_b = GetFluidModel()->GetTemperature();
@@ -6439,7 +6431,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
           OutgoingWaveProjection(nVar, P_Tensor, invP_Tensor, Lambda_i, DubDu);
 
           /*--- Compute flux Jacobian in state b ---*/
-          conv_numerics->GetInviscidProjJac(Velocity_b, &Enthalpy_b, &Chi_b, &Kappa_b, Normal, 1.0, Jacobian_b, Tke_i);
+          conv_numerics->GetInviscidProjJac(Velocity_b, &Enthalpy_b, &Chi_b, &Kappa_b, Normal, 1.0, Jacobian_b, tke);
 
           /*--- Jacobian contribution due to grid motion ---*/
           if (dynamic_grid)
@@ -6532,9 +6524,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
 
           /*--- Turbulent kinetic energy ---*/
 
-          if (config->GetKind_Turb_Model() == TURB_MODEL::SST)
-            visc_numerics->SetTurbKineticEnergy(solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0),
-                                                solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0));
+          if (tkeNeeded) visc_numerics->SetTurbKineticEnergy(tke, tke);
 
           /*--- Compute and update residual ---*/
 
@@ -6767,6 +6757,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
   bool viscous              = config->GetViscous();
   const bool ideal_gas = config->GetKind_FluidModel() == STANDARD_AIR ||
                          config->GetKind_FluidModel() == IDEAL_GAS;
+  const bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
   unsigned short nSpanWiseSections = geometry->GetnSpanWiseSections(config->GetMarker_All_TurbomachineryFlag(val_marker));
   su2double relfacAvgCfg       = config->GetGiles_RelaxFactorAverage(Marker_Tag);
   su2double relfacFouCfg       = config->GetGiles_RelaxFactorFourier(Marker_Tag);
@@ -7131,10 +7122,10 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
       Density_i = nodes->GetDensity(iPoint);
 
       Energy_i = nodes->GetEnergy(iPoint);
+      /*--- SST: the total energy contains k. The boundary state uses the k of the node. ---*/
+      const su2double tke = GetNodeTke(solver_container, config, iPoint);
       StaticEnergy_i = Energy_i - 0.5*Velocity2_i;
-      /*--- SST: the total energy contains k. ---*/
-      if (config->GetKind_Turb_Model() == TURB_MODEL::SST)
-        StaticEnergy_i -= solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
+      if (tkeNeeded) StaticEnergy_i -= tke;
 
       GetFluidModel()->SetTDState_rhoe(Density_i, StaticEnergy_i);
 
@@ -7391,9 +7382,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
       Energy_b = GetFluidModel()->GetStaticEnergy() + 0.5*Velocity2_b;
       Temperature_b= GetFluidModel()->GetTemperature();
       Enthalpy_b = Energy_b + Pressure_b/Density_b;
-      /*--- SST: the boundary state carries the k of the node in its total enthalpy, as the interior one. ---*/
-      if (config->GetKind_Turb_Model() == TURB_MODEL::SST)
-        Enthalpy_b += solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
+      if (tkeNeeded) Enthalpy_b += tke;
 
       /*--- Primitive variables, using the derived quantities ---*/
       V_boundary[0] = Temperature_b;
@@ -7411,16 +7400,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
       /*--- Set various quantities in the solver class ---*/
 
       conv_numerics->SetPrimitive(V_domain, V_boundary);
-
-      /*--- SST: both states contain the k of the node in their total enthalpy. ---*/
-
-      if (config->GetKind_Turb_Model() == TURB_MODEL::SST) {
-
-        const su2double tke = solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
-
-        conv_numerics->SetTurbKineticEnergy(tke, tke);
-
-      }
+      if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
       conv_numerics->SetSecondary(S_domain, S_boundary);
 
 
@@ -7483,9 +7463,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
 
         /*--- Turbulent kinetic energy ---*/
 
-        if (config->GetKind_Turb_Model() == TURB_MODEL::SST)
-          visc_numerics->SetTurbKineticEnergy(solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0),
-                                              solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0));
+        if (tkeNeeded) visc_numerics->SetTurbKineticEnergy(tke, tke);
 
         /*--- Compute and update residual ---*/
 
@@ -7584,6 +7562,10 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
 
     V_domain = nodes->GetPrimitive(iPoint);
 
+    /*--- SST: the total enthalpy contains k. The inlet state uses the k of the node. ---*/
+
+    const su2double tke = GetNodeTke(solver_container, config, iPoint);
+
     /*--- On intersections with viscous walls we set the total conditions equal to
         the static conditions of the wall point. This avoids a jump in pressure,
         energy, etc. at this location. ---*/
@@ -7644,8 +7626,8 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
           Velocity2 += Velocity[iDim]*Velocity[iDim];
         }
         Energy      = V_domain[nDim+3] - V_domain[nDim+1]/V_domain[nDim+2];
-        /*--- SST: the total enthalpy of the domain contains k, the imposed total enthalpy does not. ---*/
-        if (tkeNeeded) Energy -= solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0);
+        /*--- The imposed total enthalpy does not contain k. ---*/
+        if (tkeNeeded) Energy -= tke;
         Pressure    = V_domain[nDim+1];
         H_Total     = (Gamma*Gas_Constant/Gamma_Minus_One)*T_Total;
         SoundSpeed2 = Gamma*Pressure/Density;
@@ -7725,9 +7707,7 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
         V_inlet[nDim+1] = Pressure;
         V_inlet[nDim+2] = Density;
         V_inlet[nDim+3] = Energy + Pressure/Density;
-
-        /*--- k of the boundary node, not the free-stream value, which decays right away in the domain (#1851). ---*/
-        if (tkeNeeded) V_inlet[nDim+3] += solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0);
+        if (tkeNeeded) V_inlet[nDim+3] += tke;
 
         break;
       }
@@ -7799,9 +7779,7 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
         V_inlet[nDim+1] = Pressure;
         V_inlet[nDim+2] = Density;
         V_inlet[nDim+3] = Energy + Pressure/Density;
-
-        /*--- k of the boundary node, not the free-stream value, which decays right away in the domain (#1851). ---*/
-        if (tkeNeeded) V_inlet[nDim+3] += solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0);
+        if (tkeNeeded) V_inlet[nDim+3] += tke;
 
         break;
       }
@@ -7813,16 +7791,7 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
     /*--- Set various quantities in the solver class ---*/
 
     conv_numerics->SetPrimitive(V_domain, V_inlet);
-
-    /*--- SST: both states contain the k of the node in their total enthalpy. ---*/
-
-    if (config->GetKind_Turb_Model() == TURB_MODEL::SST) {
-
-      const su2double tke = solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
-
-      conv_numerics->SetTurbKineticEnergy(tke, tke);
-
-    }
+    if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
 
     if (dynamic_grid)
       conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint), geometry->nodes->GetGridVel(iPoint));
@@ -7870,7 +7839,7 @@ void CEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container,
     pressure /= config->GetPressure_Ref();
     /*--- The wave directions are relative to the grid. ---*/
     const su2double gridNormal = dynamic_grid ? GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), UnitNormal) : su2double(0.0);
-    const su2double tke = tkeNeeded ? solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0) : su2double(0.0);
+    const su2double tke = GetNodeTke(solver_container, config, iPoint);
     const auto* interior = nodes->GetSolution(iPoint);
     su2double boundary[MAXNVAR] = {};
     /*--- MARKER_OUTLET is limited to ideal gases (see CConfig); real gases use MARKER_RIEMANN. ---*/
@@ -7890,7 +7859,6 @@ void CEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container,
     V_outlet[prim_idx.Enthalpy()] = energy + V_outlet[prim_idx.Pressure()] / density;
     V_outlet[prim_idx.SoundSpeed()] = GetFluidModel()->GetSoundSpeed();
     conv_numerics->SetPrimitive(V_domain, V_outlet);
-    /*--- SST: both states contain the k of the node in their total enthalpy. ---*/
     if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
     if (dynamic_grid)
       conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint), geometry->nodes->GetGridVel(iPoint));
@@ -7939,6 +7907,10 @@ void CEulerSolver::BC_Supersonic_Inlet(CGeometry *geometry, CSolver **solver_con
     const su2double Velocity2 = GeometryToolbox::SquaredNorm(int(MAXNDIM), Velocity);
     const su2double Energy = Pressure / (Density * Gamma_Minus_One) + 0.5 * Velocity2;
 
+    /*--- SST: the total enthalpy contains k. The inlet state uses the k of the node. ---*/
+
+    const su2double tke = GetNodeTke(solver_container, config, iPoint);
+
     /*--- Primitive variables, using the derived quantities. ---*/
 
     auto* V_inlet = GetCharacPrimVar(val_marker, iVertex);
@@ -7946,11 +7918,9 @@ void CEulerSolver::BC_Supersonic_Inlet(CGeometry *geometry, CSolver **solver_con
     V_inlet[prim_idx.Pressure()] = Pressure;
     V_inlet[prim_idx.Density()] = Density;
     V_inlet[prim_idx.Enthalpy()] = Energy + Pressure / Density;
+    if (tkeNeeded) V_inlet[prim_idx.Enthalpy()] += tke;
     for (unsigned short iDim = 0; iDim < nDim; iDim++)
       V_inlet[iDim+prim_idx.Velocity()] = Velocity[iDim];
-
-    /*--- k of the boundary node, not the free-stream value, which decays right away in the domain (#1851). ---*/
-    if (tkeNeeded) V_inlet[prim_idx.Enthalpy()] += solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0);
 
     /*--- Current solution at this boundary node. ---*/
 
@@ -7966,11 +7936,7 @@ void CEulerSolver::BC_Supersonic_Inlet(CGeometry *geometry, CSolver **solver_con
 
     conv_numerics->SetNormal(Normal);
     conv_numerics->SetPrimitive(V_domain, V_inlet);
-    /*--- SST: both states contain the k of the node in their total enthalpy. ---*/
-    if (config->GetKind_Turb_Model() == TURB_MODEL::SST) {
-      const su2double tke = solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
-      conv_numerics->SetTurbKineticEnergy(tke, tke);
-    }
+    if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
 
     if (dynamic_grid)
       conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint),
@@ -8004,6 +7970,7 @@ void CEulerSolver::BC_Supersonic_Outlet(CGeometry *geometry, CSolver **solver_co
 
   bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   bool viscous = config->GetViscous();
+  const bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
   string Marker_Tag = config->GetMarker_All_TagBound(val_marker);
 
   auto *Normal = new su2double[nDim];
@@ -8052,11 +8019,8 @@ void CEulerSolver::BC_Supersonic_Outlet(CGeometry *geometry, CSolver **solver_co
 
       conv_numerics->SetNormal(Normal);
       conv_numerics->SetPrimitive(V_domain, V_outlet);
-      /*--- SST: both states contain the k of the node in their total enthalpy. ---*/
-      if (config->GetKind_Turb_Model() == TURB_MODEL::SST) {
-        const su2double tke = solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
-        conv_numerics->SetTurbKineticEnergy(tke, tke);
-      }
+      const su2double tke = GetNodeTke(solver_container, config, iPoint);
+      if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
       if (config->GetKind_FluidModel() != STANDARD_AIR && config->GetKind_FluidModel() != IDEAL_GAS)
         conv_numerics->SetSecondary(nodes->GetSecondary(iPoint), nodes->GetSecondary(iPoint));
 
@@ -8102,9 +8066,7 @@ void CEulerSolver::BC_Supersonic_Outlet(CGeometry *geometry, CSolver **solver_co
 
        /*--- Turbulent kinetic energy ---*/
 
-       if (config->GetKind_Turb_Model() == TURB_MODEL::SST)
-         visc_numerics->SetTurbKineticEnergy(solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0),
-                                             solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0));
+       if (tkeNeeded) visc_numerics->SetTurbKineticEnergy(tke, tke);
 
        /*--- Compute and update residual ---*/
 
@@ -8141,7 +8103,6 @@ void CEulerSolver::BC_Engine_Inflow(CGeometry *geometry, CSolver **solver_contai
   unsigned short Kind_Engine_Inflow = config->GetKind_Engine_Inflow();
   su2double Gas_Constant = config->GetGas_ConstantND();
   string Marker_Tag = config->GetMarker_All_TagBound(val_marker);
-  bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
   su2double Baseline_Press = 0.75 * config->GetPressure_FreeStreamND();
   bool Engine_HalfModel = config->GetEngine_HalfModel();
 
@@ -8277,7 +8238,6 @@ void CEulerSolver::BC_Engine_Inflow(CGeometry *geometry, CSolver **solver_contai
       }
 
       Energy = Inflow_Pressure/(Density*Gamma_Minus_One) + 0.5*Velocity2;
-      if (tkeNeeded) Energy += solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0);  // node k, see #1851
 
       /*--- Conservative variables, using the derived quantities ---*/
 
@@ -8293,11 +8253,6 @@ void CEulerSolver::BC_Engine_Inflow(CGeometry *geometry, CSolver **solver_contai
 
       conv_numerics->SetNormal(Normal);
       conv_numerics->SetPrimitive(V_domain, V_inflow);
-      /*--- SST: both states contain the k of the node in their total enthalpy. ---*/
-      if (config->GetKind_Turb_Model() == TURB_MODEL::SST) {
-        const su2double tke = solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
-        conv_numerics->SetTurbKineticEnergy(tke, tke);
-      }
 
       /*--- Set grid movement ---*/
 
@@ -8374,7 +8329,6 @@ void CEulerSolver::BC_Engine_Exhaust(CGeometry *geometry, CSolver **solver_conta
   su2double Gas_Constant = config->GetGas_ConstantND();
   bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   string Marker_Tag = config->GetMarker_All_TagBound(val_marker);
-  bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
   su2double DampingFactor = config->GetDamp_Engine_Exhaust();
   su2double Baseline_Press = 0.75 * config->GetPressure_FreeStreamND();
 
@@ -8447,8 +8401,6 @@ void CEulerSolver::BC_Engine_Exhaust(CGeometry *geometry, CSolver **solver_conta
         Velocity2 += Velocity[iDim]*Velocity[iDim];
       }
       Energy      = V_domain[nDim+3] - V_domain[nDim+1]/V_domain[nDim+2];
-      /*--- SST: the total enthalpy of the domain contains k, the imposed total enthalpy does not. ---*/
-      if (tkeNeeded) Energy -= solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0);
       Pressure    = V_domain[nDim+1];
       H_Exhaust   = (Gamma*Gas_Constant/Gamma_Minus_One)*Exhaust_Temperature;
       SoundSpeed2 = Gamma*Pressure/Density;
@@ -8521,7 +8473,6 @@ void CEulerSolver::BC_Engine_Exhaust(CGeometry *geometry, CSolver **solver_conta
         /*--- Using pressure, density, & velocity, compute the energy ---*/
 
         Energy = Pressure/(Density*Gamma_Minus_One) + 0.5*Velocity2;
-        if (tkeNeeded) Energy += solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0);  // node k, see #1851
 
         /*--- Primitive variables, using the derived quantities ---*/
 
@@ -8552,11 +8503,6 @@ void CEulerSolver::BC_Engine_Exhaust(CGeometry *geometry, CSolver **solver_conta
 
       conv_numerics->SetNormal(Normal);
       conv_numerics->SetPrimitive(V_domain, V_exhaust);
-      /*--- SST: both states contain the k of the node in their total enthalpy. ---*/
-      if (config->GetKind_Turb_Model() == TURB_MODEL::SST) {
-        const su2double tke = solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
-        conv_numerics->SetTurbKineticEnergy(tke, tke);
-      }
 
       /*--- Set grid movement ---*/
 
@@ -8674,7 +8620,6 @@ void CEulerSolver::BC_ActDisk(CGeometry *geometry, CSolver **solver_container, C
 
   bool implicit           = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   su2double Gas_Constant  = config->GetGas_ConstantND();
-  bool tkeNeeded          = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
   bool ratio              = (config->GetActDisk_Jump() == RATIO);
   su2double SecondaryFlow = config->GetSecondaryFlow_ActDisk();
 
@@ -8818,7 +8763,6 @@ void CEulerSolver::BC_ActDisk(CGeometry *geometry, CSolver **solver_container, C
           Velocity2 += Velocity[iDim]*Velocity[iDim];
         }
         Energy = Pressure/(Density*Gamma_Minus_One) + 0.5*Velocity2;
-        if (tkeNeeded) Energy += solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0);  // node k, see #1851
 
         /*--- Conservative variables, using the derived quantities ---*/
 
@@ -8830,11 +8774,6 @@ void CEulerSolver::BC_ActDisk(CGeometry *geometry, CSolver **solver_container, C
         V_inlet[nDim+3] = Energy + Pressure/Density;
         V_inlet[nDim+4] = SoundSpeed;
         conv_numerics->SetPrimitive(V_domain, V_inlet);
-        /*--- SST: both states contain the k of the node in their total enthalpy. ---*/
-        if (config->GetKind_Turb_Model() == TURB_MODEL::SST) {
-          const su2double tke = solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
-          conv_numerics->SetTurbKineticEnergy(tke, tke);
-        }
 
       }
 
@@ -8910,8 +8849,6 @@ void CEulerSolver::BC_ActDisk(CGeometry *geometry, CSolver **solver_container, C
           Velocity2 += Velocity[iDim]*Velocity[iDim];
         }
         Energy      = V_domain[nDim+3] - V_domain[nDim+1]/V_domain[nDim+2];
-        /*--- SST: the total enthalpy of the domain contains k, the imposed total enthalpy does not. ---*/
-        if (tkeNeeded) Energy -= solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0);
         Pressure    = V_domain[nDim+1];
         H_Total     = (Gamma*Gas_Constant/Gamma_Minus_One)*T_Total;
         SoundSpeed2 = Gamma*Pressure/Density;
@@ -8980,7 +8917,6 @@ void CEulerSolver::BC_ActDisk(CGeometry *geometry, CSolver **solver_container, C
         /*--- Using pressure, density, & velocity, compute the energy ---*/
 
         Energy = Pressure/(Density*Gamma_Minus_One) + 0.5*Velocity2;
-        if (tkeNeeded) Energy += solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0);  // node k, see #1851
 
         /*--- Primitive variables, using the derived quantities ---*/
 
@@ -8992,11 +8928,6 @@ void CEulerSolver::BC_ActDisk(CGeometry *geometry, CSolver **solver_container, C
         V_outlet[nDim+3] = Energy + Pressure/Density;
         V_outlet[nDim+4] = sqrt(SoundSpeed2);
         conv_numerics->SetPrimitive(V_domain, V_outlet);
-        /*--- SST: both states contain the k of the node in their total enthalpy. ---*/
-        if (config->GetKind_Turb_Model() == TURB_MODEL::SST) {
-          const su2double tke = solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
-          conv_numerics->SetTurbKineticEnergy(tke, tke);
-        }
 
       }
 
@@ -9113,7 +9044,6 @@ void CEulerSolver::BC_ActDisk_VariableLoad(CGeometry *geometry, CSolver **solver
 
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   const auto Gas_Constant = config->GetGas_ConstantND();
-  const bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
 
   unsigned short Kind_ActDisk = config->GetKind_ActDisk();
 
@@ -9233,7 +9163,6 @@ void CEulerSolver::BC_ActDisk_VariableLoad(CGeometry *geometry, CSolver **solver
           Velocity2 += Velocity[iDim]*Velocity[iDim];
         }
         Energy = Pressure/(Density*Gamma_Minus_One) + 0.5*Velocity2;
-        if (tkeNeeded) Energy += solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0);  // node k, see #1851
 
         /*--- Conservative variables, using the derived quantities ---*/
 
@@ -9244,11 +9173,6 @@ void CEulerSolver::BC_ActDisk_VariableLoad(CGeometry *geometry, CSolver **solver
         V_inlet[nDim+3] = Energy + Pressure/Density;
         V_inlet[nDim+4] = SoundSpeed;
         conv_numerics->SetPrimitive(V_domain, V_inlet);
-        /*--- SST: both states contain the k of the node in their total enthalpy. ---*/
-        if (config->GetKind_Turb_Model() == TURB_MODEL::SST) {
-          const su2double tke = solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
-          conv_numerics->SetTurbKineticEnergy(tke, tke);
-        }
       }
       else {
         /*--- Acoustic Riemann invariant extrapolation form the interior domain. ---*/
@@ -9286,7 +9210,6 @@ void CEulerSolver::BC_ActDisk_VariableLoad(CGeometry *geometry, CSolver **solver
         /*--- Computation of the enthalpy, total energy, temperature and speed of sound. ---*/
         H_out = H_in/Density_in + Fa/Density_out;
         Energy = H_out - Pressure_out/Density_out;
-        if (tkeNeeded) Energy += solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0);  // node k, see #1851
         Temperature_out = (Energy-0.5*Velocity2/(pow(Density_out,2)))*(Gamma_Minus_One/Gas_Constant);
 
         SoS_out = sqrt(Gamma*Gas_Constant*Temperature_out);
@@ -9300,11 +9223,6 @@ void CEulerSolver::BC_ActDisk_VariableLoad(CGeometry *geometry, CSolver **solver
         V_outlet[nDim+3] = H_out;
         V_outlet[nDim+4] = SoS_out;
         conv_numerics->SetPrimitive(V_domain, V_outlet);
-        /*--- SST: both states contain the k of the node in their total enthalpy. ---*/
-        if (config->GetKind_Turb_Model() == TURB_MODEL::SST) {
-          const su2double tke = solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
-          conv_numerics->SetTurbKineticEnergy(tke, tke);
-        }
       }
 
       /*--- Grid Movement (NOT TESTED!)---*/
@@ -9617,7 +9535,9 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
       /*--- Retrieve local quantities ---*/
       const auto Pressure = nodes->GetPressure(iPoint);
       const auto Density  = nodes->GetDensity(iPoint);
-      const auto Enthalpy = nodes->GetEnthalpy(iPoint);
+      /*--- SST: the energy flux of the mixed-out balance excludes k, which is averaged separately. ---*/
+      su2double Enthalpy = nodes->GetEnthalpy(iPoint);
+      if (config->GetKind_Turb_Model() == TURB_MODEL::SST) Enthalpy -= GetNodeTke(solver, config, iPoint);
 
       su2double Velocity[MAXNDIM] = {0}, UnitNormal[MAXNDIM] = {0}, TurboNormal[MAXNDIM] = {0}, TurboVelocity[MAXNDIM] = {0}, TurboGridVelocity[MAXNDIM] = {0};
       geometry->turbovertex[iMarker][iSpan][iVertex]->GetNormal(UnitNormal);
@@ -9864,7 +9784,7 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
                 for (auto iDim = 2; iDim < nDim +1;iDim++)
                   avgVelocity[iDim-1]  = AverageFlux[iMarker][iSpan][iDim] / AverageFlux[iMarker][iSpan][0];
 
-                if (std::isnan(avgDensity) || std::isnan(avgPressure) || avgPressure < 0.0 || avgDensity < 0.0 ){
+                if (std::isnan(SU2_TYPE::GetValue(avgDensity)) || std::isnan(SU2_TYPE::GetValue(avgPressure)) || avgPressure < 0.0 || avgDensity < 0.0 ){
                   val_init_pressure = TotalAreaPressure / TotalArea;
                   MixedOut_Average (config, val_init_pressure, AverageFlux[iMarker][iSpan], AverageTurboNormal, avgPressure, avgDensity);
                   avgVelocity[0]          = ( AverageFlux[iMarker][iSpan][1] - avgPressure) / AverageFlux[iMarker][iSpan][0];
@@ -9904,7 +9824,7 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
             AverageRelTangVelocity[iMarker][iSpan] = avgRelTangVel;
 
             /* --- check if averaged quantities are correct otherwise reset the old quantities ---*/
-            const bool nanSolution = (std::isnan(AverageDensity[iMarker][iSpan]) || std::isnan(AveragePressure[iMarker][iSpan]));
+            const bool nanSolution = (std::isnan(SU2_TYPE::GetValue(AverageDensity[iMarker][iSpan])) || std::isnan(SU2_TYPE::GetValue(AveragePressure[iMarker][iSpan])));
             const bool negSolution = (AverageDensity[iMarker][iSpan] < 0.0 || AveragePressure[iMarker][iSpan] < 0.0);
             if (nanSolution || negSolution){
               if (nanSolution)

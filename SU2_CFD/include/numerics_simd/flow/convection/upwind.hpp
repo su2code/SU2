@@ -64,10 +64,11 @@ protected:
   const CVariable* const tkeVars; /*!< \brief SST turbulence variables (k is part of the total energy), else nullptr. */
 
   /*!
-   * \brief Constructor, store some constants and forward args to base.
+   * \brief Constructor, store some constants and pass the arguments to base.
+   * \param[in] turbVars - Variables of the turbulence solver, or nullptr.
    */
-  template<class... Ts>
-  CUpwindBase(const CConfig& config, unsigned iMesh, Ts&... args) : Base(config, iMesh, args...),
+  CUpwindBase(const CConfig& config, unsigned iMesh, const CVariable* turbVars = nullptr) :
+    Base(config, iMesh, turbVars),
     gamma(config.GetGamma()),
     gasConst(config.GetGas_ConstantND()),
     finestGrid(iMesh == MESH_0),
@@ -75,7 +76,7 @@ protected:
     muscl(finestGrid && config.GetMUSCL_Flow()),
     umusclKappa(config.GetMUSCL_Kappa_Flow()),
     typeLimiter(config.GetKind_SlopeLimit_Flow()),
-    tkeVars(config.GetKind_Turb_Model() == TURB_MODEL::SST ? findTurbVars(args...) : nullptr) {
+    tkeVars(config.GetKind_Turb_Model() == TURB_MODEL::SST ? turbVars : nullptr) {
   }
 
 public:
@@ -121,11 +122,8 @@ public:
     V1st.j.all = gatherVariables<nPrimVar>(jPoint, solution.GetPrimitive());
 
     /*--- Recompute density and enthalpy instead of reconstructing. ---*/
-    Double tke_i = 0.0, tke_j = 0.0;
-    if (tkeVars) {
-      tke_i = gatherVariables(iPoint, tkeVars->GetSolution());
-      tke_j = gatherVariables(jPoint, tkeVars->GetSolution());
-    }
+    const Double tke_i = gatherTke(iPoint, tkeVars);
+    const Double tke_j = gatherTke(jPoint, tkeVars);
     Double nonPhysical;
     auto V = reconstructPrimitives<CCompressiblePrimitives<nDim,nPrimVarGrad> >(
         iEdge, iPoint, jPoint, gamma, gasConst, muscl, umusclKappa, umusclRamp,
@@ -198,7 +196,6 @@ public:
     typeDissip(static_cast<ENUM_ROELOWDISS>(config.GetKind_RoeLowDiss())) {
   }
 
-
   /*!
    * \brief Updates flux and Jacobians with standard Roe dissipation.
    * \note "Ts" is here just in case other schemes in the family need extra args.
@@ -221,11 +218,8 @@ public:
                                 Ts&...) const {
     /*--- Roe averaged variables. With SST the total enthalpy of the cells contains k. ---*/
 
-    Double tke_i = 0.0, tke_j = 0.0;
-    if (tkeVars) {
-      tke_i = gatherVariables(iPoint, tkeVars->GetSolution());
-      tke_j = gatherVariables(jPoint, tkeVars->GetSolution());
-    }
+    const Double tke_i = gatherTke(iPoint, tkeVars);
+    const Double tke_j = gatherTke(jPoint, tkeVars);
     auto roeAvg = roeAveragedVariables(gamma, V, unitNormal, tke_i, tke_j);
 
     /*--- Grid motion. ---*/
@@ -418,18 +412,19 @@ public:
     lambda(nDim) = fmax(projVel_i + soundSpeed_i, 0);
     lambda(nDim+1) = fmax(projVel_i - soundSpeed_i, 0);
 
-    /*--- With SST the total energy contains k, taken from the cells. ---*/
-    Double tke_i = 0.0, tke_j = 0.0;
-    if (tkeVars) {
-      tke_i = gatherVariables(iPoint, tkeVars->GetSolution());
-      tke_j = gatherVariables(jPoint, tkeVars->GetSolution());
-    }
-    auto pMat = pMatrix(gamma, Vweighted.i.density(), Vweighted.i.velocity(),
-                        projVel_i, soundSpeed_i, unitNormal, tke_i);
-    auto pMatInv = pMatrixInv(gamma, Vweighted.i.density(), Vweighted.i.velocity(),
-                              projVel_i, soundSpeed_i, unitNormal, tke_i);
+    /*--- With SST the total energy contains k. P uses the weighted k, the difference to the
+     * cell k is advected with the velocity eigenvalue (as in the non-SIMD version). ---*/
+    const Double tke_i = gatherTke(iPoint, tkeVars);
+    const Double tke_j = gatherTke(jPoint, tkeVars);
+    const Double tkeWeighted_i = onemw * tke_i + w * tke_j;
+    const Double tkeWeighted_j = onemw * tke_j + w * tke_i;
 
-    auto updateFlux = [&](const auto& u, auto& jac) {
+    auto pMat = pMatrix(gamma, Vweighted.i.density(), Vweighted.i.velocity(),
+                        projVel_i, soundSpeed_i, unitNormal, tkeWeighted_i);
+    auto pMatInv = pMatrixInv(gamma, Vweighted.i.density(), Vweighted.i.velocity(),
+                              projVel_i, soundSpeed_i, unitNormal, tkeWeighted_i);
+
+    auto updateFlux = [&](const auto& u, auto& jac, const Double& deltaTke) {
       for (size_t iVar = 0; iVar < nVar; ++iVar) {
         for (size_t jVar = 0; jVar < nVar; ++jVar) {
           /*--- Compute |projModJacTensor| = P x |Lambda| x P^-1. ---*/
@@ -444,8 +439,18 @@ public:
           jac(iVar, jVar) = dFdU;
         }
       }
+      /*--- k correction, only with SST so that other runs keep the same operations. P acts on
+       * rho*E - rho*deltaTke, and rho*deltaTke is advected with the velocity eigenvalue. ---*/
+      if (tkeVars) {
+        for (size_t iVar = 0; iVar < nVar; ++iVar) {
+          flux(iVar) -= jac(iVar, nVar-1) * u(0) * deltaTke;
+          jac(iVar, 0) -= jac(iVar, nVar-1) * deltaTke;
+        }
+        flux(nVar-1) += lambda(0) * area * u(0) * deltaTke;
+        jac(nVar-1, 0) += lambda(0) * area * deltaTke;
+      }
     };
-    updateFlux(U.i.all, jac_i);
+    updateFlux(U.i.all, jac_i, tke_i - tkeWeighted_i);
 
     /*--- Lambda- ---*/
 
@@ -456,9 +461,9 @@ public:
     lambda(nDim+1) = fmin(projVel_j - soundSpeed_j, 0);
 
     pMat = pMatrix(gamma, Vweighted.j.density(), Vweighted.j.velocity(),
-                   projVel_j, soundSpeed_j, unitNormal, tke_j);
+                   projVel_j, soundSpeed_j, unitNormal, tkeWeighted_j);
     pMatInv = pMatrixInv(gamma, Vweighted.j.density(), Vweighted.j.velocity(),
-                         projVel_j, soundSpeed_j, unitNormal, tke_j);
-    updateFlux(U.j.all, jac_j);
+                         projVel_j, soundSpeed_j, unitNormal, tkeWeighted_j);
+    updateFlux(U.j.all, jac_j, tke_j - tkeWeighted_j);
   }
 };
