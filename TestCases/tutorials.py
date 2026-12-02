@@ -200,12 +200,12 @@ def main():
     test_list.append(tutorial_inv_wedge)
 
     # Sod shock tube
-    tutorial_sod_shock_tube           = TestCase('sod_shock_tube_tutorial')
-    tutorial_sod_shock_tube.cfg_dir   = "../Tutorials/compressible_flow/Sod_Shock_Tube"
-    tutorial_sod_shock_tube.cfg_file  = "sod.cfg"
+    tutorial_sod_shock_tube = TestCase('sod_shock_tube_tutorial')
+    tutorial_sod_shock_tube.cfg_dir = "../Tutorials/compressible_flow/Sod_Shock_Tube"
+    tutorial_sod_shock_tube.cfg_file = "sod.cfg"
     tutorial_sod_shock_tube.test_iter = 1000
     tutorial_sod_shock_tube.test_vals = [0.000632, -2.501790]
-    tutorial_sod_shock_tube.unsteady  = True
+    tutorial_sod_shock_tube.unsteady = True
     test_list.append(tutorial_sod_shock_tube)
 
     # Inviscid ONERA M6
