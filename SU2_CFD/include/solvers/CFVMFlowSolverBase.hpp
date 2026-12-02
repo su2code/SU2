@@ -75,7 +75,6 @@ class CFVMFlowSolverBase : public CSolver {
   su2double* Velocity_Inf = nullptr; /*!< \brief Flow Velocity vector at the infinity. */
 
   su2double Viscosity_Inf; /*!< \brief Viscosity at the infinity. */
-  su2double Tke_Inf;       /*!< \brief Turbulent kinetic energy at the infinity. */
 
   su2double StrainMag_Max; /*!< \brief Maximum Strain Rate magnitude. */
   su2double Omega_Max;     /*!< \brief Maximum Omega. */
@@ -392,8 +391,10 @@ class CFVMFlowSolverBase : public CSolver {
   /*!
    * \brief Compute a suitable under-relaxation parameter to limit the change in the solution variables over a nonlinear
    * iteration for stability.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] solver_container - Container vector with all the solutions.
    */
-  virtual void ComputeUnderRelaxationFactor(const CConfig* config, CSolver**) {
+  virtual void ComputeUnderRelaxationFactor(const CConfig* config, CSolver** solver_container) {
     SU2_MPI::Error("Not implemented for this solver.", CURRENT_FUNCTION);
   }
 
@@ -1298,12 +1299,6 @@ class CFVMFlowSolverBase : public CSolver {
    * \return Value of the viscosity at the infinity.
    */
   inline su2double GetViscosity_Inf(void) const final { return Viscosity_Inf; }
-
-  /*!
-   * \brief Get the turbulent kinetic energy at the infinity.
-   * \return Value of the turbulent kinetic energy at the infinity.
-   */
-  inline su2double GetTke_Inf(void) const final { return Tke_Inf; }
 
   /*!
    * \brief Get the max Omega.
