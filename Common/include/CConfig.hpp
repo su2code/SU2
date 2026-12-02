@@ -3,7 +3,7 @@
  * \brief All the information about the definition of the physical problem.
  *        The subroutines and functions are in the <i>CConfig.cpp</i> file.
  * \author F. Palacios, T. Economon, B. Tracey
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -516,7 +516,7 @@ private:
   Kind_SlopeLimit_Turb,         /*!< \brief Slope limiter for the turbulence equation.*/
   Kind_SlopeLimit_AdjTurb,      /*!< \brief Slope limiter for the adjoint turbulent equation.*/
   Kind_SlopeLimit_AdjFlow,      /*!< \brief Slope limiter for the adjoint equation.*/
-  Kind_SlopeLimit_Heat,         /*!< \brief Slope limiter for the adjoint equation.*/
+  Kind_SlopeLimit_Heat,         /*!< \brief Slope limiter for the heat equation.*/
   Kind_SlopeLimit_Species;      /*!< \brief Slope limiter for the species equation.*/
   LINEAR_SOLVER_INNER Kind_Linear_Solver_Inner; /*!< \brief Inner solver used in nested Krylov schemes. */
   unsigned short Kind_FluidModel,  /*!< \brief Kind of the Fluid Model: Ideal, van der Waals, etc. */
@@ -608,6 +608,7 @@ private:
   MUSCL_Kappa_Heat,        /*!< \brief Blending coefficient for U-MUSCL scheme for the (fvm) heat equation.*/
   MUSCL_Kappa_AdjFlow,     /*!< \brief Blending coefficient for U-MUSCL scheme for the adj flow equations.*/
   MUSCL_Kappa_Species;     /*!< \brief Blending coefficient for U-MUSCL scheme for the species equations.*/
+  bool Use_Exact_HLLC_Jacobians; /*!< \brief Exact HLLC Jacobians with wave speeds held fixed. */
   bool Use_Accurate_Jacobians;  /*!< \brief Use numerically computed Jacobians for AUSM+up(2) and SLAU(2). */
   bool Use_Accurate_Turb_Jacobians; /*!< \brief Use numerically computed Jacobians for standard SA turbulence model. */
   bool EulerPersson;       /*!< \brief Boolean to determine whether this is an Euler simulation with Persson shock capturing. */
@@ -1202,9 +1203,6 @@ private:
   su2double *top_optim_filter_radius;  /*!< \brief Radius of the filter(s) used on the design density for topology optimization. */
   ENUM_PROJECTION_FUNCTION top_optim_proj_type;  /*!< \brief The projection function used in topology optimization. */
   su2double top_optim_proj_param;      /*!< \brief The value of the parameter for the projection function. */
-  bool HeatSource;                     /*!< \brief Flag to know if there is a volumetric heat source on the flow. */
-  su2double ValHeatSource;             /*!< \brief Value of the volumetric heat source on the flow (W/m3). */
-  su2double Heat_Source_Rot_Z;         /*!< \brief Rotation of the volumetric heat source on the Z axis. */
   RADIATION_MODEL Kind_Radiation;      /*!< \brief Kind of radiation model used. */
   P1_INIT Kind_P1_Init;                /*!< \brief Kind of initialization used in the P1 model. */
   su2double Absorption_Coeff,          /*!< \brief Absorption coefficient of the medium (radiation). */
@@ -1237,9 +1235,7 @@ private:
   extrarelfac[2],        /*!< \brief extra relaxation factor for Giles BC in the COption class. */
   sineload_coeff[3],     /*!< \brief values for a sine load. */
   body_force[3],         /*!< \brief body force vector for the COption class. */
-  nacelle_location[5],   /*!< \brief Location of the nacelle. */
-  hs_axes[3],            /*!< \brief principal axes (x, y, z) of the ellipsoid containing the heat source. */
-  hs_center[3];          /*!< \brief position of the center of the heat source. */
+  nacelle_location[5];   /*!< \brief Location of the nacelle. */
 
   UPWIND Riemann_Solver_FEM;         /*!< \brief Riemann solver chosen for the DG method. */
   su2double Quadrature_Factor_Straight;      /*!< \brief Factor applied during quadrature of elements with a constant Jacobian. */
@@ -1344,6 +1340,9 @@ private:
 
   /*--- Additional flamelet solver options ---*/
   FluidFlamelet_ParsedOptions flamelet_ParsedOptions; /*!< \brief Additional flamelet solver options */
+
+  /*--- Adaptive metric (mesh adaptation) options ---*/
+  AdaptiveMetric_ParsedOptions adaptiveMetric_ParsedOptions; /*!< \brief Adaptive metric options */
 
   /*!
    * \brief Set the default values of config options not set in the config file using another config object.
@@ -4866,6 +4865,15 @@ public:
    */
   bool GetMUSCL_Flow(void) const { return MUSCL_Flow; }
 
+  /*! \brief Whether the turbulence equations reconstruct. */
+  bool GetMUSCL_Turb(void) const { return MUSCL_Turb; }
+
+  /*! \brief Whether the species equations reconstruct. */
+  bool GetMUSCL_Species(void) const { return MUSCL_Species; }
+
+  /*! \brief Whether the heat equation reconstructs. */
+  bool GetMUSCL_Heat(void) const { return MUSCL_Heat; }
+
   /*!
    * \brief Get if the upwind scheme used MUSCL or not.
    * \return MUSCL scheme.
@@ -4892,6 +4900,9 @@ public:
    * \return yes/no.
    */
   bool GetUse_Accurate_Jacobians(void) const { return Use_Accurate_Jacobians; }
+
+  /*!\brief Get whether to use exact HLLC Jacobians with wave speeds held fixed. */
+  bool GetUse_Exact_HLLC_Jacobians(void) const { return Use_Exact_HLLC_Jacobians; }
 
   /*!
    * \brief Get whether to "Use Accurate Jacobians" for Standard SA turbulence model.
@@ -5067,6 +5078,12 @@ public:
    * \return Method for limiting the spatial gradients solving the species equation.
    */
   LIMITER GetKind_SlopeLimit_Species() const { return Kind_SlopeLimit_Species; }
+
+  /*!
+   * \brief Get the method for limiting the spatial gradients.
+   * \return Method for limiting the spatial gradients solving the heat equation.
+   */
+  LIMITER GetKind_SlopeLimit_Heat() const { return Kind_SlopeLimit_Heat; }
 
   /*!
    * \brief Get the method for limiting the spatial gradients.
@@ -6725,52 +6742,6 @@ public:
    * \return Massflow for body force computation.
    */
   su2double GetStreamwise_Periodic_TargetMassFlow(void) const { return Streamwise_Periodic_TargetMassFlow; }
-
-  /*!
-   * \brief Get information about the volumetric heat source.
-   * \return <code>TRUE</code> if it uses a volumetric heat source; otherwise <code>FALSE</code>.
-   */
-  inline bool GetHeatSource(void) const { return HeatSource; }
-
-  /*!
-   * \brief Get information about the volumetric heat source.
-   * \return Value of the volumetric heat source
-   */
-  inline su2double GetHeatSource_Val(void) const {return ValHeatSource;}
-
-  /*!
-   * \brief Get the rotation angle of the volumetric heat source in axis Z.
-   * \return Rotation (Z) of the volumetric heat source
-   */
-  inline su2double GetHeatSource_Rot_Z(void) const {return Heat_Source_Rot_Z;}
-
-  /*!
-   * \brief Set the rotation angle of the volumetric heat source in axis Z.
-   * \param[in] val_rot - Rotation (Z) of the volumetric heat source
-   */
-  inline void SetHeatSource_Rot_Z(su2double val_rot) {Heat_Source_Rot_Z = val_rot;}
-
-  /*!
-   * \brief Get the position of the center of the volumetric heat source.
-   * \return Pointer to the center of the ellipsoid that introduces a volumetric heat source.
-   */
-  inline const su2double* GetHeatSource_Center(void) const {return hs_center;}
-
-  /*!
-   * \brief Set the position of the center of the volumetric heat source.
-   * \param[in] x_cent = X position of the center of the volumetric heat source.
-   * \param[in] y_cent = Y position of the center of the volumetric heat source.
-   * \param[in] z_cent = Z position of the center of the volumetric heat source.
-   */
-  inline void SetHeatSource_Center(su2double x_cent, su2double y_cent, su2double z_cent) {
-    hs_center[0] = x_cent; hs_center[1] = y_cent; hs_center[2] = z_cent;
-  }
-
-  /*!
-   * \brief Get the radius of the ellipsoid that introduces a volumetric heat source.
-   * \return Pointer to the radii (x, y, z) of the ellipsoid that introduces a volumetric heat source.
-   */
-  inline const su2double* GetHeatSource_Axes(void) const {return hs_axes;}
 
   /*!
    * \brief Get information about the rotational frame.
@@ -9834,6 +9805,11 @@ public:
    */
   unsigned short GetKind_HybridRANSLES(void) const { return Kind_HybridRANSLES; }
 
+  bool IsHybridSST() const {
+    return Kind_HybridRANSLES == SST_DDES || Kind_HybridRANSLES == SST_IDDES ||
+           Kind_HybridRANSLES == SST_SIDDES || Kind_HybridRANSLES == SST_EDDES;
+  }
+
   /*!
    * \brief Get if the LES mode must be enforced.
    * \return TRUE if LES is enforced.
@@ -10491,6 +10467,12 @@ public:
    * \return option data structure for the flamelet fluid model.
    */
   const FluidFlamelet_ParsedOptions& GetFlameletParsedOptions() const { return flamelet_ParsedOptions; }
+
+  /*!
+   * \brief Get parsed option data structure for the adaptive metric (mesh adaptation).
+   * \return option data structure for the adaptive metric.
+   */
+  const AdaptiveMetric_ParsedOptions& GetAdaptiveMetricParsedOptions() const { return adaptiveMetric_ParsedOptions; }
 
   /*!
    * \brief Get the enthalpy BC mode for the flamelet solver.

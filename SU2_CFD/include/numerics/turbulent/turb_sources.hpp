@@ -1,7 +1,7 @@
 /*!
  * \file turb_sources.hpp
  * \brief Numerics classes for integration of source terms in turbulence problems.
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -798,10 +798,11 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
     Residual[0] -= yinv * Volume * cdk_axi;
     Residual[1] -= yinv * Volume * cdw_axi;
 
-    Jacobian_i[0][0] -= yinv * Volume * rhov;
-    Jacobian_i[0][1] -= 0.0;
-    Jacobian_i[1][0] -= 0.0;
-    Jacobian_i[1][1] -= yinv * Volume * rhov;
+    /*--- Derivative w.r.t. the conservative variables (rho k, rho w), only the part that increases
+     * diagonal dominance (v > 0) is kept, as the term is destabilizing for flow towards the axis. ---*/
+    const su2double jac_axi = yinv * Volume * max(V_i[idx.Velocity() + 1], 0.0);
+    Jacobian_i[0][0] -= jac_axi;
+    Jacobian_i[1][1] -= jac_axi;
 
   }
 
@@ -881,6 +882,11 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
     AD::SetPreaccIn(V_i[idx.Density()], V_i[idx.LaminarViscosity()], V_i[idx.EddyViscosity()]);
     AD::SetPreaccIn(V_i[idx.Velocity() + 1]);
     AD::SetPreaccIn(V_i[idx.SoundSpeed()]);
+
+    /*--- The hybrid RANS/LES length scale depends on the flow and turbulence solution, it must be a preaccumulation
+     input or its sensitivities are lost in the discrete adjoint. ---*/
+    const bool hybridRANSLES = config->GetKind_HybridRANSLES() != NO_HYBRIDRANSLES;
+    if (hybridRANSLES) AD::SetPreaccIn(hybridLengthScale);
 
     Density_i = V_i[idx.Density()];
     Laminar_Viscosity_i = V_i[idx.LaminarViscosity()];
@@ -996,6 +1002,9 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
       /*--- Dissipation ---*/
 
       su2double dk = beta_star * Density_i * ScalarVar_i[1] * ScalarVar_i[0] * (1.0 + zetaFMt);
+      if (hybridRANSLES)
+        dk = Density_i * ScalarVar_i[0] * sqrt(ScalarVar_i[0]) / hybridLengthScale;
+
       su2double dw = beta_blended * Density_i * ScalarVar_i[1] * ScalarVar_i[1] * (1.0 - 0.09/beta_blended * zetaFMt);
 
       /*--- LM model coupling with production and dissipation term for k transport equation---*/
@@ -1016,16 +1025,30 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
 
       /*--- Cross diffusion is included in the viscous fluxes, not this source term. ---*/
 
-      /*--- Contribution due to 2D axisymmetric formulation ---*/
-
-      if (axisymmetric) ResidualAxisymmetricConvectionDiffusion(alfa_blended, zeta);
-
       /*--- Implicit part ---*/
 
       Jacobian_i[0][0] = -beta_star * ScalarVar_i[1] * Volume * (1.0 + zetaFMt);
       Jacobian_i[0][1] = -beta_star * ScalarVar_i[0] * Volume * (1.0 + zetaFMt);
+      if (hybridRANSLES) {
+        /*--- Hybrid k destruction dk = rho k^(3/2) / l_hyb, with the length scale l_hyb frozen (it is computed in the
+         preprocessing and treated as a constant here): d(dk)/d(rho k) = 1.5 dk / (rho k) and it does not depend on omega.
+         The RANS form above would use the wrong derivative where l_hyb differs from l_RANS = sqrt(k) / (beta* omega). ---*/
+        Jacobian_i[0][0] = -1.5 * sqrt(ScalarVar_i[0]) / hybridLengthScale * Volume;
+        Jacobian_i[0][1] = 0.0;
+      }
+      /*--- Same LM scaling of dk as in the residual. ---*/
+      if (config->GetKind_Trans_Model() == TURB_TRANS_MODEL::LM) {
+        const su2double dk_factor = min(max(eff_intermittency, 0.1), 1.0);
+        Jacobian_i[0][0] *= dk_factor;
+        Jacobian_i[0][1] *= dk_factor;
+      }
       Jacobian_i[1][0] = 0.0;
       Jacobian_i[1][1] = -2.0 * beta_blended * ScalarVar_i[1] * Volume * (1.0 - 0.09/beta_blended * zetaFMt);
+
+      /*--- Contribution due to 2D axisymmetric formulation, after the implicit part since it
+       * adds to the Jacobian (which the assignments above would otherwise overwrite). ---*/
+
+      if (axisymmetric) ResidualAxisymmetricConvectionDiffusion(alfa_blended, zeta);
     }
 
     AD::SetPreaccOut(Residual, nVar);

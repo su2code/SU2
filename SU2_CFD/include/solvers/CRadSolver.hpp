@@ -2,7 +2,7 @@
  * \file CRadSolver.hpp
  * \brief Declaration and inlines of the class to compute a generic radiation solver.
  * \author Ruben Sanchez
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -61,13 +61,6 @@ public:
    * \param[in] config - Definition of the particular problem.
    */
   CRadSolver(CGeometry* geometry, CConfig *config);
-
-  /*!
-   * \brief Set the volumetric heat source
-   * \param[in] geometry - Geometrical definition of the problem.
-   * \param[in] config - Definition of the particular problem.
-   */
-  void SetVolumetricHeatSource(CGeometry *geometry, CConfig *config) override;
 
   /*!
    * \brief Load a solution from a restart file.
