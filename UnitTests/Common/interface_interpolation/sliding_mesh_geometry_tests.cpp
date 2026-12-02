@@ -169,6 +169,36 @@ TEST_CASE("Sliding mesh: segment overlap, random segments vs interval formula", 
   CHECK(wrong == 0);
 }
 
+TEST_CASE("Sliding mesh: segment overlap, lattice segments with shared end points", "[SlidingMesh]") {
+  /*--- All pairs of segments with end points on a 5-point lattice along the direction (shared, nested and
+   * coincident end points, both orientations of each segment), offset normal to the direction, both signs of the
+   * direction, 2D and 3D, against the interval formula. Random end points never coincide. ---*/
+  const double lattice[5] = {0.0, 0.25, 0.5, 0.75, 1.0};
+  int wrong = 0, count = 0;
+  for (unsigned short nDim = 2; nDim <= 3; ++nDim) {
+    for (const double sign : {1.0, -1.0}) {
+      su2double dir[3] = {0.0, 0.0, 0.0};
+      dir[nDim - 1] = sign;
+      for (int i = 0; i < 625; ++i) {
+        const double t[4] = {lattice[i % 5], lattice[(i / 5) % 5], lattice[(i / 25) % 5], lattice[i / 125]};
+        su2double P[4][3] = {};
+        for (int e = 0; e < 4; ++e) {
+          P[e][0] = 0.1 * e;
+          P[e][nDim - 1] = t[e];
+        }
+        const double ref = std::max(0.0, std::min(std::max(t[0], t[1]), std::max(t[2], t[3])) -
+                                             std::max(std::min(t[0], t[1]), std::min(t[2], t[3])));
+        const double val =
+            SU2_TYPE::GetValue(SlidingMeshGeometry::ComputeLineIntersectionLength(nDim, P[0], P[1], P[2], P[3], dir));
+        if (std::abs(val - ref) > 1e-14) ++wrong;
+        ++count;
+      }
+    }
+  }
+  CHECK(count == 2500);
+  CHECK(wrong == 0);
+}
+
 TEST_CASE("Sliding mesh: triangle overlap, simple configurations", "[SlidingMesh]") {
   const Point2 T[3] = {{0.0, 0.0}, {2.0, 0.0}, {0.0, 2.0}};
 
