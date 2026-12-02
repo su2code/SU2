@@ -136,3 +136,32 @@ TEST_CASE("LUTreader_3D", "[tabulated chemistry]") {
   look_up_table.LookUp_XYZ(idx_tag, &look_up_dat, prog, enth, mfrac);
   CHECK(look_up_dat == Approx(1.1738796125));
 }
+
+TEST_CASE("LUT_range_CV1", "[tabulated chemistry]") {
+  /*--- Level 0 has a right edge x = 1 for y < 0 that leans to x = 0.5 at y = 1, level 1 spans x in [0, 2]. ---*/
+
+  CLookUpTable look_up_table("src/SU2/UnitTests/Common/containers/lookuptable_range.drg", "ProgressVariable",
+                             "EnthalpyTot");
+
+  const auto range_x = look_up_table.GetRangeCV(0);
+  const auto range_y = look_up_table.GetRangeCV(1);
+  const auto range_z = look_up_table.GetRangeCV(2);
+  CHECK(SU2_TYPE::GetValue(range_x.first) == Approx(0.0));
+  CHECK(SU2_TYPE::GetValue(range_x.second) == Approx(2.0));
+  CHECK(SU2_TYPE::GetValue(range_y.first) == Approx(-1.0));
+  CHECK(SU2_TYPE::GetValue(range_y.second) == Approx(1.0));
+  CHECK(SU2_TYPE::GetValue(range_z.first) == Approx(0.0));
+  CHECK(SU2_TYPE::GetValue(range_z.second) == Approx(1.0));
+
+  /*--- Halfway between the levels the query x maps to x/1.5 on level 0 and 2x/1.5 on level 1, and the
+   *   range is the part covered by both levels. ---*/
+
+  su2double val_min, val_max;
+  REQUIRE(look_up_table.GetRangeCV1(-0.5, 0.5, val_min, val_max));
+  CHECK(SU2_TYPE::GetValue(val_min) == Approx(0.0).margin(1e-12));
+  CHECK(SU2_TYPE::GetValue(val_max) == Approx(1.5));
+
+  REQUIRE(look_up_table.GetRangeCV1(0.5, 0.5, val_min, val_max));
+  CHECK(SU2_TYPE::GetValue(val_min) == Approx(0.0).margin(1e-12));
+  CHECK(SU2_TYPE::GetValue(val_max) == Approx(0.75 * 1.5));
+}

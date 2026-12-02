@@ -1452,6 +1452,8 @@ void CConfig::SetConfig_Options() {
   addDoubleOption("BULK_MODULUS", Bulk_Modulus, 1.42E5);
   /* DESCRIPTION: Epsilon^2 multipier in Beta calculation for incompressible preconditioner.  */
   addDoubleOption("BETA_FACTOR", Beta_Factor, 4.1);
+  /*!\brief BETA_LOCAL_FLOOR \n DESCRIPTION: Lower bound of the local velocity^2 in Beta, as a fraction of the maximum velocity^2. 1 gives a uniform Beta. \ingroup Config*/
+  addDoubleOption("BETA_LOCAL_FLOOR", Beta_Local_Floor, 1.0);
   /*!\brief MACH_NUMBER  \n DESCRIPTION:  Mach number (non-dimensional, based on the free-stream values). 0.0 by default \ingroup Config*/
   addDoubleOption("MACH_NUMBER", Mach, 0.0);
   /*!\brief INIT_OPTION \n DESCRIPTION: Init option to choose between Reynolds or thermodynamics quantities for initializing the solution \n OPTIONS: see \link InitOption_Map \endlink \n DEFAULT REYNOLDS \ingroup Config*/
@@ -1533,6 +1535,11 @@ void CConfig::SetConfig_Options() {
 
   /*!\brief FLAME_INIT_IGNITION \n DESCRIPTION: Ignition temperature for the flame initialization \ingroup Config*/
   addDoubleOption("FLAME_INIT_IGNITION", flamelet_ParsedOptions.Flame_T_ignition, 5000.0);
+
+  /*!\brief FLAMELET_VARIANCE_DISSIPATION_COEFF \n DESCRIPTION: Coefficient C_d of the scalar variance dissipation C_d rho (eps/k) var \ingroup Config*/
+  addDoubleOption("FLAMELET_VARIANCE_DISSIPATION_COEFF", flamelet_ParsedOptions.variance_dissipation_coeff, 2.0);
+  /*!\brief FLAMELET_TABULATED_VARIANCE_SOURCE \n DESCRIPTION: The variance source column of the manifold is the chemical variance source 2 (mean(phi S) - mean(phi) mean(S)) instead of mean(phi S) \ingroup Config*/
+  addBoolOption("FLAMELET_TABULATED_VARIANCE_SOURCE", flamelet_ParsedOptions.tabulated_variance_source, false);
 
   /*--- Options related to mass diffusivity and thereby the species solver. ---*/
 
@@ -1956,6 +1963,9 @@ void CConfig::SetConfig_Options() {
   addDoubleOption("CFL_REDUCTION_ADJTURB", CFLRedCoeff_AdjTurb, 1.0);
   /*!\brief CFL_REDUCTION_SPECIES \n DESCRIPTION: Reduction factor of the CFL coefficient in the species problem \n DEFAULT: 1.0 */
   addDoubleOption("CFL_REDUCTION_SPECIES", CFLRedCoeff_Species, 1.0);
+  /*!\brief SCALAR_TIME_STEP_RATIO \n DESCRIPTION: Maximum ratio of the scalar to the flow time step. Above 1, scalars use their local convective
+   * and diffusive time step, capped at this ratio times the flow time step. \n DEFAULT: 1.0 */
+  addDoubleOption("SCALAR_TIME_STEP_RATIO", Scalar_TimeStep_Ratio, 1.0);
   /* DESCRIPTION: External iteration offset due to restart */
   addUnsignedLongOption("EXT_ITER_OFFSET", ExtIter_OffSet, 0);
   // these options share nRKStep as their size, which is not a good idea in general
@@ -2421,6 +2431,9 @@ void CConfig::SetConfig_Options() {
 
   /* DESCRIPTION: Enable preferential diffusion for FGM simulations. \n DEFAULT: false */
   addBoolOption("PREFERENTIAL_DIFFUSION", flamelet_ParsedOptions.preferential_diffusion, false);
+  /* DESCRIPTION: Preferential diffusion from the *_Excess manifold columns, beta minus its value at unity Lewis numbers,
+   * added to the ordinary diffusion. \n DEFAULT: false */
+  addBoolOption("PREFERENTIAL_DIFFUSION_EXCESS", flamelet_ParsedOptions.preferential_diffusion_excess, false);
 
   /*!\brief CONV_FILENAME \n DESCRIPTION: Output file convergence history (w/o extension) \n DEFAULT: history \ingroup Config*/
   addStringOption("CONV_FILENAME", Conv_FileName, string("history"));
@@ -6284,6 +6297,57 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       SU2_MPI::Error("Number of initial species incompatible with number of controlling variables and user scalars.", CURRENT_FUNCTION);
     /*--- We can have additional user defined transported scalars ---*/
     flamelet_ParsedOptions.n_scalars = flamelet_ParsedOptions.n_control_vars + flamelet_ParsedOptions.n_user_scalars;
+
+    /*--- The name of each controlling variable sets its role. ---*/
+    auto& opts = flamelet_ParsedOptions;
+    for (int iCV = 0; iCV < opts.n_control_vars; iCV++) {
+      const string& name = opts.controlling_variable_names[iCV];
+      int* idx = nullptr;
+      if (name == FLAMELET_CV_NAME::PROGVAR) idx = &opts.idx_progvar;
+      else if (name == FLAMELET_CV_NAME::ENTHALPY) idx = &opts.idx_enth;
+      else if (name == FLAMELET_CV_NAME::MIXFRAC) idx = &opts.idx_mixfrac;
+      else if (name == FLAMELET_CV_NAME::PROGVAR_VAR) idx = &opts.idx_progvar_var;
+      else if (name == FLAMELET_CV_NAME::MIXFRAC_VAR) idx = &opts.idx_mixfrac_var;
+      else
+        SU2_MPI::Error("Unknown controlling variable " + name + ", expected " + FLAMELET_CV_NAME::PROGVAR + ", " +
+                       FLAMELET_CV_NAME::ENTHALPY + ", " + FLAMELET_CV_NAME::MIXFRAC + ", " +
+                       FLAMELET_CV_NAME::PROGVAR_VAR + " or " + FLAMELET_CV_NAME::MIXFRAC_VAR + ".",
+                       CURRENT_FUNCTION);
+      if (*idx >= 0)
+        SU2_MPI::Error("Controlling variable " + name + " is listed twice.",
+                       CURRENT_FUNCTION);
+      *idx = iCV;
+    }
+    if (opts.idx_enth < 0)
+      SU2_MPI::Error(string("CONTROLLING_VARIABLE_NAMES must include ") + FLAMELET_CV_NAME::ENTHALPY + ".",
+                     CURRENT_FUNCTION);
+    if (opts.idx_progvar < 0 && opts.idx_mixfrac < 0)
+      SU2_MPI::Error(string("CONTROLLING_VARIABLE_NAMES must include ") + FLAMELET_CV_NAME::PROGVAR + " or " +
+                     FLAMELET_CV_NAME::MIXFRAC + ".", CURRENT_FUNCTION);
+
+    /*--- The thickened flame correction is off where it does not apply, and an error where it was asked for. ---*/
+    auto disable_thickened_flame = [&](const string& reason) {
+      if (OptionIsSet("THICKENED_FLAME_CORRECTION") && opts.thickenedflame_correction)
+        SU2_MPI::Error("THICKENED_FLAME_CORRECTION= YES is not available " + reason + ".", CURRENT_FUNCTION);
+      opts.thickenedflame_correction = false;
+    };
+    if (opts.idx_progvar < 0)
+      disable_thickened_flame(string("without ") + FLAMELET_CV_NAME::PROGVAR);
+
+    /*--- A variance needs its mean and the turbulence time scale omega of the SST model. ---*/
+    if ((opts.idx_progvar_var >= 0) && (opts.idx_progvar < 0))
+      SU2_MPI::Error(string(FLAMELET_CV_NAME::PROGVAR_VAR) + " requires " + FLAMELET_CV_NAME::PROGVAR + ".",
+                     CURRENT_FUNCTION);
+    if ((opts.idx_mixfrac_var >= 0) && (opts.idx_mixfrac < 0))
+      SU2_MPI::Error(string(FLAMELET_CV_NAME::MIXFRAC_VAR) + " requires " + FLAMELET_CV_NAME::MIXFRAC + ".",
+                     CURRENT_FUNCTION);
+    if ((opts.idx_progvar_var >= 0) || (opts.idx_mixfrac_var >= 0)) {
+      if (Kind_Turb_Model != TURB_MODEL::SST)
+        SU2_MPI::Error("Scalar variance transport requires KIND_TURB_MODEL= SST.", CURRENT_FUNCTION);
+      if (opts.preferential_diffusion)
+        SU2_MPI::Error("PREFERENTIAL_DIFFUSION is not available with scalar variance transport.", CURRENT_FUNCTION);
+      disable_thickened_flame("with scalar variance transport");
+    }
 
     /*--- Check that spark ignition has required parameters defined ---*/
     if (flamelet_ParsedOptions.ignition_method == FLAMELET_INIT_TYPE::SPARK) {

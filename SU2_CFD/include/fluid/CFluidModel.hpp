@@ -162,6 +162,28 @@ class CFluidModel {
   }
 
   /*!
+   * \brief Largest value a scalar variance can take, (mean - min)(max - mean) for its mean.
+   * \param[in] scalars - Transported scalars.
+   * \param[in] i_var - Index of the variance.
+   * \returns Upper limit of the variance.
+   */
+  virtual su2double GetScalarVarianceLimit(const su2double* scalars, unsigned short i_var) { return 1.0e15; }
+
+  /*!
+   * \brief Minimum and maximum progress variable at the state of the transported scalars.
+   * \returns Whether the fluid model provides the progress variable range.
+   */
+  virtual bool GetProgressVariableBounds(const su2double* scalars, su2double& c_min, su2double& c_max) {
+    return false;
+  }
+
+  /*!
+   * \brief Derivative of the progress variable source term with respect to the progress variable.
+   * \param[in] scalars - Transported scalars.
+   */
+  virtual su2double GetProgVarSourceJacobian(const vector<su2double>& scalars) { return 0.0; }
+
+  /*!
    * \brief Get fluid dynamic viscosity.
    */
   inline virtual su2double GetLaminarViscosity() {
