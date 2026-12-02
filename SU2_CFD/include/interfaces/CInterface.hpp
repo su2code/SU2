@@ -37,7 +37,6 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
-#include <array>
 #include <iostream>
 #include <vector>
 #include <stdlib.h>
@@ -170,7 +169,7 @@ protected:
    * \param[in] R - Rotation matrix.
    * \param[in] nDim - Number of dimensions.
    */
-  inline virtual void RotateTarget_Velocity(const std::array<std::array<su2double, 3>, 3>& R, unsigned short nDim) { }
+  inline virtual void RotateTarget_Velocity(const su2double /*R*/[][3], unsigned short /*nDim*/) {}
 
   /*!
    * \brief Recovers the target variable at the endwall from the buffer of su2doubles that was broadcast for mixing plane interfaces.

@@ -121,6 +121,14 @@ void CSlidingInterface::GetDonor_Velocity_RotatingFrame(const CConfig *donor_con
 
 }
 
+void CSlidingInterface::RotateTarget_Velocity(const su2double R[][3], unsigned short nDim) {
+  const su2double zeros[3] = {0.0, 0.0, 0.0};
+  su2double vel[3] = {0.0, 0.0, 0.0}, rotVel[3] = {0.0, 0.0, 0.0};
+  for (unsigned short iDim = 0; iDim < nDim; iDim++) vel[iDim] = Target_Variable[iDim + 1];
+  GeometryToolbox::Rotate(R, zeros, vel, rotVel);
+  for (unsigned short iDim = 0; iDim < nDim; iDim++) Target_Variable[iDim + 1] = rotVel[iDim];
+}
+
 void CSlidingInterface::GetDonor_Variable(CSolver *donor_solution, CGeometry *donor_geometry,
                                           const CConfig *donor_config, unsigned long Marker_Donor,
                                           unsigned long Vertex_Donor, unsigned long Point_Donor) {

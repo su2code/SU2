@@ -90,14 +90,7 @@ public:
    * \param[in] R - Rotation matrix.
    * \param[in] nDim - Number of dimensions.
    */
-  inline void RotateTarget_Velocity(const std::array<std::array<su2double, 3>, 3>& R, unsigned short nDim) override {
-    su2double vel[3] = {0.0, 0.0, 0.0};
-    for (unsigned short iDim = 0; iDim < nDim; iDim++) vel[iDim] = Target_Variable[iDim + 1];
-    for (unsigned short iDim = 0; iDim < nDim; iDim++) {
-      Target_Variable[iDim + 1] = 0.0;
-      for (unsigned short jDim = 0; jDim < nDim; jDim++) Target_Variable[iDim + 1] += R[iDim][jDim] * vel[jDim];
-    }
-  }
+  void RotateTarget_Velocity(const su2double R[][3], unsigned short nDim) override;
 
   /*!
    * \brief Set the variable that has been received from the target mesh into the target mesh.

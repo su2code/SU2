@@ -188,9 +188,9 @@ void CSlidingMesh::ReplicatePeriodicImages(const PeriodicTransform& T, long k0, 
     const auto Tk = T.Power(k);
     unsigned short rotation = 0;
     if (Tk.Rotates()) {
-      std::array<std::array<su2double, 3>, 3> R;
+      CPeriodicRotation R;
       for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++) R[i][j] = Tk.R[i][j];
+        for (int j = 0; j < 3; j++) R.matrix[i][j] = Tk.R[i][j];
       periodicRotations.push_back(R);
       rotation = periodicRotations.size();
     }

@@ -400,11 +400,13 @@ struct PeriodicTransform {
   su2double R[3][3] = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
   su2double center[3] = {0.0, 0.0, 0.0};
   su2double translation[3] = {0.0, 0.0, 0.0};
+  bool rotates = false; /*!< \brief Whether R is a rotation (a nonzero angle), otherwise the identity. */
 
   /*! \brief Transformation from the angles (radians, about x, y, then z), center and translation of a marker. */
   static PeriodicTransform FromMarker(const su2double* angles, const su2double* rotCenter, const su2double* trans) {
     PeriodicTransform T;
     GeometryToolbox::RotationMatrix(angles[0], angles[1], angles[2], T.R);
+    T.rotates = GeometryToolbox::HasRotation(angles);
     for (int iDim = 0; iDim < 3; iDim++) {
       T.center[iDim] = rotCenter[iDim];
       T.translation[iDim] = trans[iDim];
@@ -413,12 +415,7 @@ struct PeriodicTransform {
   }
 
   /*! \brief Whether the transformation rotates (otherwise it is a pure translation). */
-  bool Rotates() const {
-    for (int i = 0; i < 3; i++)
-      for (int j = 0; j < 3; j++)
-        if (R[i][j] != (i == j ? 1.0 : 0.0)) return true;
-    return false;
-  }
+  bool Rotates() const { return rotates; }
 
   /*! \brief Apply to a point (nDim components; in 2D the third component is taken as 0). */
   void Apply(unsigned short nDim, const su2double* x, su2double* y) const {
@@ -431,6 +428,7 @@ struct PeriodicTransform {
   /*! \brief The inverse transformation: x = R^T (y - center - translation) + center. */
   PeriodicTransform Inverse() const {
     PeriodicTransform T;
+    T.rotates = rotates;
     for (int i = 0; i < 3; i++) {
       T.center[i] = center[i];
       for (int j = 0; j < 3; j++) T.R[i][j] = R[j][i];
@@ -446,6 +444,7 @@ struct PeriodicTransform {
   PeriodicTransform After(const PeriodicTransform& other) const {
     /*--- this(other(x)) = R (Ro (x - c) + c + to - c) + c + t, with a common center c. ---*/
     PeriodicTransform T;
+    T.rotates = rotates || other.rotates;
     for (int i = 0; i < 3; i++) {
       T.center[i] = center[i];
       for (int j = 0; j < 3; j++) {
@@ -465,7 +464,7 @@ struct PeriodicTransform {
     return T;
   }
 
-  /*! \brief k-th power (k < 0: power of the inverse; k = 0: identity about the same center). */
+  /*! \brief k-th power (k < 0: power of the inverse; k = 0: identity about the same center, not rotating). */
   PeriodicTransform Power(long k) const {
     PeriodicTransform result;
     for (int i = 0; i < 3; i++) result.center[i] = center[i];

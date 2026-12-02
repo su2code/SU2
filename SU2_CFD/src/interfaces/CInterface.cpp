@@ -212,7 +212,7 @@ void CInterface::BroadcastData(const CInterpolator& interpolator,
 
         /*--- Flow donor found in a rotated periodic image of the donor interface: rotate its velocity. ---*/
         if (flowPrimitives && !targetVertex.rotation.empty() && targetVertex.rotation[iDonorPoint] > 0)
-          RotateTarget_Velocity(interpolator.periodicRotations[targetVertex.rotation[iDonorPoint] - 1],
+          RotateTarget_Velocity(interpolator.periodicRotations[targetVertex.rotation[iDonorPoint] - 1].matrix,
                                 target_geometry->GetnDim());
 
         /*--- If the value is not directly aggregated in the previous function. ---*/

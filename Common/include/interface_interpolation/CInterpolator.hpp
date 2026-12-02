@@ -29,7 +29,6 @@
 #include "../../include/basic_types/datatype_structure.hpp"
 #include "../../include/containers/C2DContainer.hpp"
 #include "../../include/containers/container_decorators.hpp"
-#include <array>
 #include <unordered_map>
 #include <vector>
 #include <algorithm>
@@ -111,8 +110,11 @@ class CInterpolator {
     }
   };
   vector<vector<CDonorInfo>> targetVertices; /*! \brief Donor information per marker per vertex of the target. */
-  /*! \brief Rotations referenced by CDonorInfo::rotation (periodic images of the donor interface). */
-  vector<std::array<std::array<su2double, 3>, 3>> periodicRotations;
+  /*! \brief Rotation matrix of a periodic image of the donor interface. */
+  struct CPeriodicRotation {
+    su2double matrix[3][3];
+  };
+  vector<CPeriodicRotation> periodicRotations; /*!< \brief Rotations referenced by CDonorInfo::rotation. */
 
   struct CSpanDonorInfo {
     size_t donorSpan;       // Refers to donor span
