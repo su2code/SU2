@@ -65,9 +65,11 @@ protected:
 
   /*!
    * \brief Constructor, store some constants and forward args to base.
+   * \param[in] turbVars - Variables of the turbulence solver, or nullptr.
    */
   template<class... Ts>
-  CUpwindBase(const CConfig& config, unsigned iMesh, Ts&... args) : Base(config, iMesh, args...),
+  CUpwindBase(const CConfig& config, unsigned iMesh, const CVariable* turbVars = nullptr, Ts&... args) :
+    Base(config, iMesh, turbVars, args...),
     gamma(config.GetGamma()),
     gasConst(config.GetGas_ConstantND()),
     finestGrid(iMesh == MESH_0),
@@ -75,7 +77,7 @@ protected:
     muscl(finestGrid && config.GetMUSCL_Flow()),
     umusclKappa(config.GetMUSCL_Kappa_Flow()),
     typeLimiter(config.GetKind_SlopeLimit_Flow()),
-    tkeVars(config.GetKind_Turb_Model() == TURB_MODEL::SST ? findTurbVars(args...) : nullptr) {
+    tkeVars(config.GetKind_Turb_Model() == TURB_MODEL::SST ? turbVars : nullptr) {
   }
 
 public:
@@ -121,11 +123,8 @@ public:
     V1st.j.all = gatherVariables<nPrimVar>(jPoint, solution.GetPrimitive());
 
     /*--- Recompute density and enthalpy instead of reconstructing. ---*/
-    Double tke_i = 0.0, tke_j = 0.0;
-    if (tkeVars) {
-      tke_i = gatherVariables(iPoint, tkeVars->GetSolution());
-      tke_j = gatherVariables(jPoint, tkeVars->GetSolution());
-    }
+    const Double tke_i = gatherTke(iPoint, tkeVars);
+    const Double tke_j = gatherTke(jPoint, tkeVars);
     Double nonPhysical;
     auto V = reconstructPrimitives<CCompressiblePrimitives<nDim,nPrimVarGrad> >(
         iEdge, iPoint, jPoint, gamma, gasConst, muscl, umusclKappa, umusclRamp,
@@ -198,7 +197,6 @@ public:
     typeDissip(static_cast<ENUM_ROELOWDISS>(config.GetKind_RoeLowDiss())) {
   }
 
-
   /*!
    * \brief Updates flux and Jacobians with standard Roe dissipation.
    * \note "Ts" is here just in case other schemes in the family need extra args.
@@ -221,11 +219,8 @@ public:
                                 Ts&...) const {
     /*--- Roe averaged variables. With SST the total enthalpy of the cells contains k. ---*/
 
-    Double tke_i = 0.0, tke_j = 0.0;
-    if (tkeVars) {
-      tke_i = gatherVariables(iPoint, tkeVars->GetSolution());
-      tke_j = gatherVariables(jPoint, tkeVars->GetSolution());
-    }
+    const Double tke_i = gatherTke(iPoint, tkeVars);
+    const Double tke_j = gatherTke(jPoint, tkeVars);
     auto roeAvg = roeAveragedVariables(gamma, V, unitNormal, tke_i, tke_j);
 
     /*--- Grid motion. ---*/
@@ -420,11 +415,8 @@ public:
 
     /*--- With SST the total energy contains k. P uses the weighted k, the difference to the
      * cell k is advected with the velocity eigenvalue (as in the non-SIMD version). ---*/
-    Double tke_i = 0.0, tke_j = 0.0;
-    if (tkeVars) {
-      tke_i = gatherVariables(iPoint, tkeVars->GetSolution());
-      tke_j = gatherVariables(jPoint, tkeVars->GetSolution());
-    }
+    const Double tke_i = gatherTke(iPoint, tkeVars);
+    const Double tke_j = gatherTke(jPoint, tkeVars);
     const Double tkeWeighted_i = onemw * tke_i + w * tke_j;
     const Double tkeWeighted_j = onemw * tke_j + w * tke_i;
 

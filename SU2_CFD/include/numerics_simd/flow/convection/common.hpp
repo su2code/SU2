@@ -280,13 +280,12 @@ FORCEINLINE VectorDbl<nDim+2> inviscidProjFlux(const PrimVarType& V,
 }
 
 /*!
- * \brief Turbulence variables among the constructor arguments of a scheme (nullptr if there are none).
+ * \brief Turbulent kinetic energy of a point, zero when tkeVars is nullptr (no SST).
+ * \param[in] iPoint - Point index.
+ * \param[in] tkeVars - SST turbulence variables (k is part of the total energy), or nullptr.
  */
-inline const CVariable* findTurbVars() { return nullptr; }
-template<class T, class... Ts>
-const CVariable* findTurbVars(T& first, Ts&... rest) {
-  if constexpr (std::is_convertible<T, const CVariable*>::value) return first;
-  else return findTurbVars(rest...);
+FORCEINLINE Double gatherTke(const Int& iPoint, const CVariable* tkeVars) {
+  return tkeVars ? gatherVariables(iPoint, tkeVars->GetSolution()) : Double(0.0);
 }
 
 /*!
@@ -401,21 +400,25 @@ FORCEINLINE Double correctedSpectralRadius(const Int& iPoint,
 
 /*!
  * \brief Update of a flux Jacobian due to a scalar dissipation term.
+ * \note With SST the total energy contains k (tke), which is held fixed.
  */
-template <class VariableType, size_t nVar>
-FORCEINLINE void scalarDissipationJacobian(const VariableType& V, const Double& gamma, Double dissipConst,
-                                           MatrixDbl<nVar>& jac, const Double& tke = Double(0.0)) {
+template<class VariableType, size_t nVar>
+FORCEINLINE void scalarDissipationJacobian(const VariableType& V,
+                                           const Double& gamma,
+                                           Double dissipConst,
+                                           MatrixDbl<nVar>& jac,
+                                           const Double& tke = Double(0.0)) {
   /*--- Diagonal entries. ---*/
-  for (size_t iVar = 0; iVar < nVar - 1; ++iVar) {
-    jac(iVar, iVar) += dissipConst;
+  for (size_t iVar = 0; iVar < nVar-1; ++iVar) {
+    jac(iVar,iVar) += dissipConst;
   }
-  jac(nVar - 1, nVar - 1) += dissipConst * gamma;
-  jac(nVar - 1, 0) -= dissipConst * (gamma - 1.0) * tke;
+  jac(nVar-1,nVar-1) += dissipConst * gamma;
+  jac(nVar-1,0) -= dissipConst * (gamma-1.0) * tke;
 
   /*--- N-1 columns of last row. ---*/
-  dissipConst *= gamma - 1.0;
+  dissipConst *= gamma-1.0;
   for (size_t iDim = 0; iDim < VariableType::nDim; ++iDim) {
-    jac(nVar - 1, iDim + 1) -= dissipConst * V.velocity(iDim);
-    jac(nVar - 1, 0) += 0.5 * dissipConst * pow(V.velocity(iDim), 2);
+    jac(nVar-1,iDim+1) -= dissipConst * V.velocity(iDim);
+    jac(nVar-1,0) += 0.5 * dissipConst * pow(V.velocity(iDim), 2);
   }
 }
