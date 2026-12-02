@@ -292,12 +292,9 @@ void CParallelDataSorter::PrepareSendBuffers(std::vector<unsigned long>& globalI
   for (int ii = 0; ii < size; ii++) {
     if ((ii != rank) && (nPoint_Send[ii+1] > 0)) nSends++;
     if ((ii != rank) && (nPoint_Recv[ii+1] > 0)) nRecvs++;
-
-    CheckIntCount(static_cast<unsigned long>(nPoint_Send[ii]) + nPoint_Send[ii+1], 1);
-    nPoint_Send[ii+1] += nPoint_Send[ii];
-    CheckIntCount(static_cast<unsigned long>(nPoint_Recv[ii]) + nPoint_Recv[ii+1], 1);
-    nPoint_Recv[ii+1] += nPoint_Recv[ii];
   }
+  MakeCumulative(nPoint_Send);
+  MakeCumulative(nPoint_Recv);
 
   /*--- Allocate memory to hold the connectivity that we are
    sending. ---*/

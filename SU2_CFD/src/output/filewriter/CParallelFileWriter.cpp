@@ -26,7 +26,6 @@
  */
 
 #include <algorithm>
-#include <chrono>
 #include <numeric>
 #include <utility>
 #include <vector>
@@ -68,13 +67,6 @@ CFileWriter::CFileWriter(string valFileExt):
 }
 
 CFileWriter::~CFileWriter()= default;
-
-passivedouble CFileWriter::WallTime() {
-  // The no-MPI/no-OpenMP fallback timer measures CPU time, which excludes I/O waits.
-  using Clock = std::chrono::steady_clock;
-  static const auto origin = Clock::now();
-  return std::chrono::duration<passivedouble>(Clock::now() - origin).count();
-}
 
 void CFileWriter::UpdateBandwidth(passivedouble elapsed) {
   passivedouble maximum = 0;
@@ -163,7 +155,7 @@ void CFileWriter::WriteMPIString(const string &str, unsigned short processor){
 }
 
 bool CFileWriter::OpenMPIFile(string val_filename, bool append){
-  fileStartTime = WallTime();
+  fileStartTime = SU2_MPI::Wtime();
 
   /*--- We append the pre-defined suffix (extension) to the filename (prefix) ---*/
   val_filename.append(fileExt);
@@ -254,9 +246,9 @@ void CFileWriter::WriteMPIStringAll(const string &str){
 void CFileWriter::CloseMPIFile(){
 
 #ifdef HAVE_MPI
-  /*--- Check the final extent: some MPI backends report success even after a short write. ---*/
+  /*--- Check that the file ends where the writes ended. Sync, all-reduce, sync: this makes the writes of all
+   ranks visible before the size is read. ---*/
   MPI_Offset expectedEnd = 0, actualEnd = 0;
-  /*--- The all-reduce orders the visibility sync after every rank has published its writes. ---*/
   if (MPI_File_sync(fhw) != MPI_SUCCESS ||
       MPI_Allreduce(&disp, &expectedEnd, 1, MPI_OFFSET, MPI_MAX, SU2_MPI::GetComm()) != MPI_SUCCESS ||
       MPI_File_sync(fhw) != MPI_SUCCESS)
@@ -272,7 +264,7 @@ void CFileWriter::CloseMPIFile(){
   if (fclose(fhw) != 0) SU2_MPI::Error("Closing output failed", CURRENT_FUNCTION);
 #endif
 
-  const passivedouble elapsed = WallTime() - fileStartTime;
+  const passivedouble elapsed = SU2_MPI::Wtime() - fileStartTime;
   passivedouble localBytes = SU2_TYPE::GetValue(fileSize), totalBytes = 0;
   SelectMPIWrapper<passivedouble>::W::Allreduce(&localBytes, &totalBytes, 1, MPI_DOUBLE, MPI_SUM,
                                              SU2_MPI::GetComm());

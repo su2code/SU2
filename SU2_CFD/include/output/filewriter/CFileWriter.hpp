@@ -41,11 +41,6 @@ using namespace std;
 
 class CFileWriter{
 protected:
-  /*!
-   * \brief Wall-clock time in seconds, also without MPI and OpenMP (where SU2_MPI::Wtime measures CPU time).
-   */
-  static passivedouble WallTime();
-
   passivedouble fileStartTime = 0.0; /*!< \brief Time when the file was opened, to time the whole write. */
 
   /*!

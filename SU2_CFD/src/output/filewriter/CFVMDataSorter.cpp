@@ -242,12 +242,9 @@ void CFVMDataSorter::SortVolumetricConnectivity(CConfig *config,
   for (int ii = 0; ii < size; ii++) {
     if ((ii != rank) && (nElem_Send[ii+1] > 0)) nSends++;
     if ((ii != rank) && (nElem_Cum[ii+1] > 0)) nRecvs++;
-
-    CheckIntCount(static_cast<unsigned long>(nElem_Send[ii]) + nElem_Send[ii+1], NODES_PER_ELEMENT);
-    nElem_Send[ii+1] += nElem_Send[ii];
-    CheckIntCount(static_cast<unsigned long>(nElem_Cum[ii]) + nElem_Cum[ii+1], NODES_PER_ELEMENT);
-    nElem_Cum[ii+1] += nElem_Cum[ii];
   }
+  MakeCumulative(nElem_Send, NODES_PER_ELEMENT);
+  MakeCumulative(nElem_Cum, NODES_PER_ELEMENT);
 
   /*--- Allocate memory to hold the connectivity that we are
    sending. ---*/

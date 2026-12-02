@@ -184,12 +184,9 @@ void CSurfaceFVMDataSorter::SortOutputData() {
   for (int ii = 0; ii < size; ii++) {
     if ((ii != rank) && (nElem_Send[ii+1] > 0)) nSends++;
     if ((ii != rank) && (nElem_Recv[ii+1] > 0)) nRecvs++;
-
-    CheckIntCount(static_cast<unsigned long>(nElem_Send[ii]) + nElem_Send[ii+1]);
-    nElem_Send[ii+1] += nElem_Send[ii];
-    CheckIntCount(static_cast<unsigned long>(nElem_Recv[ii]) + nElem_Recv[ii+1]);
-    nElem_Recv[ii+1] += nElem_Recv[ii];
   }
+  MakeCumulative(nElem_Send);
+  MakeCumulative(nElem_Recv);
 
   /*--- Allocate arrays for sending the global ID. ---*/
 
@@ -427,12 +424,8 @@ void CSurfaceFVMDataSorter::SortOutputData() {
 
   /*--- Go to cumulative storage format to compute the offsets. ---*/
 
-  for (int ii = 0; ii < size; ii++) {
-    CheckIntCount(static_cast<unsigned long>(nPoint_Send[ii]) + nPoint_Send[ii+1]);
-    nPoint_Send[ii+1] += nPoint_Send[ii];
-    CheckIntCount(static_cast<unsigned long>(nPoint_Recv[ii]) + nPoint_Recv[ii+1]);
-    nPoint_Recv[ii+1] += nPoint_Recv[ii];
-  }
+  MakeCumulative(nPoint_Send);
+  MakeCumulative(nPoint_Recv);
 
   /*--- Now that we know the number of local surface points that we have,
    we can allocate the new data structure to hold these points alone. Here,
@@ -535,12 +528,9 @@ void CSurfaceFVMDataSorter::SortOutputData() {
   for (int ii = 0; ii < size; ii++) {
     if ((ii != rank) && (nElem_Send[ii+1] > 0)) nSends++;
     if ((ii != rank) && (nElem_Recv[ii+1] > 0)) nRecvs++;
-
-    CheckIntCount(static_cast<unsigned long>(nElem_Send[ii]) + nElem_Send[ii+1]);
-    nElem_Send[ii+1] += nElem_Send[ii];
-    CheckIntCount(static_cast<unsigned long>(nElem_Recv[ii]) + nElem_Recv[ii+1]);
-    nElem_Recv[ii+1] += nElem_Recv[ii];
   }
+  MakeCumulative(nElem_Send);
+  MakeCumulative(nElem_Recv);
 
   /*--- Allocate memory to hold the globals that we are
    sending. ---*/
@@ -833,12 +823,9 @@ void CSurfaceFVMDataSorter::SortOutputData() {
   for (int ii = 0; ii < size; ii++) {
     if ((ii != rank) && (nElem_Send[ii+1] > 0)) nSends++;
     if ((ii != rank) && (nElem_Recv[ii+1] > 0)) nRecvs++;
-
-    CheckIntCount(static_cast<unsigned long>(nElem_Send[ii]) + nElem_Send[ii+1]);
-    nElem_Send[ii+1] += nElem_Send[ii];
-    CheckIntCount(static_cast<unsigned long>(nElem_Recv[ii]) + nElem_Recv[ii+1]);
-    nElem_Recv[ii+1] += nElem_Recv[ii];
   }
+  MakeCumulative(nElem_Send);
+  MakeCumulative(nElem_Recv);
 
   delete [] idSend;
   idSend = new unsigned long[nElem_Send[size]];
@@ -1231,12 +1218,9 @@ void CSurfaceFVMDataSorter::SortSurfaceConnectivity(CConfig *config, CGeometry *
   for (int ii = 0; ii < size; ii++) {
     if ((ii != rank) && (nElem_Send[ii+1] > 0)) nSends++;
     if ((ii != rank) && (nElem_Recv[ii+1] > 0)) nRecvs++;
-
-    CheckIntCount(nElem_Send[ii] + nElem_Send[ii+1], NODES_PER_ELEMENT);
-    nElem_Send[ii+1] += nElem_Send[ii];
-    CheckIntCount(nElem_Recv[ii] + nElem_Recv[ii+1], NODES_PER_ELEMENT);
-    nElem_Recv[ii+1] += nElem_Recv[ii];
   }
+  MakeCumulative(nElem_Send, NODES_PER_ELEMENT);
+  MakeCumulative(nElem_Recv, NODES_PER_ELEMENT);
 
   /*--- Allocate memory to hold the connectivity that we are
    sending. ---*/

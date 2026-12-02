@@ -121,6 +121,19 @@ protected:
    */
   void PrepareSendBuffers(std::vector<unsigned long>& globalID);
 
+  /*!
+   * \brief Turn per-rank counts into cumulative counts, stopping with an error if a sum does not fit in an int.
+   * \param[in,out] counts - Array of size+1 counts, counts[0] is the start value.
+   * \param[in] entries - Number of entries per counted item.
+   */
+  template <class T>
+  void MakeCumulative(T* counts, unsigned long entries = 1) const {
+    for (int ii = 0; ii < size; ii++) {
+      CheckIntCount(static_cast<unsigned long>(counts[ii]) + counts[ii + 1], entries);
+      counts[ii + 1] += counts[ii];
+    }
+  }
+
 public:
   /*!
    * \brief Check whether the product of the item count and the entries per item fits in a 32-bit MPI count.
