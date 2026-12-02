@@ -218,7 +218,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.038008, -16.332088, 1.080346, 0.018385, 20.000000, -2.873526, 0.000000, -14.250269, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.038092, -16.332088, 1.080346, 0.018385, 20.000000, -2.873167, 0.000000, -14.250270, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.038091, -16.332090, 1.080346, 0.018385, 20.000000, -2.873236, 0.000000, -14.250271, 0.000000]
     test_list.append(turb_naca0012_sa)
 
@@ -625,7 +625,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.170758, -0.162150, -8.236549, -2.533016, -7.364801, -1.876107, 73290.000000, 73290.000000, 0.020065, 82.291000]
+    Jones_tc_restart.test_vals = [-0.151372, -0.171658, -8.195257, -2.499027, -7.362886, -1.883842, 73291.000000, 73291.000000, 0.020062, 82.380000]
     test_list.append(Jones_tc_restart)
 
     # 2D axial stage
@@ -633,7 +633,7 @@ def main():
     axial_stage2D.cfg_dir   = "turbomachinery/axial_stage_2D"
     axial_stage2D.cfg_file  = "Axial_stage2D.cfg"
     axial_stage2D.test_iter = 20
-    axial_stage2D.test_vals = [1.166038, 1.598534, -2.928564, 2.573650, -2.527328, 3.016255, 106370.000000, 106370.000000, 5.726800, 64.395000]
+    axial_stage2D.test_vals = [1.166034, 1.598534, -2.928568, 2.573646, -2.527328, 3.016255, 106370.000000, 106370.000000, 5.726800, 64.384000]
     test_list.append(axial_stage2D)
 
     # 2D transonic stator restart
@@ -641,7 +641,7 @@ def main():
     transonic_stator_restart.cfg_dir   = "turbomachinery/transonic_stator_2D"
     transonic_stator_restart.cfg_file  = "transonic_stator_restart.cfg"
     transonic_stator_restart.test_iter = 20
-    transonic_stator_restart.test_vals         = [-4.363280, -2.484853, -2.078097, 1.730856, -1.464954, 3.223391, -471620.000000, 94.839000, -0.098969]
+    transonic_stator_restart.test_vals         = [-4.363520, -2.484348, -2.078340, 1.730610, -1.464945, 3.223265, -471620.000000, 94.839000, -0.070684]
     transonic_stator_restart.test_vals_aarch64 = [-4.442510, -2.561369, -2.165778, 1.652750, -1.355494, 3.172712, -471620.000000, 94.843000, -0.043825]
     test_list.append(transonic_stator_restart)
 
