@@ -85,13 +85,12 @@ public:
   }
 
   /*!
-   * \brief Rotate the velocity of a flow donor state (primitive variables 1..nDim) taken from a rotated periodic image
-   *        of the donor interface; turbulence states (at most 2 scalars, as in GetDonor_Variable) are not rotated.
+   * \brief Rotate the velocity (primitive variables 1..nDim) of a flow donor state taken from a rotated periodic image
+   *        of the donor interface.
    * \param[in] R - Rotation matrix.
    * \param[in] nDim - Number of dimensions.
    */
   inline void RotateTarget_Velocity(const std::array<std::array<su2double, 3>, 3>& R, unsigned short nDim) override {
-    if (nVar <= 2) return;
     su2double vel[3] = {0.0, 0.0, 0.0};
     for (unsigned short iDim = 0; iDim < nDim; iDim++) vel[iDim] = Target_Variable[iDim + 1];
     for (unsigned short iDim = 0; iDim < nDim; iDim++) {

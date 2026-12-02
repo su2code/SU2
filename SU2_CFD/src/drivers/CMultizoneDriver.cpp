@@ -569,7 +569,8 @@ bool CMultizoneDriver::TransferData(unsigned short donorZone, unsigned short tar
         geometry_container[donorZone][INST_0][MESH_0],
         geometry_container[targetZone][INST_0][MESH_0],
         config_container[donorZone],
-        config_container[targetZone]);
+        config_container[targetZone],
+        donorSol == FLOW_SOL && targetSol == FLOW_SOL);
     };
 
     switch (interface_type) {

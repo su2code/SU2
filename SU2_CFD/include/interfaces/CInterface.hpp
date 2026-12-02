@@ -106,11 +106,13 @@ public:
    * \param[in] target_geometry - Geometry of the target mesh.
    * \param[in] donor_config - Definition of the problem at the donor mesh.
    * \param[in] target_config - Definition of the problem at the target mesh.
+   * \param[in] flowPrimitives - Whether the transferred variables are the flow primitives (velocity in 1..nDim), whose
+   *            velocity is rotated for donors found in rotated periodic images of the donor interface.
    */
   void BroadcastData(const CInterpolator& interpolator,
                      CSolver *donor_solution, CSolver *target_solution,
                      CGeometry *donor_geometry, CGeometry *target_geometry,
-                     const CConfig *donor_config, const CConfig *target_config);
+                     const CConfig *donor_config, const CConfig *target_config, bool flowPrimitives = false);
 
 protected:
   /*!
@@ -163,8 +165,8 @@ protected:
   }
 
   /*!
-   * \brief Rotate the vector quantities of the donor state just recovered (donor taken from a rotated periodic image
-   *        of the donor interface). Default: nothing to rotate.
+   * \brief Rotate the velocity of the flow donor state just recovered (donor taken from a rotated periodic image of
+   *        the donor interface). Default: nothing to rotate.
    * \param[in] R - Rotation matrix.
    * \param[in] nDim - Number of dimensions.
    */

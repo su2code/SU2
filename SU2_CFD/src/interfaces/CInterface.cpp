@@ -64,7 +64,7 @@ CInterface::~CInterface() {
 void CInterface::BroadcastData(const CInterpolator& interpolator,
                                CSolver *donor_solution, CSolver *target_solution,
                                CGeometry *donor_geometry, CGeometry *target_geometry,
-                               const CConfig *donor_config, const CConfig *target_config) {
+                               const CConfig *donor_config, const CConfig *target_config, bool flowPrimitives) {
   static_assert(su2activematrix::Storage == StorageType::RowMajor);
 
   GetPhysical_Constants(donor_solution, target_solution, donor_geometry, target_geometry,
@@ -210,8 +210,8 @@ void CInterface::BroadcastData(const CInterpolator& interpolator,
         /*--- Recover the Target_Variable from the buffer of variables. ---*/
         RecoverTarget_Variable(donorVar[idx], donorCoeff);
 
-        /*--- Donor found in a rotated periodic image of the donor interface: rotate its vector quantities. ---*/
-        if (!targetVertex.rotation.empty() && targetVertex.rotation[iDonorPoint] > 0)
+        /*--- Flow donor found in a rotated periodic image of the donor interface: rotate its velocity. ---*/
+        if (flowPrimitives && !targetVertex.rotation.empty() && targetVertex.rotation[iDonorPoint] > 0)
           RotateTarget_Velocity(interpolator.periodicRotations[targetVertex.rotation[iDonorPoint] - 1],
                                 target_geometry->GetnDim());
 
