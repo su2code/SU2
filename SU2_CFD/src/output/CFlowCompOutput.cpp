@@ -97,20 +97,6 @@ CFlowCompOutput::CFlowCompOutput(const CConfig *config, unsigned short nDim) : C
   }
 }
 
-namespace {
-/*--- Fluid-interface markers declared in the config file (MARKER_FLUID_INTERFACE). The history fields are set up
- *    before the mesh is read, so the markers of this zone are not known yet: a multizone zone config lists the
- *    interface markers of all zones, those not present in this zone report 0. ---*/
-vector<string> ConfigFluidInterfaceTags(const CConfig* config) {
-  vector<string> tags;
-  for (unsigned short iMarker = 0; iMarker < config->GetnMarker_CfgFile(); iMarker++) {
-    const string tag = config->GetMarker_CfgFile_TagBound(iMarker);
-    if (config->GetMarker_CfgFile_KindBC(tag) == FLUID_INTERFACE) tags.push_back(tag);
-  }
-  return tags;
-}
-}  // namespace
-
 void CFlowCompOutput::SetHistoryOutputFields(CConfig *config){
 
   /// BEGIN_GROUP: RMS_RES, DESCRIPTION: The root-mean-square residuals of the SOLUTION variables.
@@ -215,7 +201,7 @@ void CFlowCompOutput::SetHistoryOutputFields(CConfig *config){
   if (nDim == 3) AddHistoryOutput("TOTAL_MOMENTUM-Z", "Tot_MomZ", ScreenOutputFormat::SCIENTIFIC, "CONSERVED_TOTALS", "Total z-momentum in the zone", HistoryFieldType::COEFFICIENT);
   AddHistoryOutput("TOTAL_ENERGY", "Tot_Energy", ScreenOutputFormat::SCIENTIFIC, "CONSERVED_TOTALS", "Total energy in the zone", HistoryFieldType::COEFFICIENT);
 
-  fluidInterfaceTags = ConfigFluidInterfaceTags(config);
+  fluidInterfaceTags = GetFluidInterfaceTags(config);  // markers not present in this zone report 0
   AddHistoryOutputPerSurface("INTERFACE_FLUX_MASS", "Flux_Mass", ScreenOutputFormat::SCIENTIFIC, "INTERFACE_FLUX", fluidInterfaceTags, HistoryFieldType::COEFFICIENT);
   AddHistoryOutputPerSurface("INTERFACE_FLUX_MOMENTUM-X", "Flux_MomX", ScreenOutputFormat::SCIENTIFIC, "INTERFACE_FLUX", fluidInterfaceTags, HistoryFieldType::COEFFICIENT);
   AddHistoryOutputPerSurface("INTERFACE_FLUX_MOMENTUM-Y", "Flux_MomY", ScreenOutputFormat::SCIENTIFIC, "INTERFACE_FLUX", fluidInterfaceTags, HistoryFieldType::COEFFICIENT);

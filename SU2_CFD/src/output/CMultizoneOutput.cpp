@@ -27,6 +27,8 @@
 
 #include "../../include/output/CMultizoneOutput.hpp"
 
+#include <algorithm>
+
 CMultizoneOutput::CMultizoneOutput(const CConfig* driver_config, const CConfig* const* config, unsigned short nDim) :
   COutput(driver_config, nDim, false) {
 
@@ -116,14 +118,15 @@ void CMultizoneOutput::LoadMultizoneHistoryData(const COutput* const* output, co
 
   /*--- INTERFACE_BALANCE (see SetMultizoneHistoryOutputFields): flux of a fluid-interface marker, summed over the
    * zones (the zones without that marker report 0), and totals of all zones. ---*/
-  auto markerFlux = [&](const string& field, const string& header, const string& tag) {
+  auto markerFlux = [&](const string& field, const string& tag) {
     su2double flux = 0.0;
     for (unsigned short iZone = 0; iZone < nZone; iZone++) {
+      const auto& tags = zoneFluidInterfaceTags[iZone];
+      const auto itTag = find(tags.begin(), tags.end(), tag);
       const auto& fields = output[iZone]->GetHistoryPerSurfaceFields();
       const auto it = fields.find(field);
-      if (it == fields.end()) continue;
-      for (const auto& surface : it->second)
-        if (surface.fieldName == header + "(" + tag + ")") flux += surface.value;
+      if (itTag == tags.end() || it == fields.end()) continue;
+      flux += it->second[itTag - tags.begin()].value;
     }
     return flux;
   };
@@ -135,10 +138,10 @@ void CMultizoneOutput::LoadMultizoneHistoryData(const COutput* const* output, co
     const auto idx = "[" + PrintingToolbox::to_string(i) + "]";
     const auto& tagA = fluidInterfacePairs[i].first;
     const auto& tagB = fluidInterfacePairs[i].second;
-    const su2double massA = markerFlux("INTERFACE_FLUX_MASS", "Flux_Mass", tagA);
-    const su2double massB = markerFlux("INTERFACE_FLUX_MASS", "Flux_Mass", tagB);
-    const su2double energyA = markerFlux("INTERFACE_FLUX_ENERGY", "Flux_Energy", tagA);
-    const su2double energyB = markerFlux("INTERFACE_FLUX_ENERGY", "Flux_Energy", tagB);
+    const su2double massA = markerFlux("INTERFACE_FLUX_MASS", tagA);
+    const su2double massB = markerFlux("INTERFACE_FLUX_MASS", tagB);
+    const su2double energyA = markerFlux("INTERFACE_FLUX_ENERGY", tagA);
+    const su2double energyB = markerFlux("INTERFACE_FLUX_ENERGY", tagB);
     SetHistoryOutputValue("IMBALANCE_MASS" + idx, imbalance(massA, massB));
     SetHistoryOutputValue("IMBALANCE_ENERGY" + idx, imbalance(energyA, energyB));
     SetHistoryOutputValue("IFACE_MASS_FLUX" + idx, massA);
@@ -205,12 +208,8 @@ void CMultizoneOutput::SetMultizoneHistoryOutputFields(const COutput* const* out
       Marker_Monitoring.push_back(config[iZone]->GetMarker_Monitoring_TagBound(iMarker_Monitoring));
     }
 
-    /*--- Fluid-interface markers declared in the config file (fields INTERFACE_FLUX_*, see CFlowCompOutput). ---*/
-    vector<string> Marker_FluidInterface;
-    for (unsigned short iMarker = 0; iMarker < config[iZone]->GetnMarker_CfgFile(); iMarker++) {
-      const string tag = config[iZone]->GetMarker_CfgFile_TagBound(iMarker);
-      if (config[iZone]->GetMarker_CfgFile_KindBC(tag) == FLUID_INTERFACE) Marker_FluidInterface.push_back(tag);
-    }
+    /*--- Fluid-interface markers of the zone (fields INTERFACE_FLUX_*, see CFlowCompOutput). ---*/
+    auto Marker_FluidInterface = GetFluidInterfaceTags(config[iZone]);
 
     /*--- Add the PerSurface outputs. ---*/
     const auto& ZoneHistoryPerSurfaceFields = output[iZone]->GetHistoryPerSurfaceFields();
@@ -256,6 +255,9 @@ void CMultizoneOutput::SetMultizoneHistoryOutputFields(const COutput* const* out
    * its two sides (INTERFACE_FLUX of the zones, both outward: 0 if the interface is conservative), IFACE_MASS_FLUX[i]
    * is F_A; MASS_DRIFT and ENERGY_DRIFT are |M - M0| / |M0| of the totals of all zones (CONSERVED_TOTALS), M0 being
    * the totals at the end of the first time step. Needs zones that provide those fields (compressible flow). ---*/
+  zoneFluidInterfaceTags.resize(nZone);
+  for (unsigned short iZone = 0; iZone < nZone; iZone++) zoneFluidInterfaceTags[iZone] = GetFluidInterfaceTags(config[iZone]);
+
   interfaceBalance = false;
   for (unsigned short iZone = 0; iZone < nZone; iZone++)
     if (output[iZone]->GetHistoryPerSurfaceFields().count("INTERFACE_FLUX_MASS") &&
