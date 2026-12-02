@@ -418,18 +418,26 @@ public:
     lambda(nDim) = fmax(projVel_i + soundSpeed_i, 0);
     lambda(nDim+1) = fmax(projVel_i - soundSpeed_i, 0);
 
-    /*--- With SST the total energy contains k, taken from the cells. ---*/
+    /*--- With SST the total energy contains k. P uses the weighted k, the difference to the
+     * cell k is advected with the velocity eigenvalue (as in the non-SIMD version). ---*/
     Double tke_i = 0.0, tke_j = 0.0;
     if (tkeVars) {
       tke_i = gatherVariables(iPoint, tkeVars->GetSolution());
       tke_j = gatherVariables(jPoint, tkeVars->GetSolution());
     }
-    auto pMat = pMatrix(gamma, Vweighted.i.density(), Vweighted.i.velocity(),
-                        projVel_i, soundSpeed_i, unitNormal, tke_i);
-    auto pMatInv = pMatrixInv(gamma, Vweighted.i.density(), Vweighted.i.velocity(),
-                              projVel_i, soundSpeed_i, unitNormal, tke_i);
+    const Double tkeWeighted_i = onemw * tke_i + w * tke_j;
+    const Double tkeWeighted_j = onemw * tke_j + w * tke_i;
 
-    auto updateFlux = [&](const auto& u, auto& jac) {
+    auto pMat = pMatrix(gamma, Vweighted.i.density(), Vweighted.i.velocity(),
+                        projVel_i, soundSpeed_i, unitNormal, tkeWeighted_i);
+    auto pMatInv = pMatrixInv(gamma, Vweighted.i.density(), Vweighted.i.velocity(),
+                              projVel_i, soundSpeed_i, unitNormal, tkeWeighted_i);
+
+    auto updateFlux = [&](const auto& u, auto& jac, const Double& deltaTke) {
+      VectorDbl<nVar> uMod;
+      for (size_t iVar = 0; iVar < nVar; ++iVar) uMod(iVar) = u(iVar);
+      uMod(nVar-1) -= u(0) * deltaTke;
+
       for (size_t iVar = 0; iVar < nVar; ++iVar) {
         for (size_t jVar = 0; jVar < nVar; ++jVar) {
           /*--- Compute |projModJacTensor| = P x |Lambda| x P^-1. ---*/
@@ -440,12 +448,15 @@ public:
           }
           Double dFdU = projModJacTensor * area;
 
-          flux(iVar) += dFdU * u(jVar);
+          flux(iVar) += dFdU * uMod(jVar);
           jac(iVar, jVar) = dFdU;
         }
+        jac(iVar, 0) -= jac(iVar, nVar-1) * deltaTke;
       }
+      flux(nVar-1) += lambda(0) * area * u(0) * deltaTke;
+      jac(nVar-1, 0) += lambda(0) * area * deltaTke;
     };
-    updateFlux(U.i.all, jac_i);
+    updateFlux(U.i.all, jac_i, tke_i - tkeWeighted_i);
 
     /*--- Lambda- ---*/
 
@@ -456,9 +467,9 @@ public:
     lambda(nDim+1) = fmin(projVel_j - soundSpeed_j, 0);
 
     pMat = pMatrix(gamma, Vweighted.j.density(), Vweighted.j.velocity(),
-                   projVel_j, soundSpeed_j, unitNormal, tke_j);
+                   projVel_j, soundSpeed_j, unitNormal, tkeWeighted_j);
     pMatInv = pMatrixInv(gamma, Vweighted.j.density(), Vweighted.j.velocity(),
-                         projVel_j, soundSpeed_j, unitNormal, tke_j);
-    updateFlux(U.j.all, jac_j);
+                         projVel_j, soundSpeed_j, unitNormal, tkeWeighted_j);
+    updateFlux(U.j.all, jac_j, tke_j - tkeWeighted_j);
   }
 };
