@@ -203,7 +203,7 @@ class CFVMFlowSolverBase : public CSolver {
 
   vector<su2matrix<su2double*> > SlidingState; // vector of matrix of pointers... inner dim alloc'd elsewhere (welcome, to the twilight zone)
   vector<vector<int> > SlidingStateNodes;
-  vector<su2activematrix> FluidInterfaceFlux; /*!< \brief Per fluid-interface marker and vertex: flux added to the residual by BC_Fluid_Interface. */
+  vector<su2passivematrix> FluidInterfaceFlux; /*!< \brief Per fluid-interface marker and vertex: flux added to the residual by BC_Fluid_Interface (passive: a monitor, not on the AD tape). */
 
   /*--- Shallow copy of grid coloring for OpenMP parallelization. ---*/
 
@@ -2374,7 +2374,7 @@ class CFVMFlowSolverBase : public CSolver {
    */
   inline su2double GetFluidInterfaceFlux(unsigned short val_marker, unsigned short val_var) const final {
     if (val_marker >= FluidInterfaceFlux.size()) return 0.0;
-    su2double flux = 0.0;
+    passivedouble flux = 0.0;
     for (unsigned long iVertex = 0; iVertex < FluidInterfaceFlux[val_marker].rows(); iVertex++)
       flux += FluidInterfaceFlux[val_marker](iVertex, val_var);
     return flux;
