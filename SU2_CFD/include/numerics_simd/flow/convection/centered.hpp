@@ -55,12 +55,11 @@ protected:
   const CVariable* const tkeVars; /*!< \brief SST turbulence variables (k is part of the total energy), else nullptr. */
 
   /*!
-   * \brief Constructor, store some constants and forward args to base.
+   * \brief Constructor, store some constants and pass the arguments to base.
    * \param[in] turbVars - Variables of the turbulence solver, or nullptr.
    */
-  template<class... Ts>
-  CCenteredBase(const CConfig& config, int iMesh, const CVariable* turbVars = nullptr, Ts&... args) :
-    Base(config, iMesh, turbVars, args...),
+  CCenteredBase(const CConfig& config, int iMesh, const CVariable* turbVars = nullptr) :
+    Base(config, iMesh, turbVars),
     gamma(config.GetGamma()),
     fixFactor(config.GetCent_Jac_Fix_Factor()),
     dynamicGrid(config.GetDynamic_Grid()),

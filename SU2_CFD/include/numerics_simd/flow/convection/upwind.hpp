@@ -64,12 +64,11 @@ protected:
   const CVariable* const tkeVars; /*!< \brief SST turbulence variables (k is part of the total energy), else nullptr. */
 
   /*!
-   * \brief Constructor, store some constants and forward args to base.
+   * \brief Constructor, store some constants and pass the arguments to base.
    * \param[in] turbVars - Variables of the turbulence solver, or nullptr.
    */
-  template<class... Ts>
-  CUpwindBase(const CConfig& config, unsigned iMesh, const CVariable* turbVars = nullptr, Ts&... args) :
-    Base(config, iMesh, turbVars, args...),
+  CUpwindBase(const CConfig& config, unsigned iMesh, const CVariable* turbVars = nullptr) :
+    Base(config, iMesh, turbVars),
     gamma(config.GetGamma()),
     gasConst(config.GetGas_ConstantND()),
     finestGrid(iMesh == MESH_0),
@@ -426,10 +425,6 @@ public:
                               projVel_i, soundSpeed_i, unitNormal, tkeWeighted_i);
 
     auto updateFlux = [&](const auto& u, auto& jac, const Double& deltaTke) {
-      VectorDbl<nVar> uMod;
-      for (size_t iVar = 0; iVar < nVar; ++iVar) uMod(iVar) = u(iVar);
-      uMod(nVar-1) -= u(0) * deltaTke;
-
       for (size_t iVar = 0; iVar < nVar; ++iVar) {
         for (size_t jVar = 0; jVar < nVar; ++jVar) {
           /*--- Compute |projModJacTensor| = P x |Lambda| x P^-1. ---*/
@@ -440,13 +435,20 @@ public:
           }
           Double dFdU = projModJacTensor * area;
 
-          flux(iVar) += dFdU * uMod(jVar);
+          flux(iVar) += dFdU * u(jVar);
           jac(iVar, jVar) = dFdU;
         }
-        jac(iVar, 0) -= jac(iVar, nVar-1) * deltaTke;
       }
-      flux(nVar-1) += lambda(0) * area * u(0) * deltaTke;
-      jac(nVar-1, 0) += lambda(0) * area * deltaTke;
+      /*--- k correction, only with SST so that other runs keep the same operations. P acts on
+       * rho*E - rho*deltaTke, and rho*deltaTke is advected with the velocity eigenvalue. ---*/
+      if (tkeVars) {
+        for (size_t iVar = 0; iVar < nVar; ++iVar) {
+          flux(iVar) -= jac(iVar, nVar-1) * u(0) * deltaTke;
+          jac(iVar, 0) -= jac(iVar, nVar-1) * deltaTke;
+        }
+        flux(nVar-1) += lambda(0) * area * u(0) * deltaTke;
+        jac(nVar-1, 0) += lambda(0) * area * deltaTke;
+      }
     };
     updateFlux(U.i.all, jac_i, tke_i - tkeWeighted_i);
 
