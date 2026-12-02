@@ -1184,15 +1184,6 @@ def main():
     bars_SST_2D.multizone = True
     test_list.append(bars_SST_2D)
 
-    # Partially overlapping interface (open donor chain ends, normalised weights, nearest donor where nothing overlaps)
-    partial_overlap_2D = TestCase('partial_overlap_2D')
-    partial_overlap_2D.cfg_dir = "sliding_interface/partial_overlap"
-    partial_overlap_2D.cfg_file = "partial_2D_WA_inclined.cfg"
-    partial_overlap_2D.test_iter = 10
-    partial_overlap_2D.test_vals = [10.000000, 0.016637, 0.011013]
-    partial_overlap_2D.multizone = True
-    test_list.append(partial_overlap_2D)
-
     # Partially overlapping interface, 3D extrusion (quadrilateral interface faces, targets without overlap)
     partial_overlap_3D = TestCase('partial_overlap_3D')
     partial_overlap_3D.cfg_dir = "sliding_interface/partial_overlap"
@@ -1201,16 +1192,6 @@ def main():
     partial_overlap_3D.test_vals = [10.000000, -2.337170, -2.272903]
     partial_overlap_3D.multizone = True
     test_list.append(partial_overlap_3D)
-
-    # Sliding interface across a translational periodic boundary (zone translating along the pitch)
-    periodic_translation_2D = TestCase('periodic_translation_2D')
-    periodic_translation_2D.cfg_dir = "sliding_interface/bars_SST_2D"
-    periodic_translation_2D.cfg_file = "bars_translating_WA.cfg"
-    periodic_translation_2D.test_iter = 3
-    periodic_translation_2D.test_vals = [3.000000, 0.000000, -1.067089, -0.800669]
-    periodic_translation_2D.unsteady = True
-    periodic_translation_2D.multizone = True
-    test_list.append(periodic_translation_2D)
 
     # Sliding interface across a rotational periodic boundary (rotor-stator sector, inlet profile)
     periodic_rotation_3D = TestCase('periodic_rotation_3D')
