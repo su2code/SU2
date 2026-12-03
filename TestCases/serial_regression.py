@@ -1239,6 +1239,17 @@ def main():
     conservation_viscous_2D.multizone = True
     test_list.append(conservation_viscous_2D)
 
+    # Same, laminar NAVIER_STOKES (the donor zone's primitives are read before that zone iterates)
+    conservation_laminar_2D = TestCase('conservation_laminar_2D')
+    conservation_laminar_2D.cfg_dir = "sliding_interface/bars_SST_2D"
+    conservation_laminar_2D.cfg_file = "conservation_laminar_WA.cfg"
+    conservation_laminar_2D.test_iter = 1
+    conservation_laminar_2D.test_vals = [1.000000, 99.000000, 2.068400, 0.000000, 1.7515e-07]
+    conservation_laminar_2D.tol = [0.0, 0.0, 1e-3, 1e-10, 2e-10]  # as conservation_viscous_2D (1.1e-13 here); without initial primitives the run stops with NaN
+    conservation_laminar_2D.unsteady = True
+    conservation_laminar_2D.multizone = True
+    test_list.append(conservation_laminar_2D)
+
     # Interface conservation, rotor-stator sector across a rotational periodic boundary (floor from the hub/casing arcs)
     conservation_sector_3D = TestCase('conservation_sector_3D')
     conservation_sector_3D.cfg_dir = "sliding_interface/periodic_sector"
