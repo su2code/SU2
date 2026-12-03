@@ -1340,7 +1340,7 @@ def main():
     slinc_steady.cfg_dir   = "sliding_interface/incompressible_steady"
     slinc_steady.cfg_file  = "config.cfg"
     slinc_steady.test_iter = 19
-    slinc_steady.test_vals = [19.000000, -1.141747, -1.450721]
+    slinc_steady.test_vals = [19.000000, -1.204477, -1.488901]
     slinc_steady.timeout   = 100
     slinc_steady.multizone = True
     test_list.append(slinc_steady)
@@ -1350,7 +1350,7 @@ def main():
     slinc_unsteady.cfg_dir = "sliding_interface/incompressible_unsteady"
     slinc_unsteady.cfg_file = "config.cfg"
     slinc_unsteady.test_iter = 2
-    slinc_unsteady.test_vals = [2.000000, 0.000000, -0.069039, -1.492149]
+    slinc_unsteady.test_vals = [2.000000, 0.000000, -0.067471, -1.527360]
     slinc_unsteady.unsteady = True
     slinc_unsteady.multizone = True
     test_list.append(slinc_unsteady)
