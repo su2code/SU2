@@ -1631,6 +1631,17 @@ def main():
     conservation_translating_2D.multizone = True
     test_list.append(conservation_translating_2D)
 
+    # Viscous part of the interface fluxes: same interface, RANS SA (mass imbalance at machine zero, energy imbalance from the viscous part)
+    conservation_viscous_2D = TestCase('conservation_viscous_2D')
+    conservation_viscous_2D.cfg_dir = "sliding_interface/bars_SST_2D"
+    conservation_viscous_2D.cfg_file = "conservation_viscous_WA.cfg"
+    conservation_viscous_2D.test_iter = 3
+    conservation_viscous_2D.test_vals = [3.000000, 99.000000, 2.253800, 0.000000, 1.8696e-07]
+    conservation_viscous_2D.tol = [0.0, 0.0, 1e-3, 1e-10, 2e-10]  # mass imbalance at machine zero (6.8e-14 here); energy ~0.1 %: x86, arm64, serial and parallel agree in every printed digit
+    conservation_viscous_2D.unsteady = True
+    conservation_viscous_2D.multizone = True
+    test_list.append(conservation_viscous_2D)
+
     # Interface conservation, rotor-stator sector across a rotational periodic boundary (floor from the hub/casing arcs)
     conservation_sector_3D = TestCase('conservation_sector_3D')
     conservation_sector_3D.cfg_dir = "sliding_interface/periodic_sector"
