@@ -67,6 +67,7 @@ protected:
   su2double *Donor_Variable = nullptr;
   su2double *Target_Variable = nullptr;
   bool valAggregated = false;
+  bool flowPrimitives = false; /*!< \brief Whether the current transfer carries the flow primitives. */
 
   unsigned short InterfaceType; /*!< \brief The type of interface. */
 
@@ -105,13 +106,14 @@ public:
    * \param[in] target_geometry - Geometry of the target mesh.
    * \param[in] donor_config - Definition of the problem at the donor mesh.
    * \param[in] target_config - Definition of the problem at the target mesh.
-   * \param[in] flowPrimitives - Whether the transferred variables are the flow primitives (velocity in 1..nDim), whose
-   *            velocity is rotated for donors found in rotated periodic images of the donor interface.
+   * \param[in] transferFlowPrimitives - Whether the transferred variables are the flow primitives (velocity in 1..nDim):
+   *            only then is the velocity rotated (rotating frame, rotated periodic images of the donor interface), and
+   *            the sliding interface reads primitives instead of the solution (turbulence, species).
    */
   void BroadcastData(const CInterpolator& interpolator,
                      CSolver *donor_solution, CSolver *target_solution,
                      CGeometry *donor_geometry, CGeometry *target_geometry,
-                     const CConfig *donor_config, const CConfig *target_config, bool flowPrimitives = false);
+                     const CConfig *donor_config, const CConfig *target_config, bool transferFlowPrimitives);
 
 protected:
   /*!

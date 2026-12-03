@@ -134,17 +134,15 @@ void CSlidingInterface::GetDonor_Variable(CSolver *donor_solution, CGeometry *do
                                           unsigned long Vertex_Donor, unsigned long Point_Donor) {
 
   const auto nDonorVar = donor_solution->GetnPrimVar();
-  /// TODO: Replace with approach compatible with any number of variables (e.g. encapsulate in a "solver info" object).
-  const bool turbulent = nDonorVar <= 2;
-  if (turbulent){
-    /*---  For turbulent solver retrieve solution variables and set then as the donor variables. ---*/
-    for (unsigned short iVar = 0; iVar < nDonorVar; iVar++) {
-      Donor_Variable[iVar] = donor_solution->GetNodes()->GetSolution(Point_Donor, iVar);
-    }
-  } else {
-    /*---  For flow solver retrieve primitive variables and set them as the donor variables. ---*/
+  if (flowPrimitives) {
+    /*--- Flow transfer: the primitive variables. ---*/
     for (unsigned short iVar = 0; iVar < nDonorVar; iVar++) {
       Donor_Variable[iVar] = donor_solution->GetNodes()->GetPrimitive(Point_Donor, iVar);
+    }
+  } else {
+    /*--- Turbulence and species transfers: the solution variables. ---*/
+    for (unsigned short iVar = 0; iVar < nDonorVar; iVar++) {
+      Donor_Variable[iVar] = donor_solution->GetNodes()->GetSolution(Point_Donor, iVar);
     }
   }
 }
