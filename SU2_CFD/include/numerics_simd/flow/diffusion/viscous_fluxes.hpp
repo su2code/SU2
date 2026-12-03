@@ -92,23 +92,24 @@ protected:
   /*!
    * \brief Constructor, initialize constants and booleans.
    */
-  template <class... Ts>
-  CCompressibleViscousFluxBase(const CConfig& config, int iMesh, const CVariable* turbVars_, Ts&...)
-      : gamma(config.GetGamma()),
-        gasConst(config.GetGas_ConstantND()),
-        prandtlTurb(config.GetPrandtl_Turb()),
-        correct(iMesh == MESH_0),
-        useSA_QCR(config.GetSAParsedOptions().qcr2000),
-        wallFun(config.GetWall_Functions()),
-        uq(config.GetSSTParsedOptions().uq),
-        tkeInStress(config.GetKind_Turb_Model() == TURB_MODEL::SST && !config.GetSSTParsedOptions().modified &&
-                    !config.GetSSTParsedOptions().uq),
-        tkeInEnergy(config.GetKind_Turb_Model() == TURB_MODEL::SST),
-        uq_permute(config.GetUQ_Permute()),
-        uq_eigval_comp(config.GetEig_Val_Comp()),
-        uq_delta_b(config.GetUQ_Delta_B()),
-        uq_urlx(config.GetUQ_URLX()),
-        turbVars(turbVars_) {}
+  CCompressibleViscousFluxBase(const CConfig& config, int iMesh,
+                               const CVariable* turbVars_) :
+    gamma(config.GetGamma()),
+    gasConst(config.GetGas_ConstantND()),
+    prandtlTurb(config.GetPrandtl_Turb()),
+    correct(iMesh == MESH_0),
+    useSA_QCR(config.GetSAParsedOptions().qcr2000),
+    wallFun(config.GetWall_Functions()),
+    uq(config.GetSSTParsedOptions().uq),
+    tkeInStress(config.GetKind_Turb_Model() == TURB_MODEL::SST && !config.GetSSTParsedOptions().modified &&
+                !config.GetSSTParsedOptions().uq),
+    tkeInEnergy(config.GetKind_Turb_Model() == TURB_MODEL::SST),
+    uq_permute(config.GetUQ_Permute()),
+    uq_eigval_comp(config.GetEig_Val_Comp()),
+    uq_delta_b(config.GetUQ_Delta_B()),
+    uq_urlx(config.GetUQ_URLX()),
+    turbVars(turbVars_) {
+  }
 
   /*!
    * \brief Add viscous contributions to flux and jacobians.
