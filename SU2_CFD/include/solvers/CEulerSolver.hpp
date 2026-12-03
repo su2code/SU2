@@ -458,9 +458,7 @@ protected:
 
   /*!
    * \brief Get the turbulent kinetic energy of a node, which the total energy contains with SST.
-   * \note Boundary states use this value, not the free-stream k, which decays quickly in the domain.
-   *       Add or subtract it only under SST (if (tkeNeeded) x += tke): with -ffast-math, an unconditional
-   *       "+ 0" lets the compiler reorder the sum and changes the rounding of runs without SST.
+   * \note Add or subtract it only inside if (tkeNeeded), so runs without SST keep their rounding.
    * \param[in] solver_container - Container vector with all the solutions.
    * \param[in] config - Definition of the particular problem.
    * \param[in] iPoint - Index of the node.
