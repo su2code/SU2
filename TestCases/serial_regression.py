@@ -1203,6 +1203,17 @@ def main():
     periodic_rotation_3D.multizone = True
     test_list.append(periodic_rotation_3D)
 
+    # Same sector with three passive species (RANS SA): the species, not only the flow, cross the rotated periodic images
+    periodic_species_3D = TestCase('periodic_species_3D')
+    periodic_species_3D.cfg_dir = "sliding_interface/periodic_sector"
+    periodic_species_3D.cfg_file = "sector_species_WA.cfg"
+    periodic_species_3D.test_iter = 3
+    periodic_species_3D.test_vals = [3.000000, 9.000000, 0.200001, 0.200001, 0.500002, 0.500002]
+    periodic_species_3D.tol = [0.0, 0.0, 1e-5, 1e-5, 1e-5, 1e-5]  # a priori the inflow values 0.2 and 0.5; rotating the species of image donors gives 0.4904
+    periodic_species_3D.unsteady = True
+    periodic_species_3D.multizone = True
+    test_list.append(periodic_species_3D)
+
     # Conservation of the sliding interface: INTERFACE_BALANCE fields (relative imbalance |F_A + F_B| / max(|F_A|, |F_B|)
     # of the fluxes exchanged on the two sides of each interface), converged coupling, last outer iteration only.
 
