@@ -150,11 +150,13 @@ void CFVMFlowSolverBase<V, R>::Allocate(const CConfig& config) {
 
   SlidingState.resize(nMarker);
   SlidingStateNodes.resize(nMarker);
+  FluidInterfaceFlux.resize(nMarker);
 
   for (unsigned long iMarker = 0; iMarker < nMarker; iMarker++) {
     if (config.GetMarker_All_KindBC(iMarker) == FLUID_INTERFACE) {
       SlidingState[iMarker].resize(nVertex[iMarker], nPrimVar+1) = nullptr;
       SlidingStateNodes[iMarker].resize(nVertex[iMarker],0);
+      FluidInterfaceFlux[iMarker].resize(nVertex[iMarker], nVar) = 0.0;
     }
   }
 
@@ -1489,6 +1491,8 @@ void CFVMFlowSolverBase<V, FlowRegime>::BC_Fluid_Interface(CGeometry* geometry, 
       for (iVertex = 0; iVertex < geometry->nVertex[iMarker]; iVertex++) {
         iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
 
+        for (iVar = 0; iVar < nVar; iVar++) FluidInterfaceFlux[iMarker](iVertex, iVar) = 0.0;
+
         if (geometry->nodes->GetDomain(iPoint)) {
           nDonorVertex = GetnSlidingStates(iMarker, iVertex);
 
@@ -1553,6 +1557,7 @@ void CFVMFlowSolverBase<V, FlowRegime>::BC_Fluid_Interface(CGeometry* geometry, 
           /*--- Add Residuals and Jacobians ---*/
 
           LinSysRes.AddBlock(iPoint, Residual);
+          for (iVar = 0; iVar < nVar; iVar++) FluidInterfaceFlux[iMarker](iVertex, iVar) = SU2_TYPE::GetValue(Residual[iVar]);
 
           if (implicit) Jacobian.AddBlock2Diag(iPoint, Jacobian_i);
 
@@ -1607,6 +1612,7 @@ void CFVMFlowSolverBase<V, FlowRegime>::BC_Fluid_Interface(CGeometry* geometry, 
             }
 
             LinSysRes.SubtractBlock(iPoint, Residual);
+            for (iVar = 0; iVar < nVar; iVar++) FluidInterfaceFlux[iMarker](iVertex, iVar) -= SU2_TYPE::GetValue(Residual[iVar]);
 
             /*--- Jacobian contribution for implicit integration ---*/
 

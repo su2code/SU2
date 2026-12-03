@@ -2571,3 +2571,12 @@ void COutput::PrintVolumeFields(){
     VolumeFieldTable.PrintFooter();
   }
 }
+
+vector<string> COutput::GetFluidInterfaceTags(const CConfig* config) {
+  vector<string> tags;
+  for (unsigned short iMarker = 0; iMarker < config->GetnMarker_CfgFile(); iMarker++) {
+    const string tag = config->GetMarker_CfgFile_TagBound(iMarker);
+    if (config->GetMarker_CfgFile_KindBC(tag) == FLUID_INTERFACE) tags.push_back(tag);
+  }
+  return tags;
+}

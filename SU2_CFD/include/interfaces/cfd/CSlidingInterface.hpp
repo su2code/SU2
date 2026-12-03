@@ -85,6 +85,14 @@ public:
   }
 
   /*!
+   * \brief Rotate the velocity (primitive variables 1..nDim) of a flow donor state taken from a rotated periodic image
+   *        of the donor interface.
+   * \param[in] R - Rotation matrix.
+   * \param[in] nDim - Number of dimensions.
+   */
+  void RotateTarget_Velocity(const su2double R[][3], unsigned short nDim) override;
+
+  /*!
    * \brief Set the variable that has been received from the target mesh into the target mesh.
    * \param[in] target_solution - Solution from the target mesh.
    * \param[in] target_geometry - Geometry of the target mesh.
