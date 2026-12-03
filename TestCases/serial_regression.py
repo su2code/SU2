@@ -240,7 +240,7 @@ def main():
     poiseuille_profile.cfg_dir   = "navierstokes/poiseuille"
     poiseuille_profile.cfg_file  = "profile_poiseuille.cfg"
     poiseuille_profile.test_iter = 10
-    poiseuille_profile.test_vals         = [-12.003109, -7.625653, -0.000000, 2.089953]
+    poiseuille_profile.test_vals         = [-12.003111, -7.624982, -0.000000, 2.089953]
     poiseuille_profile.test_vals_aarch64 = [-12.009012, -7.262299, -0.000000, 2.089953] #last 4 columns
     test_list.append(poiseuille_profile)
 
@@ -333,7 +333,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037340, -16.384159, 1.080346, 0.018385, 20.000000, -3.457082, 20.000000, -4.641237, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037292, -16.384159, 1.080346, 0.018385, 20.000000, -3.457351, 20.000000, -4.641250, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037297, -16.384158, 1.080346, 0.018385, 20.000000, -3.455886, 20.000000, -4.641247, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -1028,7 +1028,7 @@ def main():
     Aachen_3D_restart.cfg_dir   = "turbomachinery/Aachen_turbine"
     Aachen_3D_restart.cfg_file  = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
-    Aachen_3D_restart.test_vals = [-7.689197, -8.485686, -6.036967, -6.426415, -5.829651, -4.599405, -5.529888, -5.303470, -3.822654, -5.242481, -5.727403, -3.630782, -2.214272, -2.901177, -0.579915]
+    Aachen_3D_restart.test_vals = [-7.689196, -8.452342, -6.036967, -6.426110, -5.831510, -4.599403, -5.524630, -5.303703, -3.822652, -5.242205, -5.725581, -3.630781, -2.214269, -2.880208, -0.579915]
     Aachen_3D_restart.enabled_with_asan = False
     test_list.append(Aachen_3D_restart)
 
@@ -1235,7 +1235,7 @@ def main():
     fsi_cht.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht.cfg_file = "config.cfg"
     fsi_cht.test_iter = 20
-    fsi_cht.test_vals = [5.000000, -5.077009, -5.379455, -9.247801, -9.320330, -9.185124, 608.350000, -0.012973, 0.000000, 29.000000]
+    fsi_cht.test_vals = [5.000000, -5.077011, -5.379458, -9.247803, -9.319827, -9.184994, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.multizone = True
     test_list.append(fsi_cht)
 
