@@ -1658,8 +1658,8 @@ def main():
     conservation_closed_2D.cfg_dir = "sliding_interface/closed_rotating_cylinders"
     conservation_closed_2D.cfg_file = "conservation_closed_WA.cfg"
     conservation_closed_2D.test_iter = 3
-    conservation_closed_2D.test_vals = [3.000000, 99.000000, 2.8785e-04, 3.4763e-04, 1.3342e-07]
-    conservation_closed_2D.tol = [0.0, 0.0, 3e-7, 4e-7, 2e-10]  # ~0.1 % of the values: x86, arm64, serial and parallel agree in every printed digit
+    conservation_closed_2D.test_vals = [3.000000, 99.000000, 2.8785e-04, 3.4763e-04, 1.3342e-07, 3.3995e-07]
+    conservation_closed_2D.tol = [0.0, 0.0, 3e-7, 4e-7, 2e-10, 4e-10]  # ~0.1 % of the values: x86, arm64, serial and parallel agree in every printed digit
     conservation_closed_2D.unsteady = True
     conservation_closed_2D.multizone = True
     test_list.append(conservation_closed_2D)
