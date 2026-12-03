@@ -2103,9 +2103,9 @@ def main():
     test_list.append(species_active_transport_temp_limits)
 
     # rectangle H2/air conduction, species conductivities with CONSTANT_PRANDTL
-    species_h2_air_conduction           = TestCase('species_h2_air_conduction')
-    species_h2_air_conduction.cfg_dir   = "species_transport/h2_air_conduction"
-    species_h2_air_conduction.cfg_file  = "h2_air_conduction.cfg"
+    species_h2_air_conduction = TestCase('species_h2_air_conduction')
+    species_h2_air_conduction.cfg_dir = "species_transport/h2_air_conduction"
+    species_h2_air_conduction.cfg_file = "h2_air_conduction.cfg"
     species_h2_air_conduction.test_iter = 20
     species_h2_air_conduction.test_vals = [-5.866102, -0.991990]
     test_list.append(species_h2_air_conduction)
