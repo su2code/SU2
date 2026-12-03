@@ -137,10 +137,15 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
     omega_Inf = config->GetOmega_FreeStreamND();
   }
 
-  /*--- A zero turbulence intensity, viscosity ratio or free-stream velocity gives k = 0 or omega = 0 (or infinite),
-   and then mu_t = 0/0 in the whole field. ---*/
-  if (!(kine_Inf > 0.0 && omega_Inf > 0.0 && std::isfinite(SU2_TYPE::GetValue(kine_Inf)) &&
-        std::isfinite(SU2_TYPE::GetValue(omega_Inf)))) {
+  /*--- The free-stream k and omega set the initial field, far-field states, inlet profile defaults, fixed values
+   and DLL limits. ---*/
+  bool freeStreamUsed = !config->GetRestart() || sstParsedOptions.dll || config->GetInlet_Profile_From_File() ||
+                        config->GetTurb_Fixed_Values();
+  for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); iMarker++)
+    freeStreamUsed |= (config->GetMarker_All_KindBC(iMarker) == FAR_FIELD);
+
+  if (freeStreamUsed && !(kine_Inf > 0.0 && omega_Inf > 0.0 && std::isfinite(SU2_TYPE::GetValue(kine_Inf)) &&
+                          std::isfinite(SU2_TYPE::GetValue(omega_Inf)))) {
     SU2_MPI::Error("SST: the free-stream k and omega must be positive and finite.\n"
                    "Set FREESTREAM_TURBULENCEINTENSITY > 0 and FREESTREAM_TURB2LAMVISCRATIO > 0 with a nonzero\n"
                    "free-stream velocity, or (e.g. for MACH_NUMBER= 0 with grid motion) SST_OPTIONS= SUSTAINING with\n"
@@ -643,6 +648,7 @@ void CTurbSSTSolver::SetTurbVars_WF(CGeometry *geometry, CSolver **solver_contai
     su2double solution[MAXNVAR] = {k, omega};
 
     nodes->SetSolution_Old(iPoint_Neighbor,solution);
+    nodes->SetSolution(iPoint_Neighbor,solution);
 
     LinSysRes.SetBlock_Zero(iPoint_Neighbor);
 

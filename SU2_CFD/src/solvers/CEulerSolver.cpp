@@ -5848,7 +5848,7 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
         break;
       }
 
-      Energy_e += tke;
+      if (tkeNeeded) Energy_e += tke;
 
       /*--- The eigenvectors give the characteristic jump and the implicit matrix. ---*/
       if (!pressureOutflow || implicit) {
@@ -5917,7 +5917,8 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
       const auto Velocity2_b = GeometryToolbox::SquaredNorm(nDim, Velocity_b);
 
       const su2double Energy_b = u_b[nVar-1]/Density_b;
-      const su2double StaticEnergy_b = Energy_b - 0.5*Velocity2_b - tke;
+      su2double StaticEnergy_b = Energy_b - 0.5*Velocity2_b;
+      if (tkeNeeded) StaticEnergy_b -= tke;
       GetFluidModel()->SetTDState_rhoe(Density_b, StaticEnergy_b);
 
       /*--- Store number of Newton iterations at BC ---*/
@@ -6387,7 +6388,8 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
           Velocity2_b += Velocity_b[iDim]*Velocity_b[iDim];
         }
         Energy_b = u_b[nVar-1]/Density_b;
-        StaticEnergy_b = Energy_b - 0.5*Velocity2_b - tke;
+        StaticEnergy_b = Energy_b - 0.5*Velocity2_b;
+        if (tkeNeeded) StaticEnergy_b -= tke;
         GetFluidModel()->SetTDState_rhoe(Density_b, StaticEnergy_b);
         Pressure_b = GetFluidModel()->GetPressure();
         Temperature_b = GetFluidModel()->GetTemperature();
