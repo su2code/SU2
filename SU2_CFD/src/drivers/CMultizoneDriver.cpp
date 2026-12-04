@@ -581,9 +581,8 @@ bool CMultizoneDriver::TransferData(unsigned short donorZone, unsigned short tar
         BroadcastData(TURB_SOL, TURB_SOL);
       }
 
-      /*--- Additional transfer for transition variables, only if both zones solve them. ---*/
-      if (config_container[donorZone]->GetKind_Trans_Model() != TURB_TRANS_MODEL::NONE &&
-          config_container[targetZone]->GetKind_Trans_Model() != TURB_TRANS_MODEL::NONE) {
+      /*--- Additional transfer for transition variables. ---*/
+      if (config_container[targetZone]->GetKind_Trans_Model() != TURB_TRANS_MODEL::NONE) {
         BroadcastData(TRANS_SOL, TRANS_SOL);
       }
 

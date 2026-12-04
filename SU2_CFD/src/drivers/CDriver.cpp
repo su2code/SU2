@@ -2511,6 +2511,11 @@ void CDriver::InitializeInterface(CConfig **config, CSolver***** solver, CGeomet
           }
         }
         else if (fluid_donor && fluid_target) {
+          /*--- Transition variables can only be exchanged if both zones solve them. ---*/
+          if (config[donor]->GetKind_Trans_Model() != config[target]->GetKind_Trans_Model()) {
+            SU2_MPI::Error("Zones " + to_string(donor) + " and " + to_string(target) +
+                           " share a fluid interface but use different transition models.", CURRENT_FUNCTION);
+          }
           /*--- Interface handling for turbomachinery applications. ---*/
           if (config[donor]->GetBoolTurbomachinery()) {
             auto interfaceIndex = donor+target; // Here we assume that the interfaces at each side are the same kind
