@@ -949,6 +949,10 @@ def update_mesh(config, state=None):
     # redundancy check
     deform_set = config["DV_KIND"] == config["DEFINITION_DV"]["KIND"]
     deform_todo = not config["DV_VALUE_NEW"] == config["DV_VALUE_OLD"]
+    # the mesh of the state can already be at these values, e.g. when the objective
+    # of the same design was evaluated before its finite difference gradient
+    if state.VARIABLES.get("DV_VALUE_NEW") == config["DV_VALUE_NEW"]:
+        deform_todo = False
     if deform_set and deform_todo:
 
         # files to pull
