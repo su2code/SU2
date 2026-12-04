@@ -28,6 +28,7 @@
 # make print(*args) function available in PY2.6+, does'nt work on PY < 2.6
 from __future__ import print_function
 
+import os
 import sys
 from TestCase import TestCase
 
@@ -199,12 +200,24 @@ def main():
     tutorial_inv_wedge.no_restart = True
     test_list.append(tutorial_inv_wedge)
 
-    # Sod shock tube
+    # Sod shock tube, last 10 time steps from a restart at step 990. The restart file is in the
+    # TestCases repository, so write a copy of the tutorial config that reads it from there.
+    # CUR_TIME counts from the restart, so it shows 10 time steps.
+    sod_dir = "../Tutorials/compressible_flow/Sod_Shock_Tube"
+    if os.path.isfile(sod_dir + "/sod.cfg"):
+        with open(sod_dir + "/sod.cfg") as f:
+            sod_cfg = f.read()
+        sod_cfg = sod_cfg.replace("RESTART_ITER= 1\n", "RESTART_ITER= 991\n")
+        sod_cfg = sod_cfg.replace("SOLUTION_FILENAME= solution_flow\n",
+                                  "SOLUTION_FILENAME= %s\n" % os.path.abspath("tutorials/sod_shock_tube/solution_flow"))
+        with open(sod_dir + "/sod_restart.cfg", "w") as f:
+            f.write(sod_cfg)
+
     tutorial_sod_shock_tube = TestCase('sod_shock_tube_tutorial')
-    tutorial_sod_shock_tube.cfg_dir = "../Tutorials/compressible_flow/Sod_Shock_Tube"
-    tutorial_sod_shock_tube.cfg_file = "sod.cfg"
+    tutorial_sod_shock_tube.cfg_dir = sod_dir
+    tutorial_sod_shock_tube.cfg_file = "sod_restart.cfg"
     tutorial_sod_shock_tube.test_iter = 1000
-    tutorial_sod_shock_tube.test_vals = [0.000632, -2.501790]
+    tutorial_sod_shock_tube.test_vals = [0.000006, -2.501790]
     tutorial_sod_shock_tube.unsteady = True
     test_list.append(tutorial_sod_shock_tube)
 
