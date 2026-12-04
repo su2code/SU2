@@ -5240,8 +5240,10 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   if (Kind_Solver == MAIN_SOLVER::EULER ||
       Kind_Solver == MAIN_SOLVER::INC_EULER ||
       Kind_Solver == MAIN_SOLVER::NEMO_EULER ||
-      Kind_Solver == MAIN_SOLVER::FEM_EULER)
+      Kind_Solver == MAIN_SOLVER::FEM_EULER) {
     Kind_Turb_Model = TURB_MODEL::NONE;
+    Kind_Trans_Model = TURB_TRANS_MODEL::NONE;
+  }
 
   /*--- SST has no engine or actuator-disk boundary conditions: the faces would get no turbulence flux at all.
    Checked after the turbulence model of Euler zones is cleared (multizone). ---*/
