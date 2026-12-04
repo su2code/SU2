@@ -240,7 +240,7 @@ def main():
     poiseuille_profile.cfg_dir   = "navierstokes/poiseuille"
     poiseuille_profile.cfg_file  = "profile_poiseuille.cfg"
     poiseuille_profile.test_iter = 10
-    poiseuille_profile.test_vals         = [-12.003109, -7.625653, -0.000000, 2.089953]
+    poiseuille_profile.test_vals         = [-12.003111, -7.624982, -0.000000, 2.089953]
     poiseuille_profile.test_vals_aarch64 = [-12.009012, -7.262299, -0.000000, 2.089953] #last 4 columns
     test_list.append(poiseuille_profile)
 
@@ -333,7 +333,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037320, -16.384159, 1.080346, 0.018385, 20.000000, -3.457056, 20.000000, -4.641265, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037292, -16.384159, 1.080346, 0.018385, 20.000000, -3.457351, 20.000000, -4.641250, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037297, -16.384158, 1.080346, 0.018385, 20.000000, -3.455886, 20.000000, -4.641247, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -1235,7 +1235,7 @@ def main():
     fsi_cht.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht.cfg_file = "config.cfg"
     fsi_cht.test_iter = 20
-    fsi_cht.test_vals = [5.000000, -5.077006, -5.379456, -9.247798, -9.319797, -9.184989, 608.350000, -0.012973, 0.000000, 29.000000]
+    fsi_cht.test_vals = [5.000000, -5.077011, -5.379458, -9.247803, -9.319827, -9.184994, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.multizone = True
     test_list.append(fsi_cht)
 

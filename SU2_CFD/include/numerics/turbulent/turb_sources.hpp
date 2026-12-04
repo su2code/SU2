@@ -961,7 +961,17 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
       /*--- Production limiter. ---*/
       const su2double prod_limit = prod_lim_const * beta_star * Density_i * ScalarVar_i[1] * ScalarVar_i[0];
 
+      /*--- The standard versions use the exact production mu_t (S^2 - 2/3 div(u)^2) - 2/3 rho k div(u), with the
+       div(u)^2 term only for the default strain base (not for V, KL or UQ). ---*/
+      const bool fullStrainBase = sstParsedOptions.production != SST_OPTIONS::V &&
+                                  sstParsedOptions.production != SST_OPTIONS::KL &&
+                                  sstParsedOptions.production != SST_OPTIONS::UQ;
       su2double P = Eddy_Viscosity_i * pow(P_Base, 2);
+      if (!sstParsedOptions.modified) {
+        if (fullStrainBase) P -= Eddy_Viscosity_i * diverg * diverg * 2.0/3.0;
+        P -= Density_i * ScalarVar_i[0] * diverg * 2.0/3.0;
+      }
+
       su2double pk = max(0.0, min(P, prod_limit));
 
       const su2double eddy_visc_var = sstParsedOptions.version == SST_OPTIONS::V1994 ? VorticityMag : StrainMag_i;
@@ -971,6 +981,11 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
       su2double pw;
       if (sstParsedOptions.version == SST_OPTIONS::V1994) {
         pw = alfa_blended * Density_i * pow(P_Base, 2);
+        /*--- Standard version: gamma/nu_t P, with rho k / mu_t = zeta. ---*/
+        if (!sstParsedOptions.modified) {
+          const su2double divTerm = fullStrainBase ? diverg : 0.0;
+          pw -= alfa_blended * Density_i * (divTerm + zeta) * diverg * 2.0/3.0;
+        }
       } else {
         pw = (alfa_blended * Density_i / Eddy_Viscosity_i) * pk;
       }
@@ -1036,6 +1051,8 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
         Jacobian_i[0][0] *= dk_factor;
         Jacobian_i[0][1] *= dk_factor;
       }
+      /*--- Derivative of -2/3 rho k div(u), times the LM factor of pk, only where it adds to the diagonal. ---*/
+      if (!sstParsedOptions.modified) Jacobian_i[0][0] -= eff_intermittency * max(diverg, 0.0) * Volume*2.0/3.0;
       Jacobian_i[1][0] = 0.0;
       Jacobian_i[1][1] = -2.0 * beta_blended * ScalarVar_i[1] * Volume * (1.0 - beta_star/beta_blended * zetaFMt);
 
