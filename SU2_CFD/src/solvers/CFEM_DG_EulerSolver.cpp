@@ -999,6 +999,9 @@ void CFEM_DG_EulerSolver::SetNondimensionalization(CConfig        *config,
     /*--- Turbulence kinetic energy ---*/
 
     Tke_FreeStream  = 3.0/2.0*(ModVel_FreeStream*ModVel_FreeStream*config->GetTurbulenceIntensity_FreeStream()*config->GetTurbulenceIntensity_FreeStream());
+    if (config->GetSSTFreeStreamFromOptions())
+      Tke_FreeStream = config->GetSSTFreeStreamTurbVars(ModVel_FreeStream, Density_FreeStream, Viscosity_FreeStream,
+                                                        config->GetTurb2LamViscRatio_FreeStream(), false)[0];
 
   }
   else {
@@ -1076,30 +1079,22 @@ void CFEM_DG_EulerSolver::SetNondimensionalization(CConfig        *config,
   config->SetSpecificHeatCp_FreeStreamND(SpecificHeat_Cp_FreeStreamND);
 
   Tke_FreeStream  = 3.0/2.0*(ModVel_FreeStream*ModVel_FreeStream*config->GetTurbulenceIntensity_FreeStream()*config->GetTurbulenceIntensity_FreeStream());
-  Tke_FreeStreamND  = 3.0/2.0*(ModVel_FreeStreamND*ModVel_FreeStreamND*config->GetTurbulenceIntensity_FreeStream()*config->GetTurbulenceIntensity_FreeStream());
-
-  Omega_FreeStream = Density_FreeStream*Tke_FreeStream/max(Viscosity_FreeStream*config->GetTurb2LamViscRatio_FreeStream(), EPS);
-  Omega_FreeStreamND = Density_FreeStreamND*Tke_FreeStreamND/max(Viscosity_FreeStreamND*config->GetTurb2LamViscRatio_FreeStream(), EPS);
-
-  if (config->GetSSTParsedOptions().tmrBC) {
-    Omega_FreeStream = 10 * ModVel_FreeStream / config->GetLDomain();
-    Omega_FreeStreamND = 10 * ModVel_FreeStreamND / config->GetLDomain();  // the reference length is 1
-
-    Tke_FreeStream = Omega_FreeStream*(Viscosity_FreeStream*config->GetTurb2LamViscRatio_FreeStream())/Density_FreeStream;
-    Tke_FreeStreamND = Omega_FreeStreamND*(Viscosity_FreeStreamND*config->GetTurb2LamViscRatio_FreeStream())/Density_FreeStreamND;
-  } else if (config->GetSSTParsedOptions().sust) {
-    /*--- Ambient values of the sustaining terms, also used as free-stream values. ---*/
-    Omega_FreeStream = config->GetSSTSust_OmegaAmb(ModVel_FreeStream);
-    Omega_FreeStreamND = Omega_FreeStream / Omega_Ref;
-    Tke_FreeStream = config->GetSSTSust_TkeAmb(ModVel_FreeStream);
-    Tke_FreeStreamND = Tke_FreeStream / pow(Velocity_Ref, 2);
-  }
-
   config->SetTke_FreeStream(Tke_FreeStream);
+
+  Tke_FreeStreamND  = 3.0/2.0*(ModVel_FreeStreamND*ModVel_FreeStreamND*config->GetTurbulenceIntensity_FreeStream()*config->GetTurbulenceIntensity_FreeStream());
   config->SetTke_FreeStreamND(Tke_FreeStreamND);
 
+  Omega_FreeStream = Density_FreeStream*Tke_FreeStream/max(Viscosity_FreeStream*config->GetTurb2LamViscRatio_FreeStream(), EPS);
   config->SetOmega_FreeStream(Omega_FreeStream);
+
+  Omega_FreeStreamND = Density_FreeStreamND*Tke_FreeStreamND/max(Viscosity_FreeStreamND*config->GetTurb2LamViscRatio_FreeStream(), EPS);
   config->SetOmega_FreeStreamND(Omega_FreeStreamND);
+
+  /*--- Free-stream k and omega from SST_OPTIONS= TMR_FREESTREAM or SST_SUST_*_AMB, if set. ---*/
+
+  config->SetSSTFreeStreamFromOptions(ModVel_FreeStream, Density_FreeStream, Viscosity_FreeStream,
+                                      ModVel_FreeStreamND, Density_FreeStreamND, Viscosity_FreeStreamND);
+  Tke_FreeStreamND = config->GetTke_FreeStreamND();
 
   /*--- Initialize the dimensionless Fluid Model that will be used to solve the dimensionless problem ---*/
 

@@ -543,7 +543,7 @@ def main():
     rae2822_sst_sust.cfg_dir   = "rans/rae2822"
     rae2822_sst_sust.cfg_file  = "turb_SST_SUST_RAE2822.cfg"
     rae2822_sst_sust.test_iter = 20
-    rae2822_sst_sust.test_vals = [-2.939644, 5.056596, 0.509311, 0.042703]
+    rae2822_sst_sust.test_vals = [-2.464689, 5.852511, 0.496635, 0.041128]
     test_list.append(rae2822_sst_sust)
 
     # Flat plate
@@ -554,7 +554,7 @@ def main():
     turb_flatplate.test_vals = [-0.187388, 0.003749, 10.000000, -1.406182]
     test_list.append(turb_flatplate)
 
-    # Flat plate, standard SST-2003 with the far-field values of the NASA TMR
+    # Flat plate, standard SST-2003 with the free-stream values of the NASA TMR (TMR_FREESTREAM)
     turb_flatplate_sst_tmr           = TestCase('turb_flatplate_sst_tmr')
     turb_flatplate_sst_tmr.cfg_dir   = "rans/flatplate"
     turb_flatplate_sst_tmr.cfg_file  = "turb_SST_flatplate_tmr.cfg"
@@ -643,7 +643,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037530, -16.376949, 1.080346, 0.018385, 20.000000, -1.564111, 20.000000, -4.180909, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037539, -16.376949, 1.080346, 0.018385, 20.000000, -1.564082, 20.000000, -4.180930, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037489, -16.376949, 1.080346, 0.018385, 20.000000, -1.564143, 20.000000, -4.180945, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -698,10 +698,19 @@ def main():
     turb_naca0012_sst_sust.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_sust.cfg_file  = "turb_NACA0012_sst_sust.cfg"
     turb_naca0012_sst_sust.test_iter = 10
-    turb_naca0012_sst_sust.test_vals = [-7.619031, -9.772711, -2.145272, 1.006166, 0.019331, -1.565823]
+    turb_naca0012_sst_sust.test_vals = [-9.963808, -11.675704, -5.093478, 1.000889, 0.019126, -1.603990]
     turb_naca0012_sst_sust.test_vals_aarch64 = [-12.073964, -14.836726, -5.732390, 1.000050, 0.019144, -2.229074]
     turb_naca0012_sst_sust.timeout   = 3200
     test_list.append(turb_naca0012_sst_sust)
+
+    # NACA0012 (standard SST-1994, SUSTAINING with SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB)
+    turb_naca0012_sst_1994_sust_amb           = TestCase('turb_naca0012_sst_1994_sust_amb')
+    turb_naca0012_sst_1994_sust_amb.cfg_dir   = "rans/naca0012"
+    turb_naca0012_sst_1994_sust_amb.cfg_file  = "turb_NACA0012_sst_1994_sust_amb.cfg"
+    turb_naca0012_sst_1994_sust_amb.test_iter = 10
+    turb_naca0012_sst_1994_sust_amb.test_vals = [-9.963808, -11.675704, -5.093478, 1.000889, 0.019126, -1.603990]
+    turb_naca0012_sst_1994_sust_amb.timeout   = 3200
+    test_list.append(turb_naca0012_sst_1994_sust_amb)
 
     # NACA0012 (SST, 2003m, Vorticity)
     turb_naca0012_sst_2003_Vm           = TestCase('turb_naca0012_sst_2003_Vm')
@@ -994,8 +1003,16 @@ def main():
     inc_turb_naca0012_sst_sust.cfg_dir   = "incomp_rans/naca0012"
     inc_turb_naca0012_sst_sust.cfg_file  = "naca0012_SST_SUST.cfg"
     inc_turb_naca0012_sst_sust.test_iter = 20
-    inc_turb_naca0012_sst_sust.test_vals = [-9.784857, 3.354566, -0.000002, 0.309484]
+    inc_turb_naca0012_sst_sust.test_vals = [-7.169837, 0.332730, -0.000001, 0.312131]
     test_list.append(inc_turb_naca0012_sst_sust)
+
+    # NACA0012, standard SST-2003 with the free-stream values of the NASA TMR (TMR_FREESTREAM) at the far field
+    inc_turb_naca0012_sst_tmr           = TestCase('inc_turb_naca0012_sst_tmr')
+    inc_turb_naca0012_sst_tmr.cfg_dir   = "incomp_rans/naca0012"
+    inc_turb_naca0012_sst_tmr.cfg_file  = "naca0012_SST_tmr.cfg"
+    inc_turb_naca0012_sst_tmr.test_iter = 20
+    inc_turb_naca0012_sst_tmr.test_vals = [-7.169837, 0.332730, -0.000001, 0.312131]
+    test_list.append(inc_turb_naca0012_sst_tmr)
 
     # Flat plate, pressure-based
     inc_flatplate_pb = TestCase('inc_flatplate_pb')
@@ -1469,7 +1486,7 @@ def main():
     Aachen_3D_restart.cfg_file = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
     Aachen_3D_restart.tol = 0.00001
-    Aachen_3D_restart.test_vals = [-7.688563, -8.466645, -6.035917, -6.424472, -5.819654, -4.598188, -5.529953, -5.301259, -3.820712, -5.241727, -5.730930, -3.629381, -2.213580, -2.857485, -0.578239]
+    Aachen_3D_restart.test_vals = [-7.688564, -8.466956, -6.035917, -6.426466, -5.820124, -4.598187, -5.531056, -5.302112, -3.820712, -5.241768, -5.750040, -3.629381, -2.213582, -2.858817, -0.578239]
     test_list.append(Aachen_3D_restart)
 
     # Jones APU Turbocharger restart

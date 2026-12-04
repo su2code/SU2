@@ -598,9 +598,8 @@ void CAdjNSSolver::Viscous_Sensitivity(CGeometry *geometry, CSolver **solver_con
   dp_drv, dp_drw, dp_drE, dH_dr, dH_dru, dH_drv, dH_drw, dH_drE, H, D[3][3], Dd[3], Mach_Inf, eps, scale = 1.0,
   RefVel2, RefDensity, Mach2Vel, *Velocity_Inf, factor;
 
-  const bool SSTm = config->GetSSTParsedOptions().modified;
-  const bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST) && !SSTm;
-  const auto* Node_Turb = (tkeNeeded) ? solver_container[TURB_SOL]->GetNodes() : nullptr;
+  const bool tkeInStress = config->GetSSTParsedOptions().tkeInStress;
+  const auto* Node_Turb = tkeInStress ? solver_container[TURB_SOL]->GetNodes() : nullptr;
 
   auto *USens = new su2double[nVar];
   auto *UnitNormal = new su2double[nDim];
@@ -768,10 +767,13 @@ void CAdjNSSolver::Viscous_Sensitivity(CGeometry *geometry, CSolver **solver_con
             Enthalpy = solver_container[FLOW_SOL]->GetNodes()->GetEnthalpy(iPoint);
 
             /*--- Turbulent kinetic energy ---*/
-            // turb_ke is not considered in the stress tensor, see #797
+            // turb_ke is added below when tkeInStress is set, see #797
             val_turb_ke = 0.0;
-            if (tkeNeeded) val_turb_ke = Node_Turb->GetSolution(iPoint, 0);
             CNumerics::ComputeStressTensor(nDim, tau, PrimVar_Grad+1, Laminar_Viscosity, Density, val_turb_ke);
+            if (tkeInStress) {
+              for (iDim = 0; iDim < nDim; iDim++)
+                tau[iDim][iDim] -= 2.0/3.0 * Density * Node_Turb->GetSolution(iPoint, 0);
+            }
 
             /*--- Form normal_grad_gridvel = \partial_n (u_omega) ---*/
 

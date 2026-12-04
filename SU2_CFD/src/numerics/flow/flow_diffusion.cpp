@@ -139,14 +139,8 @@ void CAvgGrad_Base::SetStressTensor(const su2double *val_primvar,
         tau[iDim][jDim] += (-Density) * MeanPerturbedRSM[iDim][jDim];
   } else {
     const su2double total_viscosity = val_laminar_viscosity + val_eddy_viscosity;
-    /*--- 2/3 rho k only for the standard (non-m) SST versions, see #797. The other models call the function
-     * without it, so that their results do not change with how the compiler rounds a zero k term. ---*/
-    const bool tkeInStress = config->GetKind_Turb_Model() == TURB_MODEL::SST && !sstParsedOptions.modified;
-    if (tkeInStress) {
-      ComputeStressTensor(nDim, tau, val_gradprimvar+1, total_viscosity, Density, val_turb_ke);
-    } else {
-      ComputeStressTensor(nDim, tau, val_gradprimvar+1, total_viscosity, Density, su2double(0.0));
-    }
+    // turb_ke is added by AddTkeStress when tkeInStress is set, see #797
+    ComputeStressTensor(nDim, tau, val_gradprimvar+1, total_viscosity, Density, su2double(0.0));
   }
 
   /* --- If the Stochastic Backscatter Model is active, add random contribution to stress tensor ---*/
@@ -203,6 +197,13 @@ void CAvgGrad_Base::AddTauWall(const su2double *UnitNormal,
   for (auto iDim = 0u; iDim < nDim; iDim++)
     for (auto jDim = 0u; jDim < nDim; jDim++)
       tau[iDim][jDim] *= Scale;
+}
+
+void CAvgGrad_Base::AddTkeStress(const su2double density, const su2double turb_ke) {
+
+  const su2double kTerm = 2.0/3.0 * density * turb_ke;
+  for (auto iDim = 0u; iDim < nDim; iDim++)
+    tau[iDim][iDim] -= kTerm;
 }
 
 void CAvgGrad_Base::SetTauJacobian(const su2double *val_Mean_PrimVar,
@@ -491,6 +492,7 @@ CNumerics::ResidualType<> CAvgGrad_Flow::ComputeResidual(const CConfig* config) 
     AddQCR(nDim, &Mean_GradPrimVar[1], tau, turb_fraction);
   }
   if (Mean_TauWall > 0) AddTauWall(UnitNormal, Mean_TauWall);
+  if (sstParsedOptions.tkeInStress) AddTkeStress(Mean_PrimVar[nDim+2], Mean_turb_ke);
 
   SetHeatFluxVector(Mean_GradPrimVar, Mean_Eddy_Viscosity, Mean_Thermal_Conductivity, Mean_Cp);
 
@@ -675,6 +677,7 @@ CNumerics::ResidualType<> CAvgGradInc_Flow::ComputeResidual(const CConfig* confi
     AddQCR(nDim, &Mean_GradPrimVar[1], tau, turb_fraction);
   }
   if (Mean_TauWall > 0) AddTauWall(UnitNormal, Mean_TauWall);
+  if (sstParsedOptions.tkeInStress) AddTkeStress(Mean_PrimVar[nDim+2], Mean_turb_ke);
 
   GetViscousIncProjFlux(Mean_GradPrimVar, Normal, Mean_Thermal_Conductivity);
 
@@ -1009,6 +1012,7 @@ CNumerics::ResidualType<> CGeneralAvgGrad_Flow::ComputeResidual(const CConfig* c
     AddQCR(nDim, &Mean_GradPrimVar[1], tau, turb_fraction);
   }
   if (Mean_TauWall > 0) AddTauWall(UnitNormal, Mean_TauWall);
+  if (sstParsedOptions.tkeInStress) AddTkeStress(Mean_PrimVar[nDim+2], Mean_turb_ke);
 
   SetHeatFluxVector(Mean_GradPrimVar, Mean_Eddy_Viscosity, Mean_Thermal_Conductivity, Mean_Cp);
 

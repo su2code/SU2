@@ -1025,17 +1025,9 @@ void CEulerSolver::SetNondimensionalization(CConfig *config, unsigned short iMes
     /*--- Turbulence kinetic energy ---*/
 
     Tke_FreeStream  = 3.0/2.0*(ModVel_FreeStream*ModVel_FreeStream*config->GetTurbulenceIntensity_FreeStream()*config->GetTurbulenceIntensity_FreeStream());
-
-    if (config->GetSSTParsedOptions().tmrBC) {
-      su2double Omega_Freestream = 10 * ModVel_FreeStream / config->GetLDomain();
-      Tke_FreeStream = Omega_Freestream*(Viscosity_FreeStream*config->GetTurb2LamViscRatio_FreeStream())/Density_FreeStream;
-    } else if (config->GetSSTParsedOptions().sust) {
-      Tke_FreeStream = config->GetSSTSust_TkeAmb(ModVel_FreeStream);
-    }
-
-    /*-- Compute the freestream energy. ---*/
-
-    if (tkeNeeded) Energy_FreeStream += Tke_FreeStream;
+    if (config->GetSSTFreeStreamFromOptions())
+      Tke_FreeStream = config->GetSSTFreeStreamTurbVars(ModVel_FreeStream, Density_FreeStream, Viscosity_FreeStream,
+                                                        config->GetTurb2LamViscRatio_FreeStream(), false)[0];
 
   }
   else {
@@ -1047,8 +1039,9 @@ void CEulerSolver::SetNondimensionalization(CConfig *config, unsigned short iMes
 
   }
 
-  /*-- Set the freestream energy. ---*/
-  config->SetEnergy_FreeStream(Energy_FreeStream);
+  /*-- Compute the freestream energy. ---*/
+
+  if (tkeNeeded) { Energy_FreeStream += Tke_FreeStream; }; config->SetEnergy_FreeStream(Energy_FreeStream);
 
   /*--- Compute the reference values and the non-dimensional free-stream values,
    and store them in the config. By definition, Lref is one because we have

@@ -1098,6 +1098,9 @@ void CNEMOEulerSolver::SetNondimensionalization(CConfig *config, unsigned short 
 
     /*--- Turbulence kinetic energy ---*/
     Tke_FreeStream  = 3.0/2.0*(ModVel_FreeStream*ModVel_FreeStream*config->GetTurbulenceIntensity_FreeStream()*config->GetTurbulenceIntensity_FreeStream());
+    if (config->GetSSTFreeStreamFromOptions())
+      Tke_FreeStream = config->GetSSTFreeStreamTurbVars(ModVel_FreeStream, Density_FreeStream, Viscosity_FreeStream,
+                                                        config->GetTurb2LamViscRatio_FreeStream(), false)[0];
 
   } else {
 

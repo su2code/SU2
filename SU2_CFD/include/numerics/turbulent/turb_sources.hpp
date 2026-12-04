@@ -961,14 +961,14 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
       /*--- Production limiter. ---*/
       const su2double prod_limit = prod_lim_const * beta_star * Density_i * ScalarVar_i[1] * ScalarVar_i[0];
 
-      /*--- The modified (m) versions use P = mu_t S^2 (NASA TMR). The standard versions use the exact production,
-       P = tau_ij du_i/dx_j = mu_t (S^2 - 2/3 div(u)^2) - 2/3 rho k div(u); with the vorticity (V) and Kato-Launder (KL)
-       forms of mu_t S^2 only the -2/3 rho k div(u) term is added. ---*/
-      const bool strainProduction = sstParsedOptions.production != SST_OPTIONS::V &&
-                                    sstParsedOptions.production != SST_OPTIONS::KL;
+      /*--- The standard versions use the exact production mu_t (S^2 - 2/3 div(u)^2) - 2/3 rho k div(u), with the
+       div(u)^2 term only for the default strain base (not for V, KL or UQ). ---*/
+      const bool fullStrainBase = sstParsedOptions.production != SST_OPTIONS::V &&
+                                  sstParsedOptions.production != SST_OPTIONS::KL &&
+                                  sstParsedOptions.production != SST_OPTIONS::UQ;
       su2double P = Eddy_Viscosity_i * pow(P_Base, 2);
       if (!sstParsedOptions.modified) {
-        if (strainProduction) P -= Eddy_Viscosity_i * diverg * diverg * 2.0/3.0;
+        if (fullStrainBase) P -= Eddy_Viscosity_i * diverg * diverg * 2.0/3.0;
         P -= Density_i * ScalarVar_i[0] * diverg * 2.0/3.0;
       }
 
@@ -980,14 +980,12 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
       /*--- Production limiter only for V2003, recompute for V1994. ---*/
       su2double pw;
       if (sstParsedOptions.version == SST_OPTIONS::V1994) {
-        /*--- gamma/nu_t * P, with P/mu_t expanded so that it is defined where mu_t = 0. The last term,
-         * rho k / mu_t, is bounded since mu_t is proportional to k (it vanishes with k). ---*/
-        su2double P_over_muT = pow(P_Base, 2);
+        pw = alfa_blended * Density_i * pow(P_Base, 2);
+        /*--- Standard version: gamma/nu_t P, with rho k / mu_t = zeta. ---*/
         if (!sstParsedOptions.modified) {
-          if (strainProduction) P_over_muT -= diverg * diverg * 2.0/3.0;
-          P_over_muT -= Density_i * ScalarVar_i[0] * diverg * 2.0/3.0 / max(Eddy_Viscosity_i, EPS);
+          const su2double divTerm = fullStrainBase ? diverg : 0.0;
+          pw -= alfa_blended * Density_i * (divTerm + zeta) * diverg * 2.0/3.0;
         }
-        pw = alfa_blended * Density_i * P_over_muT;
       } else {
         pw = (alfa_blended * Density_i / Eddy_Viscosity_i) * pk;
       }
@@ -1039,9 +1037,6 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
       /*--- Implicit part ---*/
 
       Jacobian_i[0][0] = -beta_star * ScalarVar_i[1] * Volume * (1.0 + zetaFMt);
-      /*--- Derivative of -2/3 rho k div(u), only where it adds to the diagonal (compression is left out
-       * of the Jacobian but kept in the residual, so that the linear system does not lose diagonal dominance). ---*/
-      if (!sstParsedOptions.modified) Jacobian_i[0][0] -= max(diverg, 0.0) * Volume*2.0/3.0;
       Jacobian_i[0][1] = -beta_star * ScalarVar_i[0] * Volume * (1.0 + zetaFMt);
       if (hybridRANSLES) {
         /*--- Hybrid k destruction dk = rho k^(3/2) / l_hyb, with the length scale l_hyb frozen (it is computed in the
@@ -1056,6 +1051,8 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
         Jacobian_i[0][0] *= dk_factor;
         Jacobian_i[0][1] *= dk_factor;
       }
+      /*--- Derivative of -2/3 rho k div(u), times the LM factor of pk, only where it adds to the diagonal. ---*/
+      if (!sstParsedOptions.modified) Jacobian_i[0][0] -= eff_intermittency * max(diverg, 0.0) * Volume*2.0/3.0;
       Jacobian_i[1][0] = 0.0;
       Jacobian_i[1][1] = -2.0 * beta_blended * ScalarVar_i[1] * Volume * (1.0 - beta_star/beta_blended * zetaFMt);
 

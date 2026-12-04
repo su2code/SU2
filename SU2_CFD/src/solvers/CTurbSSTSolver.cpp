@@ -128,19 +128,16 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
   su2double kine_Inf  = 3.0/2.0*(VelMag2*Intensity*Intensity);
   su2double omega_Inf = rhoInf*kine_Inf/(muLamInf*viscRatio);
 
-  if (sstParsedOptions.tmrBC) {
-    omega_Inf = 10 * sqrt(VelMag2) / config->GetLDomain();
-    kine_Inf = omega_Inf*(muLamInf*viscRatio)/rhoInf;
-  } else if (sstParsedOptions.sust) {
-    /*--- Ambient values of the sustaining terms, set by the flow solver (SST_SUST_TKE_AMB, SST_SUST_OMEGA_AMB). ---*/
+  /*--- Free-stream k and omega from SST_OPTIONS= TMR_FREESTREAM or SST_SUST_*_AMB, if set. ---*/
+  if (config->GetSSTFreeStreamFromOptions()) {
     kine_Inf = config->GetTke_FreeStreamND();
     omega_Inf = config->GetOmega_FreeStreamND();
   }
 
-  /*--- The free-stream k and omega set the initial field, far-field states, inlet profile defaults, fixed values
-   and DLL limits. ---*/
-  bool freeStreamUsed = !config->GetRestart() || sstParsedOptions.dll || config->GetInlet_Profile_From_File() ||
-                        config->GetTurb_Fixed_Values();
+  /*--- The free-stream k and omega set the initial field, far-field states, inlet profile defaults, fixed values,
+   DLL limits and the ambient values of the sustaining terms. ---*/
+  bool freeStreamUsed = !config->GetRestart() || sstParsedOptions.dll || sstParsedOptions.sust ||
+                        config->GetInlet_Profile_From_File() || config->GetTurb_Fixed_Values();
   for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); iMarker++)
     freeStreamUsed |= (config->GetMarker_All_KindBC(iMarker) == FAR_FIELD);
 
@@ -148,8 +145,9 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
                           std::isfinite(SU2_TYPE::GetValue(omega_Inf)))) {
     SU2_MPI::Error("SST: the free-stream k and omega must be positive and finite.\n"
                    "Set FREESTREAM_TURBULENCEINTENSITY > 0 and FREESTREAM_TURB2LAMVISCRATIO > 0 with a nonzero\n"
-                   "free-stream velocity, or (e.g. for MACH_NUMBER= 0 with grid motion) SST_OPTIONS= SUSTAINING with\n"
-                   "positive SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB.", CURRENT_FUNCTION);
+                   "free-stream velocity (also needed by SST_OPTIONS= TMR_FREESTREAM). With zero free-stream velocity\n"
+                   "(e.g. MACH_NUMBER= 0 with grid motion), use SST_OPTIONS= SUSTAINING with SST_SUST_TKE_AMB and\n"
+                   "SST_SUST_OMEGA_AMB.", CURRENT_FUNCTION);
   }
 
   Solution_Inf[0] = kine_Inf;
@@ -575,12 +573,6 @@ void CTurbSSTSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_cont
       su2double beta_1 = constants[4];
       solution[0] = 0.0;
       solution[1] = 60.0*laminar_viscosity/(density*beta_1*pow(wall_dist,2));
-
-      /*--- Menter's wall value, omega_w = 10 * 6 nu / (beta_1 d^2) (AIAA J 32(8), 1994), grows as 1/d^2 with the
-       distance d of the first point off the wall, so on very fine wall grids it can exceed the upper limit used
-       to clip omega in the rest of the domain (upperlimit[1]). SST_OPTIONS= WALL_OMEGA_LIMIT clips it to the
-       same limit, so that the wall and the interior values stay consistent. Off by default. ---*/
-      if (sstParsedOptions.wallOmegaLimit) solution[1] = min(solution[1], upperlimit[1]);
     }
 
     /*--- Set the solution values and zero the residual ---*/
@@ -709,12 +701,14 @@ void CTurbSSTSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container, C
       const su2double viscRatio = Turb_Properties[1];
       const su2double VelMag2 = GeometryToolbox::SquaredNorm(nDim, Velocity_Inlet);
 
-      if (sstParsedOptions.tmrBC) {
-        Inlet_Vars[1] = 10 * sqrt(VelMag2) / config->GetLDomain();
-        Inlet_Vars[0] = Inlet_Vars[1]*(Laminar_Viscosity_Inlet*viscRatio)/Density_Inlet;
-      } else {
-        Inlet_Vars[0] = 3.0 / 2.0 * (VelMag2 * pow(Intensity, 2));
-        Inlet_Vars[1] = Density_Inlet * Inlet_Vars[0] / (Laminar_Viscosity_Inlet * viscRatio);
+      Inlet_Vars[0] = 3.0 / 2.0 * (VelMag2 * pow(Intensity, 2));
+      Inlet_Vars[1] = Density_Inlet * Inlet_Vars[0] / (Laminar_Viscosity_Inlet * viscRatio);
+
+      if (config->GetSSTFreeStreamFromOptions()) {
+        const auto turbVars = config->GetSSTFreeStreamTurbVars(sqrt(VelMag2), Density_Inlet, Laminar_Viscosity_Inlet,
+                                                               viscRatio, true);
+        Inlet_Vars[0] = turbVars[0];
+        Inlet_Vars[1] = turbVars[1];
       }
     }
     for (auto iVar = 0u; iVar < nVar; iVar++) ghostNodes->SetSolution(iVertex, iVar, Inlet_Vars[iVar]);
@@ -859,6 +853,12 @@ void CTurbSSTSolver::BC_Inlet_Turbo(CGeometry *geometry, CSolver **solver_contai
     /*--- Imposed k from the intensity, omega from the imposed k and the viscosity ratio. ---*/
     su2double kine_b  = 3.0/2.0*(VelMag2*Intensity*Intensity);
     su2double omega_b = rho*kine_b/(muLam*viscRatio);
+
+    if (config->GetSSTFreeStreamFromOptions()) {
+      const auto turbVars = config->GetSSTFreeStreamTurbVars(sqrt(VelMag2), rho, muLam, viscRatio, true);
+      kine_b = turbVars[0];
+      omega_b = turbVars[1];
+    }
 
     const su2double solution_j[] = {kine_b, omega_b};
 
