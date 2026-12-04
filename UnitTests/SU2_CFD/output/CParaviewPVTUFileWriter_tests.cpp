@@ -32,7 +32,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <regex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../../SU2_CFD/include/output/filewriter/CParaviewFieldLayout.hpp"
@@ -40,13 +42,16 @@
 
 namespace {
 
-/*--- Output data of one hexahedron per rank, field iField of local point iPoint is 1000*rank + 10*iPoint + iField.
- * ---*/
+/*--- Each rank owns 12 points and one hexahedron. The hexahedron uses the owned points 8 to 11 and the points 0 to 3
+ of the next rank (of the same rank if there is only one), so a piece needs points of another rank and not all the
+ points of its rank. Field iField of local point iPoint of rank iRank is 1000*iRank + 10*iPoint + iField. ---*/
 class CHexaDataSorter final : public CParallelDataSorter {
  public:
+  static constexpr unsigned long nOwnedPoints = 12;
+
   explicit CHexaDataSorter(const std::vector<std::string>& names) : CParallelDataSorter(nullptr, names) {
     nDim = 3;
-    nPoints = 8;
+    nPoints = nOwnedPoints;
     nPointsGlobal = nPoints * size;
     linearPartitioner.Initialize(nPointsGlobal, 0);
 
@@ -55,13 +60,18 @@ class CHexaDataSorter final : public CParallelDataSorter {
       for (auto iField = 0u; iField < GlobalField_Counter; iField++)
         dataBuffer[iPoint * GlobalField_Counter + iField] = Value(rank, iPoint, iField);
 
-    Conn_Hexa_Par = new int[nPoints];
-    for (auto iPoint = 0ul; iPoint < nPoints; iPoint++) Conn_Hexa_Par[iPoint] = rank * nPoints + iPoint + 1;
+    /*--- The connectivity holds 1-based global indices. ---*/
+    const int next = (rank + 1) % size;
+    Conn_Hexa_Par = new int[N_POINTS_HEXAHEDRON];
+    for (int iNode = 0; iNode < 4; iNode++) {
+      Conn_Hexa_Par[iNode] = rank * nOwnedPoints + 8 + iNode + 1;
+      Conn_Hexa_Par[4 + iNode] = next * nOwnedPoints + iNode + 1;
+    }
 
     nElem = 1;
     nElemGlobal = size;
-    nConn = nPoints;
-    nConnGlobal = nPointsGlobal;
+    nConn = N_POINTS_HEXAHEDRON;
+    nConnGlobal = nConn * size;
     nElemPerType[TypeMap.at(HEXAHEDRON)] = nElem;
     nElemPerTypeGlobal[TypeMap.at(HEXAHEDRON)] = nElemGlobal;
     for (int iRank = 0; iRank <= size; iRank++) {
@@ -76,8 +86,19 @@ class CHexaDataSorter final : public CParallelDataSorter {
   }
 };
 
-/*--- Read the arrays of the appended raw data of a .vtu file, each one is preceded by its size in bytes. ---*/
-std::vector<std::vector<char>> ReadAppendedArrays(const std::string& fileName, std::string& header) {
+/*--- Rank and local index of the point iPiece of the piece of a rank. The piece holds the points of the hexahedron
+ sorted by global index: if the next rank is after this rank, the own points 8-11 come first and then the points 0-3
+ of the next rank, otherwise (last rank, or a single rank) the points 0-3 of the next rank come first. ---*/
+std::pair<int, unsigned long> PiecePoint(int rank, int size, unsigned long iPiece) {
+  const int next = (rank + 1) % size;
+  if (next > rank) return iPiece < 4 ? std::make_pair(rank, 8 + iPiece) : std::make_pair(next, iPiece - 4);
+  return iPiece < 4 ? std::make_pair(next, iPiece) : std::make_pair(rank, 8 + iPiece - 4);
+}
+
+/*--- Read the arrays of the appended raw data of a .vtu file, each preceded by its size in bytes, and the position of
+ each size counted from the first byte after the "_". ---*/
+std::vector<std::vector<char>> ReadAppendedArrays(const std::string& fileName, std::string& header,
+                                                  std::vector<unsigned long>& starts) {
   std::ifstream file(fileName, std::ios::binary);
   const std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
@@ -89,7 +110,9 @@ std::vector<std::vector<char>> ReadAppendedArrays(const std::string& fileName, s
   const std::string end = "\n</AppendedData>";
   const auto stop = content.rfind(end);
   std::vector<std::vector<char>> arrays;
-  for (auto pos = begin + start.size(); pos < stop;) {
+  const auto first = begin + start.size();
+  for (auto pos = first; pos < stop;) {
+    starts.push_back(pos - first);
     uint64_t nBytes = 0;
     std::memcpy(&nBytes, content.data() + pos, sizeof(nBytes));
     pos += sizeof(nBytes);
@@ -157,7 +180,8 @@ TEST_CASE("Paraview field selection", "[Output]") {
 
 TEST_CASE("Paraview parallel writer", "[Output]") {
   const int rank = SU2_MPI::GetRank();
-  const std::string fileName = "pvtu_writer_test";
+  const int size = SU2_MPI::GetSize();
+  const std::string fileName = "pvtu_writer_test_np" + std::to_string(size);
   const std::vector<std::string> names = {"x",          "y",          "z",         "Density",   "Momentum_x",
                                           "Momentum_y", "Momentum_z", "Metric_xx", "Metric_xy", "Metric_yy",
                                           "Metric_xz",  "Metric_yz",  "Metric_zz"};
@@ -175,12 +199,25 @@ TEST_CASE("Paraview parallel writer", "[Output]") {
   CHECK(index.find("Name=\"Momentum\" NumberOfComponents=\"3\"") != std::string::npos);
   CHECK(index.find("Name=\"Metric\" NumberOfComponents=\"6\"") != std::string::npos);
 
-  /*--- The piece has the 8 points and the hexahedron of this rank. ---*/
+  /*--- The piece has the 8 points of the hexahedron of this rank, not the 4 other points of the rank. ---*/
   std::string header;
-  const auto arrays = ReadAppendedArrays(fileName + "/" + pieceName, header);
+  std::vector<unsigned long> starts;
+  const auto arrays = ReadAppendedArrays(fileName + "/" + pieceName, header, starts);
   CHECK(header.find("NumberOfPoints=\"8\" NumberOfCells=\"1\"") != std::string::npos);
-  CHECK(header.find("Name=\"Metric\" NumberOfComponents=\"6\"") != std::string::npos);
+  CHECK(header.find("Name=\"Metric\" NumberOfComponents= \"6\"") != std::string::npos);
   REQUIRE(arrays.size() == 7);
+
+  /*--- Offsets of the arrays in the header, by hand: each array is its size (8 bytes) and its values, Float64 for
+   the coordinates and fields, Int32 for connectivity and offsets, UInt8 for the types.
+   Points: 8*3*8 + 8 = 200, connectivity: 8*4 + 8 = 40, offsets: 1*4 + 8 = 12, types: 1 + 8 = 9,
+   Density: 8*8 + 8 = 72, Momentum: 8*3*8 + 8 = 200, Metric: 8*6*8 + 8 = 392. ---*/
+  std::vector<unsigned long> headerOffsets;
+  const std::regex offsetAttribute("offset=\"([0-9]+)\"");
+  for (auto it = std::sregex_iterator(header.begin(), header.end(), offsetAttribute); it != std::sregex_iterator();
+       ++it)
+    headerOffsets.push_back(std::stoul((*it)[1]));
+  CHECK(headerOffsets == std::vector<unsigned long>{0, 200, 240, 252, 261, 333, 533});
+  CHECK(headerOffsets == starts);
 
   const auto coords = AsValues<double>(arrays[0]);
   const auto connectivity = AsValues<int32_t>(arrays[1]);
@@ -198,18 +235,24 @@ TEST_CASE("Paraview parallel writer", "[Output]") {
   CHECK(offsets == std::vector<int32_t>{8});
   CHECK(types == std::vector<uint8_t>{HEXAHEDRON});
 
-  for (auto iPoint = 0ul; iPoint < 8; iPoint++) {
-    CHECK(connectivity[iPoint] == static_cast<int32_t>(iPoint));
+  /*--- Local indices of the nodes 8-11 (own) and 0-3 (next rank) of the hexahedron, see PiecePoint. ---*/
+  const bool ownFirst = (rank + 1) % size > rank;
+  const std::vector<int32_t> expectedConnectivity =
+      ownFirst ? std::vector<int32_t>{0, 1, 2, 3, 4, 5, 6, 7} : std::vector<int32_t>{4, 5, 6, 7, 0, 1, 2, 3};
+  CHECK(connectivity == expectedConnectivity);
+
+  for (auto iPiece = 0ul; iPiece < 8; iPiece++) {
+    const auto [owner, iPoint] = PiecePoint(rank, size, iPiece);
     for (auto iDim = 0u; iDim < 3; iDim++) {
-      CHECK(coords[3 * iPoint + iDim] == CHexaDataSorter::Value(rank, iPoint, iDim));
-      CHECK(momentum[3 * iPoint + iDim] == CHexaDataSorter::Value(rank, iPoint, 4 + iDim));
+      CHECK(coords[3 * iPiece + iDim] == CHexaDataSorter::Value(owner, iPoint, iDim));
+      CHECK(momentum[3 * iPiece + iDim] == CHexaDataSorter::Value(owner, iPoint, 4 + iDim));
     }
-    CHECK(density[iPoint] == CHexaDataSorter::Value(rank, iPoint, 3));
+    CHECK(density[iPiece] == CHexaDataSorter::Value(owner, iPoint, 3));
 
     /*--- The tensor is written in the VTK order xx, yy, zz, xy, yz, xz, i.e. the fields 7, 9, 12, 8, 11, 10. ---*/
     const std::vector<unsigned short> metricFields = {7, 9, 12, 8, 11, 10};
     for (auto iComp = 0u; iComp < 6; iComp++)
-      CHECK(metric[6 * iPoint + iComp] == CHexaDataSorter::Value(rank, iPoint, metricFields[iComp]));
+      CHECK(metric[6 * iPiece + iComp] == CHexaDataSorter::Value(owner, iPoint, metricFields[iComp]));
   }
 
   SU2_MPI::Barrier(SU2_MPI::GetComm());
