@@ -187,7 +187,8 @@ def scipy_cg(project, x0=None, xb=None, its=100, accu=1e-10, grads=True):
         fprime = obj_df
 
     # number of design variables
-    n_dv = len(project.config["DEFINITION_DV"]["KIND"])
+    dv_size = project.config["DEFINITION_DV"]["SIZE"]
+    n_dv = sum(dv_size)
     project.n_dv = n_dv
 
     # Initial guess
@@ -196,7 +197,8 @@ def scipy_cg(project, x0=None, xb=None, its=100, accu=1e-10, grads=True):
 
     # prescale x0
     dv_scales = project.config["DEFINITION_DV"]["SCALE"]
-    x0 = [x0[i] / dv_scl for i, dv_scl in enumerate(dv_scales)]
+    x0_scales = [scl for scl, size in zip(dv_scales, dv_size) for _ in range(size)]
+    x0 = [x / scl for x, scl in zip(x0, x0_scales)]
 
     # scale accuracy
     obj = project.config["OPT_OBJECTIVE"]
@@ -279,7 +281,8 @@ def scipy_bfgs(project, x0=None, xb=None, its=100, accu=1e-10, grads=True):
         fprime = obj_df
 
     # number of design variables
-    n_dv = len(project.config["DEFINITION_DV"]["KIND"])
+    dv_size = project.config["DEFINITION_DV"]["SIZE"]
+    n_dv = sum(dv_size)
     project.n_dv = n_dv
 
     # Initial guess
@@ -288,7 +291,8 @@ def scipy_bfgs(project, x0=None, xb=None, its=100, accu=1e-10, grads=True):
 
     # prescale x0
     dv_scales = project.config["DEFINITION_DV"]["SCALE"]
-    x0 = [x0[i] / dv_scl for i, dv_scl in enumerate(dv_scales)]
+    x0_scales = [scl for scl, size in zip(dv_scales, dv_size) for _ in range(size)]
+    x0 = [x / scl for x, scl in zip(x0, x0_scales)]
 
     # scale accuracy
     obj = project.config["OPT_OBJECTIVE"]
@@ -358,7 +362,8 @@ def scipy_powell(project, x0=None, xb=None, its=100, accu=1e-10, grads=False):
     func = obj_f
 
     # number of design variables
-    n_dv = len(project.config["DEFINITION_DV"]["KIND"])
+    dv_size = project.config["DEFINITION_DV"]["SIZE"]
+    n_dv = sum(dv_size)
     project.n_dv = n_dv
 
     # Initial guess
@@ -367,7 +372,8 @@ def scipy_powell(project, x0=None, xb=None, its=100, accu=1e-10, grads=False):
 
     # prescale x0
     dv_scales = project.config["DEFINITION_DV"]["SCALE"]
-    x0 = [x0[i] / dv_scl for i, dv_scl in enumerate(dv_scales)]
+    x0_scales = [scl for scl, size in zip(dv_scales, dv_size) for _ in range(size)]
+    x0 = [x / scl for x, scl in zip(x0, x0_scales)]
 
     # scale accuracy
     obj = project.config["OPT_OBJECTIVE"]
