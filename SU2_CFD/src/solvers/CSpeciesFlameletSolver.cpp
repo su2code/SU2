@@ -452,7 +452,7 @@ void CSpeciesFlameletSolver::Source_Residual(CGeometry* geometry, CSolver** solv
      *   Progress variable: only the decreasing part of its source. ---*/
     if (implicit) {
       const su2double density = solver_container[FLOW_SOL]->GetNodes()->GetDensity(i_point);
-      const su2double dsource_dpv = fn->GetSourceJacobianPV(i_point);
+      const su2double dsource_dpv = nodes->GetChemicalSourceJacobian(i_point)[I_PROGVAR];
       Jacobian.AddVal2Diag(i_point, I_PROGVAR, fmax(0.0, -dsource_dpv) / density * volume);
       for (auto i_aux = 0u; i_aux < n_aux; i_aux++) {
         Jacobian.AddVal2Diag(i_point, n_CV + i_aux, -fn->GetAuxSourceCons(i_point, i_aux) / density * volume);
@@ -651,8 +651,12 @@ unsigned long CSpeciesFlameletSolver::SetScalarSources(const CConfig* config, CF
   SU2_ZONE_SCOPED
   /*--- Compute total source terms from the production and consumption. ---*/
 
+  /*--- The progress variable source derivative is only needed by the implicit scheme, outside the recording. ---*/
+  const bool jacobian = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT) && !AD::TapeActive();
+
   vector<su2double> table_sources(flamelet_config_options.n_control_vars + 2 * flamelet_config_options.n_user_scalars);
-  unsigned long misses = fluid_model_local->EvaluateDataSet(scalars, FLAMELET_LOOKUP_OPS::SOURCES, table_sources);
+  unsigned long misses = fluid_model_local->EvaluateDataSet(
+      scalars, jacobian ? FLAMELET_LOOKUP_OPS::SOURCES_JACOBIAN : FLAMELET_LOOKUP_OPS::SOURCES, table_sources);
   table_sources[I_PROGVAR] = fmax(0, table_sources[I_PROGVAR]);
   nodes->SetTableMisses(iPoint, misses);
 
@@ -661,11 +665,8 @@ unsigned long CSpeciesFlameletSolver::SetScalarSources(const CConfig* config, CF
   vector<su2double> source_scalar(flamelet_config_options.n_scalars);
   for (auto iCV = 0u; iCV < flamelet_config_options.n_control_vars; iCV++) source_scalar[iCV] = table_sources[iCV];
 
-  /*--- Derivative of the progress variable source for the implicit Jacobian, zero where the source is clipped. ---*/
-  if ((config->GetKind_TimeIntScheme() == EULER_IMPLICIT) && !AD::TapeActive()) {
-    const su2double dsource =
-        (table_sources[I_PROGVAR] > 0) ? fluid_model_local->GetProgVarSourceJacobian(scalars) : su2double(0.0);
-    static_cast<CSpeciesFlameletVariable*>(nodes)->SetSourceJacobianPV(iPoint, F * dsource);
+  if (jacobian) {
+    nodes->SetChemicalSourceJacobian(iPoint, F * fluid_model_local->GetChemicalSourceJacobian(I_PROGVAR), I_PROGVAR);
   }
 
   /*--- Source term for the auxiliary species transport equations. ---*/
@@ -710,7 +711,8 @@ unsigned long CSpeciesFlameletSolver::SetPreferentialDiffusionScalars(CFluidMode
   /*--- Retrieve the preferential diffusion scalar values from the manifold. ---*/
 
   vector<su2double> beta_scalar(FLAMELET_PREF_DIFF_SCALARS::N_BETA_TERMS);
-  unsigned long misses = fluid_model_local->EvaluateDataSet(scalars, FLAMELET_LOOKUP_OPS::PREFDIF, beta_scalar);
+  unsigned long misses = fluid_model_local->EvaluateDataSet(
+      scalars, pd_jacobian ? FLAMELET_LOOKUP_OPS::PREFDIF_JACOBIAN : FLAMELET_LOOKUP_OPS::PREFDIF, beta_scalar);
 
   for (auto i_beta = 0u; i_beta < FLAMELET_PREF_DIFF_SCALARS::N_BETA_TERMS; i_beta++) {
     nodes->SetAuxVar(iPoint, i_beta, beta_scalar[i_beta]);
@@ -727,56 +729,24 @@ unsigned long CSpeciesFlameletSolver::SetPreferentialDiffusionScalars(CFluidMode
     return misses;
   }
 
-  /*--- Central differences of beta and temperature, one-sided at the manifold edge. ---*/
-  auto beta_index = [](int i_cv) {
-    if (i_cv == I_PROGVAR) return I_BETA_PROGVAR;
-    if (i_cv == I_ENTH) return I_BETA_ENTH;
-    return I_BETA_MIXFRAC;
-  };
-  const su2double temperature = fluid_model_local->GetTemperature();
-  vector<su2double> scalars_fd(scalars), beta_plus(beta_scalar.size()), beta_minus(beta_scalar.size());
+  su2double dbeta[MAXNVAR * MAXNVAR], dtemperature[MAXNVAR];
+  bool usable[MAXNVAR];
+  static_cast<CFluidFlamelet*>(fluid_model_local)
+      ->EvaluatePrefDiffJacobian(scalars, beta_scalar, pd_jacobian_step, dbeta, dtemperature, usable);
 
   for (auto j_cv = 0u; j_cv < n_cv; j_cv++) {
-    const su2double step = pd_jacobian_step[j_cv];
-    scalars_fd[j_cv] = scalars[j_cv] + step;
-    bool inside_plus = fluid_model_local->EvaluateDataSet(scalars_fd, FLAMELET_LOOKUP_OPS::PREFDIF, beta_plus) == 0;
-    fluid_model_local->SetTDState_T(temperature, scalars_fd.data());
-    inside_plus = inside_plus && (fluid_model_local->GetExtrapolation() == 0);
-    su2double temperature_plus = fluid_model_local->GetTemperature();
-    scalars_fd[j_cv] = scalars[j_cv] - step;
-    bool inside_minus = fluid_model_local->EvaluateDataSet(scalars_fd, FLAMELET_LOOKUP_OPS::PREFDIF, beta_minus) == 0;
-    fluid_model_local->SetTDState_T(temperature, scalars_fd.data());
-    inside_minus = inside_minus && (fluid_model_local->GetExtrapolation() == 0);
-    su2double temperature_minus = fluid_model_local->GetTemperature();
-    scalars_fd[j_cv] = scalars[j_cv];
-
-    su2double span = 2 * step;
-    if (!inside_plus) {
-      beta_plus = beta_scalar;
-      temperature_plus = temperature;
-      span = step;
-    }
-    if (!inside_minus) {
-      beta_minus = beta_scalar;
-      temperature_minus = temperature;
-      span = step;
-    }
-    const bool usable = inside_plus || inside_minus;
-
     for (auto i_cv = 0u; i_cv < n_cv; i_cv++) {
-      su2double value = (i_cv == j_cv) ? su2double(1.0) : su2double(0.0);
-      if (usable) {
-        const auto i_beta = beta_index(i_cv);
-        value = (beta_plus[i_beta] - beta_minus[i_beta]) / span - ((i_cv == j_cv) ? 1.0 : 0.0);
+      const su2double identity = (i_cv == j_cv) ? su2double(1.0) : su2double(0.0);
+      su2double value = identity;
+      if (usable[j_cv]) {
+        value = dbeta[i_cv * n_cv + j_cv] - identity;
         /*--- The total diagonal, ordinary diffusion included, is kept positive. ---*/
         if (i_cv == j_cv) value = max(value, su2double(-0.9));
       }
       nodes->SetPrefDiffJacobian(iPoint, i_cv * n_cv + j_cv, value);
     }
-    const su2double d_temperature = usable ? (temperature_plus - temperature_minus) / span : su2double(0.0);
-    nodes->SetPrefDiffJacobian(iPoint, n_cv * n_cv + j_cv, d_temperature);
+    nodes->SetPrefDiffJacobian(iPoint, n_cv * n_cv + j_cv, usable[j_cv] ? dtemperature[j_cv] : su2double(0.0));
   }
-  fluid_model_local->SetTDState_T(temperature, scalars.data());
   return misses;
 }
 
