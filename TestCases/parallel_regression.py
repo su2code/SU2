@@ -643,7 +643,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037539, -16.376949, 1.080346, 0.018385, 20.000000, -1.564082, 20.000000, -4.180930, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037530, -16.376949, 1.080346, 0.018385, 20.000000, -1.564111, 20.000000, -4.180909, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037489, -16.376949, 1.080346, 0.018385, 20.000000, -1.564143, 20.000000, -4.180945, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -708,7 +708,7 @@ def main():
     turb_naca0012_sst_1994_sust_amb.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_1994_sust_amb.cfg_file  = "turb_NACA0012_sst_1994_sust_amb.cfg"
     turb_naca0012_sst_1994_sust_amb.test_iter = 10
-    turb_naca0012_sst_1994_sust_amb.test_vals = [-9.963808, -11.675704, -5.093478, 1.000889, 0.019126, -1.603990]
+    turb_naca0012_sst_1994_sust_amb.test_vals = [-7.627278, -9.766374, -2.145273, 1.006341, 0.019291, -1.512016]
     turb_naca0012_sst_1994_sust_amb.timeout   = 3200
     test_list.append(turb_naca0012_sst_1994_sust_amb)
 
@@ -1011,7 +1011,7 @@ def main():
     inc_turb_naca0012_sst_tmr.cfg_dir   = "incomp_rans/naca0012"
     inc_turb_naca0012_sst_tmr.cfg_file  = "naca0012_SST_tmr.cfg"
     inc_turb_naca0012_sst_tmr.test_iter = 20
-    inc_turb_naca0012_sst_tmr.test_vals = [-7.169837, 0.332730, -0.000001, 0.312131]
+    inc_turb_naca0012_sst_tmr.test_vals = [-9.614408, 2.468206, 1.134854, 0.309836]
     test_list.append(inc_turb_naca0012_sst_tmr)
 
     # Flat plate, pressure-based

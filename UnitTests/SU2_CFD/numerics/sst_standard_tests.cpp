@@ -39,7 +39,8 @@ using SSTSource = CSourcePieceWise_TurbSST<CEulerVariable::CIndices<unsigned sho
 
 std::unique_ptr<CConfig> MakeConfig(const std::string& sstOptions) {
   std::stringstream options;
-  options << "SOLVER= RANS\nKIND_TURB_MODEL= SST\nTIME_DISCRE_FLOW= EULER_EXPLICIT\nUQ_URLX= 0.0\n"
+  options << "SOLVER= RANS\nKIND_TURB_MODEL= SST\nREYNOLDS_NUMBER= 1e6\n"
+          << "TIME_DISCRE_FLOW= EULER_EXPLICIT\nUQ_URLX= 0.0\n"
           << "SST_OPTIONS= " << sstOptions << "\n";
   return std::make_unique<CConfig>(options, SU2_COMPONENT::SU2_CFD, false);
 }
