@@ -61,8 +61,9 @@
   /*! \brief Gets the value for a (row, column) pair. */                                                         \
   passivedouble Get(unsigned long row, unsigned long col) const { return SU2_TYPE::GetValue(Access(row, col)); } \
                                                                                                                  \
-  /*! \brief Gets the values for a row of the matrix. */                                                         \
+  /*! \brief Gets the values for a row of the matrix, stops with an error if the row does not exist. */          \
   std::vector<passivedouble> Get(unsigned long row) const {                                                      \
+    if (row >= rows_) SU2_MPI::Error(name_ + " out of bounds", CURRENT_FUNCTION);                                \
     std::vector<passivedouble> vals(cols_);                                                                      \
     for (unsigned long j = 0; j < cols_; ++j) vals[j] = Get(row, j);                                             \
     return vals;                                                                                                 \
@@ -70,8 +71,9 @@
   /*! \brief Sets the value for a (row, column) pair. This clears derivative information. */                     \
   void Set(unsigned long row, unsigned long col, passivedouble val) { Access(row, col) = val; }                  \
                                                                                                                  \
-  /*! \brief Sets the values for a row of the matrix. */                                                         \
+  /*! \brief Sets the values for a row of the matrix, stops with an error if the row does not exist. */          \
   void Set(unsigned long row, std::vector<passivedouble> vals) {                                                 \
+    if (row >= rows_) SU2_MPI::Error(name_ + " out of bounds", CURRENT_FUNCTION);                                \
     unsigned long j = 0;                                                                                         \
     for (const auto& val : vals) Set(row, j++, val);                                                             \
   }
@@ -226,8 +228,9 @@ class CPyWrapper3DMatrixView {
     return SU2_TYPE::GetValue(Access(row, col, dim));
   }
 
-  /*! \brief Gets the values for a row and column of the matrix. */
+  /*! \brief Gets the values for a row and column of the matrix, stops with an error if they do not exist. */
   std::vector<passivedouble> Get(unsigned long row, unsigned long col) const {
+    if (row >= rows_ || col >= cols_) SU2_MPI::Error(name_ + " out of bounds", CURRENT_FUNCTION);
     std::vector<passivedouble> vals(dims_);
     for (unsigned long j = 0; j < dims_; ++j) vals[j] = Get(row, col, j);
     return vals;
@@ -235,8 +238,9 @@ class CPyWrapper3DMatrixView {
   /*! \brief Sets the value for a (row, column, dimension) triplet. This clears derivative information. */
   void Set(unsigned long row, unsigned long col, unsigned long dim, passivedouble val) { Access(row, col, dim) = val; }
 
-  /*! \brief Sets the values for a row and column of the matrix. */
+  /*! \brief Sets the values for a row and column of the matrix, stops with an error if they do not exist. */
   void Set(unsigned long row, unsigned long col, std::vector<passivedouble> vals) {
+    if (row >= rows_ || col >= cols_) SU2_MPI::Error(name_ + " out of bounds", CURRENT_FUNCTION);
     unsigned long j = 0;
     for (const auto& val : vals) Set(row, col, j++, val);
   }
