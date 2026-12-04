@@ -581,6 +581,11 @@ bool CMultizoneDriver::TransferData(unsigned short donorZone, unsigned short tar
         BroadcastData(TURB_SOL, TURB_SOL);
       }
 
+      /*--- Additional transfer for transition variables. ---*/
+      if (config_container[targetZone]->GetKind_Trans_Model() != TURB_TRANS_MODEL::NONE) {
+        BroadcastData(TRANS_SOL, TRANS_SOL);
+      }
+
       /*--- Additional transfer for species variables. ---*/
       if (config_container[targetZone]->GetKind_Species_Model() != SPECIES_MODEL::NONE) {
         BroadcastData(SPECIES_SOL, SPECIES_SOL);
