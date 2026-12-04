@@ -26,7 +26,9 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QPushButton,
+    QScrollArea,
     QSplitter,
+    QTabBar,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -48,6 +50,12 @@ RESIDUAL_PATTERN = re.compile("rms|Res")
 COEFFICIENT_PATTERN = re.compile("^(CD|CL|CMx|CMy|CMz|CFx|CFy|CFz)$")
 # inner counter: first of these present in the history, else the row number from 1
 ITERATION_COLUMNS = ("Inner_Iter", "Outer_Iter")
+COUNTER_COLUMNS = ("Inner_Iter", "Outer_Iter", "Time_Iter")
+# every column not matched by the residual and coefficient patterns, nor a counter
+OTHER_PATTERN = re.compile(
+    f"^(?!.*(?:{RESIDUAL_PATTERN.pattern}))(?!{COEFFICIENT_PATTERN.pattern})"
+    f"(?!(?:{'|'.join(COUNTER_COLUMNS)})$)"
+)
 INNER_COLUMN = "Inner_Iter"
 OUTER_COLUMN = "Outer_Iter"
 TIME_COLUMN = "Time_Iter"
@@ -475,11 +483,12 @@ class MainApp(QMainWindow):
 class PlotTab(QWidget):
     """one tab with the buttons, the data selection and the plot of a group of history columns"""
 
-    def __init__(self, owner, pattern, ylabel, title):
+    def __init__(self, owner, pattern, ylabel, title, checked=True):
         super().__init__()
         self.owner = owner
         self.pattern = pattern
         self.ylabel = ylabel
+        self.checked = checked
         self.normalize = False
         self.chkbx = []
         self.chkbx_names = []
@@ -552,7 +561,7 @@ class PlotTab(QWidget):
         self.chkbx = []
         for name in names:
             box = QCheckBox(name)
-            box.setChecked(True)
+            box.setChecked(self.checked)
             box.toggled.connect(self.changedata)
             self.chk_layout.addWidget(box)
             self.chkbx.append(box)
@@ -638,10 +647,16 @@ class PlotTab(QWidget):
         self.btn_layout.addWidget(self.btn_time)
         self.btn_layout.addWidget(self.btn_inner)
         self.btn_layout.addLayout(range_layout)
-        self.btn_layout.addLayout(self.chk_layout)
 
-        # this adds stretch, so the buttons are always top-aligned (in a vbox)
-        self.btn_layout.addStretch()
+        # the checkboxes scroll, so any number of columns stays reachable
+        chk_container = QWidget()
+        chk_outer = QVBoxLayout(chk_container)
+        chk_outer.addLayout(self.chk_layout)
+        chk_outer.addStretch()
+        chk_scroll = QScrollArea()
+        chk_scroll.setWidgetResizable(True)
+        chk_scroll.setWidget(chk_container)
+        self.btn_layout.addWidget(chk_scroll, 1)
 
         """left-side layout"""
         left = QFrame()
@@ -713,8 +728,10 @@ class MyTableWidget(QWidget):
         # initialization of the filename containing the history data
         self.filename = ""
 
+        self.filelabel = ""
         self.tabs = QTabWidget()
         self.tabs.resize(600, 600)
+        self.tabs.setTabsClosable(True)
 
         self.plottabs = [
             PlotTab(self, RESIDUAL_PATTERN, "residuals", "Convergence"),
@@ -722,6 +739,16 @@ class MyTableWidget(QWidget):
         ]
         self.tabs.addTab(self.plottabs[0], "Convergence plot")
         self.tabs.addTab(self.plottabs[1], "Coefficients plot")
+
+        # a '+' tab at the end adds a tab with the remaining columns when selected
+        self.tabs.addTab(QWidget(), "+")
+        self.tabs.tabBar().setTabToolTip(
+            self.tabs.count() - 1, "Add a tab with the other history fields"
+        )
+        for index in range(self.tabs.count()):
+            self.tabs.tabBar().setTabButton(index, QTabBar.RightSide, None)
+        self.tabs.currentChanged.connect(self.tab_selected)
+        self.tabs.tabCloseRequested.connect(self.close_tab)
 
         self.layout.addWidget(self.tabs)
         self.setLayout(self.layout)
@@ -731,6 +758,27 @@ class MyTableWidget(QWidget):
         self.timer.setInterval(UPDATE_INTERVAL_MS)
         self.timer.timeout.connect(self.plot_data)
         self.timer.start()
+
+    # ################################### #
+    def tab_selected(self, index):
+        if index == self.tabs.count() - 1:
+            self.add_other_tab()
+
+    # unchecked by default, as the other fields differ widely in magnitude
+    def add_other_tab(self):
+        tab = PlotTab(self, OTHER_PATTERN, "value", "Other", checked=False)
+        self.plottabs.append(tab)
+        index = self.tabs.insertTab(self.tabs.count() - 1, tab, "Other fields")
+        tab.setFile(self.filename, self.filelabel, self.filename)
+        tab.setRunning(self.timer.isActive())
+        self.tabs.setCurrentIndex(index)
+
+    def close_tab(self, index):
+        tab = self.tabs.widget(index)
+        self.tabs.setCurrentIndex(max(index - 1, 0))
+        self.tabs.removeTab(index)
+        self.plottabs.remove(tab)
+        tab.deleteLater()
 
     # ################################### #
     # file dialog for monitor input
@@ -748,8 +796,9 @@ class MyTableWidget(QWidget):
         self.filename = fname[0]
         fn = os.path.basename(self.filename)
         fb = os.path.basename(os.path.dirname(self.filename))
+        self.filelabel = os.path.join(fb, fn)
         for tab in self.plottabs:
-            tab.setFile(self.filename, os.path.join(fb, fn), self.filename)
+            tab.setFile(self.filename, self.filelabel, self.filename)
 
     # ################################### #
     # start or stop the realtime update of all tabs
