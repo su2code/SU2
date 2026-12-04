@@ -3054,9 +3054,6 @@ void CFluidDriver::TransferData(unsigned short donorZone, unsigned short targetZ
   if (config_container[targetZone]->GetKind_Solver() == MAIN_SOLVER::RANS) {
     BroadcastData(TURB_SOL);
   }
-  if (config_container[targetZone]->GetKind_Trans_Model() != TURB_TRANS_MODEL::NONE) {
-    BroadcastData(TRANS_SOL);
-  }
   if (config_container[targetZone]->GetKind_Species_Model() != SPECIES_MODEL::NONE) {
     BroadcastData(SPECIES_SOL);
   }
