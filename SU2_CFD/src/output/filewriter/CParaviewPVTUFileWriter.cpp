@@ -25,14 +25,15 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "../../../include/output/filewriter/CParaviewFieldLayout.hpp"
 #include "../../../include/output/filewriter/CParaviewPVTUFileWriter.hpp"
+#include "../../../include/output/filewriter/CParaviewFieldLayout.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
 #include <limits>
 #include <numeric>
+#include <type_traits>
 
 #if defined(_WIN32)
 #include <direct.h>
@@ -45,11 +46,8 @@
 
 namespace {
 
-constexpr unsigned short NCOORDS = 3;
-
 /*--- The element types in the order in which they are written. ---*/
-const std::array<GEO_TYPE, 7> ElemTypes = {LINE,       TRIANGLE, QUADRILATERAL, TETRAHEDRON,
-                                           HEXAHEDRON, PRISM,    PYRAMID};
+const std::array<GEO_TYPE, 7> ElemTypes = {LINE, TRIANGLE, QUADRILATERAL, TETRAHEDRON, HEXAHEDRON, PRISM, PYRAMID};
 
 /*--- Write a data array in the "appended raw" format: the size in bytes of the array followed by its
  values, converted to the type the file declares. Returns the number of bytes written. ---*/
@@ -58,9 +56,12 @@ size_t WriteDataArray(FILE* file, const vector<U>& values) {
   const auto nBytes = static_cast<uint64_t>(values.size() * sizeof(T));
   fwrite(&nBytes, sizeof(nBytes), 1, file);
 
-  vector<T> converted(values.begin(), values.end());
-  fwrite(converted.data(), sizeof(T), converted.size(), file);
-
+  if constexpr (std::is_same<T, U>::value) {
+    fwrite(values.data(), sizeof(T), values.size(), file);
+  } else {
+    const vector<T> converted(values.begin(), values.end());
+    fwrite(converted.data(), sizeof(T), converted.size(), file);
+  }
   return sizeof(nBytes) + nBytes;
 }
 
@@ -78,45 +79,35 @@ FILE* OpenFile(const string& name, const char* mode) {
 #endif
 }
 
-/*--- Create a folder, if it does not exist yet. ---*/
-void MakeFolder(const string& name) {
+/*--- Create a folder, returns false if it does not exist and cannot be created. ---*/
+bool MakeFolder(const string& name) {
 #if defined(_WIN32)
 #ifdef __MINGW32__
-  mkdir(name.c_str());
+  const int error = mkdir(name.c_str());
 #else
-  _mkdir(name.c_str());
+  const int error = _mkdir(name.c_str());
 #endif
 #else
-  mkdir(name.c_str(), 0777);
+  const int error = mkdir(name.c_str(), 0777);
 #endif
+  return error == 0 || errno == EEXIST;
 }
 
 /*--- Size in bytes of a data array in the file, including the size written in front of it. ---*/
-size_t DataArraySize(size_t nValues, size_t typeSize) { return sizeof(uint64_t) + nValues * typeSize; }
+size_t DataArraySize(size_t nValues, ParaviewXML::DataType type) {
+  return sizeof(uint64_t) + nValues * ParaviewXML::TypeSize(type);
+}
 
 }  // namespace
 
 const string CParaviewPVTUFileWriter::fileExt = ".pvtu";
 
 CParaviewPVTUFileWriter::CParaviewPVTUFileWriter(CParallelDataSorter* valDataSorter, bool valDoublePrecision)
-    : CFileWriter(valDataSorter, fileExt), doublePrecision(valDoublePrecision) {
-  /* Check for big endian. We have to swap bytes otherwise. */
-
-  bigEndian = false;
-  unsigned int i = 1;
-  char* c = (char*)&i;
-  bigEndian = *c == 0;
-}
-
-CParaviewPVTUFileWriter::~CParaviewPVTUFileWriter() = default;
+    : CFileWriter(valDataSorter, fileExt), doublePrecision(valDoublePrecision) {}
 
 void CParaviewPVTUFileWriter::WriteData(string val_filename) {
   if (!dataSorter->GetConnectivitySorted()) {
     SU2_MPI::Error("Connectivity must be sorted.", CURRENT_FUNCTION);
-  }
-
-  if (bigEndian) {
-    SU2_MPI::Error("The Paraview parallel writer is only implemented for little endian machines.", CURRENT_FUNCTION);
   }
 
   fileStartTime = SU2_MPI::Wtime();
@@ -126,10 +117,11 @@ void CParaviewPVTUFileWriter::WriteData(string val_filename) {
   const string folderName = val_filename;
 
   if (rank == MASTER_NODE) {
-    // Do not leave an old index pointing at pieces that are about to be overwritten.
+    /*--- The old index is removed before its pieces are overwritten. ---*/
     if (std::remove((val_filename + fileExt).c_str()) != 0 && errno != ENOENT)
       SU2_MPI::Error("Unable to remove previous PVTU index " + val_filename + fileExt, CURRENT_FUNCTION);
-    MakeFolder(folderName);
+    if (!MakeFolder(folderName))
+      SU2_MPI::Error("Unable to create the folder " + folderName + " of the PVTU pieces", CURRENT_FUNCTION);
   }
   SU2_MPI::Barrier(SU2_MPI::GetComm());
 
@@ -145,21 +137,14 @@ void CParaviewPVTUFileWriter::WriteData(string val_filename) {
   vector<passivedouble> pieceData;
   CollectExternalPoints(usedPoints, pieceData);
 
-  /*--- All pieces must declare the same types, so the connectivity type is that of the largest piece. ---*/
-
-  unsigned long localConn = dataSorter->GetnConn(), maxConn = 0;
-  SU2_MPI::Allreduce(&localConn, &maxConn, 1, MPI_UNSIGNED_LONG, MPI_MAX, SU2_MPI::GetComm());
-  const bool connInt64 = maxConn > static_cast<unsigned long>(std::numeric_limits<int32_t>::max());
-
-  int failed = !WritePiece(folderName + "/" + baseName + "_" + to_string(rank) + ".vtu", usedPoints, pieceData,
-                           connInt64);
+  int failed = !WritePiece(folderName + "/" + baseName + "_" + to_string(rank) + ".vtu", usedPoints, pieceData);
   int anyFailed = 0;
   SU2_MPI::Allreduce(&failed, &anyFailed, 1, MPI_INT, MPI_MAX, SU2_MPI::GetComm());
   if (anyFailed) SU2_MPI::Error("Unable to write or close a PVTU piece for " + val_filename, CURRENT_FUNCTION);
 
   /*--- The master node writes the file that lists the pieces. ---*/
 
-  failed = !WriteIndexFile(val_filename + fileExt, pieceNames, connInt64);
+  failed = !WriteIndexFile(val_filename + fileExt, pieceNames);
   SU2_MPI::Allreduce(&failed, &anyFailed, 1, MPI_INT, MPI_MAX, SU2_MPI::GetComm());
   if (anyFailed) SU2_MPI::Error("Unable to write or close PVTU index " + val_filename + fileExt, CURRENT_FUNCTION);
 
@@ -167,8 +152,7 @@ void CParaviewPVTUFileWriter::WriteData(string val_filename) {
 
   const passivedouble elapsed = SU2_MPI::Wtime() - fileStartTime;
   passivedouble localBytes = SU2_TYPE::GetValue(fileSize), totalBytes = 0;
-  SelectMPIWrapper<passivedouble>::W::Allreduce(&localBytes, &totalBytes, 1, MPI_DOUBLE, MPI_SUM,
-                                                SU2_MPI::GetComm());
+  SelectMPIWrapper<passivedouble>::W::Allreduce(&localBytes, &totalBytes, 1, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
   fileSize = totalBytes;
   UpdateBandwidth(elapsed);
 }
@@ -218,9 +202,8 @@ void CParaviewPVTUFileWriter::CollectExternalPoints(vector<unsigned long>& usedP
 
   vector<unsigned long> answeredPoints(answerOffset[size]);
 
-  SU2_MPI::Alltoallv(usedPoints.data(), nRequest.data(), requestOffset.data(), MPI_UNSIGNED_LONG,
-                     answeredPoints.data(), nAnswer.data(), answerOffset.data(), MPI_UNSIGNED_LONG,
-                     SU2_MPI::GetComm());
+  SU2_MPI::Alltoallv(usedPoints.data(), nRequest.data(), requestOffset.data(), MPI_UNSIGNED_LONG, answeredPoints.data(),
+                     nAnswer.data(), answerOffset.data(), MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
 
   /*--- Answer with the data of the points this rank owns, one field at a time so that the MPI counts are numbers
    of points. The data is passive, so the passive MPI wrapper is used also in AD builds. ---*/
@@ -234,14 +217,15 @@ void CParaviewPVTUFileWriter::CollectExternalPoints(vector<unsigned long>& usedP
     for (size_t i = 0; i < answeredPoints.size(); i++)
       answerData[i] = dataSorter->GetData(iField, answeredPoints[i] - firstPoint);
 
+    auto* fieldData = nPointsPiece ? pieceData.data() + iField * nPointsPiece : nullptr;
     SelectMPIWrapper<passivedouble>::W::Alltoallv(answerData.data(), nAnswer.data(), answerOffset.data(), MPI_DOUBLE,
-                                                  nPointsPiece ? pieceData.data() + iField * nPointsPiece : nullptr, nRequest.data(),
-                                                  requestOffset.data(), MPI_DOUBLE, SU2_MPI::GetComm());
+                                                  fieldData, nRequest.data(), requestOffset.data(), MPI_DOUBLE,
+                                                  SU2_MPI::GetComm());
   }
 }
 
 bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const vector<unsigned long>& usedPoints,
-                                         const vector<passivedouble>& pieceData, bool connInt64) {
+                                         const vector<passivedouble>& pieceData) {
   const auto nPointsPiece = usedPoints.size();
   const auto& fieldNames = dataSorter->GetFieldNames();
   const auto nDim = dataSorter->GetnDim();
@@ -256,6 +240,12 @@ bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const vecto
 
   const auto nElem = dataSorter->GetnElem();
   const auto nConn = dataSorter->GetnConn();
+
+  /*--- The local indices are below the number of points of the piece, and the offsets are at most nConn. ---*/
+
+  if (nConn > static_cast<unsigned long>(std::numeric_limits<int32_t>::max())) {
+    SU2_MPI::Error("Too many connectivity entries in one piece of the Paraview parallel output.", CURRENT_FUNCTION);
+  }
 
   vector<unsigned long> connectivity, offsets;
   vector<uint8_t> types;
@@ -273,85 +263,73 @@ bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const vecto
     }
   }
 
-  /*--- Sizes of the arrays in the file, needed for the offsets of the appended data. ---*/
+  /*--- Precision of the coordinates and fields. ---*/
 
-  const size_t realSize = doublePrecision ? sizeof(double) : sizeof(float);
-  const string realType = doublePrecision ? "Float64" : "Float32";
+  using ParaviewXML::DataType;
+  const auto realType = doublePrecision ? DataType::FLOAT64 : DataType::FLOAT32;
 
-  const size_t connSize = connInt64 ? sizeof(int64_t) : sizeof(int32_t);
-  const string connType = connInt64 ? "Int64" : "Int32";
+  /*--- The coordinates are written as a vector (z is 0 in 2D), the fields as scalars, vectors and symmetric
+   tensors as in the .vtu files of the XML writer. ---*/
+
+  const CParaviewField coordinates{0, CParaviewField::FieldKind::VECTOR, ""};
+  const auto fields = GetParaviewFields(fieldNames, nDim);
 
   /*--- Header of the piece, the offset of each array in the appended data is written with it. ---*/
 
-  ostringstream header;
+  string header;
   size_t offset = 0;
 
-  header << "<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" byte_order=\"LittleEndian\" "
-            "header_type=\"UInt64\">\n";
-  header << "<UnstructuredGrid>\n";
-  header << "<Piece NumberOfPoints=\"" << nPointsPiece << "\" NumberOfCells=\"" << nElem << "\">\n";
+  auto addDataArray = [&](DataType type, const string& name, unsigned short nComponents, size_t nValues) {
+    header += ParaviewXML::DataArrayTag(type, name, nComponents, offset);
+    offset += DataArraySize(nValues, type);
+  };
 
-  header << "<Points>\n<DataArray type=\"" << realType << "\" NumberOfComponents=\"3\" format=\"appended\" offset=\""
-         << offset << "\"/>\n</Points>\n";
-  offset += DataArraySize(nPointsPiece * NCOORDS, realSize);
+  header += ParaviewXML::UnstructuredGridHeader();
+  header += "<UnstructuredGrid>\n";
+  header += "<Piece NumberOfPoints=\"" + to_string(nPointsPiece) + "\" NumberOfCells=\"" + to_string(nElem) + "\">\n";
 
-  header << "<Cells>\n";
-  header << "<DataArray type=\"" << connType << "\" Name=\"connectivity\" format=\"appended\" offset=\"" << offset
-         << "\"/>\n";
-  offset += DataArraySize(connectivity.size(), connSize);
-  header << "<DataArray type=\"" << connType << "\" Name=\"offsets\" format=\"appended\" offset=\"" << offset
-         << "\"/>\n";
-  offset += DataArraySize(offsets.size(), connSize);
-  header << "<DataArray type=\"UInt8\" Name=\"types\" format=\"appended\" offset=\"" << offset << "\"/>\n";
-  offset += DataArraySize(types.size(), sizeof(uint8_t));
-  header << "</Cells>\n";
+  header += "<Points>\n";
+  addDataArray(realType, coordinates.name, coordinates.XMLComponents(), nPointsPiece * coordinates.XMLComponents());
+  header += "</Points>\n";
 
-  /*--- The fields start after the coordinates, they are written as scalars, vectors and symmetric tensors as in
-   the .vtu files of the XML writer. ---*/
+  header += "<Cells>\n";
+  addDataArray(DataType::INT32, "connectivity", 1, connectivity.size());
+  addDataArray(DataType::INT32, "offsets", 1, offsets.size());
+  addDataArray(DataType::UINT8, "types", 1, types.size());
+  header += "</Cells>\n";
 
-  const auto fields = GetParaviewFields(fieldNames, nDim);
-  header << "<PointData>\n";
+  header += "<PointData>\n";
   for (const auto& field : fields) {
-    header << "<DataArray type=\"" << realType << "\" Name=\"" << field.name << "\" NumberOfComponents=\""
-           << field.XMLComponents() << "\" format=\"appended\" offset=\"" << offset << "\"/>\n";
-    offset += DataArraySize(nPointsPiece * field.XMLComponents(), realSize);
+    addDataArray(realType, field.name, field.XMLComponents(), nPointsPiece * field.XMLComponents());
   }
-  header << "</PointData>\n</Piece>\n</UnstructuredGrid>\n<AppendedData encoding=\"raw\">\n_";
+  header += "</PointData>\n</Piece>\n</UnstructuredGrid>\n<AppendedData encoding=\"raw\">\n_";
 
   /*--- Each rank writes its own file, no rank waits for another one. The arrays are written one at a time. ---*/
 
   FILE* file = OpenFile(val_filename, "wb");
   if (!file) return false;
 
-  const auto headerString = header.str();
-  fwrite(headerString.data(), sizeof(char), headerString.size(), file);
-  fileSize = headerString.size();
+  fwrite(header.data(), sizeof(char), header.size(), file);
+  fileSize = header.size();
+
+  /*--- The data of the piece is stored field by field. ---*/
+
+  auto pieceValue = [&](unsigned long iField, unsigned long iPoint) {
+    return pieceData[iField * nPointsPiece + iPoint];
+  };
 
   vector<passivedouble> buffer;
 
   auto writeField = [&](const CParaviewField& field) {
-    const auto nComponents = field.XMLComponents();
-    buffer.assign(nPointsPiece * nComponents, 0.0);
-    for (unsigned short iComp = 0; iComp < nComponents; iComp++) {
-      const int iVar = field.XMLComponentField(iComp, nDim);
-      if (iVar < 0) continue;
-      const auto* values = pieceData.data();
-      if (nPointsPiece) values += (field.first + iVar) * nPointsPiece;
-      for (unsigned long iPoint = 0; iPoint < nPointsPiece; iPoint++)
-        buffer[iPoint * nComponents + iComp] = values[iPoint];
-    }
+    buffer.resize(nPointsPiece * field.XMLComponents());
+    field.PackXMLComponents(nDim, nPointsPiece, pieceValue, buffer.data());
     fileSize += doublePrecision ? WriteDataArray<double>(file, buffer) : WriteDataArray<float>(file, buffer);
   };
 
-  auto writeConn = [&](const vector<unsigned long>& values) {
-    fileSize += connInt64 ? WriteDataArray<int64_t>(file, values) : WriteDataArray<int32_t>(file, values);
-  };
+  writeField(coordinates);
 
-  /*--- The coordinates are the first fields, written as a vector (z is 0 in 2D). ---*/
-  writeField({0, CParaviewField::FieldKind::VECTOR, "Points"});
-
-  writeConn(connectivity);
-  writeConn(offsets);
+  fileSize += WriteDataArray<int32_t>(file, connectivity);
+  fileSize += WriteDataArray<int32_t>(file, offsets);
   fileSize += WriteDataArray<uint8_t>(file, types);
 
   for (const auto& field : fields) writeField(field);
@@ -364,25 +342,25 @@ bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const vecto
   return written && closed;
 }
 
-bool CParaviewPVTUFileWriter::WriteIndexFile(const string& val_filename, const vector<string>& pieceNames,
-                                             bool connInt64) {
+bool CParaviewPVTUFileWriter::WriteIndexFile(const string& val_filename, const vector<string>& pieceNames) {
   if (rank != MASTER_NODE) return true;
 
   const auto& fieldNames = dataSorter->GetFieldNames();
   const auto nDim = dataSorter->GetnDim();
 
-  const string realType = doublePrecision ? "Float64" : "Float32";
-  const string connType = connInt64 ? "Int64" : "Int32";
+  using ParaviewXML::DataType;
+  const auto realType = ParaviewXML::TypeName(doublePrecision ? DataType::FLOAT64 : DataType::FLOAT32);
+  const auto connType = ParaviewXML::TypeName(DataType::INT32);
 
   ostringstream file;
 
-  file << "<VTKFile type=\"PUnstructuredGrid\" version=\"1.0\" byte_order=\"LittleEndian\">\n";
+  file << "<VTKFile type=\"PUnstructuredGrid\" version=\"1.0\" byte_order=\"" << ParaviewXML::ByteOrder() << "\">\n";
   file << "<PUnstructuredGrid GhostLevel=\"0\">\n";
   file << "<PPoints>\n<PDataArray type=\"" << realType << "\" NumberOfComponents=\"3\"/>\n</PPoints>\n";
   file << "<PCells>\n";
   file << "<PDataArray type=\"" << connType << "\" Name=\"connectivity\"/>\n";
   file << "<PDataArray type=\"" << connType << "\" Name=\"offsets\"/>\n";
-  file << "<PDataArray type=\"UInt8\" Name=\"types\"/>\n";
+  file << "<PDataArray type=\"" << ParaviewXML::TypeName(DataType::UINT8) << "\" Name=\"types\"/>\n";
   file << "</PCells>\n";
 
   file << "<PPointData>\n";

@@ -34,21 +34,14 @@
 /*!
  * \class CParaviewPVTUFileWriter
  * \brief Writes the data as a Paraview parallel unstructured grid: a .pvtu file that lists one .vtu
- *        piece per rank. Each rank writes its own piece, so no rank gathers data of other ranks and
- *        ParaView can read, filter and render the pieces in parallel (unlike a single .vtu file,
- *        which one process has to load as a whole).
+ *        piece per rank. Each rank writes its own piece, which ParaView can read in parallel.
  */
 class CParaviewPVTUFileWriter final : public CFileWriter {
  private:
   /*!
-   * \brief Boolean storing whether we are on a big or little endian machine.
-   */
-  bool bigEndian;
-
-  /*!
    * \brief True to write the coordinates and fields in double precision instead of single.
    */
-  bool doublePrecision;
+  const bool doublePrecision;
 
   /*!
    * \brief Collect the points used by the elements of this rank and get their data from the ranks that own
@@ -63,19 +56,18 @@ class CParaviewPVTUFileWriter final : public CFileWriter {
    * \param[in] val_filename - Name of the piece file.
    * \param[in] usedPoints - Global indices of the points of the piece, sorted.
    * \param[in] pieceData - Fields of the points of the piece, field by field.
-   * \param[in] connInt64 - Write the connectivity and offsets as Int64 instead of Int32.
    * \returns True if the piece was written and closed without errors.
    */
   bool WritePiece(const string& val_filename, const vector<unsigned long>& usedPoints,
-                  const vector<passivedouble>& pieceData, bool connInt64);
+                  const vector<passivedouble>& pieceData);
 
   /*!
    * \brief Write the .pvtu file that lists the pieces, only the master node writes it.
    * \param[in] val_filename - Name of the .pvtu file.
    * \param[in] pieceNames - Names of the pieces, relative to the .pvtu file.
-   * \param[in] connInt64 - The connectivity and offsets of the pieces are Int64 instead of Int32.
+   * \returns True if the file was written and closed without errors, always true on the other ranks.
    */
-  bool WriteIndexFile(const string& val_filename, const vector<string>& pieceNames, bool connInt64);
+  bool WriteIndexFile(const string& val_filename, const vector<string>& pieceNames);
 
  public:
   /*!
@@ -89,11 +81,6 @@ class CParaviewPVTUFileWriter final : public CFileWriter {
    * \param[in] valDoublePrecision - Write the coordinates and fields in double precision.
    */
   CParaviewPVTUFileWriter(CParallelDataSorter* valDataSorter, bool valDoublePrecision = false);
-
-  /*!
-   * \brief Destructor
-   */
-  ~CParaviewPVTUFileWriter() override;
 
   /*!
    * \brief Write sorted data to the .pvtu file and its pieces.

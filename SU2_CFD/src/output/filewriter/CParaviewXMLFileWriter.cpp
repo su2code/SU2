@@ -25,9 +25,7 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "../../../include/output/filewriter/CParaviewFieldLayout.hpp"
 #include "../../../include/output/filewriter/CParaviewXMLFileWriter.hpp"
-#include "../../../../Common/include/toolboxes/printing_toolbox.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -36,18 +34,7 @@
 const string CParaviewXMLFileWriter::fileExt = ".vtu";
 
 CParaviewXMLFileWriter::CParaviewXMLFileWriter(CParallelDataSorter *valDataSorter, bool valDoublePrecision) :
-  CFileWriter(valDataSorter, fileExt), doublePrecision(valDoublePrecision){
-
-  /* Check for big endian. We have to swap bytes otherwise.
-   * Since size of character is 1 byte when the character pointer
-   *  is de-referenced it will contain only first byte of integer. ---*/
-
-  bigEndian = false;
-  unsigned int i = 1;
-  char *c = (char*)&i;
-  bigEndian = *c == 0;
-
-}
+  CFileWriter(valDataSorter, fileExt), doublePrecision(valDoublePrecision){}
 
 CParaviewXMLFileWriter::~CParaviewXMLFileWriter()= default;
 
@@ -123,11 +110,7 @@ void CParaviewXMLFileWriter::WriteData(string val_filename){
   * which means that all data is appended at the end of the file in one binary blob.
   */
 
-  if (!bigEndian){
-    WriteMPIString("<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" byte_order=\"LittleEndian\" header_type=\"UInt64\">\n", MASTER_NODE);
-  } else {
-    WriteMPIString("<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" byte_order=\"BigEndian\" header_type=\"UInt64\">\n", MASTER_NODE);
-  }
+  WriteMPIString(ParaviewXML::UnstructuredGridHeader(), MASTER_NODE);
 
   WriteMPIString("<UnstructuredGrid>\n", MASTER_NODE);
 
@@ -174,15 +157,10 @@ void CParaviewXMLFileWriter::WriteData(string val_filename){
     }
   };
 
-  for (auto iPoint = 0ul; iPoint < myPoint; iPoint++) {
-    for (unsigned short iDim = 0; iDim < NCOORDS; iDim++) {
-      if (nDim == 2 && iDim == 2) {
-        dataBuffer[iPoint*NCOORDS + iDim] = 0.0;
-      } else {
-        dataBuffer[iPoint*NCOORDS + iDim] = SU2_TYPE::GetValue(dataSorter->GetData(iDim, iPoint));
-      }
-    }
-  }
+  auto sortedData = [&](unsigned long iField, unsigned long iPoint) { return dataSorter->GetData(iField, iPoint); };
+
+  const CParaviewField coordinates{0, CParaviewField::FieldKind::VECTOR, ""};
+  coordinates.PackXMLComponents(nDim, myPoint, sortedData, dataBuffer.data());
 
   writeRealArray(NCOORDS*myPoint, GlobalPoint*NCOORDS, dataSorter->GetnPointCumulative(rank)*NCOORDS);
 
@@ -244,13 +222,7 @@ void CParaviewXMLFileWriter::WriteData(string val_filename){
     if (dataBuffer.size() < myPoint * nComp) dataBuffer.resize(myPoint * nComp);
 
     /*--- Missing components (z in 2D) are 0, tensors are reordered as VTK expects (xx, yy, zz, xy, yz, xz). ---*/
-    for (auto iPoint = 0ul; iPoint < myPoint; iPoint++) {
-      for (unsigned short iComp = 0; iComp < nComp; iComp++) {
-        const int iVar = field.XMLComponentField(iComp, nDim);
-        dataBuffer[iPoint * nComp + iComp] =
-            (iVar < 0) ? 0.0 : SU2_TYPE::GetValue(dataSorter->GetData(field.first + iVar, iPoint));
-      }
-    }
+    field.PackXMLComponents(nDim, myPoint, sortedData, dataBuffer.data());
     writeRealArray(myPoint * nComp, GlobalPoint * nComp, dataSorter->GetnPointCumulative(rank) * nComp);
   }
 
@@ -264,10 +236,7 @@ void CParaviewXMLFileWriter::WriteData(string val_filename){
 void CParaviewXMLFileWriter::WriteDataArray(const void* data, VTKDatatype type, unsigned long arraySize,
                                             unsigned long globalSize, unsigned long offset){
 
-  std::string typeStr;
-  unsigned long typeSize = 0;
-
-  GetTypeInfo(type, typeStr, typeSize);
+  const auto typeSize = ParaviewXML::TypeSize(type);
 
   /*--- Compute the size of the data to write in bytes ---*/
 
@@ -288,36 +257,12 @@ void CParaviewXMLFileWriter::WriteDataArray(const void* data, VTKDatatype type, 
 void CParaviewXMLFileWriter::AddDataArray(VTKDatatype type, string name,
                                           unsigned short nComponents, unsigned long arraySize, unsigned long globalSize){
 
-  /*--- Add quotation marks around the arguments ---*/
+  /*--- Write the ASCII XML header information for this array ---*/
 
-  name = "\"" + name + "\"";
-
-  string nComp ="\"" + PrintingToolbox::to_string(nComponents) + "\"";
-
-  /*--- Full precision ASCII output of offset for 32 bit integer ---*/
-
-  stringstream ss;
-  ss.precision(10); ss.setf(std::ios::fixed, std::ios::floatfield);
-  ss <<  "\"" << dataOffset <<  "\"";
-  string offsetStr = ss.str();
-
-  std::string typeStr;
-  unsigned long typeSize = 0;
-
-  GetTypeInfo(type, typeStr, typeSize);
+  WriteMPIString(ParaviewXML::DataArrayTag(type, name, nComponents, dataOffset), MASTER_NODE);
 
   /*--- Total data size ---*/
 
-  size_t totalByteSize = globalSize*typeSize;
-
-  /*--- Write the ASCII XML header information for this array ---*/
-
-  WriteMPIString(string("<DataArray type=") + typeStr +
-                 string(" Name=") + name +
-                 string(" NumberOfComponents= ") + nComp +
-                 string(" offset=") + offsetStr +
-                 string(" format=\"appended\"/>\n"), MASTER_NODE);
-
-  dataOffset += totalByteSize + sizeof(size_t);
+  dataOffset += globalSize * ParaviewXML::TypeSize(type) + sizeof(size_t);
 
 }

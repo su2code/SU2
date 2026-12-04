@@ -1,6 +1,6 @@
 /*!
  * \file CParaviewFieldLayout.hpp
- * \brief Scalar, vector and tensor fields written by the Paraview file writers.
+ * \brief Fields and data arrays shared by the Paraview file writers.
  * \author A. Rausa
  * \version 8.6.0 "Harrier"
  *
@@ -27,6 +27,9 @@
 
 #pragma once
 
+#include <array>
+#include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -47,9 +50,7 @@ struct CParaviewField {
    * \brief Number of components in the VTK XML formats (.vtu, .pvtu): 1 for a scalar, 3 for a vector (z is 0 in 2D),
    *        6 for a symmetric tensor in the VTK order xx, yy, zz, xy, yz, xz.
    */
-  unsigned short XMLComponents() const {
-    return kind == FieldKind::TENSOR ? 6 : (kind == FieldKind::VECTOR ? 3 : 1);
-  }
+  unsigned short XMLComponents() const { return kind == FieldKind::TENSOR ? 6 : (kind == FieldKind::VECTOR ? 3 : 1); }
 
   /*!
    * \brief Output field written as a component of this field in the VTK XML formats.
@@ -70,6 +71,26 @@ struct CParaviewField {
         return 0;
     }
   }
+
+  /*!
+   * \brief Fill the components of this field in the VTK XML formats, point after point.
+   * \param[in] nDim - Number of dimensions.
+   * \param[in] nPoints - Number of points.
+   * \param[in] value - Function such that value(iField, iPoint) is output field iField at point iPoint.
+   * \param[out] buffer - XMLComponents() values per point.
+   */
+  template <class GetValue, class T>
+  void PackXMLComponents(unsigned short nDim, unsigned long nPoints, const GetValue& value, T* buffer) const {
+    const auto nComp = XMLComponents();
+    std::array<int, 6> offsets{};
+    for (unsigned short iComp = 0; iComp < nComp; iComp++) offsets[iComp] = XMLComponentField(iComp, nDim);
+
+    for (unsigned long iPoint = 0; iPoint < nPoints; iPoint++) {
+      for (unsigned short iComp = 0; iComp < nComp; iComp++) {
+        buffer[iPoint * nComp + iComp] = offsets[iComp] < 0 ? T(0) : T(value(first + offsets[iComp], iPoint));
+      }
+    }
+  }
 };
 
 /*!
@@ -79,8 +100,7 @@ struct CParaviewField {
  * \param[in] nDim - Number of dimensions.
  * \returns The fields to write, in the order of the output fields.
  */
-inline std::vector<CParaviewField> GetParaviewFields(const std::vector<std::string>& fieldNames,
-                                                     unsigned short nDim) {
+inline std::vector<CParaviewField> GetParaviewFields(const std::vector<std::string>& fieldNames, unsigned short nDim) {
   using FieldKind = CFileWriter::FieldKind;
   const auto kinds = CFileWriter::ClassifyFields(fieldNames, nDim, nDim);
 
@@ -94,3 +114,63 @@ inline std::vector<CParaviewField> GetParaviewFields(const std::vector<std::stri
   }
   return fields;
 }
+
+/*!
+ * \brief Data arrays of the VTK XML formats (.vtu, .pvtu) written with the "appended" encoding.
+ */
+namespace ParaviewXML {
+
+/*!
+ * \brief Types of the data arrays.
+ */
+enum class DataType { FLOAT32, FLOAT64, INT32, INT64, UINT8 };
+
+/*!
+ * \brief Name of a data type in the VTK XML formats.
+ */
+inline const char* TypeName(DataType type) {
+  static constexpr const char* names[] = {"Float32", "Float64", "Int32", "Int64", "UInt8"};
+  return names[static_cast<int>(type)];
+}
+
+/*!
+ * \brief Size in bytes of a data type.
+ */
+inline std::size_t TypeSize(DataType type) {
+  static constexpr std::size_t sizes[] = {sizeof(float), sizeof(double), sizeof(int32_t), sizeof(int64_t),
+                                          sizeof(uint8_t)};
+  return sizes[static_cast<int>(type)];
+}
+
+/*!
+ * \brief Byte order of this machine, in which the binary data is written.
+ */
+inline const char* ByteOrder() {
+  const uint32_t one = 1;
+  char firstByte;
+  std::memcpy(&firstByte, &one, 1);
+  return firstByte == 0 ? "BigEndian" : "LittleEndian";
+}
+
+/*!
+ * \brief First line of a .vtu file whose data arrays are preceded by their size as UInt64.
+ */
+inline std::string UnstructuredGridHeader() {
+  return std::string("<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" byte_order=\"") + ByteOrder() +
+         "\" header_type=\"UInt64\">\n";
+}
+
+/*!
+ * \brief Declaration of a data array in the header of a .vtu file.
+ * \param[in] type - Type of the values.
+ * \param[in] name - Name of the array.
+ * \param[in] nComponents - Number of components per point or cell.
+ * \param[in] offset - Position of the array in the appended data, in bytes from the first byte after the "_".
+ */
+inline std::string DataArrayTag(DataType type, const std::string& name, unsigned short nComponents,
+                                unsigned long offset) {
+  return std::string("<DataArray type=\"") + TypeName(type) + "\" Name=\"" + name + "\" NumberOfComponents= \"" +
+         std::to_string(nComponents) + "\" offset=\"" + std::to_string(offset) + "\" format=\"appended\"/>\n";
+}
+
+}  // namespace ParaviewXML
