@@ -144,7 +144,7 @@ class TestCase:
         self.reference_file = "of_grad.dat.ref"
         self.reference_file_aarch64 = ""
         self.test_file      = "of_grad.dat"
-        self.binary_file    = False  # Compare a binary test_file exactly, as a hex dump
+        self.binary_file = False  # Compare a binary test_file exactly, as a hex dump
 
     def run_test(self, with_tsan=False, with_asan=False, with_tapetests=False):
 

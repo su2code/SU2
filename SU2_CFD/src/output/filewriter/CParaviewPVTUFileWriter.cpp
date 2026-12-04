@@ -35,6 +35,8 @@
 #include <numeric>
 #include <type_traits>
 
+#include <sys/stat.h>
+
 #if defined(_WIN32)
 #include <direct.h>
 #else
@@ -79,7 +81,7 @@ FILE* OpenFile(const string& name, const char* mode) {
 #endif
 }
 
-/*--- Create a folder, returns false if it does not exist and cannot be created. ---*/
+/*--- Create a folder, returns false if no folder with this name exists afterwards. ---*/
 bool MakeFolder(const string& name) {
 #if defined(_WIN32)
 #ifdef __MINGW32__
@@ -90,7 +92,9 @@ bool MakeFolder(const string& name) {
 #else
   const int error = mkdir(name.c_str(), 0777);
 #endif
-  return error == 0 || errno == EEXIST;
+  if (error == 0) return true;
+  struct stat info;
+  return errno == EEXIST && stat(name.c_str(), &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR;
 }
 
 /*--- Size in bytes of a data array in the file, including the size written in front of it. ---*/
