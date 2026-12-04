@@ -2350,8 +2350,7 @@ def main():
     pass_list.append(ascii_mesh_writer.run_filediff())
     test_list.append(ascii_mesh_writer)
 
-    # Paraview parallel writer: the .pvtu files, and byte by byte the volume pieces (elements next to the other rank
-    # use its points).
+    # Paraview parallel writer: the .pvtu files, and byte by byte the volume pieces (one uses points of the other rank).
     pvtu_files = [("pvtu_writer", "flow.pvtu", "flow.pvtu.ref", False),
                   ("pvtu_surface_writer", "surface_flow.pvtu", "surface_flow.pvtu.ref", False),
                   ("pvtu_writer_piece0", "flow/flow_0.vtu", "flow_0.vtu.ref", True),

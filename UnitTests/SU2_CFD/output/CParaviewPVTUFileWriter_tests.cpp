@@ -42,9 +42,8 @@
 
 namespace {
 
-/*--- Each rank owns 12 points and one hexahedron. The hexahedron uses the owned points 8 to 11 and the points 0 to 3
- of the next rank (of the same rank if there is only one), so a piece needs points of another rank and not all the
- points of its rank. Field iField of local point iPoint of rank iRank is 1000*iRank + 10*iPoint + iField. ---*/
+/*--- Each rank owns 12 points, with field iField of local point iPoint of rank iRank equal to
+ 1000*iRank + 10*iPoint + iField, and one hexahedron made of its points 8-11 and the points 0-3 of the next rank. ---*/
 class CHexaDataSorter final : public CParallelDataSorter {
  public:
   static constexpr unsigned long nOwnedPoints = 12;
@@ -86,9 +85,8 @@ class CHexaDataSorter final : public CParallelDataSorter {
   }
 };
 
-/*--- Rank and local index of the point iPiece of the piece of a rank. The piece holds the points of the hexahedron
- sorted by global index: if the next rank is after this rank, the own points 8-11 come first and then the points 0-3
- of the next rank, otherwise (last rank, or a single rank) the points 0-3 of the next rank come first. ---*/
+/*--- Rank and local index of point iPiece of the piece of a rank, whose points are those of the hexahedron sorted by
+ global index (the own points 8-11 come first only if the next rank comes after this rank). ---*/
 std::pair<int, unsigned long> PiecePoint(int rank, int size, unsigned long iPiece) {
   const int next = (rank + 1) % size;
   if (next > rank) return iPiece < 4 ? std::make_pair(rank, 8 + iPiece) : std::make_pair(next, iPiece - 4);
@@ -207,10 +205,9 @@ TEST_CASE("Paraview parallel writer", "[Output]") {
   CHECK(header.find("Name=\"Metric\" NumberOfComponents= \"6\"") != std::string::npos);
   REQUIRE(arrays.size() == 7);
 
-  /*--- Offsets of the arrays in the header, by hand: each array is its size (8 bytes) and its values, Float64 for
-   the coordinates and fields, Int32 for connectivity and offsets, UInt8 for the types.
-   Points: 8*3*8 + 8 = 200, connectivity: 8*4 + 8 = 40, offsets: 1*4 + 8 = 12, types: 1 + 8 = 9,
-   Density: 8*8 + 8 = 72, Momentum: 8*3*8 + 8 = 200, Metric: 8*6*8 + 8 = 392. ---*/
+  /*--- Offsets by hand, each array takes 8 bytes for its size plus its values (Float64 fields, Int32 cells, UInt8
+   types): Points 8*3*8 + 8 = 200, connectivity 8*4 + 8 = 40, offsets 1*4 + 8 = 12, types 1 + 8 = 9,
+   Density 8*8 + 8 = 72, Momentum 8*3*8 + 8 = 200, Metric 8*6*8 + 8 = 392. ---*/
   std::vector<unsigned long> headerOffsets;
   const std::regex offsetAttribute("offset=\"([0-9]+)\"");
   for (auto it = std::sregex_iterator(header.begin(), header.end(), offsetAttribute); it != std::sregex_iterator();
