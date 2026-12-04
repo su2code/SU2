@@ -42,7 +42,6 @@ CIncNSSolver::CIncNSSolver(CGeometry *geometry, CConfig *config, unsigned short 
   /*--- Read farfield conditions from config ---*/
 
   Viscosity_Inf   = config->GetViscosity_FreeStreamND();
-  Tke_Inf         = config->GetTke_FreeStreamND();
   TemperatureLimits[0]= config->GetTemperatureLimits(0);
   TemperatureLimits[1]= config->GetTemperatureLimits(1);
 
