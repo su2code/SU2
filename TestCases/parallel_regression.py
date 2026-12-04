@@ -300,6 +300,14 @@ def main():
     wedge.test_vals = [-4.017584, 1.709444, -0.249527, 0.043953]
     test_list.append(wedge)
 
+    # Vertical channel with gravity, adiabatic warming of the air on the way down
+    gravity_column = TestCase('gravity_column')
+    gravity_column.cfg_dir = "euler/gravity_column"
+    gravity_column.cfg_file = "gravity_column.cfg"
+    gravity_column.test_iter = 60
+    gravity_column.test_vals = [-8.819198, -3.304929, 308.160000, 308.160000]
+    test_list.append(gravity_column)
+
     # ONERA M6 Wing
     oneram6           = TestCase('oneram6')
     oneram6.cfg_dir   = "euler/oneram6"
@@ -459,6 +467,14 @@ def main():
     poiseuille.test_vals = [-6.994786, 0.000197, 13.596249, 0]
     poiseuille.tol       = 0.001
     test_list.append(poiseuille)
+
+    # 2D Poiseuille flow, body force with freestream density 2 and non-dimensional reference values
+    poiseuille_nondim = TestCase('poiseuille_nondim')
+    poiseuille_nondim.cfg_dir = "navierstokes/poiseuille"
+    poiseuille_nondim.cfg_file = "lam_poiseuille_nondim.cfg"
+    poiseuille_nondim.test_iter = 1000
+    poiseuille_nondim.test_vals = [-7.453323, -7.254303, 3.528609]
+    test_list.append(poiseuille_nondim)
 
     # 2D Poiseuille flow (inlet profile file)
     poiseuille_profile           = TestCase('poiseuille_profile')
