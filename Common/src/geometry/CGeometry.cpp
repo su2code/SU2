@@ -4243,6 +4243,7 @@ void CGeometry::SetWallVelocity(const CConfig* config, bool print) {
 
     const auto Marker_Tag = config->GetMarker_All_TagBound(iMarker);
     const auto jMarker = config->GetMarker_Moving(Marker_Tag);
+    if (config->GetKind_SurfaceMovement(jMarker) != MOVING_WALL) continue;
 
     su2double xDot[MAXNDIM], Center[MAXNDIM], Omega[MAXNDIM];
 
@@ -4315,6 +4316,8 @@ void CGeometry::SetGridVelocity(const CConfig* config) {
       nodes->SetGridVel(iPoint, iDim, GridVel);
     }
   }
+
+  if (config->GetSurface_Movement(MOVING_WALL)) SetWallVelocity(config, false);
 }
 
 const CGeometry::LDUSparsePattern& CGeometry::GetSparsePattern(ConnectivityType type, unsigned long fillLvl) {
