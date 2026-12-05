@@ -387,6 +387,14 @@ class CLookUpTable {
   }
 
   /*!
+   * \brief Determine the minimum and maximum value of the third controlling variable.
+   * \returns Pair of the values of the first and last table level.
+   */
+  inline std::pair<su2double, su2double> GetTableLimitsZ() const {
+    return std::make_pair(z_values_levels.front(), z_values_levels.back());
+  }
+
+  /*!
    * \brief Check whether requested set of variables are included in the table.
    */
   bool CheckForVariables(const std::vector<std::string>& vars_to_check) const;
