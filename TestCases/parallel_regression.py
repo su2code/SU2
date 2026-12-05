@@ -2103,6 +2103,7 @@ def main():
     test_list.append(species_active_transport_temp_limits)
 
     # rectangle H2/air conduction, species conductivities with CONSTANT_PRANDTL
+    # test_vals are rms[h] and the heat flux through the hot wall (TOTAL_HEATFLUX), which has converged by iteration 20
     species_h2_air_conduction = TestCase('species_h2_air_conduction')
     species_h2_air_conduction.cfg_dir = "species_transport/h2_air_conduction"
     species_h2_air_conduction.cfg_file = "h2_air_conduction.cfg"

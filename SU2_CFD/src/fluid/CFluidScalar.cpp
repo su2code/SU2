@@ -170,7 +170,7 @@ su2double CFluidScalar::DavidsonViscosity(const su2double* val_scalars) {
 
 su2double CFluidScalar::WilkeConductivity(const su2double* val_scalars) {
 
-  /*--- Pure-species conductivities: use the viscosity and cp of each species, not of the mixture. ---*/
+  /*--- Per-species conductivity from each species' own viscosity and cp. ---*/
   for (int iVar = 0; iVar < n_species_mixture; iVar++) {
     ThermalConductivityPointers[iVar]->SetConductivity(Temperature, Density, laminarViscosity[iVar], 0.0,
                                                        specificHeat[iVar], 0.0, 0.0);
