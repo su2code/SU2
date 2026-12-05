@@ -866,9 +866,14 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
       /*--- Get the velocity, pressure, and temperature at the nearest
        (normal) interior point. ---*/
 
+      /*--- On a moving wall (dynamic grid) the wall BC gives the wall node the grid velocity, so the wall function
+       must use the velocity of the interior point relative to the wall (as in the law of the wall). ---*/
+
       su2double Vel[MAXNDIM] = {0.0};
-      for (auto iDim = 0u; iDim < nDim; iDim++)
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
         Vel[iDim] = nodes->GetVelocity(Point_Normal,iDim);
+        if (dynamic_grid) Vel[iDim] -= geometry->nodes->GetGridVel(iPoint)[iDim];
+      }
 
       /*--- Compute the wall-parallel velocity at first point off the wall ---*/
 

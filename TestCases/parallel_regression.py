@@ -731,6 +731,14 @@ def main():
     turb_naca0012_sst_expliciteuler.timeout   = 3200
     test_list.append(turb_naca0012_sst_expliciteuler)
 
+    # NACA0012 moving through still air (translating frame), SA with wall functions on the moving wall
+    turb_naca0012_sa_wallfunction_moving           = TestCase('turb_naca0012_sa_wallfunction_moving')
+    turb_naca0012_sa_wallfunction_moving.cfg_dir   = "rans/naca0012"
+    turb_naca0012_sa_wallfunction_moving.cfg_file  = "turb_NACA0012_sa_wallfunction_moving.cfg"
+    turb_naca0012_sa_wallfunction_moving.test_iter = 20
+    turb_naca0012_sa_wallfunction_moving.test_vals = [-1.701642, 3.776754, -5.308449, -0.610096, 0.018728]
+    test_list.append(turb_naca0012_sa_wallfunction_moving)
+
     # PROPELLER
     propeller           = TestCase('propeller')
     propeller.cfg_dir   = "rans/propeller"
