@@ -4381,6 +4381,11 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
 
   Radiation = (Kind_Radiation != RADIATION_MODEL::NONE);
 
+  /*--- The P1 model uses the dimensional Stefan-Boltzmann constant with the solver temperature. ---*/
+  if (Radiation && Ref_Inc_NonDim != DIMENSIONAL) {
+    SU2_MPI::Error("RADIATION_MODEL requires INC_NONDIM= DIMENSIONAL.", CURRENT_FUNCTION);
+  }
+
   /*--- Check for unsupported features. ---*/
 
   if ((Kind_Solver != MAIN_SOLVER::EULER && Kind_Solver != MAIN_SOLVER::NAVIER_STOKES && Kind_Solver != MAIN_SOLVER::RANS) && (TimeMarching == TIME_MARCHING::HARMONIC_BALANCE)){

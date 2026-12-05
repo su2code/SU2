@@ -256,4 +256,16 @@ public:
    */
   inline su2double GetTemperature_Inf(void) const { return Temperature_Inf; }
 
+  /*!
+   * \brief Marshak radiative heat flux into a wall, Theta*(G - 4*sigma*T_w^4).
+   * \note Positive when the wall absorbs heat.
+   * \param[in] iPoint - Point on the wall.
+   * \param[in] emissivity - Emissivity of the wall.
+   * \param[in] Twall - Temperature of the wall.
+   */
+  inline su2double GetWallHeatFlux_Rad(unsigned long iPoint, su2double emissivity, su2double Twall) const override {
+    const su2double Theta = emissivity / (2.0 * (2.0 - emissivity));
+    return Theta * (nodes->GetSolution(iPoint, 0) - 4.0 * STEFAN_BOLTZMANN * pow(Twall, 4.0));
+  }
+
 };

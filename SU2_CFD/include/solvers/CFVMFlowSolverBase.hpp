@@ -173,6 +173,7 @@ class CFVMFlowSolverBase : public CSolver {
   vector<su2double> Surface_HF_Visc;     /*!< \brief Total (integrated) heat flux for each monitored surface. */
   vector<su2double> Surface_MaxHF_Visc;  /*!< \brief Maximum heat flux for each monitored surface. */
   vector<su2double> HF_Visc;             /*!< \brief Heat load (viscous contribution) for each boundary. */
+  const CSolver* RadSolver = nullptr;    /*!< \brief Radiation solver, whose wall heat flux is added to HeatFlux. */
   vector<su2double> MaxHF_Visc;          /*!< \brief Maximum heat flux (viscous contribution) for each boundary. */
   su2double AllBound_HF_Visc = 0.0;      /*!< \brief Heat load (viscous contribution) for all the boundaries. */
   su2double AllBound_MaxHF_Visc = 0.0;   /*!< \brief Maximum heat flux (viscous contribution) for all boundaries. */

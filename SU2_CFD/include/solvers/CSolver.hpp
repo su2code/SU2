@@ -2415,6 +2415,17 @@ public:
   inline virtual su2double GetTotal_HeatFlux() const { return 0; }
 
   /*!
+   * \brief Get the radiative heat flux into a wall at a point, from the Marshak condition.
+   * \param[in] iPoint - Point on the wall.
+   * \param[in] emissivity - Emissivity of the wall.
+   * \param[in] Twall - Temperature of the wall.
+   * \return Heat flux, positive when the wall absorbs heat. Zero for solvers without radiation.
+   */
+  inline virtual su2double GetWallHeatFlux_Rad(unsigned long iPoint, su2double emissivity, su2double Twall) const {
+    return 0;
+  }
+
+  /*!
    * \brief A virtual member.
    * \return Value of the heat load (integrated heat flux).
    */
