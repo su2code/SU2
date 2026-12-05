@@ -37,10 +37,9 @@ void CSU2FileWriter::WriteData(string val_filename){
 
   const vector<string> fieldNames = dataSorter->GetRequiredFieldNames();
 
-  /*--- The required fields can be a subset of the sorted fields (e.g. compact surface files),
-   * so find the data column of each field by name instead of assuming they come first. ---*/
+  /*--- Find the data column of each required field by name. ---*/
   const auto& allFieldNames = dataSorter->GetFieldNames();
-  vector<size_t> fieldIndex;
+  vector<unsigned short> fieldIndex;
   for (const auto& field : fieldNames) {
     const auto it = std::find(allFieldNames.begin(), allFieldNames.end(), field);
     if (it == allFieldNames.end())
