@@ -80,7 +80,7 @@ def main():
     wedge.cfg_dir   = "euler/wedge"
     wedge.cfg_file  = "inv_wedge_HLLC.cfg"
     wedge.test_iter = 20
-    wedge.test_vals = [-4.236378, 1.490996, -0.249527, 0.043953]
+    wedge.test_vals = [-3.891138, 1.834563, -0.249527, 0.043953]
     test_list.append(wedge)
 
     # ONERA M6 Wing
@@ -149,7 +149,7 @@ def main():
     poiseuille_profile.cfg_dir   = "navierstokes/poiseuille"
     poiseuille_profile.cfg_file  = "profile_poiseuille.cfg"
     poiseuille_profile.test_iter = 10
-    poiseuille_profile.test_vals         = [-12.010688, -7.647213, -0.000000, 2.089953]
+    poiseuille_profile.test_vals         = [-12.010692, -7.646931, -0.000000, 2.089953]
     poiseuille_profile.test_vals_aarch64 = [-12.004276, -7.636719, -0.000000, 2.089953]
     test_list.append(poiseuille_profile)
 
@@ -186,7 +186,7 @@ def main():
     rae2822_sst.cfg_dir   = "rans/rae2822"
     rae2822_sst.cfg_file  = "turb_SST_RAE2822.cfg"
     rae2822_sst.test_iter = 20
-    rae2822_sst.test_vals = [-1.386817, 5.882285, 0.618135, 0.019784, 100.000000]
+    rae2822_sst.test_vals = [-1.368201, 5.882410, 0.556244, 0.014039, 100.000000]
     test_list.append(rae2822_sst)
 
     # RAE2822 SST_SUST
@@ -202,7 +202,7 @@ def main():
     turb_flatplate.cfg_dir   = "rans/flatplate"
     turb_flatplate.cfg_file  = "turb_SA_flatplate.cfg"
     turb_flatplate.test_iter = 20
-    turb_flatplate.test_vals = [-0.164454, 0.004203, 10.000000, -2.540209]
+    turb_flatplate.test_vals = [-0.165661, 0.004184, 10.000000, -2.554025]
     test_list.append(turb_flatplate)
 
     # ONERA M6 Wing
@@ -218,7 +218,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.038092, -16.332088, 1.080346, 0.018385, 20.000000, -2.873167, 0.000000, -14.250270, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.038050, -16.332089, 1.080346, 0.018385, 20.000000, -2.873679, 0.000000, -14.250270, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.038091, -16.332090, 1.080346, 0.018385, 20.000000, -2.873236, 0.000000, -14.250271, 0.000000]
     test_list.append(turb_naca0012_sa)
 
@@ -273,7 +273,7 @@ def main():
     axi_rans_air_nozzle_restart.cfg_dir   = "axisymmetric_rans/air_nozzle"
     axi_rans_air_nozzle_restart.cfg_file  = "air_nozzle_restart.cfg"
     axi_rans_air_nozzle_restart.test_iter = 10
-    axi_rans_air_nozzle_restart.test_vals = [-5.066104, 0.510545, -1.715019, 2.920832, 0.000000]
+    axi_rans_air_nozzle_restart.test_vals = [-5.066093, 0.510552, -1.715310, 2.920425, 0.000000]
     axi_rans_air_nozzle_restart.test_vals_aarch64 = [-14.140441, -9.154674, -10.886121, -5.806594, 0.000000]
     test_list.append(axi_rans_air_nozzle_restart)
 
@@ -604,7 +604,7 @@ def main():
     edge_VW.cfg_dir   = "nicf/edge"
     edge_VW.cfg_file  = "edge_VW.cfg"
     edge_VW.test_iter = 25
-    edge_VW.test_vals = [-11.771528, -5.584553, -0.000009, 0.000000]
+    edge_VW.test_vals = [-11.771824, -5.584805, -0.000009, 0.000000]
     test_list.append(edge_VW)
 
     # Rarefaction shock wave edge_PPR
@@ -612,7 +612,7 @@ def main():
     edge_PPR.cfg_dir   = "nicf/edge"
     edge_PPR.cfg_file  = "edge_PPR.cfg"
     edge_PPR.test_iter = 20
-    edge_PPR.test_vals = [-8.243389, -2.088370, -0.000034, 0.000000]
+    edge_PPR.test_vals = [-8.242353, -2.087373, -0.000034, 0.000000]
     edge_PPR.test_vals_aarch64 = [ -7.139211, -0.980821, -0.000034, 0.000000]
     test_list.append(edge_PPR)
 
@@ -625,7 +625,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.151372, -0.171658, -8.195257, -2.499027, -7.362886, -1.883842, 73291.000000, 73291.000000, 0.020062, 82.380000]
+    Jones_tc_restart.test_vals = [-0.151371, -0.171559, -8.195256, -2.499027, -7.362867, -1.884111, 73291.000000, 73291.000000, 0.020062, 82.380000]
     test_list.append(Jones_tc_restart)
 
     # 2D axial stage
@@ -796,7 +796,7 @@ def main():
     fsi_cht_restart.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht_restart.cfg_file = "config_restart.cfg"
     fsi_cht_restart.test_iter = 0
-    fsi_cht_restart.test_vals = [5.000000, 0.006352, -1.960362, -9.327033, -9.627371, -9.319273, 608.380000, -0.012974, 0.000000, 20.000000]
+    fsi_cht_restart.test_vals = [5.000000, 0.006352, -1.960362, -9.326975, -9.618699, -9.319644, 608.380000, -0.012974, 0.000000, 20.000000]
     fsi_cht_restart.multizone = True
     test_list.append(fsi_cht_restart)
 

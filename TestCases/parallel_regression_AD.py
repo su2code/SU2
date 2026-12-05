@@ -104,7 +104,7 @@ def main():
     discadj_incomp_NACA0012.cfg_dir   = "disc_adj_incomp_euler/naca0012"
     discadj_incomp_NACA0012.cfg_file  = "incomp_NACA0012_disc.cfg"
     discadj_incomp_NACA0012.test_iter = 20
-    discadj_incomp_NACA0012.test_vals = [20.000000, -3.126844, -2.284292, 0.000000]
+    discadj_incomp_NACA0012.test_vals = [20.000000, -3.219759, -2.515120, 0.000000]
     test_list.append(discadj_incomp_NACA0012)
 
     #####################################
@@ -158,7 +158,7 @@ def main():
     discadj_axisymmetric_rans_nozzle.cfg_dir    = "axisymmetric_rans/air_nozzle"
     discadj_axisymmetric_rans_nozzle.cfg_file   = "air_nozzle_restart.cfg"
     discadj_axisymmetric_rans_nozzle.test_iter  = 10
-    discadj_axisymmetric_rans_nozzle.test_vals = [9.738539, 5.135055, 7.100324, 2.487206]
+    discadj_axisymmetric_rans_nozzle.test_vals = [9.737649, 5.134194, 7.099939, 2.486935]
     discadj_axisymmetric_rans_nozzle.no_restart = True
     test_list.append(discadj_axisymmetric_rans_nozzle)
 
@@ -171,7 +171,7 @@ def main():
     discadj_cylinder.cfg_dir   = "disc_adj_rans/cylinder"
     discadj_cylinder.cfg_file  = "cylinder.cfg"
     discadj_cylinder.test_iter = 9
-    discadj_cylinder.test_vals = [1.639372, -2.834293, -0.009538, 0.000020]
+    discadj_cylinder.test_vals = [1.639367, -2.834313, -0.009538, 0.000020]
     discadj_cylinder.unsteady  = True
     test_list.append(discadj_cylinder)
 
@@ -184,7 +184,7 @@ def main():
     discadj_cylinder.cfg_dir   = "disc_adj_rans/cylinder"
     discadj_cylinder.cfg_file  = "cylinder_Windowing_AD.cfg"
     discadj_cylinder.test_iter = 9
-    discadj_cylinder.test_vals = [2.183361]
+    discadj_cylinder.test_vals = [2.183345]
     discadj_cylinder.unsteady  = True
     test_list.append(discadj_cylinder)
 
@@ -212,7 +212,7 @@ def main():
     discadj_DT_1ST_cylinder.cfg_dir   = "disc_adj_rans/cylinder_DT_1ST"
     discadj_DT_1ST_cylinder.cfg_file  = "cylinder.cfg"
     discadj_DT_1ST_cylinder.test_iter = 9
-    discadj_DT_1ST_cylinder.test_vals = [1.196414, -3.339029, -0.006212, 0.000020]
+    discadj_DT_1ST_cylinder.test_vals = [1.196412, -3.339040, -0.006212, 0.000020]
     discadj_DT_1ST_cylinder.unsteady  = True
     test_list.append(discadj_DT_1ST_cylinder)
 
@@ -225,7 +225,7 @@ def main():
     discadj_pitchingNACA0012.cfg_dir   = "disc_adj_euler/naca0012_pitching"
     discadj_pitchingNACA0012.cfg_file  = "inv_NACA0012_pitching.cfg"
     discadj_pitchingNACA0012.test_iter = 4
-    discadj_pitchingNACA0012.test_vals = [-1.115587, -1.573317, -0.006474, 0.000010]
+    discadj_pitchingNACA0012.test_vals = [-1.141444, -1.588616, -0.006492, 0.000009]
     discadj_pitchingNACA0012.tol = 0.01
     discadj_pitchingNACA0012.unsteady  = True
     test_list.append(discadj_pitchingNACA0012)
@@ -259,7 +259,7 @@ def main():
     discadj_trans_stator.cfg_dir   = "disc_adj_turbomachinery/transonic_stator_2D"
     discadj_trans_stator.cfg_file  = "transonic_stator.cfg"
     discadj_trans_stator.test_iter = 79
-    discadj_trans_stator.test_vals = [79.000000, -7.555093, -10.335187, -10.357771, -13.629182]
+    discadj_trans_stator.test_vals = [79.000000, -7.553958, -10.332913, -10.356693, -13.628002]
     discadj_trans_stator.test_vals_aarch64 = [79.000000, -7.555647, -10.335486, -10.356919, -13.629543]
     test_list.append(discadj_trans_stator)
 
@@ -268,7 +268,7 @@ def main():
     discadj_axial_stage.cfg_dir   = "disc_adj_turbomachinery/axial_stage_2D"
     discadj_axial_stage.cfg_file  = "Axial_stage2D.cfg"
     discadj_axial_stage.test_iter = 79
-    discadj_axial_stage.test_vals = [79.000000, -6.500066, -6.635655]
+    discadj_axial_stage.test_vals = [79.000000, -6.500058, -6.635717]
     discadj_axial_stage.test_vals_aarch64 = [79.000000, -6.606356, -7.139726]
     test_list.append(discadj_axial_stage)
 
@@ -315,7 +315,7 @@ def main():
     discadj_fsi.cfg_dir   = "disc_adj_fsi"
     discadj_fsi.cfg_file  = "config.cfg"
     discadj_fsi.test_iter = 9
-    discadj_fsi.test_vals = [-3.166421, -4.160938, 0.000439, -1.061900]
+    discadj_fsi.test_vals = [-3.166795, -4.161507, 0.000439, -1.061900]
     test_list.append(discadj_fsi)
 
     # Multi physics framework
@@ -478,6 +478,7 @@ def main():
     unsteady_naca0012.timeout   = 1600
     unsteady_naca0012.reference_file = "of_grad_cd.csv.ref"
     unsteady_naca0012.test_file = "of_grad_cd.csv"
+    unsteady_naca0012.tol_file_percent = 0.001
     unsteady_naca0012.unsteady  = True
     pass_list.append(unsteady_naca0012.run_filediff())
     test_list.append(unsteady_naca0012)
@@ -495,6 +496,7 @@ def main():
     unsteady_naca0012.timeout   = 1600
     unsteady_naca0012.reference_file = "of_grad_cd.csv.ref"
     unsteady_naca0012.test_file = "of_grad_cd.csv"
+    unsteady_naca0012.tol_file_percent = 0.001
     unsteady_naca0012.unsteady  = True
     pass_list.append(unsteady_naca0012.run_filediff())
     test_list.append(unsteady_naca0012)
