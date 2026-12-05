@@ -2905,14 +2905,10 @@ void CGeometry::UpdateGeometry(CGeometry** geometry_container, CConfig* config) 
     geometry_container[iMesh]->UpdatePeriodicVolumes(config);
 
     /*--- SetCoord centred a halo agglomerate on the partial child list this rank holds. Take
-     the owner's coordinate, otherwise coarse stencils depend on the partitioning. Deformation
-     runs this inside a parallel region, so only one thread may reach the exchange. ---*/
+     the owner's coordinate, otherwise coarse stencils depend on the partitioning. ---*/
 
-    BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
-      geometry_container[iMesh]->InitiateComms(geometry_container[iMesh], config, MPI_QUANTITIES::COORDINATES);
-      geometry_container[iMesh]->CompleteComms(geometry_container[iMesh], config, MPI_QUANTITIES::COORDINATES);
-    }
-    END_SU2_OMP_SAFE_GLOBAL_ACCESS
+    geometry_container[iMesh]->InitiateComms(geometry_container[iMesh], config, MPI_QUANTITIES::COORDINATES);
+    geometry_container[iMesh]->CompleteComms(geometry_container[iMesh], config, MPI_QUANTITIES::COORDINATES);
   }
 
   /*--- Compute the global surface areas for all markers. ---*/
@@ -4779,11 +4775,8 @@ void RestrictWallDistance(const CGeometry* geo_fine, CGeometry* geo_coarse, cons
 
   /*--- A halo agglomerate only holds the children on this rank, so take the owner's values. ---*/
 
-  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
-    geo_coarse->InitiateComms(geo_coarse, config, MPI_QUANTITIES::WALL_DISTANCE);
-    geo_coarse->CompleteComms(geo_coarse, config, MPI_QUANTITIES::WALL_DISTANCE);
-  }
-  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+  geo_coarse->InitiateComms(geo_coarse, config, MPI_QUANTITIES::WALL_DISTANCE);
+  geo_coarse->CompleteComms(geo_coarse, config, MPI_QUANTITIES::WALL_DISTANCE);
 
   for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); ++iMarker) {
     const auto viscous = config->GetViscous_Wall(iMarker);

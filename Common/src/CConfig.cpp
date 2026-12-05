@@ -2160,7 +2160,8 @@ void CConfig::SetConfig_Options() {
    * If fewer values than nMGLevels are given, the last value is repeated. DEFAULT: 0.5 \ingroup Config*/
   addDoubleListOption("MG_CFL_SCALING", nMG_CflScaling_p, MG_CflScaling_p);
   /*!\brief MG_LINEAR_SOLVER_ITER\n DESCRIPTION: Maximum linear solver iterations on coarse MG levels. Entry i applies to level i+1;
-   * the last value is repeated, and the cap never exceeds LINEAR_SOLVER_ITER. DEFAULT: 3 \ingroup Config*/
+   * the last value is repeated, and the cap never exceeds LINEAR_SOLVER_ITER. Not applied with the discrete adjoint.
+   * DEFAULT: 3 \ingroup Config*/
   addUShortListOption("MG_LINEAR_SOLVER_ITER", nMG_LinSolIter_p, MG_LinSolIter_p);
 
   /*!\par CONFIG_CATEGORY: Spatial Discretization \ingroup Config*/
@@ -5329,9 +5330,10 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
         MGOptions.MG_CflScaling[i] = 0.5;
     }
 
-    /*--- Linear solver iteration cap per level; level 0 always uses LINEAR_SOLVER_ITER. ---*/
+    /*--- Linear solver iteration cap per level; level 0 always uses LINEAR_SOLVER_ITER. The discrete
+     *    adjoint transposes each recorded solve with LINEAR_SOLVER_ITER, so it caps no level. ---*/
     MGOptions.MG_LinSolIter.assign(nMGLevels + 1, Linear_Solver_Iter);
-    for (unsigned short i = 1; i <= nMGLevels; ++i) {
+    for (unsigned short i = 1; (i <= nMGLevels) && !DiscreteAdjoint; ++i) {
       const unsigned long cap = (nMG_LinSolIter_p != 0) ? MG_LinSolIter_p[min<unsigned short>(i - 1, nMG_LinSolIter_p - 1)] : 3;
       MGOptions.MG_LinSolIter[i] = min<unsigned long>(cap, Linear_Solver_Iter);
     }
