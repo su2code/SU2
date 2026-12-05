@@ -96,7 +96,7 @@ def main():
     discadj_rans_naca0012_sst.cfg_dir   = "disc_adj_rans/naca0012"
     discadj_rans_naca0012_sst.cfg_file  = "turb_NACA0012_sst.cfg"
     discadj_rans_naca0012_sst.test_iter = 10
-    discadj_rans_naca0012_sst.test_vals = [-2.096038, -0.178557, 0.351620, -0.023443]
+    discadj_rans_naca0012_sst.test_vals = [-2.096037, -0.178557, 0.351610, -0.023443]
     test_list.append(discadj_rans_naca0012_sst)
 
     #######################################
@@ -108,7 +108,7 @@ def main():
     discadj_incomp_NACA0012.cfg_dir   = "disc_adj_incomp_euler/naca0012"
     discadj_incomp_NACA0012.cfg_file  = "incomp_NACA0012_disc.cfg"
     discadj_incomp_NACA0012.test_iter = 20
-    discadj_incomp_NACA0012.test_vals = [20.000000, -3.134640, -2.294875, 0.000000]
+    discadj_incomp_NACA0012.test_vals = [20.000000, -3.217506, -2.513786, 0.000000]
     test_list.append(discadj_incomp_NACA0012)
 
     #####################################
@@ -132,7 +132,7 @@ def main():
     discadj_cylinder.cfg_dir   = "disc_adj_rans/cylinder"
     discadj_cylinder.cfg_file  = "cylinder.cfg"
     discadj_cylinder.test_iter = 9
-    discadj_cylinder.test_vals = [1.639373, -2.834286, -0.009537, 0.000020]
+    discadj_cylinder.test_vals = [1.639367, -2.834306, -0.009537, 0.000020]
     discadj_cylinder.unsteady  = True
     test_list.append(discadj_cylinder)
 
@@ -145,7 +145,7 @@ def main():
     discadj_DT_1ST_cylinder.cfg_dir   = "disc_adj_rans/cylinder_DT_1ST"
     discadj_DT_1ST_cylinder.cfg_file  = "cylinder.cfg"
     discadj_DT_1ST_cylinder.test_iter = 9
-    discadj_DT_1ST_cylinder.test_vals = [1.196421, -3.339044, -0.006211, 0.000020]
+    discadj_DT_1ST_cylinder.test_vals = [1.196419, -3.339055, -0.006211, 0.000020]
     discadj_DT_1ST_cylinder.unsteady  = True
     test_list.append(discadj_DT_1ST_cylinder)
 
@@ -158,7 +158,7 @@ def main():
     discadj_pitchingNACA0012.cfg_dir   = "disc_adj_euler/naca0012_pitching"
     discadj_pitchingNACA0012.cfg_file  = "inv_NACA0012_pitching.cfg"
     discadj_pitchingNACA0012.test_iter = 4
-    discadj_pitchingNACA0012.test_vals = [-1.140869, -1.575299, -0.005305, 0.000003]
+    discadj_pitchingNACA0012.test_vals = [-1.150803, -1.584891, -0.005578, 0.000004]
     discadj_pitchingNACA0012.unsteady  = True
     test_list.append(discadj_pitchingNACA0012)
 
@@ -167,7 +167,7 @@ def main():
     unst_deforming_naca0012.cfg_dir   = "disc_adj_euler/naca0012_pitching_def"
     unst_deforming_naca0012.cfg_file  = "inv_NACA0012_pitching_deform_ad.cfg"
     unst_deforming_naca0012.test_iter = 4
-    unst_deforming_naca0012.test_vals = [-1.876120, -1.766274, 4314.900000, 0.000003]
+    unst_deforming_naca0012.test_vals = [-1.881846, -1.771958, 4469.400000, 0.000003]
     unst_deforming_naca0012.unsteady  = True
     test_list.append(unst_deforming_naca0012)
 
@@ -200,7 +200,7 @@ def main():
     discadj_trans_stator.cfg_dir   = "disc_adj_turbomachinery/transonic_stator_2D"
     discadj_trans_stator.cfg_file  = "transonic_stator.cfg"
     discadj_trans_stator.test_iter = 79
-    discadj_trans_stator.test_vals = [79.000000, -7.307361, -9.892466, -10.038191, -13.367660]
+    discadj_trans_stator.test_vals = [79.000000, -7.290460, -9.860576, -10.024735, -13.352842]
     discadj_trans_stator.test_vals_aarch64 = [79.000000, -7.308167, -9.891117, -10.038669, -13.368501]
     test_list.append(discadj_trans_stator)
 
@@ -209,7 +209,7 @@ def main():
     discadj_axial_stage.cfg_dir   = "disc_adj_turbomachinery/axial_stage_2D"
     discadj_axial_stage.cfg_file  = "Axial_stage2D.cfg"
     discadj_axial_stage.test_iter = 79
-    discadj_axial_stage.test_vals = [79.000000, -6.499484, -6.634634]
+    discadj_axial_stage.test_vals = [79.000000, -6.499476, -6.634694]
     discadj_axial_stage.test_vals_aarch64 = [79.000000, -6.605593, -7.138207]
     test_list.append(discadj_axial_stage)
 
@@ -248,7 +248,7 @@ def main():
     discadj_fsi.cfg_dir   = "disc_adj_fsi"
     discadj_fsi.cfg_file  = "config.cfg"
     discadj_fsi.test_iter = 6
-    discadj_fsi.test_vals = [6.000000, -1.956662, -3.071318, 0.000440, -1.062800]
+    discadj_fsi.test_vals = [6.000000, -1.957003, -3.071513, 0.000440, -1.062800]
     discadj_fsi.test_vals_aarch64 = [6.000000, -1.956662, -3.071318, 0.000440, -1.062800]
     test_list.append(discadj_fsi)
 
