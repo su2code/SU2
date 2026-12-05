@@ -2575,7 +2575,7 @@ void CDriver::PreprocessStaticMesh(const CConfig *config, CGeometry** geometry){
 
   if (!fem_solver) {
 
-    if (config->GetnMarker_Moving() > 0) {
+    if (config->GetSurface_Movement(MOVING_WALL)) {
 
       /*--- Fixed wall velocities: set the grid velocities only one time
        before the first iteration flow solver. ---*/
