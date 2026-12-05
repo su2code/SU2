@@ -435,7 +435,7 @@ private:
    *  Allocated on first use, only when MG_LINEAR_PROLONGATION is on. */
   vector<CVectorOfMatrix> prolongGradient;
   vector<vector<passivedouble>> correctionWeight; /*!< \brief Per level, weight of the correction near wall ends. */
-  bool correctionWeightReady = false;             /*!< \brief The weights have been computed. */
+  unsigned long correctionWeightVersion = std::numeric_limits<unsigned long>::max(); /*!< \brief Wall-end flag version the weights belong to. */
   CSysVector<su2double> correctionHops;           /*!< \brief Coarse CVs from the nearest wall end, with halos. */
 
   /*!

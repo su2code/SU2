@@ -203,6 +203,8 @@ void CIteration::SetMesh_Deformation(CGeometry** geometry, CSolver** solver, CNu
 
   solver[MESH_SOL]->DeformMesh(geometry, numerics[MESH_SOL], config);
 
+  if (solver[FLOW_SOL] != nullptr) solver[FLOW_SOL]->SetWallEndFlags(geometry[MESH_0], config);
+
   /*--- Continue recording. ---*/
   AD::EndPassive(wasActive);
 }

@@ -47,7 +47,7 @@ def main():
     cfd_cantera_dc_ch4.cfg_dir = "combustion/1step_methane_air"
     cfd_cantera_dc_ch4.cfg_file = "2d_slit_burner_fluid.cfg"
     cfd_cantera_dc_ch4.test_iter = 10
-    cfd_cantera_dc_ch4.test_vals = [-12.897452, -15.191976, -12.810575, 10.000000, -1.860548, 1000.000000]
+    cfd_cantera_dc_ch4.test_vals = [-12.897452, -15.193280, -12.810575, 10.000000, -1.863535, 1000.000000]
     cfd_cantera_dc_ch4.new_output = True
     test_list.append(cfd_cantera_dc_ch4)
 
@@ -56,7 +56,7 @@ def main():
     cfd_cantera_dc_h2.cfg_dir = "combustion/h2o2_hydrogen_air"
     cfd_cantera_dc_h2.cfg_file = "2d_slit_burner_h2.cfg"
     cfd_cantera_dc_h2.test_iter = 10
-    cfd_cantera_dc_h2.test_vals = [-15.994221, -17.134244, -32.000000, 5.000000, -2.027264, 100.000000]
+    cfd_cantera_dc_h2.test_vals = [-15.994240, -17.134241, -32.000000, 5.000000, -2.027407, 100.000000]
     cfd_cantera_dc_h2.new_output = True
     test_list.append(cfd_cantera_dc_h2)
 
@@ -567,7 +567,7 @@ def main():
     turb_flatplate_sst_fullmg.cfg_dir   = "rans/flatplate"
     turb_flatplate_sst_fullmg.cfg_file  = "turb_SST_flatplate_fullmg.cfg"
     turb_flatplate_sst_fullmg.test_iter = 20
-    turb_flatplate_sst_fullmg.test_vals = [-5.218681, -2.349133, 8.437472, -0.187261, 0.001298]
+    turb_flatplate_sst_fullmg.test_vals = [-5.466644, -2.316828, 7.155791, -0.187269, 0.001171]
     test_list.append(turb_flatplate_sst_fullmg)
 
     # Flat plate (compressible) with species inlet
@@ -856,7 +856,7 @@ def main():
     inc_lam_cylinder.cfg_dir   = "incomp_navierstokes/cylinder"
     inc_lam_cylinder.cfg_file  = "incomp_cylinder.cfg"
     inc_lam_cylinder.test_iter = 10
-    inc_lam_cylinder.test_vals = [-4.808889, -4.846532, 0.001009, 3.110366]
+    inc_lam_cylinder.test_vals = [-4.843553, -4.882219, -0.000244, 3.093746]
     test_list.append(inc_lam_cylinder)
 
     # Laminar cylinder, pressure-based
@@ -892,7 +892,7 @@ def main():
     inc_lam_sphere.cfg_dir   = "incomp_navierstokes/sphere"
     inc_lam_sphere.cfg_file  = "sphere.cfg"
     inc_lam_sphere.test_iter = 5
-    inc_lam_sphere.test_vals = [-7.598349, -8.094328, -8.149899, -8.654136, 0.121002, 25.782692, -1.597724]
+    inc_lam_sphere.test_vals = [-7.598353, -7.960253, -8.024160, -8.631574, 0.121002, 25.782692, -1.529291]
     test_list.append(inc_lam_sphere)
 
     # Laminar sphere, Re=1, pressure-based. Only 3D pressure-based case in the regression suite.

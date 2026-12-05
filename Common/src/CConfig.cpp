@@ -2160,8 +2160,8 @@ void CConfig::SetConfig_Options() {
    * If fewer values than nMGLevels are given, the last value is repeated. DEFAULT: 0.5 \ingroup Config*/
   addDoubleListOption("MG_CFL_SCALING", nMG_CflScaling_p, MG_CflScaling_p);
   /*!\brief MG_LINEAR_SOLVER_ITER\n DESCRIPTION: Maximum linear solver iterations on coarse MG levels. Entry i applies to level i+1;
-   * the last value is repeated, and the cap never exceeds LINEAR_SOLVER_ITER. Not applied with the discrete adjoint.
-   * DEFAULT: 3 \ingroup Config*/
+   * the last value is repeated, and the cap never exceeds LINEAR_SOLVER_ITER. The active Full-MG startup level and
+   * the discrete adjoint are not capped. DEFAULT: 3 \ingroup Config*/
   addUShortListOption("MG_LINEAR_SOLVER_ITER", nMG_LinSolIter_p, MG_LinSolIter_p);
 
   /*!\par CONFIG_CATEGORY: Spatial Discretization \ingroup Config*/
@@ -5064,6 +5064,8 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     RampMUSCL = false;
   }
 
+  if (Turb_SubIter == 0) SU2_MPI::Error("TURB_SUBITER must be at least 1.", CURRENT_FUNCTION);
+
   if (MUSCL_FirstOrderWallEnds && ((Kind_Regime == ENUM_REGIME::INCOMPRESSIBLE) || GetNEMOProblem())) {
     SU2_MPI::Error("MUSCL_FIRST_ORDER_WALL_ENDS is only implemented for the compressible flow solver.", CURRENT_FUNCTION);
   }
@@ -5332,6 +5334,8 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
 
     /*--- Linear solver iteration cap per level; level 0 always uses LINEAR_SOLVER_ITER. The discrete
      *    adjoint transposes each recorded solve with LINEAR_SOLVER_ITER, so it caps no level. ---*/
+    for (unsigned short i = 0; i < nMG_LinSolIter_p; ++i)
+      if (MG_LinSolIter_p[i] == 0) SU2_MPI::Error("MG_LINEAR_SOLVER_ITER entries must be positive.", CURRENT_FUNCTION);
     MGOptions.MG_LinSolIter.assign(nMGLevels + 1, Linear_Solver_Iter);
     for (unsigned short i = 1; (i <= nMGLevels) && !DiscreteAdjoint; ++i) {
       const unsigned long cap = (nMG_LinSolIter_p != 0) ? MG_LinSolIter_p[min<unsigned short>(i - 1, nMG_LinSolIter_p - 1)] : 3;

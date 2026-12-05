@@ -423,7 +423,7 @@ def main():
     inc_lam_cylinder.cfg_dir   = "incomp_navierstokes/cylinder"
     inc_lam_cylinder.cfg_file  = "incomp_cylinder.cfg"
     inc_lam_cylinder.test_iter = 10
-    inc_lam_cylinder.test_vals = [-4.801777, -4.780412, 0.006108, 3.113616]
+    inc_lam_cylinder.test_vals = [-4.835169, -4.799421, 0.005368, 3.098376]
     test_list.append(inc_lam_cylinder)
 
     # Buoyancy-driven cavity

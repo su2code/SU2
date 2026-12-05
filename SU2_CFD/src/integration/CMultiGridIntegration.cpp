@@ -465,7 +465,7 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
         geometry[iZone][iInst][FinestMesh], config[iZone], true);
   }
 
-  /*--- The scalar solvers run on the active startup level and need its vorticity and strain rate. ---*/
+  /*--- The friction forces and the scalar solvers on the active startup level need its gradients. ---*/
 
   if (fmg_warmup) {
     solver_container[iZone][iInst][FinestMesh][Solver_Position]->Preprocessing(geometry[iZone][iInst][FinestMesh],
@@ -655,9 +655,10 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
   unsigned short iRKLimit = config->GetnRKStep();
 
   /*--- Wall end weights for every level, once the hierarchy exists. ---*/
-  if ((iMesh == MESH_0) && !correctionWeightReady) {
+  if (iMesh == MESH_0) {
     const auto* flowNodes = dynamic_cast<const CEulerVariable*>(solver_container_fine[FLOW_SOL]->GetNodes());
-    ComputeCorrectionWeights(geometry[iZone][iInst], flowNodes, config);
+    const unsigned long version = flowNodes ? flowNodes->WallEndFlagsVersion : 0;
+    if (version != correctionWeightVersion) ComputeCorrectionWeights(geometry[iZone][iInst], flowNodes, config);
   }
 
   /*--- Do a presmoothing on the grid iMesh to be restricted to the grid iMesh+1 ---*/
@@ -1465,8 +1466,10 @@ void CMultiGridIntegration::ComputeCorrectionWeights(CGeometry** geometry, const
   constexpr unsigned long nBlend = 4;
   const auto nLevels = config->GetnMGLevels();
 
+  const unsigned long version = flowNodes ? flowNodes->WallEndFlagsVersion : 0;
+
   if (!flowNodes || !config->GetMUSCL_FirstOrderWallEnds()) {
-    SU2_OMP_SAFE_GLOBAL_ACCESS(correctionWeightReady = true;)
+    SU2_OMP_SAFE_GLOBAL_ACCESS(correctionWeightVersion = version;)
     return;
   }
 
@@ -1526,7 +1529,7 @@ void CMultiGridIntegration::ComputeCorrectionWeights(CGeometry** geometry, const
     END_SU2_OMP_SAFE_GLOBAL_ACCESS
   }
 
-  SU2_OMP_SAFE_GLOBAL_ACCESS(correctionWeightReady = true;)
+  SU2_OMP_SAFE_GLOBAL_ACCESS(correctionWeightVersion = version;)
 }
 
 void CMultiGridIntegration::SetProlongated_Correction(CSolver *sol_fine, CSolver *sol_flow, CGeometry *geo_fine,

@@ -111,7 +111,7 @@ def main():
     naca0012_FMG.cfg_dir = "euler/naca0012"
     naca0012_FMG.cfg_file = "inv_NACA0012.cfg"
     naca0012_FMG.test_iter = 20
-    naca0012_FMG.test_vals = [-4.112147, -3.515737, 0.278348, 0.015066]
+    naca0012_FMG.test_vals = [-4.079993, -3.483233, 0.283691, 0.015265]
     test_list.append(naca0012_FMG)
 
     # Supersonic wedge
@@ -308,7 +308,7 @@ def main():
     turb_flatplate_sst_fullmg.cfg_dir   = "rans/flatplate"
     turb_flatplate_sst_fullmg.cfg_file  = "turb_SST_flatplate_fullmg.cfg"
     turb_flatplate_sst_fullmg.test_iter = 20
-    turb_flatplate_sst_fullmg.test_vals = [-5.515931, -2.232865, 6.168625, -0.187250, 0.001316]
+    turb_flatplate_sst_fullmg.test_vals = [-5.615986, -2.397263, 6.169223, -0.187272, 0.001153]
     test_list.append(turb_flatplate_sst_fullmg)
 
     # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SST
@@ -527,7 +527,7 @@ def main():
     inc_lam_cylinder.cfg_dir   = "incomp_navierstokes/cylinder"
     inc_lam_cylinder.cfg_file  = "incomp_cylinder.cfg"
     inc_lam_cylinder.test_iter = 10
-    inc_lam_cylinder.test_vals = [-4.806034, -4.879479, 0.003472, 3.111567]
+    inc_lam_cylinder.test_vals = [-4.838457, -4.926058, 0.002655, 3.096925]
     test_list.append(inc_lam_cylinder)
 
     # Laminar cylinder, pressure-based

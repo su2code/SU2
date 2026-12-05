@@ -970,6 +970,12 @@ public:
    * \return Value of the pressure sensor.
    */
   inline su2double GetSensor(unsigned long iPoint) const { return Sensor(iPoint); }
+
+  /*!
+   * \brief First-order reconstruction flag of a point (1) or MUSCL (0).
+   */
+  inline virtual uint8_t GetFirstOrderReconstruction(unsigned long iPoint) const { return 0; }
+  inline virtual void SetFirstOrderReconstruction(unsigned long iPoint, uint8_t val) {}
   inline const VectorType& GetSensor() const { return Sensor; }
 
   /*!

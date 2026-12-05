@@ -2971,6 +2971,7 @@ enum class MPI_QUANTITIES {
   MOM_COEFF            ,  /*!< \brief Momentum coefficient for the Rhie-Chow scheme. */
   MOM_CORRECTION       ,  /*!< \brief Momentum correction for the pressure-based poisson solver (used when computing HbyA). */
   HBYA_CORRECTION      ,  /*!< \brief HbyA correction for the pressure-based poisson solver. */
+  FIRST_ORDER_RECONSTRUCTION, /*!< \brief First-order reconstruction flag at wall ends. */
 };
 
 /*!

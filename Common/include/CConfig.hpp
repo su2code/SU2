@@ -3913,6 +3913,14 @@ public:
   const CMGOptions& GetMGOptions() const { return MGOptions; }
 
   /*!
+   * \brief Linear solver iterations on a multigrid level. The finest active level, also during the
+   *        full-multigrid startup, uses LINEAR_SOLVER_ITER.
+   */
+  unsigned long GetMG_LinSolIter(unsigned short iMesh) const {
+    return (iMesh <= FinestMesh) ? Linear_Solver_Iter : MGOptions.MG_LinSolIter[iMesh];
+  }
+
+  /*!
    * \brief plane of the FFD (I axis) that should be fixed.
    * \param[in] val_index - Index of the arrray with all the planes in the I direction that should be fixed.
    * \return Index of the plane that is going to be freeze.

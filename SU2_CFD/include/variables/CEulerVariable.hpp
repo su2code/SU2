@@ -400,4 +400,16 @@ class CEulerVariable : public CFlowVariable {
    */
   su2vector<uint8_t> SkipMGCorrection;
 
+  /*!
+   * \brief Incremented each time the two flags above are recomputed.
+   */
+  unsigned long WallEndFlagsVersion = 0;
+
+  inline uint8_t GetFirstOrderReconstruction(unsigned long iPoint) const final {
+    return FirstOrderReconstruction(iPoint);
+  }
+  inline void SetFirstOrderReconstruction(unsigned long iPoint, uint8_t val) final {
+    FirstOrderReconstruction(iPoint) = val;
+  }
+
 };
