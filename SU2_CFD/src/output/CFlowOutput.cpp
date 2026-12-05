@@ -1945,9 +1945,9 @@ void CFlowOutput::AddHeatCoefficients(const CConfig* config) {
 
   /// BEGIN_GROUP: HEAT, DESCRIPTION: Heat coefficients on all surfaces set with MARKER_MONITORING.
   /// DESCRIPTION: Total heatflux
-  AddHistoryOutput("TOTAL_HEATFLUX", "HF", ScreenOutputFormat::SCIENTIFIC, "HEAT", "Total heatflux on all surfaces set with MARKER_MONITORING.", HistoryFieldType::COEFFICIENT);
+  AddHistoryOutput("TOTAL_HEATFLUX", "HF", ScreenOutputFormat::SCIENTIFIC, "HEAT", "Total heatflux on all surfaces set with MARKER_MONITORING, including radiation if a RADIATION_MODEL is used.", HistoryFieldType::COEFFICIENT);
   /// DESCRIPTION: Maximal heatflux
-  AddHistoryOutput("MAXIMUM_HEATFLUX", "maxHF", ScreenOutputFormat::SCIENTIFIC, "HEAT", "Maximum heatflux across all surfaces set with MARKER_MONITORING.", HistoryFieldType::COEFFICIENT);
+  AddHistoryOutput("MAXIMUM_HEATFLUX", "maxHF", ScreenOutputFormat::SCIENTIFIC, "HEAT", "Maximum heatflux across all surfaces set with MARKER_MONITORING, including radiation if a RADIATION_MODEL is used.", HistoryFieldType::COEFFICIENT);
 
   vector<string> Marker_Monitoring;
   Marker_Monitoring.reserve(config->GetnMarker_Monitoring());
@@ -1961,21 +1961,15 @@ for (auto iMarker = 0u; iMarker < config->GetnMarker_Monitoring(); iMarker++) {
   /// END_GROUP
 }
 
-void CFlowOutput::SetHeatCoefficients(const CConfig* config, const CSolver* flow_solver, const CSolver* rad_solver) {
+void CFlowOutput::SetHeatCoefficients(const CConfig* config, const CSolver* flow_solver) {
 
   if (!config->GetViscous()) return;
 
-  /*--- With a radiation model, the walls also absorb a radiative heat flux. ---*/
-  su2double Total_HF_Rad = 0.0;
-  if (rad_solver != nullptr) Total_HF_Rad = rad_solver->GetTotal_HeatFlux_Rad();
-
-  SetHistoryOutputValue("TOTAL_HEATFLUX", flow_solver->GetTotal_HeatFlux() + Total_HF_Rad);
+  SetHistoryOutputValue("TOTAL_HEATFLUX", flow_solver->GetTotal_HeatFlux());
   SetHistoryOutputValue("MAXIMUM_HEATFLUX", flow_solver->GetTotal_MaxHeatFlux());
 
   for (auto iMarker = 0u; iMarker < config->GetnMarker_Monitoring(); iMarker++) {
-    su2double Surface_HF_Rad = 0.0;
-    if (rad_solver != nullptr) Surface_HF_Rad = rad_solver->GetSurface_HF_Rad(iMarker);
-    SetHistoryOutputPerSurfaceValue("TOTAL_HEATFLUX_ON_SURFACE", flow_solver->GetSurface_HF_Visc(iMarker) + Surface_HF_Rad, iMarker);
+    SetHistoryOutputPerSurfaceValue("TOTAL_HEATFLUX_ON_SURFACE", flow_solver->GetSurface_HF_Visc(iMarker), iMarker);
     SetHistoryOutputPerSurfaceValue("MAXIMUM_HEATFLUX_ON_SURFACE", flow_solver->GetSurface_MaxHF_Visc(iMarker), iMarker);
   }
 }

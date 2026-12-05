@@ -201,9 +201,8 @@ protected:
    * \brief  Set the value of the heat flux coefficients
    * \param[in] config - Definition of the particular problem.
    * \param[in] flow_solver - The container holding all solution data.
-   * \param[in] rad_solver - Radiation solver, whose wall heat flux is added when it is given.
    */
-  void SetHeatCoefficients(const CConfig* config, const CSolver* flow_solver, const CSolver* rad_solver = nullptr);
+  void SetHeatCoefficients(const CConfig* config, const CSolver* flow_solver);
 
   /*!
    * \brief Add rotating frame coefficients as output fields.

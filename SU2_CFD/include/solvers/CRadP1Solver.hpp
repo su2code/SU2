@@ -35,18 +35,6 @@ private:
 protected:
 
   su2double Temperature_Inf;      /*!< \brief Temperature at the infinity. */
-  vector<su2double> Surface_HF_Rad; /*!< \brief Radiative heat flux into each monitored wall. */
-  su2double Total_HF_Rad = 0.0;     /*!< \brief Radiative heat flux into all the monitored walls. */
-
-  /*!
-   * \brief Integrate the radiative heat flux into the monitored walls.
-   * \note The flux follows from the Marshak condition, Theta*(G - 4*sigma*T_w^4), and is positive
-   *       when the wall absorbs heat, as for the conductive heat flux of the flow solver.
-   * \param[in] geometry - Geometrical definition of the problem.
-   * \param[in] solver_container - Container vector with all the solutions.
-   * \param[in] config - Definition of the particular problem.
-   */
-  void ComputeWallHeatFlux(const CGeometry *geometry, CSolver **solver_container, const CConfig *config);
 
   /*!
    * \brief Impose the Marshak boundary condition.
@@ -269,14 +257,15 @@ public:
   inline su2double GetTemperature_Inf(void) const { return Temperature_Inf; }
 
   /*!
-   * \brief Get the radiative heat flux into all the monitored walls.
+   * \brief Marshak radiative heat flux into a wall, Theta*(G - 4*sigma*T_w^4).
+   * \note Positive when the wall absorbs heat.
+   * \param[in] iPoint - Point on the wall.
+   * \param[in] emissivity - Emissivity of the wall.
+   * \param[in] Twall - Temperature of the wall.
    */
-  inline su2double GetTotal_HeatFlux_Rad() const override { return Total_HF_Rad; }
-
-  /*!
-   * \brief Get the radiative heat flux into one monitored wall.
-   * \param[in] val_marker - Index of the monitoring marker.
-   */
-  inline su2double GetSurface_HF_Rad(unsigned short val_marker) const override { return Surface_HF_Rad[val_marker]; }
+  inline su2double GetWallHeatFlux_Rad(unsigned long iPoint, su2double emissivity, su2double Twall) const override {
+    const su2double Theta = emissivity / (2.0 * (2.0 - emissivity));
+    return Theta * (nodes->GetSolution(iPoint, 0) - 4.0 * STEFAN_BOLTZMANN * pow(Twall, 4.0));
+  }
 
 };
