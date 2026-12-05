@@ -57,6 +57,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <iterator>
+#include <limits>
 #include <unordered_set>
 #include <queue>
 #ifdef _MSC_VER
@@ -7671,9 +7672,9 @@ vector<idx_t> CPhysicalGeometry::ComputeAnisotropyEdgeWeights(long maxWeight) co
         const auto it = lower_bound(begin, end, jGlobal);
         if ((it == end) || (*it != jGlobal)) continue;
 
-        const auto ratio = static_cast<idx_t>(sqrt(maxDist2 / d2));
+        const passivedouble ratio = min(passivedouble(maxWeight), max(1.0, sqrt(maxDist2 / d2)));
         auto& w = weight[it - adjacency.begin()];
-        w = max(w, min<idx_t>(maxWeight, max<idx_t>(1, ratio)));
+        w = max(w, static_cast<idx_t>(ratio));
       }
     }
   }
@@ -7734,13 +7735,25 @@ void CPhysicalGeometry::SetColorGrid_Parallel(const CConfig* config) {
 
   /*--- Keep partition boundaries off the short edges of anisotropic cells. The edges that chain
    *    points into wall-normal lines get the largest weight, so the graph coarsening merges each
-   *    line before it balances. The cap keeps the total edge weight within the range of idx_t. ---*/
+   *    line before it balances. The cap keeps the sum of all edge weights within half the range of idx_t. ---*/
 
   const bool anisotropic = config->GetParMETIS_AnisotropyWeight();
   vector<idx_t> adjwgt;
   vector<unsigned long> lineRoot;
   if (anisotropic) {
-    constexpr long maxWeight = (sizeof(idx_t) >= 8) ? 1000000 : 1000;
+    unsigned long nEntries = adjacency.size(), nEntriesGlobal = 0;
+    SU2_MPI::Allreduce(&nEntries, &nEntriesGlobal, 1, MPI_UNSIGNED_LONG, MPI_SUM, comm);
+
+    constexpr long MAX_WEIGHT = 1000000;
+    constexpr long MIN_WEIGHT = 16;
+    const long maxWeight = min<long>(
+        MAX_WEIGHT, static_cast<long>(numeric_limits<idx_t>::max() / 2 / max<unsigned long>(nEntriesGlobal, 1)));
+    if (maxWeight < MIN_WEIGHT) {
+      SU2_MPI::Error(
+          "PARMETIS_ANISOTROPY_WEIGHT needs 64-bit ParMETIS indices for a graph of this size, the edge weights "
+          "would overflow.",
+          CURRENT_FUNCTION);
+    }
     adjwgt = ComputeAnisotropyEdgeWeights(maxWeight);
     vector<char> lineEdge;
     lineRoot = LinkAnisotropicLines(adjwgt, lineEdge);

@@ -762,7 +762,8 @@ CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, un
   auto removeChild = [&](unsigned long fromCV, unsigned long iFinePoint) {
     vector<unsigned long> kept;
     for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(fromCV); iChildren++)
-      if (nodes->GetChildren_CV(fromCV, iChildren) != iFinePoint) kept.push_back(nodes->GetChildren_CV(fromCV, iChildren));
+      if (nodes->GetChildren_CV(fromCV, iChildren) != iFinePoint)
+        kept.push_back(nodes->GetChildren_CV(fromCV, iChildren));
     nodes->SetChildren_CV(fromCV, kept);
     nodes->SetnChildren_CV(fromCV, kept.size());
   };
@@ -940,7 +941,8 @@ CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, un
     vector<unsigned long> group, around;
 
     auto isChildOf = [&](unsigned long iFinePoint, unsigned long iCV, unsigned long except) {
-      return (iFinePoint != except) && (iFinePoint < nFineDomain) && (fine_grid->nodes->GetParent_CV(iFinePoint) == iCV);
+      return (iFinePoint != except) && (iFinePoint < nFineDomain) &&
+             (fine_grid->nodes->GetParent_CV(iFinePoint) == iCV);
     };
 
     /*--- Whether the children of a CV other than one excluded point form one connected set. ---*/
@@ -2482,21 +2484,21 @@ string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, co
            *    stops only at a much thinner layer, so moderate stretching does not cut it short. ---*/
           auto stiffStep = [&](const vector<unsigned long>& set) {
             const passivedouble STIFF_FRACTION = (tierOf[iColumn] <= 1) ? 0.01 : 0.1;
-            su2double ratio = 0.0;
+            passivedouble ratio = 0.0;
             for (auto iPoint : layer[iColumn]) {
-              su2double wStep = 0.0, wMax = 0.0;
+              passivedouble wStep = 0.0, wMax = 0.0;
               for (auto iNeigh = 0u; iNeigh < fine_grid->nodes->GetnPoint(iPoint); ++iNeigh) {
                 const auto jPoint = fine_grid->nodes->GetPoint(iPoint, iNeigh);
                 const auto iEdge = fine_grid->nodes->GetEdge(iPoint, iNeigh);
-                const su2double w =
+                const passivedouble w = SU2_TYPE::GetValue(
                     GeometryToolbox::Norm(nDim, fine_grid->edges->GetNormal(iEdge)) *
-                    (1.0 / fine_grid->nodes->GetVolume(iPoint) + 1.0 / fine_grid->nodes->GetVolume(jPoint));
+                    (1.0 / fine_grid->nodes->GetVolume(iPoint) + 1.0 / fine_grid->nodes->GetVolume(jPoint)));
                 wMax = std::max(wMax, w);
                 if (std::find(set.begin(), set.end(), jPoint) != set.end()) wStep = std::max(wStep, w);
               }
               ratio += (wMax > 0.0) ? wStep / wMax : 1.0;
             }
-            return ratio >= STIFF_FRACTION * su2double(layer[iColumn].size());
+            return ratio >= STIFF_FRACTION * passivedouble(layer[iColumn].size());
           };
 
           /*--- Whether every node of the step reaches a physical boundary within a few steps on the

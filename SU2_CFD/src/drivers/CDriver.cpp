@@ -822,9 +822,9 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
     return range;
   };
 
-  /*--- The face normals of a closed control volume sum to zero. Reports the CV with the largest
-   *    sum relative to the sum of the face areas, and how many CVs exceed a small tolerance. ---*/
-  auto closureReport = [&](const CGeometry* grid, const CGeometry* fine, unsigned short iLevel) {
+  /*--- The face normals of a closed control volume sum to zero. Reports the largest sum
+   *    relative to the sum of the face areas, and how many CVs exceed a small tolerance. ---*/
+  auto closureReport = [&](const CGeometry* grid, unsigned short iLevel) {
     const auto nDomain = grid->GetnPointDomain();
     const auto nDim = grid->GetnDim();
     vector<std::array<passivedouble, 3>> boundary(nDomain, {0.0, 0.0, 0.0});
@@ -839,7 +839,7 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
     }
 
     passivedouble worst = 0.0;
-    unsigned long worstPoint = 0, nBad = 0, nBadGlobal = 0;
+    unsigned long nBad = 0, nBadGlobal = 0;
     for (auto iPoint = 0ul; iPoint < nDomain; iPoint++) {
       std::array<passivedouble, 3> sum = boundary[iPoint];
       passivedouble area = 0.0;
@@ -859,10 +859,7 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
       for (auto iDim = 0u; iDim < nDim; iDim++) defect += sum[iDim] * sum[iDim];
       defect = sqrt(defect) / max(area, std::numeric_limits<passivedouble>::min());
       if (defect > 1e-6) nBad++;
-      if (defect > worst) {
-        worst = defect;
-        worstPoint = iPoint;
-      }
+      worst = std::max(worst, defect);
     }
     passivedouble worstGlobal = 0.0;
     CPassiveMPI::Allreduce(&worst, &worstGlobal, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
@@ -870,28 +867,6 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
     if (rank == MASTER_NODE) {
       cout << "  MG level " << iLevel << " CV closure: " << nBadGlobal << " CVs with a face normal sum above 1e-6 of the "
            << "face area, worst " << worstGlobal << "\n";
-    }
-    if ((worst >= worstGlobal) && (worst > 1e-6)) {
-      cout << "  MG level " << iLevel << " worst closure on rank " << rank << ", global point "
-           << grid->nodes->GetGlobalIndex(worstPoint) << ", volume " << grid->nodes->GetVolume(worstPoint) << ", "
-           << grid->nodes->GetnPoint(worstPoint) << " neighbors, x =";
-      for (auto iDim = 0u; iDim < nDim; iDim++) cout << " " << grid->nodes->GetCoord(worstPoint, iDim);
-      cout << "\n";
-      for (auto iChild = 0u; iChild < grid->nodes->GetnChildren_CV(worstPoint); iChild++) {
-        const auto iFine = grid->nodes->GetChildren_CV(worstPoint, iChild);
-        cout << "    child " << fine->nodes->GetGlobalIndex(iFine) << " volume " << fine->nodes->GetVolume(iFine)
-             << ", neighbors (global index, h = halo, parent):";
-        for (auto jFine : fine->nodes->GetPoints(iFine)) {
-          const auto parent = fine->nodes->GetParent_CV(jFine);
-          cout << " " << fine->nodes->GetGlobalIndex(jFine) << (fine->nodes->GetDomain(jFine) ? "" : "h") << ":";
-          if (parent == std::numeric_limits<unsigned long>::max()) cout << "none";
-          else cout << parent;
-        }
-        cout << "\n";
-      }
-      cout << "    coarse neighbors:";
-      for (auto jPoint : grid->nodes->GetPoints(worstPoint)) cout << " " << jPoint << (grid->nodes->GetDomain(jPoint) ? "" : "h");
-      cout << " (this CV " << worstPoint << ")\n";
     }
   };
 
@@ -953,7 +928,7 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
 
     geometry[iMGlevel]->SetBoundControlVolume(geometry[iMGlevel-1], config, ALLOCATE);
 
-    if (config->GetMGOptions().MG_Smooth_Output) closureReport(geometry[iMGlevel], geometry[iMGlevel-1], iMGlevel);
+    if (config->GetMGOptions().MG_Smooth_Output) closureReport(geometry[iMGlevel], iMGlevel);
 
     geometry[iMGlevel]->SetCoord(geometry[iMGlevel-1]);
 
