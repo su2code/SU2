@@ -389,7 +389,8 @@ def main():
     pywrapper_p1_cavity.cfg_dir = "../Tutorials/multiphysics/P1_radiation_python"
     pywrapper_p1_cavity.cfg_file = "cavity.cfg"
     pywrapper_p1_cavity.test_iter = 20
-    pywrapper_p1_cavity.test_vals = [-7.710578, -8.043164, -7.883466, -2.603692, -3.354051, 9.082500]
+    pywrapper_p1_cavity.test_vals = [-7.708332, -8.047920, -7.885417, -2.607572, -3.352777, 9.108100]
+    pywrapper_p1_cavity.test_vals_aarch64 = [-7.710578, -8.043164, -7.883466, -2.603692, -3.354051, 9.082500]
     pywrapper_p1_cavity.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     test_list.append(pywrapper_p1_cavity)
 

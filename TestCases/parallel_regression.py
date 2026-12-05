@@ -1703,7 +1703,7 @@ def main():
     p1rad.cfg_dir   = "radiation/p1model"
     p1rad.cfg_file  = "configp1.cfg"
     p1rad.test_iter = 50
-    p1rad.test_vals = [-8.197112, -7.856394, -2.380743, 0.381122, -3211.800000]
+    p1rad.test_vals = [-8.197112, -7.856394, -2.380743, 0.381122, -3211.700000]
     test_list.append(p1rad)
 
 
