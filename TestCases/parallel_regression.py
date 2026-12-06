@@ -2034,6 +2034,14 @@ def main():
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.test_vals = [-5.706757, -5.216206, -5.142503, -7.926926, 1.492326, -5.366923, 10.000000, -2.738884, 3.000000, -5.208126, 5.000000, -5.742459, 2.092365, 1.000000, 0.600000, 0.492365]
     test_list.append(species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND)
 
+    # 2 species (1 eq) primitive venturi mixing, H2/air with per-species temperature polynomials for viscosity and conductivity
+    species2_primitiveVenturi_mixingmodel_polynomial           = TestCase('species2_primitiveVenturi_mixingmodel_polynomial.cfg')
+    species2_primitiveVenturi_mixingmodel_polynomial.cfg_dir   = "species_transport/venturi_primitive_3species"
+    species2_primitiveVenturi_mixingmodel_polynomial.cfg_file  = "species2_primitiveVenturi_mixingmodel_polynomial.cfg"
+    species2_primitiveVenturi_mixingmodel_polynomial.test_iter = 50
+    species2_primitiveVenturi_mixingmodel_polynomial.test_vals = [-5.839453, -4.642097, -4.574360, -6.662530, 2.096884, -5.488445, 30.000000, -7.340105, 12.000000, -8.078477, 8.000000, -8.618936, 2.092406, 1.000000, 0.600000, 0.492406]
+    test_list.append(species2_primitiveVenturi_mixingmodel_polynomial)
+
     # 2 species (1 eq) primitive venturi mixing using mixing model solving enthalpy equation using preconditioning +  JST convective scheme
     species2_primitiveVenturi_JST = TestCase('species2_primitiveVenturi_JST.cfg')
     species2_primitiveVenturi_JST.cfg_dir = "species_transport/venturi_primitive_3species"
