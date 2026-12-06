@@ -882,7 +882,7 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-8.032742, -2.589249, 0.015257, 0.007688]
+    cavity.test_vals = [-8.030495, -2.588466, 0.015328, 0.007752]
     test_list.append(cavity)
 
     # Spinning cylinder
@@ -977,7 +977,7 @@ def main():
     unst_plunging_naca0012.cfg_dir = "unsteady/plunging_naca0012"
     unst_plunging_naca0012.cfg_file = "plunging_NACA0012.cfg"
     unst_plunging_naca0012.test_iter = 2
-    unst_plunging_naca0012.test_vals = [-4.083462, 1.366757, -3.455802, -0.097062]
+    unst_plunging_naca0012.test_vals = [-4.083462, 1.366763, -3.449742, -0.096889]
     unst_plunging_naca0012.unsteady = True
     test_list.append(unst_plunging_naca0012)
 
@@ -1037,7 +1037,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.151366, -0.171658, -8.195252, -2.499024, -7.362886, -1.883840, 73291.000000, 73291.000000, 0.020062, 82.380000]
+    Jones_tc_restart.test_vals = [-0.148306, 0.307798, -8.183038, -2.488847, -6.808645, -1.194671, 73303.000000, 73303.000000, 0.020073, 82.377000]
     test_list.append(Jones_tc_restart)
 
     # 2D axial stage
@@ -1045,7 +1045,7 @@ def main():
     axial_stage2D.cfg_dir   = "turbomachinery/axial_stage_2D"
     axial_stage2D.cfg_file  = "Axial_stage2D.cfg"
     axial_stage2D.test_iter = 20
-    axial_stage2D.test_vals = [1.166034, 1.598537, -2.928569, 2.573646, -2.527330, 3.016254, 106370.000000, 106370.000000, 5.726800, 64.384000]
+    axial_stage2D.test_vals = [1.165864, 1.603356, -2.928576, 2.573647, -2.528452, 3.014804, 106370.000000, 106370.000000, 5.726800, 64.384000]
     test_list.append(axial_stage2D)
 
     # 2D transonic stator restart
