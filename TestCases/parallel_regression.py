@@ -562,6 +562,15 @@ def main():
     turb_flatplate_sst_tmr.test_vals = [-5.225275, 0.259404, -5.804219, 7.702339, -0.187496, 0.003596]
     test_list.append(turb_flatplate_sst_tmr)
 
+    # Same, with vectorized numerics (-2/3 rho k stress in the SIMD viscous flux)
+    turb_flatplate_sst_tmr_vect           = TestCase('turb_flatplate_sst_tmr_vect')
+    turb_flatplate_sst_tmr_vect.cfg_dir   = "rans/flatplate"
+    turb_flatplate_sst_tmr_vect.cfg_file  = "turb_SST_flatplate_tmr_vect.cfg"
+    turb_flatplate_sst_tmr_vect.test_iter = 19
+    # TODO: placeholder reference values, replace with the values of a CFDHub run
+    turb_flatplate_sst_tmr_vect.test_vals = [0.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.000000]
+    test_list.append(turb_flatplate_sst_tmr_vect)
+
     # Flat plate (compressible) with species inlet
     turb_flatplate_species           = TestCase('turb_flatplate_species')
     turb_flatplate_species.cfg_dir   = "rans/flatplate"
@@ -711,6 +720,16 @@ def main():
     turb_naca0012_sst_1994_sust_amb.test_vals = [-7.627278, -9.766374, -2.145273, 1.006341, 0.019291, -1.512016]
     turb_naca0012_sst_1994_sust_amb.timeout   = 3200
     test_list.append(turb_naca0012_sst_1994_sust_amb)
+
+    # Same, with the airfoil moving in still air (zero free-stream velocity)
+    turb_naca0012_sst_1994_sust_amb_still           = TestCase('turb_naca0012_sst_1994_sust_amb_still')
+    turb_naca0012_sst_1994_sust_amb_still.cfg_dir   = "rans/naca0012"
+    turb_naca0012_sst_1994_sust_amb_still.cfg_file  = "turb_NACA0012_sst_1994_sust_amb_still.cfg"
+    turb_naca0012_sst_1994_sust_amb_still.test_iter = 10
+    # TODO: placeholder reference values, replace with the values of a CFDHub run
+    turb_naca0012_sst_1994_sust_amb_still.test_vals = [0.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.000000]
+    turb_naca0012_sst_1994_sust_amb_still.timeout   = 3200
+    test_list.append(turb_naca0012_sst_1994_sust_amb_still)
 
     # NACA0012 (SST, 2003m, Vorticity)
     turb_naca0012_sst_2003_Vm           = TestCase('turb_naca0012_sst_2003_Vm')

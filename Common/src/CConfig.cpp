@@ -7113,6 +7113,11 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
             }
             else cout << "\nusing default hard coded lower limit clipping";
 
+            if (sstParsedOptions.tmrFreeStream)
+              cout << ",\nwith the NASA TMR free-stream k and omega (SST_DOMAIN_LENGTH= " << sstDomainLength << ")";
+            if (sstSustAmbient)
+              cout << ",\nwith free-stream and ambient k= " << sstSustTkeAmb << " and omega= " << sstSustOmegaAmb;
+
             cout << "." << endl;
             break;
         }
