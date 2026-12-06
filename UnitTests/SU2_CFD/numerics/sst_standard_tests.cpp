@@ -80,7 +80,7 @@ struct SourcePoint {
   }
 
   /*--- Residual and Jacobian of the SST source with the given options. ---*/
-  void Compute(const std::string& sstOptions, su2double* res, su2double* jac00) {
+  void Compute(const std::string& sstOptions, su2double* res, su2double* jac00, su2double* jac11) {
     const bool v1994 = sstOptions.find("V1994") != std::string::npos;
     auto config = MakeConfig(sstOptions);
     su2double constants[11];
@@ -101,6 +101,7 @@ struct SourcePoint {
     res[0] = out.residual[0];
     res[1] = out.residual[1];
     *jac00 = out.jacobian_i[0][0];
+    *jac11 = out.jacobian_i[1][1];
   }
 };
 
@@ -118,16 +119,18 @@ TEST_CASE("Standard SST production is exact and UQ does not subtract div(u)^2 tw
     /*--- gamma / nu_t P for both versions (no limiter is active at this point). ---*/
     const su2double pw = constants[8] * rho0 / muT0 * prod;
 
-    su2double res[2], jac00;
-    point.Compute(version, res, &jac00);
+    su2double res[2], jac00, jac11;
+    point.Compute(version, res, &jac00, &jac11);
     CAPTURE(version);
     CHECK(res[0] == Approx(prod - dk).epsilon(1e-12));
     CHECK(res[1] == Approx(pw - dw).epsilon(1e-12));
     CHECK(jac00 == Approx(-0.09 * omega0 - 2.0 / 3.0 * div0).epsilon(1e-12));
+    /*--- zeta = omega, so the omega source has -2/3 alpha rho omega div(u), with derivative -2/3 alpha div(u). ---*/
+    CHECK(jac11 == Approx(-2.0 * 0.075 * omega0 - 2.0 / 3.0 * constants[8] * div0).epsilon(1e-12));
 
     /*--- With UQ_URLX= 0 the perturbed Reynolds stress is the Boussinesq one, so UQ must give the same source. ---*/
-    su2double resUQ[2], jacUQ;
-    point.Compute(version + ", UQ", resUQ, &jacUQ);
+    su2double resUQ[2], jacUQ, jac11UQ;
+    point.Compute(version + ", UQ", resUQ, &jacUQ, &jac11UQ);
     CHECK(resUQ[0] == Approx(res[0]).epsilon(1e-10));
     CHECK(resUQ[1] == Approx(res[1]).epsilon(1e-10));
   }
@@ -156,5 +159,45 @@ TEST_CASE("Wall-function scaling does not scale the -2/3 rho k stress", "[SST]")
     CAPTURE(standard);
     CHECK(out.residual[1] == Approx(1.2).epsilon(1e-12));
     CHECK(out.residual[2] == Approx(standard ? -0.8 : 0.0).margin(1e-12));
+  }
+}
+
+TEST_CASE("Flow Jacobian has the density part of the -2/3 rho k stress", "[SST]") {
+  /*--- 2D edge with u = (10, 5), rho = 1.2, k_i = 0.4 and k_j = 0.6 (mean 0.5), normal (1, 2). The only difference
+   between the standard and the m version is the k stress, -2/3 rho_avg k_avg in the normal stresses, with
+   rho_avg = (rho_i + rho_j)/2. With k held fixed, by hand, for both i and j:
+   - momentum row m, density column: -1/3 k_avg Normal[m], that is -1/6 and -1/3;
+   - energy row, density column: -1/3 k_avg (u . Normal) from the stress, plus 1/3 k_avg (u . Normal) from the
+     velocity part (du/drho = -u/(2 rho) at fixed momentum), so 0 in total. ---*/
+  su2double V[11] = {300.0, 10.0, 5.0, 1.0e5, 1.2, 0.0, 340.0, 0.01, 0.09, 0.0, 1000.0};
+  su2activematrix grad(11, 2);
+  grad = su2double(0.0);
+  grad(1, 1) = 3.0;
+  const su2double coord_i[2] = {0.0, 0.0}, coord_j[2] = {0.0, 1.0}, normal[2] = {1.0, 2.0};
+  const su2double kAvg = 0.5;
+
+  su2double jac[2][2][4];  // [version][i or j][row], density column
+  for (const bool standard : {true, false}) {
+    auto config = MakeConfig(standard ? "V2003" : "V2003m");
+    config->SetKind_TimeIntScheme(EULER_IMPLICIT);
+    CAvgGrad_Flow numerics(2, 4, false, config.get());
+    numerics.SetPrimitive(V, V);
+    numerics.SetPrimVarGradient(CMatrixView<const su2double>(grad), CMatrixView<const su2double>(grad));
+    numerics.SetTurbKineticEnergy(0.4, 0.6);
+    numerics.SetCoord(coord_i, coord_j);
+    numerics.SetNormal(normal);
+    numerics.SetTau_Wall(-1.0, -1.0);
+    const auto out = numerics.ComputeResidual(config.get());
+    for (int iVar = 0; iVar < 4; ++iVar) {
+      jac[standard][0][iVar] = out.jacobian_i[iVar][0];
+      jac[standard][1][iVar] = out.jacobian_j[iVar][0];
+    }
+  }
+  for (int side = 0; side < 2; ++side) {
+    CAPTURE(side);
+    CHECK(jac[true][side][0] - jac[false][side][0] == Approx(0.0).margin(1e-12));
+    CHECK(jac[true][side][1] - jac[false][side][1] == Approx(-kAvg / 3.0 * normal[0]).epsilon(1e-12));
+    CHECK(jac[true][side][2] - jac[false][side][2] == Approx(-kAvg / 3.0 * normal[1]).epsilon(1e-12));
+    CHECK(jac[true][side][3] - jac[false][side][3] == Approx(0.0).margin(1e-8));
   }
 }

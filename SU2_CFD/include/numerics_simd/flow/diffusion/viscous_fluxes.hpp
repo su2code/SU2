@@ -163,10 +163,11 @@ protected:
     }
 
     if(wallFun) addTauWall(iPoint, jPoint, solution.GetTau_Wall(), unitNormal, tau);
+    Double turb_ke = 0.0;
     if(tkeInStress) {
       /*--- -2/3 rho k part of the Boussinesq stress, after the wall-function scaling. ---*/
-      const Double turb_ke = 0.5*(gatherVariables(iPoint, turbVars->GetSolution()) +
-                                  gatherVariables(jPoint, turbVars->GetSolution()));
+      turb_ke = 0.5*(gatherVariables(iPoint, turbVars->GetSolution()) +
+                     gatherVariables(jPoint, turbVars->GetSolution()));
       const Double kTerm = 2.0/3.0 * avgV.density() * turb_ke;
       for (size_t iDim = 0; iDim < nDim; ++iDim) tau(iDim,iDim) -= kTerm;
     }
@@ -214,6 +215,18 @@ protected:
     for (size_t iDim = 0; iDim < nDim; ++iDim) {
       jac_i(nDim+1,iDim+1) -= halfOnRho * viscFlux(iDim+1);
       jac_j(nDim+1,iDim+1) -= halfOnRho * viscFlux(iDim+1);
+    }
+    /*--- Density part of the -2/3 rho k stress, with k held fixed. The stress uses the mean density, so i and j
+     get the same entries (the velocity part of the energy term is in the "non-symmetric" terms above). ---*/
+    if(tkeInStress) {
+      const Double dkTerm = area * turb_ke / 3.0;
+      for (size_t iDim = 0; iDim < nDim; ++iDim) {
+        jac_i(iDim+1,0) += dkTerm * unitNormal(iDim);
+        jac_j(iDim+1,0) += dkTerm * unitNormal(iDim);
+      }
+      const Double projVel = dot(avgV.velocity(), unitNormal);
+      jac_i(nDim+1,0) += dkTerm * projVel;
+      jac_j(nDim+1,0) += dkTerm * projVel;
     }
   }
 

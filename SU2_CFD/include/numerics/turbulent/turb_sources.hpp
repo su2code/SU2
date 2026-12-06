@@ -1055,6 +1055,9 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
       if (!sstParsedOptions.modified) Jacobian_i[0][0] -= eff_intermittency * max(diverg, 0.0) * Volume*2.0/3.0;
       Jacobian_i[1][0] = 0.0;
       Jacobian_i[1][1] = -2.0 * beta_blended * ScalarVar_i[1] * Volume * (1.0 - beta_star/beta_blended * zetaFMt);
+      /*--- Same for the -2/3 alpha rho zeta div(u) part of pw (rho k / mu_t = zeta), where zeta = omega. ---*/
+      if (!sstParsedOptions.modified && ScalarVar_i[1] >= eddy_visc_var * F2_i / a1)
+        Jacobian_i[1][1] -= alfa_blended * max(diverg, 0.0) * Volume*2.0/3.0;
 
       /*--- Contribution due to 2D axisymmetric formulation, after the implicit part since it
        * adds to the Jacobian (which the assignments above would otherwise overwrite). ---*/
