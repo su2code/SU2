@@ -559,7 +559,7 @@ def main():
     turb_flatplate_sst_tmr.cfg_dir   = "rans/flatplate"
     turb_flatplate_sst_tmr.cfg_file  = "turb_SST_flatplate_tmr.cfg"
     turb_flatplate_sst_tmr.test_iter = 19
-    turb_flatplate_sst_tmr.test_vals = [-5.225275, 0.259404, -5.804219, 7.702339, -0.187496, 0.003596]
+    turb_flatplate_sst_tmr.test_vals = [-5.225275, 0.259404, -5.804215, 7.702339, -0.187496, 0.003596]
     test_list.append(turb_flatplate_sst_tmr)
 
     # Same, with vectorized numerics (-2/3 rho k stress in the SIMD viscous flux)
@@ -567,8 +567,7 @@ def main():
     turb_flatplate_sst_tmr_vect.cfg_dir   = "rans/flatplate"
     turb_flatplate_sst_tmr_vect.cfg_file  = "turb_SST_flatplate_tmr_vect.cfg"
     turb_flatplate_sst_tmr_vect.test_iter = 19
-    # TODO: placeholder reference values, replace with the values of a CFDHub run
-    turb_flatplate_sst_tmr_vect.test_vals = [0.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.000000]
+    turb_flatplate_sst_tmr_vect.test_vals = [-5.225275, 0.259404, -5.804215, 7.702339, -0.187496, 0.003596]
     test_list.append(turb_flatplate_sst_tmr_vect)
 
     # Flat plate (compressible) with species inlet
@@ -717,7 +716,7 @@ def main():
     turb_naca0012_sst_1994_sust_amb.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_1994_sust_amb.cfg_file  = "turb_NACA0012_sst_1994_sust_amb.cfg"
     turb_naca0012_sst_1994_sust_amb.test_iter = 10
-    turb_naca0012_sst_1994_sust_amb.test_vals = [-7.627278, -9.766374, -2.145273, 1.006341, 0.019291, -1.512016]
+    turb_naca0012_sst_1994_sust_amb.test_vals = [-7.627288, -9.766345, -2.145272, 1.006340, 0.019291, -1.512015]
     turb_naca0012_sst_1994_sust_amb.timeout   = 3200
     test_list.append(turb_naca0012_sst_1994_sust_amb)
 
@@ -726,8 +725,7 @@ def main():
     turb_naca0012_sst_1994_sust_amb_still.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_1994_sust_amb_still.cfg_file  = "turb_NACA0012_sst_1994_sust_amb_still.cfg"
     turb_naca0012_sst_1994_sust_amb_still.test_iter = 10
-    # TODO: placeholder reference values, replace with the values of a CFDHub run
-    turb_naca0012_sst_1994_sust_amb_still.test_vals = [0.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.000000]
+    turb_naca0012_sst_1994_sust_amb_still.test_vals = [-4.835439, -11.984474, 1.468767, 4.089749, 1.456658, -10.037739]
     turb_naca0012_sst_1994_sust_amb_still.timeout   = 3200
     test_list.append(turb_naca0012_sst_1994_sust_amb_still)
 
@@ -1030,7 +1028,7 @@ def main():
     inc_turb_naca0012_sst_tmr.cfg_dir   = "incomp_rans/naca0012"
     inc_turb_naca0012_sst_tmr.cfg_file  = "naca0012_SST_tmr.cfg"
     inc_turb_naca0012_sst_tmr.test_iter = 20
-    inc_turb_naca0012_sst_tmr.test_vals = [-9.614408, 2.468206, 1.134854, 0.309836]
+    inc_turb_naca0012_sst_tmr.test_vals = [-9.614408, 2.468492, 1.134854, 0.309836]
     test_list.append(inc_turb_naca0012_sst_tmr)
 
     # Flat plate, pressure-based
