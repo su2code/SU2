@@ -470,6 +470,20 @@ protected:
   }
 
   /*!
+   * \brief Hydrostatic variation of the pressure specified on outlet and Riemann boundaries with GRAVITY_FORCE,
+   *        p(z) = p(0) * exp(-rho_inf * g * z / p_inf), i.e. an isothermal column at the free-stream state.
+   *        For small heights this is p(0) - rho_inf * g * z.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] iPoint - Index of the node.
+   * \return Factor p(z) / p(0).
+   */
+  static inline su2double HydrostaticFactor(const CConfig *config, const CGeometry *geometry, unsigned long iPoint) {
+    const su2double z = geometry->nodes->GetCoord(iPoint, geometry->GetnDim() - 1);
+    return exp(-config->GetDensity_FreeStream() * STANDARD_GRAVITY * z / config->GetPressure_FreeStream());
+  }
+
+  /*!
    * \brief Recompute the extrapolated quantities, after MUSCL reconstruction,
    *        in a more thermodynamically consistent way.
    * \note This method is static to improve the chances of it being used in a

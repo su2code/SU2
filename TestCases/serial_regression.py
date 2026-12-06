@@ -176,6 +176,14 @@ def main():
     inv_channel.test_vals = [-4.418376, -1.269655, -2.009395, 1.032228, 5.000000, -0.424585, 0.000080, -0.002653, 1000.000000]
     test_list.append(inv_channel)
 
+    # Horizontal channel with gravity, hydrostatic pressure on the Riemann inlet and the outlet
+    gravity_channel           = TestCase('gravity_channel')
+    gravity_channel.cfg_dir   = "euler/gravity_channel"
+    gravity_channel.cfg_file  = "gravity_channel.cfg"
+    gravity_channel.test_iter = 200
+    gravity_channel.test_vals = [-5.480221, -0.015186, -39360.000000, -39360.000000, 288.150000, 288.150000]
+    test_list.append(gravity_channel)
+
     # CRM DPW4 wing-body, transonic
     inv_crm_jst           = TestCase('inv_crm_jst')
     inv_crm_jst.cfg_dir   = "euler/CRM"
