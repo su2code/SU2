@@ -768,6 +768,7 @@ private:
   nMarker_DV,                         /*!< \brief Number of markers affected by the design variables. */
   nMarker_WallFunctions,              /*!< \brief Number of markers for which wall functions must be applied. */
   nMarker_StrongBC,                   /*!< \brief Number of markers for which a strong BC must be applied. */
+  nMarker_StrongBC_Flow,              /*!< \brief Number of wall markers whose temperature is imposed strongly. */
   nMarker_SobolevBC;                  /*!< \brief Number of markers treaded in the gradient problem. */
   string *Marker_Monitoring,          /*!< \brief Markers to monitor. */
   *Marker_Designing,                  /*!< \brief Markers to design. */
@@ -781,6 +782,7 @@ private:
   *Marker_DV,                         /*!< \brief Markers affected by the design variables. */
   *Marker_WallFunctions,              /*!< \brief Markers for which wall functions must be applied. */
   *Marker_StrongBC,                   /*!< \brief Markers for which a strong BC must be applied. */
+  *Marker_StrongBC_Flow,              /*!< \brief Wall markers whose temperature is imposed strongly. */
   *Marker_SobolevBC;                  /*!< \brief Markers in the gradient solver */
 
   unsigned short nConfig_Files;       /*!< \brief Number of config files for multiphysics problems. */
@@ -10054,6 +10056,13 @@ public:
    * \return true if strong BC.
    */
   bool GetMarker_StrongBC(const string& val_index) const;
+
+  /*!
+   * \brief Get if the flow solver imposes the temperature of a wall marker strongly.
+   * \param[in] val_index - Tag of the marker.
+   * \return true if the marker is in MARKER_STRONG_BC.
+   */
+  bool GetMarker_StrongBC_Flow(const string& val_index) const;
 
   /*!
    * \brief Get the value of the CFL condition for radiation solvers.

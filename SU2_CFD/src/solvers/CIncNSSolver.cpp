@@ -61,6 +61,14 @@ CIncNSSolver::CIncNSSolver(CGeometry *geometry, CConfig *config, unsigned short 
     GradEnthalpyDiffusion.resize(nPoint, config->GetnSpecies()) = su2double(0.0);
   }
 
+  StrongTemperatureNode.assign(nPoint, false);
+  for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
+    if (config->GetMarker_All_KindBC(iMarker) != ISOTHERMAL ||
+        !config->GetMarker_StrongBC_Flow(config->GetMarker_All_TagBound(iMarker))) continue;
+    for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; iVertex++)
+      StrongTemperatureNode[geometry->vertex[iMarker][iVertex]->GetNode()] = true;
+  }
+
   /*--- Set the initial Streamwise periodic pressure drop value. ---*/
 
   if (config->GetKind_Streamwise_Periodic() != ENUM_STREAMWISE_PERIODIC::NONE)
@@ -465,13 +473,14 @@ unsigned long CIncNSSolver::SetPrimitive_Variables(CSolver **solver_container, c
 
 }
 
-void CIncNSSolver::BC_Wall_Generic(const CGeometry *geometry, const CConfig *config,
+void CIncNSSolver::BC_Wall_Generic(const CGeometry *geometry, CSolver **solver_container, const CConfig *config,
                                    unsigned short val_marker, unsigned short kind_boundary) {
   SU2_ZONE_SCOPED
 
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   const bool energy = config->GetEnergy_Equation();
   const bool py_custom = config->GetMarker_All_PyCustom(val_marker);
+  const bool strong_temperature = config->GetMarker_StrongBC_Flow(config->GetMarker_All_TagBound(val_marker));
 
   /*--- Variables for streamwise periodicity ---*/
   const bool streamwise_periodic = (config->GetKind_Streamwise_Periodic() != ENUM_STREAMWISE_PERIODIC::NONE);
@@ -559,6 +568,8 @@ void CIncNSSolver::BC_Wall_Generic(const CGeometry *geometry, const CConfig *con
     switch(kind_boundary) {
     case HEAT_FLUX:
 
+      if (StrongTemperatureNode[iPoint]) break;
+
       /*--- Apply a weak boundary condition for the energy equation.
       Compute the residual due to the prescribed heat flux. ---*/
 
@@ -588,6 +599,8 @@ void CIncNSSolver::BC_Wall_Generic(const CGeometry *geometry, const CConfig *con
       break;
 
     case HEAT_TRANSFER:
+      if (StrongTemperatureNode[iPoint]) break;
+
       Twall = nodes->GetTemperature(iPoint);
       Wall_HeatFlux = Transfer_Coefficient * (Tinfinity - Twall);
 
@@ -602,10 +615,29 @@ void CIncNSSolver::BC_Wall_Generic(const CGeometry *geometry, const CConfig *con
       }
       break;
 
-    case ISOTHERMAL:
+    case ISOTHERMAL: {
       if (py_custom) {
         Twall = geometry->GetCustomBoundaryTemperature(val_marker, iVertex) / config->GetTemperature_Ref();
       }
+
+      if (strong_temperature) {
+
+        /*--- Strong imposition of the wall temperature through the enthalpy at the wall point. ---*/
+
+        const su2double* scalars = nullptr;
+        if (config->GetKind_Species_Model() != SPECIES_MODEL::NONE && solver_container[SPECIES_SOL] != nullptr) {
+          scalars = solver_container[SPECIES_SOL]->GetNodes()->GetSolution(iPoint);
+        }
+        CFluidModel* fluid_model_local = GetFluidModel();
+        fluid_model_local->SetTDState_T(Twall, scalars);
+        nodes->SetSolution_Old(iPoint, nDim + 1, fluid_model_local->GetEnthalpy());
+
+        LinSysRes(iPoint, nDim + 1) = 0.0;
+        nodes->SetEnergy_ResTruncError_Zero(iPoint);
+        if (implicit) Jacobian.DeleteValsRowi(iPoint, nDim + 1);
+        break;
+      }
+
       const auto Point_Normal = geometry->vertex[val_marker][iVertex]->GetNormal_Neighbor();
 
       /*--- Get coordinates of i & nearest normal and compute distance ---*/
@@ -635,29 +667,30 @@ void CIncNSSolver::BC_Wall_Generic(const CGeometry *geometry, const CConfig *con
         Jacobian.AddVal2Diag(iPoint, nDim + 1, thermal_conductivity * Area / (dist_ij * Cp));
       }
       break;
+    }
     } // switch
   }
   END_SU2_OMP_FOR
 }
 
-void CIncNSSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver**, CNumerics*,
+void CIncNSSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver** solver_container, CNumerics*,
                                     CNumerics*, CConfig *config, unsigned short val_marker) {
   SU2_ZONE_SCOPED
 
-  BC_Wall_Generic(geometry, config, val_marker, HEAT_FLUX);
+  BC_Wall_Generic(geometry, solver_container, config, val_marker, HEAT_FLUX);
 }
 
-void CIncNSSolver::BC_Isothermal_Wall(CGeometry *geometry, CSolver**, CNumerics*,
+void CIncNSSolver::BC_Isothermal_Wall(CGeometry *geometry, CSolver** solver_container, CNumerics*,
                                     CNumerics*, CConfig *config, unsigned short val_marker) {
   SU2_ZONE_SCOPED
 
-  BC_Wall_Generic(geometry, config, val_marker, ISOTHERMAL);
+  BC_Wall_Generic(geometry, solver_container, config, val_marker, ISOTHERMAL);
 }
 
 void CIncNSSolver::BC_HeatTransfer_Wall(const CGeometry *geometry, const CConfig *config, const unsigned short val_marker) {
   SU2_ZONE_SCOPED
 
-  BC_Wall_Generic(geometry, config, val_marker, HEAT_TRANSFER);
+  BC_Wall_Generic(geometry, nullptr, config, val_marker, HEAT_TRANSFER);
 }
 
 void CIncNSSolver::BC_ConjugateHeat_Interface(CGeometry *geometry, CSolver **solver_container, CNumerics *conv_numerics,

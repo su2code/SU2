@@ -933,7 +933,7 @@ void CConfig::SetPointersNull() {
   Marker_Designing            = nullptr;   Marker_GeoEval           = nullptr;    Marker_Plotting   = nullptr;
   Marker_Analyze              = nullptr;   Marker_PyCustom          = nullptr;    Marker_WallFunctions        = nullptr;
   Marker_CfgFile_KindBC       = nullptr;   Marker_All_KindBC        = nullptr;    Marker_SobolevBC  = nullptr;
-  Marker_StrongBC             = nullptr;   Marker_Create_Copy       = nullptr;
+  Marker_StrongBC             = nullptr;   Marker_Create_Copy       = nullptr;    Marker_StrongBC_Flow        = nullptr;
 
   Kind_WallFunctions       = nullptr;
   IntInfo_WallFunctions    = nullptr;
@@ -1694,6 +1694,9 @@ void CConfig::SetConfig_Options() {
 
   /*!\brief MARKER_STRONG_BC\n DESCRIPTION: Markers where a strong BC must be applied.*/
   addStringListOption("MARKER_SPECIES_STRONG_BC", nMarker_StrongBC, Marker_StrongBC);
+
+  /*!\brief MARKER_STRONG_BC\n DESCRIPTION: Isothermal wall markers whose temperature the incompressible flow solver imposes strongly. \ingroup Config*/
+  addStringListOption("MARKER_STRONG_BC", nMarker_StrongBC_Flow, Marker_StrongBC_Flow);
 
   /*!\brief ACTDISK_TYPE  \n DESCRIPTION: Actuator Disk boundary type \n OPTIONS: see \link ActDisk_Map \endlink \n Default: VARIABLES_JUMP \ingroup Config*/
   addEnumOption("ACTDISK_TYPE", Kind_ActDisk, ActDisk_Map, VARIABLES_JUMP);
@@ -7032,6 +7035,16 @@ void CConfig::SetMarkers(SU2_COMPONENT val_software) {
         Marker_CfgFile_SobolevBC[iMarker_CfgFile] = YES;
   }
 
+  for (unsigned short iMarker = 0; iMarker < nMarker_StrongBC_Flow; iMarker++) {
+    bool isothermal = false;
+    for (iMarker_CfgFile = 0; iMarker_CfgFile < nMarker_CfgFile; iMarker_CfgFile++)
+      if (Marker_CfgFile_TagBound[iMarker_CfgFile] == Marker_StrongBC_Flow[iMarker])
+        isothermal = (Marker_CfgFile_KindBC[iMarker_CfgFile] == ISOTHERMAL);
+    if (!isothermal)
+      SU2_MPI::Error("MARKER_STRONG_BC marker " + Marker_StrongBC_Flow[iMarker] + " is not in MARKER_ISOTHERMAL.",
+                     CURRENT_FUNCTION);
+  }
+
 }
 
 void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
@@ -8685,6 +8698,15 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
     for (iMarker_StrongBC = 0; iMarker_StrongBC < nMarker_StrongBC; iMarker_StrongBC++) {
       BoundaryTable << Marker_StrongBC[iMarker_StrongBC];
       if (iMarker_StrongBC < nMarker_StrongBC-1)  BoundaryTable << " ";
+    }
+    BoundaryTable.PrintFooter();
+  }
+
+  if (nMarker_StrongBC_Flow != 0) {
+    BoundaryTable << "Strong flow boundary";
+    for (unsigned short iMarker = 0; iMarker < nMarker_StrongBC_Flow; iMarker++) {
+      BoundaryTable << Marker_StrongBC_Flow[iMarker];
+      if (iMarker < nMarker_StrongBC_Flow-1)  BoundaryTable << " ";
     }
     BoundaryTable.PrintFooter();
   }
@@ -10809,6 +10831,12 @@ bool CConfig::GetMarker_StrongBC(const string& val_marker) const {
   for (iMarker_StrongBC = 0; iMarker_StrongBC < nMarker_StrongBC; iMarker_StrongBC++)
     if (Marker_StrongBC[iMarker_StrongBC] == val_marker) return true;
 
+  return false;
+}
+
+bool CConfig::GetMarker_StrongBC_Flow(const string& val_marker) const {
+  for (unsigned short iMarker = 0; iMarker < nMarker_StrongBC_Flow; iMarker++)
+    if (Marker_StrongBC_Flow[iMarker] == val_marker) return true;
   return false;
 }
 
