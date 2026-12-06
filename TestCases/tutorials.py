@@ -177,7 +177,7 @@ def main():
     premixed_hydrogen.cfg_dir = "../Tutorials/incompressible_flow/Inc_Combustion/1__premixed_hydrogen"
     premixed_hydrogen.cfg_file = "H2_burner.cfg"
     premixed_hydrogen.test_iter = 10
-    premixed_hydrogen.test_vals = [-8.769614, -9.720531, -10.308356, -3.720389, -12.006045]
+    premixed_hydrogen.test_vals = [-8.769564, -9.719765, -10.153710, -3.439336, -11.528098]
     test_list.append(premixed_hydrogen)
 
     ### Compressible Flow

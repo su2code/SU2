@@ -79,8 +79,6 @@ class CFluidFlamelet final : public CFluidModel {
   MLPToolbox::CIOMap* iomap_Sources;   /*!< \brief Input-output map for species source terms. */
   MLPToolbox::CIOMap* iomap_LookUp;    /*!< \brief Input-output map for passive look-up terms. */
   MLPToolbox::CIOMap* iomap_SourcesJacobian; /*!< \brief Map for source terms and the progress variable source Jacobian. */
-  MLPToolbox::CIOMap* iomap_PDJacobian;      /*!< \brief Map for preferential diffusion scalars and their Jacobian. */
-  MLPToolbox::CIOMap* iomap_TempJacobian;    /*!< \brief Map for the temperature and its Jacobian. */
   MLPToolbox::CIOMap* iomap_Current;
 #endif
 
@@ -97,11 +95,6 @@ class CFluidFlamelet final : public CFluidModel {
       val_vars_PD;               /*!< \brief References to preferential diffusion scalars. */
 
   su2double source_pv_jac = 0.0; /*!< \brief Derivative of the progress variable source to the progress variable. */
-
-  vector<su2double> pd_jac_beta, /*!< \brief Row-major d(beta_i)/d(phi_j) of the MLP, zero where unsupported. */
-      pd_jac_temperature,        /*!< \brief dT/d(phi_j) of the MLP, zero where unsupported. */
-      pd_values_temperature;     /*!< \brief Temperature returned alongside the MLP Jacobian. */
-  vector<su2double*> pd_refs_temperature; /*!< \brief Reference to the temperature value above. */
 
   void PreprocessLookUp(CConfig* config);
 
@@ -144,20 +137,6 @@ class CFluidFlamelet final : public CFluidModel {
    */
   unsigned long EvaluateDataSet(const vector<su2double>& input_scalar, unsigned short lookup_type,
                                        vector<su2double>& output_refs);
-
-  /*!
-   * \brief Derivatives of the preferential diffusion scalars and of the temperature to the controlling variables.
-   * \note The thermodynamic state must be set for input_scalar. For MLP, dbeta is taken from the preceding
-   *       EvaluateDataSet with PREFDIF_JACOBIAN at input_scalar. Central differences for LUT.
-   * \param[in] input_scalar - controlling variables used to interpolate manifold.
-   * \param[in] beta - preferential diffusion scalars at input_scalar.
-   * \param[in] step - finite difference step per controlling variable.
-   * \param[out] dbeta - row-major d(beta_i)/d(phi_j), with beta_i the scalar of controlling variable i.
-   * \param[out] dtemperature - dT/d(phi_j).
-   * \param[out] usable - whether column j holds a derivative, false at the edge of the manifold.
-   */
-  void EvaluatePrefDiffJacobian(const vector<su2double>& input_scalar, const vector<su2double>& beta,
-                                const passivedouble* step, su2double* dbeta, su2double* dtemperature, bool* usable);
 
   /*!
    * \brief Derivative of the progress variable source with respect to the progress variable.

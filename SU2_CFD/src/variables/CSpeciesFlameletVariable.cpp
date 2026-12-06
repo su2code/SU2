@@ -62,12 +62,5 @@ CSpeciesFlameletVariable::CSpeciesFlameletVariable(const su2double* species_inf,
     nAuxVar = FLAMELET_PREF_DIFF_SCALARS::N_BETA_TERMS;
     AuxVar.resize(nPoint, FLAMELET_PREF_DIFF_SCALARS::N_BETA_TERMS) = su2double(0.0);
     Grad_AuxVar.resize(nPoint, FLAMELET_PREF_DIFF_SCALARS::N_BETA_TERMS, nDim, 0.0);
-    if (implicit) {
-      const auto n_cv = flamelet_config_options.n_control_vars;
-      PrefDiffJacobian.resize(nPoint, static_cast<unsigned long>(n_cv) * n_cv + n_cv) = su2double(0.0);
-      /*--- Identity beta block, the value used where no derivative is available. ---*/
-      for (auto iPoint = 0ul; iPoint < nPoint; iPoint++)
-        for (auto i_cv = 0u; i_cv < n_cv; i_cv++) PrefDiffJacobian(iPoint, i_cv * n_cv + i_cv) = 1.0;
-    }
   }
 }

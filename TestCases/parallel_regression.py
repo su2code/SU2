@@ -97,7 +97,7 @@ def main():
     cfd_flamelet_h2.cfg_dir = "flamelet/07_laminar_premixed_h2_flame_cfd"
     cfd_flamelet_h2.cfg_file = "laminar_premixed_h2_flame_cfd.cfg"
     cfd_flamelet_h2.test_iter = 5
-    cfd_flamelet_h2.test_vals = [-8.036777, -8.366742, -1.870716, -9.961387]
+    cfd_flamelet_h2.test_vals = [-8.036810, -8.328814, -1.805276, -8.959649]
     test_list.append(cfd_flamelet_h2)
 
     # Flame ignition methods
@@ -105,7 +105,7 @@ def main():
     flame_init_methods.cfg_dir = "flamelet/08_flame_init_method"
     flame_init_methods.cfg_file ="flamelet_initialization.py"
     flame_init_methods.command = TestCase.Command("mpirun -np 2", "python", "flamelet_initialization.py")
-    flame_init_methods.test_vals=[1600, 1547.97]
+    flame_init_methods.test_vals=[1600, 1595.83]
     flame_init_methods.new_output = True
     test_list.append(flame_init_methods)
 

@@ -90,14 +90,6 @@ void CSpeciesFlameletSolver::Preprocessing(CGeometry* geometry, CSolver** solver
   SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetGlobalParam(config->GetKind_Solver(), RunTime_EqSystem);
                             n_not_in_domain_local = 0;)
 
-  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
-    /*--- While recording, the Jacobian of the untaped pass before the recording is kept. ---*/
-    pd_jacobian = flamelet_config_options.preferential_diffusion &&
-                  (config->GetKind_TimeIntScheme() == EULER_IMPLICIT) && !AD::TapeActive();
-    if (pd_jacobian) SetPrefDiffJacobianSteps();
-  }
-  END_SU2_OMP_SAFE_GLOBAL_ACCESS
-
   /* Update global flame thickness value. */
   if (calc_flame_thickness) {
     /*--- Every thread takes part in this, it reduces over the points of the rank and over ranks,
@@ -711,70 +703,12 @@ unsigned long CSpeciesFlameletSolver::SetPreferentialDiffusionScalars(CFluidMode
   /*--- Retrieve the preferential diffusion scalar values from the manifold. ---*/
 
   vector<su2double> beta_scalar(FLAMELET_PREF_DIFF_SCALARS::N_BETA_TERMS);
-  unsigned long misses = fluid_model_local->EvaluateDataSet(
-      scalars, pd_jacobian ? FLAMELET_LOOKUP_OPS::PREFDIF_JACOBIAN : FLAMELET_LOOKUP_OPS::PREFDIF, beta_scalar);
+  unsigned long misses = fluid_model_local->EvaluateDataSet(scalars, FLAMELET_LOOKUP_OPS::PREFDIF, beta_scalar);
 
   for (auto i_beta = 0u; i_beta < FLAMELET_PREF_DIFF_SCALARS::N_BETA_TERMS; i_beta++) {
     nodes->SetAuxVar(iPoint, i_beta, beta_scalar[i_beta]);
   }
-  if (!pd_jacobian) return misses;
-
-  const auto n_cv = flamelet_config_options.n_control_vars;
-  if (misses != 0) {
-    for (auto i_cv = 0u; i_cv < n_cv; i_cv++) {
-      for (auto j_cv = 0u; j_cv < n_cv; j_cv++)
-        nodes->SetPrefDiffJacobian(iPoint, i_cv * n_cv + j_cv, (i_cv == j_cv) ? su2double(1.0) : su2double(0.0));
-      nodes->SetPrefDiffJacobian(iPoint, n_cv * n_cv + i_cv, 0.0);
-    }
-    return misses;
-  }
-
-  su2double dbeta[MAXNVAR * MAXNVAR], dtemperature[MAXNVAR];
-  bool usable[MAXNVAR];
-  static_cast<CFluidFlamelet*>(fluid_model_local)
-      ->EvaluatePrefDiffJacobian(scalars, beta_scalar, pd_jacobian_step, dbeta, dtemperature, usable);
-
-  for (auto j_cv = 0u; j_cv < n_cv; j_cv++) {
-    for (auto i_cv = 0u; i_cv < n_cv; i_cv++) {
-      const su2double identity = (i_cv == j_cv) ? su2double(1.0) : su2double(0.0);
-      su2double value = identity;
-      if (usable[j_cv]) {
-        value = dbeta[i_cv * n_cv + j_cv] - identity;
-        /*--- The total diagonal, ordinary diffusion included, is kept positive. ---*/
-        if (i_cv == j_cv) value = max(value, su2double(-0.9));
-      }
-      nodes->SetPrefDiffJacobian(iPoint, i_cv * n_cv + j_cv, value);
-    }
-    nodes->SetPrefDiffJacobian(iPoint, n_cv * n_cv + j_cv, usable[j_cv] ? dtemperature[j_cv] : su2double(0.0));
-  }
   return misses;
-}
-
-void CSpeciesFlameletSolver::SetPrefDiffJacobianSteps() {
-  const auto n_cv = flamelet_config_options.n_control_vars;
-  /*--- su2double buffers, since MPI_DOUBLE is the AD type in AD builds. ---*/
-  su2double local_min[MAXNVAR] = {0}, local_max[MAXNVAR] = {0}, global_min[MAXNVAR] = {0},
-            global_max[MAXNVAR] = {0};
-  for (auto i_cv = 0u; i_cv < n_cv; i_cv++) {
-    local_min[i_cv] = std::numeric_limits<passivedouble>::max();
-    local_max[i_cv] = std::numeric_limits<passivedouble>::lowest();
-  }
-  for (auto i_point = 0u; i_point < nPointDomain; i_point++) {
-    for (auto i_cv = 0u; i_cv < n_cv; i_cv++) {
-      const passivedouble value = SU2_TYPE::GetValue(nodes->GetSolution(i_point, i_cv));
-      local_min[i_cv] = min(SU2_TYPE::GetValue(local_min[i_cv]), value);
-      local_max[i_cv] = max(SU2_TYPE::GetValue(local_max[i_cv]), value);
-    }
-  }
-  SU2_MPI::Allreduce(local_min, global_min, n_cv, MPI_DOUBLE, MPI_MIN, SU2_MPI::GetComm());
-  SU2_MPI::Allreduce(local_max, global_max, n_cv, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
-  /*--- The magnitude floor keeps the step finite when the field is still uniform. ---*/
-  for (auto i_cv = 0u; i_cv < n_cv; i_cv++) {
-    const passivedouble g_min = SU2_TYPE::GetValue(global_min[i_cv]);
-    const passivedouble g_max = SU2_TYPE::GetValue(global_max[i_cv]);
-    const passivedouble magnitude = max(fabs(g_min), fabs(g_max));
-    pd_jacobian_step[i_cv] = max({1e-3 * (g_max - g_min), 1e-5 * magnitude, 1e-10});
-  }
 }
 
 void CSpeciesFlameletSolver::Upwind_Residual(CGeometry* geometry, CSolver** solver_container, CNumerics**,
