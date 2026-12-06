@@ -52,6 +52,7 @@ class CSlidingMesh final : public CInterpolator {
   void SetTransferCoeff(CGeometry**** geometry, const CConfig* const* config) override;
 
  private:
+  friend struct CSlidingMeshTestAccess;
   /*!
    * \brief For 3-Dimensional grids, build the dual surface element
    * \param[in] map         - array containing the index of the boundary points connected to the node
