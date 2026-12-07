@@ -5837,6 +5837,7 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
 
         /*--- Only the pressure is prescribed; BuildPressureOutletState gives the boundary state. ---*/
         Pressure_e = config->GetRiemann_Var1(Marker_Tag) / config->GetPressure_Ref();
+        if (gravity) Pressure_e *= HydrostaticFactor(config, geometry, iPoint);
         break;
 
       default:
@@ -6308,6 +6309,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
             Pressure_e = dataKind == RADIAL_EQUILIBRIUM
                              ? RadialEquilibriumPressure[val_marker][iSpan]
                              : config->GetRiemann_Var1(Marker_Tag) / config->GetPressure_Ref();
+            if (gravity && dataKind == STATIC_PRESSURE) Pressure_e *= HydrostaticFactor(config, geometry, iPoint);
             break;
 
           default:
@@ -7530,6 +7532,7 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
   const auto Kind_Inlet_Cfg = config->GetKind_Inlet();
   const auto Marker_Tag = config->GetMarker_All_TagBound(val_marker);
   const bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
+  const bool gravity = config->GetGravityForce() && !config->GetInlet_Profile_From_File();
 
   /*--- Loop over all the vertices on this boundary marker ---*/
 
@@ -7590,6 +7593,7 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
 
         P_Total = Inlet_Ptotal[val_marker][iVertex];
         T_Total = Inlet_Ttotal[val_marker][iVertex];
+        if (gravity) P_Total *= HydrostaticFactor(config, geometry, iPoint);
         const su2double* dir = Inlet_FlowDir[val_marker][iVertex];
         const su2double mag = GeometryToolbox::Norm(nDim, dir);
 

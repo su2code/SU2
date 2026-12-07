@@ -470,7 +470,7 @@ protected:
   }
 
   /*!
-   * \brief Hydrostatic factor for the pressure specified on outlet and Riemann boundaries with GRAVITY_FORCE.
+   * \brief Hydrostatic factor for the pressure specified on inlet, outlet and Riemann boundaries with GRAVITY_FORCE.
    * \details The boundary value is taken at z = 0 and follows an isothermal column at the free-stream state,
    *          p(z) = p(0) * exp(-rho_inf * g * z / p_inf). For small heights this is p(0) - rho_inf * g * z.
    * \param[in] config - Definition of the particular problem.
