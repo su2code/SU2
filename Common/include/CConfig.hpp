@@ -2136,7 +2136,7 @@ public:
    * \return Freestream momentum thickness Reynolds number.
    */
   su2double GetReThetaT_FreeStream() const { return ReThetaT_FreeStream; }
-  
+
   /*!
    * \brief Get the value of the freestream amplification factor for LMROUGH transition model.
    * \return Freestream roughness amplification factor.
