@@ -99,6 +99,12 @@ class CLookUpTable {
    */
   su2vector<su2vector<unsigned long>> hull;
 
+  /*! \brief Values of the second controlling variable at which the boundary of each table level has a vertex. */
+  su2vector<std::vector<su2double>> range_CV2;
+
+  /*! \brief First controlling variable on the lower and upper boundary at both ends of each range_CV2 interval. */
+  su2vector<std::vector<std::array<su2double, 4>>> range_CV1;
+
   /*! \brief
    * Trapezoidal map objects for the table levels.
    */
@@ -142,6 +148,19 @@ class CLookUpTable {
    * \brief Construct a list of all the edges and a list of the pair of elements left and right of the edge.
    */
   void IdentifyUniqueEdges();
+
+  /*!
+   * \brief Tabulate the range of the first controlling variable covered by each table level, from its boundary edges.
+   * \note The range at a value of the second controlling variable spans the outermost boundary edges, so a level
+   *       is assumed to cover a single interval there, without holes or notches.
+   */
+  void ComputeRangeCV1();
+
+  /*!
+   * \brief Range of the first controlling variable covered by a table level at a value of the second.
+   * \returns false if the level has no extent in the second controlling variable.
+   */
+  bool GetRangeCV1OnLevel(su2double val_CV2, unsigned long i_level, su2double& val_min, su2double& val_max) const;
 
   /*!
    * \brief Read the lookup table from file and store the data.
@@ -297,6 +316,13 @@ class CLookUpTable {
   CLookUpTable(const std::string& file_name_lut, std::string name_CV1_in, std::string name_CV2_in);
 
   /*!
+   * \brief Range of the first controlling variable inside the table at the given second and third controlling variable.
+   * \note For a 3D table, the range is common to both table levels the lookup interpolates between.
+   * \returns false if a level has no extent in the second controlling variable.
+   */
+  bool GetRangeCV1(su2double val_CV2, su2double val_CV3, su2double& val_min, su2double& val_max);
+
+  /*!
    * \brief Print information to screen.
    */
   void PrintTableInfo();
@@ -384,6 +410,21 @@ class CLookUpTable {
    */
   inline std::pair<su2double*, su2double*> GetTableLimitsX(const unsigned long i_level = 0) const {
     return limits_table_x[i_level];
+  }
+
+  /*!
+   * \brief Range of a controlling variable over all table levels.
+   * \param[in] i_cv - 0 and 1 for the axes of the levels, 2 for the variable of the levels.
+   * \returns Pair of minimum and maximum value.
+   */
+  std::pair<su2double, su2double> GetRangeCV(unsigned short i_cv) const;
+
+  /*!
+   * \brief Determine the minimum and maximum value of the third controlling variable.
+   * \returns Pair of the values of the first and last table level.
+   */
+  inline std::pair<su2double, su2double> GetTableLimitsZ() const {
+    return std::make_pair(z_values_levels.front(), z_values_levels.back());
   }
 
   /*!

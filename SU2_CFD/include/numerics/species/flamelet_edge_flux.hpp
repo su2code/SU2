@@ -50,15 +50,17 @@ class CScalarFlux_Flamelet final
   explicit CScalarFlux_Flamelet(const CConfig& config)
       : Base(config),
         preferentialDiffusion(config.GetFlameletParsedOptions().preferential_diffusion),
-        nControlVars(config.GetFlameletParsedOptions().n_control_vars) {}
+        unityLewisPart(config.GetFlameletParsedOptions().preferential_diffusion_excess ? 0.0 : 1.0),
+        nControlVars(config.GetFlameletParsedOptions().n_control_vars),
+        idxProgVar(config.GetFlameletParsedOptions().idx_progvar),
+        idxEnth(config.GetFlameletParsedOptions().idx_enth) {}
 
   /*!
    * \brief Preferential diffusion, two terms with the shape of the ordinary diffusion but of
    *        states the model synthesises: div(D grad(beta - phi)) for each controlling variable,
-   *        and a thermal term div(beta_T D grad(T)) on the enthalpy equation.
-   * \note The thermal term has no implicit part, matching the treatment of the heat flux it
-   *       models; the first term has the same thin shear layer Jacobian as the ordinary diffusion,
-   *       because it is the same operator applied to a shifted state.
+   *        and a thermal term div(beta_T D grad(T)) on the enthalpy equation. With the excess
+   *        scalars of the manifold, beta - phi and beta_T are read directly.
+   * \note The Jacobian uses d(beta - phi)/dphi and dT/dphi from the solver, each with the diffusivity of its flux.
    */
   template <class VariableType>
   FORCEINLINE void extraDiffusionTerms(const FlowIndices& idx, const ScalarFluxOptions& opt, Int iPoint,
@@ -81,17 +83,17 @@ class CScalarFlux_Flamelet final
       const auto iBeta = betaIndex(iScalar);
 
       const Double phi_i = gatherVariables(iPoint, side_i.scalarNodes.GetAuxVar(), iBeta) -
-                           gatherVariables(iPoint, side_i.scalarNodes.GetSolution(), iScalar);
+                           unityLewisPart * gatherVariables(iPoint, side_i.scalarNodes.GetSolution(), iScalar);
       const Double phi_j = gatherVariables(jPoint, side_j.scalarNodes.GetAuxVar(), iBeta) -
-                           gatherVariables(jPoint, side_j.scalarNodes.GetSolution(), iScalar);
+                           unityLewisPart * gatherVariables(jPoint, side_j.scalarNodes.GetSolution(), iScalar);
 
       auto grad_i = gatherVariables<nDim>(iPoint, side_i.scalarNodes.GetAuxVarGradient(), iBeta);
       auto grad_j = gatherVariables<nDim>(jPoint, side_j.scalarNodes.GetAuxVarGradient(), iBeta);
       const auto gradPhi_i = gatherVariables<nDim>(iPoint, side_i.scalarNodes.GetGradient(), iScalar);
       const auto gradPhi_j = gatherVariables<nDim>(jPoint, side_j.scalarNodes.GetGradient(), iScalar);
       for (int iDim = 0; iDim < nDim; ++iDim) {
-        grad_i(iDim) -= gradPhi_i(iDim);
-        grad_j(iDim) -= gradPhi_j(iDim);
+        grad_i(iDim) -= unityLewisPart * gradPhi_i(iDim);
+        grad_j(iDim) -= unityLewisPart * gradPhi_j(iDim);
       }
 
       const Double D_i = gatherVariables(iPoint, side_i.scalarNodes.GetDiffusivity(), iScalar);
@@ -104,18 +106,21 @@ class CScalarFlux_Flamelet final
       if (!opt.oneSided) res.flux_j(iScalar) += D * projGrad;
 
       if (opt.implicit) {
-        res.jac_ii(iScalar, iScalar) += D * proj_on_rho_i;
-        if (!opt.oneSided) {
-          res.jac_ij(iScalar, iScalar) -= D * proj_on_rho_j;
-          res.jac_ji(iScalar, iScalar) -= D * proj_on_rho_i;
-          res.jac_jj(iScalar, iScalar) += D * proj_on_rho_j;
+        for (auto jScalar = 0u; jScalar < nControlVars; ++jScalar) {
+          const auto iEntry = iScalar * nControlVars + jScalar;
+          const Double dState_i = gatherVariables(iPoint, side_i.scalarNodes.GetPrefDiffJacobian(), iEntry);
+          const Double dState_j = gatherVariables(jPoint, side_j.scalarNodes.GetPrefDiffJacobian(), iEntry);
+          res.jac_ii(iScalar, jScalar) += D * proj_on_rho_i * dState_i;
+          if (!opt.oneSided) {
+            res.jac_ij(iScalar, jScalar) -= D * proj_on_rho_j * dState_j;
+            res.jac_ji(iScalar, jScalar) -= D * proj_on_rho_i * dState_i;
+            res.jac_jj(iScalar, jScalar) += D * proj_on_rho_j * dState_j;
+          }
         }
       }
     }
 
     /*--- Thermal term, on the enthalpy equation alone, driven by the temperature gradient. ---*/
-    if (nControlVars <= I_ENTH) return;
-
     const Double T_i = gatherVariables(iPoint, side_i.flowNodes->GetPrimitive(), idx.Temperature());
     const Double T_j = gatherVariables(jPoint, side_j.flowNodes->GetPrimitive(), idx.Temperature());
 
@@ -123,33 +128,44 @@ class CScalarFlux_Flamelet final
     const auto gradT_j = gatherVariables<nDim>(jPoint, side_j.flowNodes->GetGradient_Primitive(), idx.Temperature());
 
     const Double Dth_i = gatherVariables(iPoint, side_i.scalarNodes.GetAuxVar(), I_BETA_ENTH_THERMAL) *
-                         gatherVariables(iPoint, side_i.scalarNodes.GetDiffusivity(), I_ENTH);
+                         gatherVariables(iPoint, side_i.scalarNodes.GetDiffusivity(), idxEnth);
     const Double Dth_j = gatherVariables(jPoint, side_j.scalarNodes.GetAuxVar(), I_BETA_ENTH_THERMAL) *
-                         gatherVariables(jPoint, side_j.scalarNodes.GetDiffusivity(), I_ENTH);
+                         gatherVariables(jPoint, side_j.scalarNodes.GetDiffusivity(), idxEnth);
     const Double Dth = 0.5 * (rho.i * Dth_i + rho.j * Dth_j) + diffTurb;
 
     const Double projGradT = projectedGradient(opt, gradT_i, gradT_j, T_i, T_j, normal, vector_ij, dist2_ij);
 
-    res.flux_i(I_ENTH) -= Dth * projGradT;
-    if (!opt.oneSided) res.flux_j(I_ENTH) += Dth * projGradT;
+    res.flux_i(idxEnth) -= Dth * projGradT;
+    if (!opt.oneSided) res.flux_j(idxEnth) += Dth * projGradT;
+
+    if (opt.implicit) {
+      const auto iFirst = nControlVars * nControlVars;
+      for (auto jScalar = 0u; jScalar < nControlVars; ++jScalar) {
+        const Double dT_i = gatherVariables(iPoint, side_i.scalarNodes.GetPrefDiffJacobian(), iFirst + jScalar);
+        const Double dT_j = gatherVariables(jPoint, side_j.scalarNodes.GetPrefDiffJacobian(), iFirst + jScalar);
+        res.jac_ii(idxEnth, jScalar) += Dth * proj_on_rho_i * dT_i;
+        if (!opt.oneSided) {
+          res.jac_ij(idxEnth, jScalar) -= Dth * proj_on_rho_j * dT_j;
+          res.jac_ji(idxEnth, jScalar) -= Dth * proj_on_rho_i * dT_i;
+          res.jac_jj(idxEnth, jScalar) += Dth * proj_on_rho_j * dT_j;
+        }
+      }
+    }
   }
 
  private:
   const bool preferentialDiffusion;
+  const su2double unityLewisPart; /*!< \brief 1 when beta holds the full scalar, 0 when it holds the excess. */
   const unsigned short nControlVars;
+  const int idxProgVar, idxEnth;
 
   /*!
    * \brief Auxiliary variable holding the beta scalar of a controlling variable.
    */
-  static FORCEINLINE unsigned short betaIndex(unsigned short iScalar) {
-    switch (iScalar) {
-      case I_PROGVAR:
-        return I_BETA_PROGVAR;
-      case I_ENTH:
-        return I_BETA_ENTH;
-      default:
-        return I_BETA_MIXFRAC;
-    }
+  FORCEINLINE unsigned short betaIndex(int iScalar) const {
+    if (iScalar == idxProgVar) return I_BETA_PROGVAR;
+    if (iScalar == idxEnth) return I_BETA_ENTH;
+    return I_BETA_MIXFRAC;
   }
 
   /*!

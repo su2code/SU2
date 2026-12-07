@@ -39,6 +39,7 @@ class CIncNSSolver final : public CIncEulerSolver {
   su2double TemperatureLimits[2];
   su2activematrix EnthalpyDiffusion;     /*!< \brief Enthalpy diffusion coefficient of each species at each point. */
   su2activematrix GradEnthalpyDiffusion; /*!< \brief Temperature derivative of EnthalpyDiffusion. */
+  std::vector<bool> StrongTemperatureNode; /*!< \brief True for points on a MARKER_STRONG_BC isothermal wall. */
 
   /*!
    * \brief Evaluate the enthalpy diffusion coefficients once per point for use by the edge loop.
@@ -57,8 +58,10 @@ class CIncNSSolver final : public CIncEulerSolver {
 
   /*!
    * \brief Generic implementation of the isothermal, heatflux and heat-transfer/convection walls.
+   * \note MARKER_STRONG_BC isothermal walls set the wall enthalpy strongly; heat-flux walls skip points shared with them.
    */
   void BC_Wall_Generic(const CGeometry *geometry,
+                       CSolver **solver_container,
                        const CConfig *config,
                        unsigned short val_marker,
                        unsigned short kind_boundary);

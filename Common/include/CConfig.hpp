@@ -449,6 +449,7 @@ private:
   CFLRedCoeff_AdjFlow,         /*!< \brief CFL reduction coefficient for the adjoint problem. */
   CFLRedCoeff_AdjTurb,         /*!< \brief CFL reduction coefficient for the adjoint turbulent problem. */
   CFLRedCoeff_Species,         /*!< \brief CFL reduction coefficient on the species problem. */
+  Scalar_TimeStep_Ratio,       /*!< \brief Maximum ratio of the scalar to the flow time step. */
   CFLFineGrid,                 /*!< \brief CFL of the finest grid. */
   Max_DeltaTime,               /*!< \brief Max delta time. */
   Unst_CFL;                    /*!< \brief Unsteady CFL number. */
@@ -767,6 +768,7 @@ private:
   nMarker_DV,                         /*!< \brief Number of markers affected by the design variables. */
   nMarker_WallFunctions,              /*!< \brief Number of markers for which wall functions must be applied. */
   nMarker_StrongBC,                   /*!< \brief Number of markers for which a strong BC must be applied. */
+  nMarker_StrongBC_Flow,              /*!< \brief Number of wall markers whose temperature is imposed strongly. */
   nMarker_SobolevBC;                  /*!< \brief Number of markers treaded in the gradient problem. */
   string *Marker_Monitoring,          /*!< \brief Markers to monitor. */
   *Marker_Designing,                  /*!< \brief Markers to design. */
@@ -780,6 +782,7 @@ private:
   *Marker_DV,                         /*!< \brief Markers affected by the design variables. */
   *Marker_WallFunctions,              /*!< \brief Markers for which wall functions must be applied. */
   *Marker_StrongBC,                   /*!< \brief Markers for which a strong BC must be applied. */
+  *Marker_StrongBC_Flow,              /*!< \brief Wall markers whose temperature is imposed strongly. */
   *Marker_SobolevBC;                  /*!< \brief Markers in the gradient solver */
 
   unsigned short nConfig_Files;       /*!< \brief Number of config files for multiphysics problems. */
@@ -895,6 +898,7 @@ private:
   su2double Gamma,      /*!< \brief Ratio of specific heats of the gas. */
   Bulk_Modulus,         /*!< \brief Value of the bulk modulus for incompressible flows. */
   Beta_Factor,          /*!< \brief Value of the epsilon^2 multiplier for Beta for the incompressible preconditioner. */
+  Beta_Local_Floor,     /*!< \brief Lower bound of the local velocity^2 in Beta, as a fraction of the domain maximum. */
   Gas_Constant,         /*!< \brief Specific gas constant. */
   Gas_ConstantND,       /*!< \brief Non-dimensional specific gas constant. */
   *Molecular_Weight;    /*!< \brief Molecular weight of an incompressible ideal gas (g/mol). */
@@ -1779,6 +1783,12 @@ public:
    * \return Value of the epsilon^2 multiplier for Beta in the incompressible preconditioner.
    */
   su2double GetBeta_Factor(void) const { return Beta_Factor; }
+
+  /*!
+   * \brief Lower bound of the local velocity^2 in the incompressible preconditioner, as a fraction of the maximum.
+   * \return 1 gives a uniform Beta from the maximum velocity in the domain.
+   */
+  su2double GetBeta_Local_Floor(void) const { return Beta_Local_Floor; }
 
   /*!
    * \brief Get the value of specific gas constant.
@@ -7457,6 +7467,12 @@ public:
   su2double GetCFLRedCoeff_Species() const { return CFLRedCoeff_Species; }
 
   /*!
+   * \brief Maximum ratio of the scalar to the flow time step.
+   * \return 1 to use the flow time step, larger values to use the local scalar time step up to this ratio.
+   */
+  su2double GetScalar_TimeStep_Ratio() const { return Scalar_TimeStep_Ratio; }
+
+  /*!
    * \brief Get the flow direction unit vector at an inlet boundary.
    * \param[in] val_index - Index corresponding to the inlet boundary.
    * \return The flow direction vector.
@@ -10040,6 +10056,13 @@ public:
    * \return true if strong BC.
    */
   bool GetMarker_StrongBC(const string& val_index) const;
+
+  /*!
+   * \brief Get if the flow solver imposes the temperature of a wall marker strongly.
+   * \param[in] val_index - Tag of the marker.
+   * \return true if the marker is in MARKER_STRONG_BC.
+   */
+  bool GetMarker_StrongBC_Flow(const string& val_index) const;
 
   /*!
    * \brief Get the value of the CFL condition for radiation solvers.
