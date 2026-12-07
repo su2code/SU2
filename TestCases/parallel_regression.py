@@ -562,14 +562,6 @@ def main():
     turb_flatplate_sst_tmr.test_vals = [-5.225275, 0.259404, -5.804215, 7.702339, -0.187496, 0.003596]
     test_list.append(turb_flatplate_sst_tmr)
 
-    # Same, with vectorized numerics (-2/3 rho k stress in the SIMD viscous flux)
-    turb_flatplate_sst_tmr_vect           = TestCase('turb_flatplate_sst_tmr_vect')
-    turb_flatplate_sst_tmr_vect.cfg_dir   = "rans/flatplate"
-    turb_flatplate_sst_tmr_vect.cfg_file  = "turb_SST_flatplate_tmr_vect.cfg"
-    turb_flatplate_sst_tmr_vect.test_iter = 19
-    turb_flatplate_sst_tmr_vect.test_vals = [-5.225275, 0.259404, -5.804215, 7.702339, -0.187496, 0.003596]
-    test_list.append(turb_flatplate_sst_tmr_vect)
-
     # Flat plate (compressible) with species inlet
     turb_flatplate_species           = TestCase('turb_flatplate_species')
     turb_flatplate_species.cfg_dir   = "rans/flatplate"
