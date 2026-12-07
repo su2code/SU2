@@ -93,6 +93,7 @@ CNEMOEulerSolver::CNEMOEulerSolver(CGeometry *geometry, CConfig *config,
   nSpecies     = config->GetnSpecies();
   nMarker      = config->GetnMarker_All();
   nDim         = geometry->GetnDim();
+  nSymMat      = 3 * (nDim - 1);
   nPoint       = geometry->GetnPoint();
   nPointDomain = geometry->GetnPointDomain();
 
@@ -963,7 +964,7 @@ su2double CNEMOEulerSolver::ComputeUnderRelaxationFactor(unsigned short nSpecies
   return localUnderRelaxation;
 }
 
-void CNEMOEulerSolver::ComputeUnderRelaxationFactor(const CConfig *config) {
+void CNEMOEulerSolver::ComputeUnderRelaxationFactor(const CConfig* config, CSolver**) {
   SU2_ZONE_SCOPED
 
   const su2double allowableRatio = config->GetMaxUpdateFractionFlow();
