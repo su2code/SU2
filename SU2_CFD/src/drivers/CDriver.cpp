@@ -1311,7 +1311,8 @@ void CDriver::InstantiateTurbulentNumerics(unsigned short nVar_Turb, int offset,
    * neither needs conv_bound_term/visc_bound_term here. ---*/
 }
 /*--- Explicit instantiation of the template above, needed because it is defined in a cpp file, instead of hpp.
- * NEMO has no explicit instantiation: NEMO with a turbulence model is rejected at configuration. ---*/
+ * NEMO has no explicit instantiation: transition requires a turbulence model, which is rejected
+ * for NEMO at configuration. ---*/
 template void CDriver::InstantiateTurbulentNumerics<CEulerVariable::CIndices<unsigned short>>(
     unsigned short, int, const CConfig*, const CSolver*, CNumerics****&) const;
 
@@ -1325,10 +1326,13 @@ void CDriver::InstantiateTransitionNumerics(unsigned short nVar_Trans, int offse
   const int source_second_term = SOURCE_SECOND_TERM + offset;
 
   const bool LM = config->GetKind_Trans_Model() == TURB_TRANS_MODEL::LM;
+  LM_ParsedOptions options;
+  if (LM) options = config->GetLMParsedOptions();
 
   /*--- LM drives its interior loop and boundaries through its own CScalarFlux_TransLM edge kernel
    * (see CTransLMSolver), so conv_term/visc_term/conv_bound_term/visc_bound_term are never set
    * here; this switch only checks the config value. ---*/
+
 
   switch (config->GetKind_ConvNumScheme_Turb()) {
     case NONE:
@@ -1346,14 +1350,19 @@ void CDriver::InstantiateTransitionNumerics(unsigned short nVar_Trans, int offse
   for (auto iMGlevel = 0u; iMGlevel <= config->GetnMGLevels(); iMGlevel++) {
     auto& trans_source_first_term = numerics[iMGlevel][TRANS_SOL][source_first_term];
 
-    if (LM) trans_source_first_term = new CSourcePieceWise_TransLM<Indices>(nDim, nVar_Trans, config);
+    if (LM) {
+      if (options.LMROUGH) {
+        trans_source_first_term = new CSourcePieceWise_TransLMROUGH<Indices>(nDim, nVar_Trans, config);
+      } else {
+        trans_source_first_term = new CSourcePieceWise_TransLM<Indices>(nDim, nVar_Trans, config);
+      }
+    }
 
     numerics[iMGlevel][TRANS_SOL][source_second_term] = new CSourceNothing(nDim, nVar_Trans, config);
   }
 }
 /*--- Explicit instantiation of the template above, needed because it is defined in a cpp file, instead of hpp.
- * NEMO has no explicit instantiation: transition requires a turbulence model, which is rejected
- * for NEMO at configuration. ---*/
+ * NEMO has no explicit instantiation: transition requires a turbulence model, which is rejected for NEMO at configuration. ---*/
 template void CDriver::InstantiateTransitionNumerics<CEulerVariable::CIndices<unsigned short>>(
     unsigned short, int, const CConfig*, const CSolver*, CNumerics****&) const;
 
@@ -1544,7 +1553,7 @@ void CDriver::InitializeNumerics(CConfig *config, CGeometry **geometry, CSolver 
   if (fem_ns)       nVar_Flow = solver[MESH_0][FLOW_SOL]->GetnVar();
 
   if (fem)          nVar_FEM = solver[MESH_0][FEA_SOL]->GetnVar();
-  
+
   if (config->AddRadiation()) nVar_Rad = solver[MESH_0][RAD_SOL]->GetnVar();
 
   /*--- Number of variables for adjoint problem ---*/
@@ -1641,7 +1650,7 @@ void CDriver::InitializeNumerics(CConfig *config, CGeometry **geometry, CSolver 
               default:
                 SU2_MPI::Error("Invalid centered scheme or not implemented.\n Currently, only JST and LAX-FRIEDRICH are available for density based incompressible flows.", CURRENT_FUNCTION);
                 break;
-            } 
+            }
             for (iMGlevel = 1; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
               numerics[iMGlevel][FLOW_SOL][conv_term] = new CCentLaxInc_Flow(nDim, nVar_Flow, config);
             /*--- Definition of the boundary condition method ---*/
@@ -1651,7 +1660,7 @@ void CDriver::InitializeNumerics(CConfig *config, CGeometry **geometry, CSolver 
           } else {
             /*--- Incompressible flow, use pressure-based method ---*/
             switch (config->GetKind_Centered_Flow()) {
-              case CENTERED::CDS :  numerics[MESH_0][FLOW_SOL][conv_term] = new CPBConvection_Central(nDim, nVar_Flow, config);  break; 
+              case CENTERED::CDS :  numerics[MESH_0][FLOW_SOL][conv_term] = new CPBConvection_Central(nDim, nVar_Flow, config);  break;
               default:
                 SU2_MPI::Error("Invalid centered scheme or not implemented.\n Currently, only CDS is available for pressure based incompressible flows.", CURRENT_FUNCTION);
 

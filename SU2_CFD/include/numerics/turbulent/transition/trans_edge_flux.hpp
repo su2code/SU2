@@ -73,6 +73,11 @@ class CScalarFlux_TransLM
     Vector<Double, nVar> D;
     D(0) = 0.5 * (diff_i_gamma + diff_j_gamma);
     D(1) = 0.5 * (diff_i_ReThetaT + diff_j_ReThetaT);
+    if constexpr (nVar == 3) {
+      const Double diff_i_A_r = 10.0 * (mu_i + muT_i);
+      const Double diff_j_A_r = 10.0 * (mu_j + muT_j);
+      D(2) = 0.5 * (diff_i_A_r + diff_j_A_r);
+    }
     return {D, D};
   }
 };
