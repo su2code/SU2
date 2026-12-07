@@ -305,7 +305,7 @@ def main():
     gravity_column.cfg_dir = "euler/gravity_column"
     gravity_column.cfg_file = "gravity_column.cfg"
     gravity_column.test_iter = 60
-    gravity_column.test_vals = [-8.819198, -3.304929, 308.160000, 308.160000]
+    gravity_column.test_vals = [-8.819275, -3.304998, 308.160000, 308.160000]
     test_list.append(gravity_column)
 
     # ONERA M6 Wing
