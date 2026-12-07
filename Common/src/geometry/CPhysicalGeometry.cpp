@@ -7365,8 +7365,10 @@ void CPhysicalGeometry::SetBoundTecPlot(char mesh_filename[MAX_STRING_SIZE], boo
 }
 
 #if defined(HAVE_MPI) && defined(HAVE_PARMETIS)
-vector<unsigned long> CPhysicalGeometry::FetchFromOwners(const vector<unsigned long>& wanted,
-                                                         const vector<unsigned long>& localValue) const {
+template <class T>
+vector<T> CPhysicalGeometry::FetchFromOwners(const vector<unsigned long>& wanted, const vector<T>& localValue,
+                                             MPI_Datatype type, unsigned short nComp) const {
+  using CValueMPI = typename SelectMPIWrapper<T>::W;
   CLinearPartitioner pointPartitioner(Global_nPointDomain, 0);
   const unsigned long firstIndex = pointPartitioner.GetFirstIndexOnRank(rank);
 
@@ -7388,12 +7390,24 @@ vector<unsigned long> CPhysicalGeometry::FetchFromOwners(const vector<unsigned l
   SU2_MPI::Alltoallv(sendIndex.data(), nSend.data(), sendDisp.data(), MPI_UNSIGNED_LONG, recvIndex.data(), nRecv.data(),
                      recvDisp.data(), MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
 
-  vector<unsigned long> reply(recvIndex.size()), answer(sendIndex.size()), result(wanted.size());
-  for (auto k = 0ul; k < recvIndex.size(); k++) reply[k] = localValue[recvIndex[k] - firstIndex];
-  SU2_MPI::Alltoallv(reply.data(), nRecv.data(), recvDisp.data(), MPI_UNSIGNED_LONG, answer.data(), nSend.data(),
-                     sendDisp.data(), MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
+  vector<T> reply(recvIndex.size() * nComp), answer(sendIndex.size() * nComp), result(wanted.size() * nComp);
+  for (auto k = 0ul; k < recvIndex.size(); k++)
+    for (auto iComp = 0u; iComp < nComp; iComp++)
+      reply[k * nComp + iComp] = localValue[(recvIndex[k] - firstIndex) * nComp + iComp];
 
-  for (auto k = 0ul; k < wanted.size(); k++) result[k] = answer[slotOf[k]];
+  for (int iRank = 0; iRank <= size; iRank++) {
+    if (iRank < size) {
+      nSend[iRank] *= nComp;
+      nRecv[iRank] *= nComp;
+    }
+    sendDisp[iRank] *= nComp;
+    recvDisp[iRank] *= nComp;
+  }
+  CValueMPI::Alltoallv(reply.data(), nRecv.data(), recvDisp.data(), type, answer.data(), nSend.data(), sendDisp.data(),
+                       type, SU2_MPI::GetComm());
+
+  for (auto k = 0ul; k < wanted.size(); k++)
+    for (auto iComp = 0u; iComp < nComp; iComp++) result[k * nComp + iComp] = answer[slotOf[k] * nComp + iComp];
   return result;
 }
 
@@ -7409,7 +7423,7 @@ vector<unsigned long> CPhysicalGeometry::LinkAnisotropicLines(const vector<idx_t
   for (auto iPoint = 0ul; iPoint < nPoint; iPoint++)
     for (auto k = xadj[iPoint]; k < xadj[iPoint + 1]; k++)
       strongest[iPoint] = max(strongest[iPoint], static_cast<unsigned long>(adjwgt[k]));
-  const auto neighborStrongest = FetchFromOwners(neighbor, strongest);
+  const auto neighborStrongest = FetchFromOwners(neighbor, strongest, MPI_UNSIGNED_LONG);
 
   /*--- An edge joins a line if it is the strongest at one end, or nearly so at both. Equal or
    *    slowly varying spacing then keeps a line whole instead of splitting it where weights tie. ---*/
@@ -7430,7 +7444,7 @@ vector<unsigned long> CPhysicalGeometry::LinkAnisotropicLines(const vector<idx_t
   for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) root[iPoint] = firstIndex + iPoint;
   for (;;) {
     unsigned long changed = 0, changedGlobal = 0;
-    const auto neighborRoot = FetchFromOwners(neighbor, root);
+    const auto neighborRoot = FetchFromOwners(neighbor, root, MPI_UNSIGNED_LONG);
     for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
       for (auto k = xadj[iPoint]; k < xadj[iPoint + 1]; k++) {
         if (lineEdge[k] && (neighborRoot[k] < root[iPoint])) {
@@ -7439,7 +7453,7 @@ vector<unsigned long> CPhysicalGeometry::LinkAnisotropicLines(const vector<idx_t
         }
       }
     }
-    const auto rootOfRoot = FetchFromOwners(root, root);
+    const auto rootOfRoot = FetchFromOwners(root, root, MPI_UNSIGNED_LONG);
     for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
       if (rootOfRoot[iPoint] < root[iPoint]) {
         root[iPoint] = rootOfRoot[iPoint];
@@ -7564,77 +7578,29 @@ unsigned long CPhysicalGeometry::KeepLinesTogether(const vector<unsigned long>& 
   return movedGlobal;
 }
 
-/*!
- * \brief Compute graph edge weights that encode mesh anisotropy for partitioning.
- *
- * The routine builds edge weights from geometric information of neighboring points.
- * Since element connectivity can reference points owned by other MPI ranks, it first
- * exchanges the remote coordinates that are required locally. The resulting weights are
- * scaled/clamped to the user-provided \p maxWeight and returned in graph-edge order.
- *
- * \param[in] maxWeight Upper bound used when converting anisotropy metrics to integer
- *                      partitioning weights.
- * \return Edge weights suitable for graph partitioning (one value per graph edge entry).
- */
 vector<idx_t> CPhysicalGeometry::ComputeAnisotropyEdgeWeights(long maxWeight) const {
-  /*--- Build local/global point-index helpers used throughout communication. ---*/
-  CLinearPartitioner pointPartitioner(Global_nPointDomain, 0);
-  const unsigned long firstIndex = pointPartitioner.GetFirstIndexOnRank(rank);
+  const unsigned long firstIndex = CLinearPartitioner(Global_nPointDomain, 0).GetFirstIndexOnRank(rank);
   const auto isLocal = [&](unsigned long iGlobal) {
     return (iGlobal >= firstIndex) && (iGlobal - firstIndex < nPoint);
   };
 
-  /*--- Identify remote element nodes whose coordinates must be requested. ---*/
-  vector<vector<unsigned long>> request(size);
-  for (auto iElem = 0ul; iElem < nElem; iElem++) {
-    for (auto iNode = 0u; iNode < elem[iElem]->GetnNodes(); iNode++) {
-      const auto iGlobal = elem[iElem]->GetNode(iNode);
-      if (!isLocal(iGlobal)) request[pointPartitioner.GetRankContainingIndex(iGlobal)].push_back(iGlobal);
-    }
-  }
+  /*--- Elements reference points of other ranks, whose coordinates are fetched from their owners. ---*/
+  vector<unsigned long> remote;
+  for (auto iElem = 0ul; iElem < nElem; iElem++)
+    for (auto iNode = 0u; iNode < elem[iElem]->GetnNodes(); iNode++)
+      if (!isLocal(elem[iElem]->GetNode(iNode))) remote.push_back(elem[iElem]->GetNode(iNode));
+  sort(remote.begin(), remote.end());
+  remote.erase(unique(remote.begin(), remote.end()), remote.end());
 
-  /*--- Exchange request sizes (after deduplication) to prepare all-to-all transfers. ---*/
-  vector<int> nSend(size), nRecv(size), sendDisp(size + 1, 0), recvDisp(size + 1, 0);
-  for (int iRank = 0; iRank < size; iRank++) {
-    auto& list = request[iRank];
-    sort(list.begin(), list.end());
-    list.erase(unique(list.begin(), list.end()), list.end());
-    nSend[iRank] = static_cast<int>(list.size());
-  }
-  SU2_MPI::Alltoall(nSend.data(), 1, MPI_INT, nRecv.data(), 1, MPI_INT, SU2_MPI::GetComm());
-
-  for (int iRank = 0; iRank < size; iRank++) {
-    sendDisp[iRank + 1] = sendDisp[iRank] + nSend[iRank];
-    recvDisp[iRank + 1] = recvDisp[iRank] + nRecv[iRank];
-  }
-
-  vector<unsigned long> sendIndex, recvIndex(recvDisp[size]);
-  sendIndex.reserve(sendDisp[size]);
-  for (const auto& list : request) sendIndex.insert(sendIndex.end(), list.begin(), list.end());
-
-  SU2_MPI::Alltoallv(sendIndex.data(), nSend.data(), sendDisp.data(), MPI_UNSIGNED_LONG, recvIndex.data(), nRecv.data(),
-                     recvDisp.data(), MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
-
-  vector<passivedouble> replyCoord(recvIndex.size() * nDim), remoteCoord(sendIndex.size() * nDim);
-  for (auto i = 0ul; i < recvIndex.size(); i++)
-    for (auto iDim = 0u; iDim < nDim; iDim++)
-      replyCoord[i * nDim + iDim] = SU2_TYPE::GetValue(nodes->GetCoord(recvIndex[i] - firstIndex, iDim));
-
-  for (int iRank = 0; iRank < size; iRank++) {
-    nSend[iRank] *= nDim;
-    nRecv[iRank] *= nDim;
-    sendDisp[iRank] *= nDim;
-    recvDisp[iRank] *= nDim;
-  }
-  SU2_MPI::Alltoallv(replyCoord.data(), nRecv.data(), recvDisp.data(), MPI_DOUBLE, remoteCoord.data(), nSend.data(),
-                     sendDisp.data(), MPI_DOUBLE, SU2_MPI::GetComm());
-
-  unordered_map<unsigned long, unsigned long> remoteSlot;
-  for (auto i = 0ul; i < sendIndex.size(); i++) remoteSlot[sendIndex[i]] = i;
+  vector<passivedouble> localCoord(nPoint * nDim);
+  for (auto iPoint = 0ul; iPoint < nPoint; iPoint++)
+    for (auto iDim = 0u; iDim < nDim; iDim++) localCoord[iPoint * nDim + iDim] = SU2_TYPE::GetValue(nodes->GetCoord(iPoint, iDim));
+  const auto remoteCoord = FetchFromOwners(remote, localCoord, MPI_DOUBLE, nDim);
 
   auto getCoord = [&](unsigned long iGlobal, unsigned short iDim) -> passivedouble {
-    if (isLocal(iGlobal)) return SU2_TYPE::GetValue(nodes->GetCoord(iGlobal - firstIndex, iDim));
-    return remoteCoord[remoteSlot.at(iGlobal) * nDim + iDim];
+    if (isLocal(iGlobal)) return localCoord[(iGlobal - firstIndex) * nDim + iDim];
+    const auto slot = lower_bound(remote.begin(), remote.end(), iGlobal) - remote.begin();
+    return remoteCoord[slot * nDim + iDim];
   };
 
   /*--- Weight is the longest node distance of the element over the edge length, maximized over elements. ---*/

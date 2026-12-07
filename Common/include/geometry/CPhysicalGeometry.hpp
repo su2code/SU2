@@ -346,13 +346,16 @@ class CPhysicalGeometry final : public CGeometry {
   vector<idx_t> ComputeAnisotropyEdgeWeights(long maxWeight) const;
 
   /*!
-   * \brief Reads, for any global points of the linear partition, a value each rank holds for its own points.
+   * \brief Reads, for any global points of the linear partition, the values each rank holds for its own points.
    * \param[in] wanted - Global indices to read.
-   * \param[in] localValue - Value of every local point.
-   * \return The value of each wanted point.
+   * \param[in] localValue - nComp values of every local point.
+   * \param[in] type - MPI type of T.
+   * \param[in] nComp - Values per point.
+   * \return The nComp values of each wanted point.
    */
-  vector<unsigned long> FetchFromOwners(const vector<unsigned long>& wanted,
-                                        const vector<unsigned long>& localValue) const;
+  template <class T>
+  vector<T> FetchFromOwners(const vector<unsigned long>& wanted, const vector<T>& localValue, MPI_Datatype type,
+                            unsigned short nComp = 1) const;
 
   /*!
    * \brief Joins points into lines along the strong anisotropic edges and names each line by its lowest global index.

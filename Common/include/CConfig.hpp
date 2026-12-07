@@ -10334,7 +10334,7 @@ public:
   long GetParMETIS_EdgeWeight() const { return ParMETIS_edgeWgt; }
 
   /*!
-   * \brief Whether ParMETIS weights graph edges by cell anisotropy and partitions with coordinates.
+   * \brief Whether ParMETIS weights graph edges by cell anisotropy and keeps anisotropic lines on one rank.
    */
   bool GetParMETIS_AnisotropyWeight() const { return ParMETIS_anisotropyWgt; }
 
