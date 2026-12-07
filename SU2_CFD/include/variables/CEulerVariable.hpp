@@ -411,5 +411,7 @@ class CEulerVariable : public CFlowVariable {
   inline void SetFirstOrderReconstruction(unsigned long iPoint, uint8_t val) final {
     FirstOrderReconstruction(iPoint) = val;
   }
+  inline uint8_t GetSkipMGCorrection(unsigned long iPoint) const final { return SkipMGCorrection(iPoint); }
+  inline unsigned long GetWallEndFlagsVersion() const final { return WallEndFlagsVersion; }
 
 };

@@ -32,7 +32,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include "../../include/variables/CEulerVariable.hpp"
 
 
 namespace {
@@ -78,6 +77,7 @@ void CMultiGridIntegration::adaptDampingFactors(CConfig* config, passivedouble c
 
 CMultiGridIntegration::CMultiGridIntegration() : CIntegration() {
   prolongGradient.resize(MAX_MG_LEVELS + 1);
+  prolongStencil.resize(MAX_MG_LEVELS + 1);
 }
 
 void CMultiGridIntegration::MonitorFullMG_Startup(const vector<pair<string, passivedouble> >& convFields,
@@ -171,11 +171,8 @@ void CMultiGridIntegration::SetCoarseGridCFL(CGeometry ****geometry, CSolver ***
     CFL_target[0] = cfl_base;
     CFL_scale[0] = 1.0;
     for (unsigned short lvl = 1; lvl <= nMGLevels; ++lvl) {
-      /*--- Entry lvl-1 is the transition lvl-1 -> lvl, clamped so a coarse level never runs
-       *    at a higher CFL than the grid above it. ---*/
-      const unsigned short iScale = lvl - 1;
-      const passivedouble scale =
-          max(passivedouble{1e-6}, min(passivedouble{1.0}, SU2_TYPE::GetValue(cflScaling[iScale])));
+      /*--- Entry lvl-1 is the transition lvl-1 -> lvl. ---*/
+      const passivedouble scale = SU2_TYPE::GetValue(cflScaling[lvl - 1]);
       CFL_scale[lvl] = scale;
       CFL_target[lvl] = (lvl <= activeLevel) ? cfl_base : CFL_target[lvl-1] * scale;
     }
@@ -656,9 +653,9 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
 
   /*--- Wall end weights for every level, once the hierarchy exists. ---*/
   if (iMesh == MESH_0) {
-    const auto* flowNodes = dynamic_cast<const CEulerVariable*>(solver_container_fine[FLOW_SOL]->GetNodes());
-    const unsigned long version = flowNodes ? flowNodes->WallEndFlagsVersion : 0;
-    if (version != correctionWeightVersion) ComputeCorrectionWeights(geometry[iZone][iInst], flowNodes, config);
+    const CVariable* flowNodes = solver_container_fine[FLOW_SOL]->GetNodes();
+    if (flowNodes->GetWallEndFlagsVersion() != correctionWeightVersion)
+      ComputeCorrectionWeights(geometry[iZone][iInst], flowNodes, config);
   }
 
   /*--- Do a presmoothing on the grid iMesh to be restricted to the grid iMesh+1 ---*/
@@ -1045,60 +1042,57 @@ void CMultiGridIntegration::GetProlongated_Correction(unsigned short RunTime_EqS
   /*--- Interpolate the coarse-grid correction onto the fine
    *    grid and store in LinSysRes. ---*/
 
-  if (!config->GetMGOptions().MG_Linear_Prolongation) {
+  const bool linear = config->GetMGOptions().MG_Linear_Prolongation;
 
-    /*--- Halos too: the correction smoother reads them before its first exchange. ---*/
-    SU2_OMP_FOR_STAT(roundUpDiv(geo_coarse->GetnPoint(), omp_get_num_threads()))
-    for (auto Point_Coarse = 0ul; Point_Coarse < geo_coarse->GetnPoint(); Point_Coarse++) {
-      const auto* Correction = sol_coarse->GetNodes()->GetSolution_Old(Point_Coarse);
-      for (auto iChildren = 0u; iChildren < geo_coarse->nodes->GetnChildren_CV(Point_Coarse); iChildren++) {
-        const auto Point_Fine = geo_coarse->nodes->GetChildren_CV(Point_Coarse, iChildren);
-        sol_fine->LinSysRes.SetBlock(Point_Fine, Correction);
-      }
-    }
-    END_SU2_OMP_FOR
+  if (linear) ComputeProlongationGradient(sol_coarse, geo_coarse, geo_fine, config, iMesh, false);
 
-    return;
+  /*--- Constant injection fills the halos too, which the correction smoother reads before its first
+   *    exchange. A halo agglomerate holds a partial child list, so the linear reconstruction writes
+   *    from the owners only and exchanges the fine halos. ---*/
+
+  ReconstructAtChildren(sol_coarse, geo_coarse, geo_fine, linear ? &prolongGradient[iMesh] : nullptr, false,
+                        linear ? geo_coarse->GetnPointDomain() : geo_coarse->GetnPoint(),
+                        [&](unsigned long Point_Fine, const su2double* value) {
+                          sol_fine->LinSysRes.SetBlock(Point_Fine, value);
+                        });
+
+  if (linear) {
+    SU2_OMP_BARRIER
+    CSysMatrixComms::Initiate(sol_fine->LinSysRes, geo_fine, config);
+    CSysMatrixComms::Complete(sol_fine->LinSysRes, geo_fine, config);
   }
+}
 
-  /*--- The coarse coordinate is the volume-weighted centroid of the children, so the
-   *    reconstruction below averages back to the coarse correction exactly. ---*/
-
-  ComputeProlongationGradient(sol_coarse, geo_coarse, geo_fine, config, iMesh, false);
-
+template <class StoreFn>
+void CMultiGridIntegration::ReconstructAtChildren(CSolver *sol_coarse, CGeometry *geo_coarse, CGeometry *geo_fine,
+                                                  const CVectorOfMatrix *gradient, bool useSolution,
+                                                  unsigned long nCoarse, StoreFn&& store) const {
+  const unsigned short nVar = sol_coarse->GetnVar();
   const unsigned short nDim = geo_coarse->GetnDim();
-  const auto& gradient = prolongGradient[iMesh];
+  auto* nodes = sol_coarse->GetNodes();
 
-  /*--- A halo agglomerate holds a partial child list, so only owners write, and the
-   *    exchange below fills the fine halos the correction smoother reads. ---*/
-
-  SU2_OMP_FOR_STAT(roundUpDiv(geo_coarse->GetnPointDomain(), omp_get_num_threads()))
-  for (auto Point_Coarse = 0ul; Point_Coarse < geo_coarse->GetnPointDomain(); Point_Coarse++) {
-
-    const auto* Correction = sol_coarse->GetNodes()->GetSolution_Old(Point_Coarse);
+  SU2_OMP_FOR_STAT(roundUpDiv(nCoarse, omp_get_num_threads()))
+  for (auto Point_Coarse = 0ul; Point_Coarse < nCoarse; Point_Coarse++) {
+    const auto* Parent = useSolution ? nodes->GetSolution(Point_Coarse) : nodes->GetSolution_Old(Point_Coarse);
     const auto* Coord_Coarse = geo_coarse->nodes->GetCoord(Point_Coarse);
 
     for (auto iChildren = 0u; iChildren < geo_coarse->nodes->GetnChildren_CV(Point_Coarse); iChildren++) {
       const auto Point_Fine = geo_coarse->nodes->GetChildren_CV(Point_Coarse, iChildren);
 
-      su2double Distance[MAXNDIM] = {0.0};
-      GeometryToolbox::Distance(nDim, geo_fine->nodes->GetCoord(Point_Fine), Coord_Coarse, Distance);
+      su2double Value[MAXNVAR];
+      for (auto iVar = 0u; iVar < nVar; iVar++) Value[iVar] = Parent[iVar];
 
-      su2double Solution[MAXNVAR] = {0.0};
-      for (auto iVar = 0u; iVar < nVar; iVar++) {
-        Solution[iVar] = Correction[iVar];
-        for (auto iDim = 0u; iDim < nDim; iDim++)
-          Solution[iVar] += gradient(Point_Coarse, iVar, iDim) * Distance[iDim];
+      /*--- The coarse coordinate is the children's volume-weighted centroid, so they average back to the parent. ---*/
+      if (gradient) {
+        su2double Distance[MAXNDIM] = {0.0};
+        GeometryToolbox::Distance(nDim, geo_fine->nodes->GetCoord(Point_Fine), Coord_Coarse, Distance);
+        for (auto iVar = 0u; iVar < nVar; iVar++)
+          for (auto iDim = 0u; iDim < nDim; iDim++) Value[iVar] += (*gradient)(Point_Coarse, iVar, iDim) * Distance[iDim];
       }
-      sol_fine->LinSysRes.SetBlock(Point_Fine, Solution);
+      store(Point_Fine, Value);
     }
   }
   END_SU2_OMP_FOR
-
-  SU2_OMP_BARRIER
-  CSysMatrixComms::Initiate(sol_fine->LinSysRes, geo_fine, config);
-  CSysMatrixComms::Complete(sol_fine->LinSysRes, geo_fine, config);
-
 }
 
 /*--- Largest condition number of the stencil directions for which the prolongation gradient is fitted. ---*/
@@ -1175,55 +1169,35 @@ bool CholeskyInverse(unsigned short n, const su2double A[3][3], su2double inv[3]
 }
 }  // namespace
 
-void CMultiGridIntegration::ComputeProlongationGradient(CSolver *sol_coarse, CGeometry *geo_coarse,
-                                                        CGeometry *geo_fine, const CConfig *config,
-                                                        unsigned short iMesh, bool useSolution) {
+void CMultiGridIntegration::BuildProlongationStencil(const CGeometry *geo_coarse, const CConfig *config,
+                                                     unsigned short iMesh) {
   SU2_ZONE_SCOPED
 
-  const unsigned short nVar = sol_coarse->GetnVar();
   const unsigned short nDim = geo_coarse->GetnDim();
   const auto nPointDomain = geo_coarse->GetnPointDomain();
-  auto* nodes = sol_coarse->GetNodes();
-  auto Field = [&](unsigned long iPoint) {
-    return useSolution ? nodes->GetSolution(iPoint) : nodes->GetSolution_Old(iPoint);
-  };
-
-  /*--- The coarse grid does not change, so each level is reported once. ---*/
-  auto reportIllConditioned = [&]() {
-    BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
-    {
-      if (!prolongReported[iMesh]) {
-        prolongReported[iMesh] = true;
-        unsigned long local[2] = {prolongIllConditioned[iMesh], nPointDomain}, global[2] = {0, 0};
-        SU2_MPI::Allreduce(local, global, 2, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
-        if ((global[0] > 0) && (SU2_MPI::GetRank() == MASTER_NODE))
-          cout << "MG level " << iMesh << ": linear prolongation keeps the constant operator in " << global[0]
-               << " of " << global[1] << " coarse cells (stencil direction condition number above "
-               << PROLONG_MAX_CONDITION << " or aspect ratio above " << PROLONG_MAX_ASPECT << ")." << endl;
-      }
-    }
-    END_SU2_OMP_SAFE_GLOBAL_ACCESS
-  };
-
-  /*--- All threads of this rank take this branch together; the sizing test below needs a sized container. ---*/
-  if (nPointDomain == 0) {
-    reportIllConditioned();
-    return;
-  }
-
-  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
-  { prolongIllConditioned[iMesh] = 0; }
-  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+  auto& stencil = prolongStencil[iMesh];
 
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
   {
-    auto& grad = prolongGradient[iMesh];
-    if ((grad.length() != nPointDomain) || (grad.rows() != nVar) || (grad.cols() != nDim))
-      grad.resize(nPointDomain, nVar, nDim, 0.0);
+    stencil.offset.resize(nPointDomain + 1);
+    stencil.offset[0] = 0;
+    for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++)
+      stencil.offset[iPoint + 1] = stencil.offset[iPoint] + geo_coarse->nodes->GetnPoint(iPoint) * nDim;
+    stencil.coeff.assign(stencil.offset[nPointDomain], 0.0);
+
+    stencil.onWall.assign(nPointDomain, 0);
+    for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
+      const auto kindBC = config->GetMarker_All_KindBC(iMarker);
+      if (!config->GetViscous_Wall(iMarker) && (kindBC != EULER_WALL) && (kindBC != SYMMETRY_PLANE)) continue;
+      for (auto iVertex = 0ul; iVertex < geo_coarse->nVertex[iMarker]; iVertex++) {
+        const auto iPoint = geo_coarse->vertex[iMarker][iVertex]->GetNode();
+        if (iPoint < nPointDomain) stencil.onWall[iPoint] = 1;
+      }
+    }
+
+    prolongIllConditioned[iMesh] = 0;
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
-
-  auto& gradient = prolongGradient[iMesh];
 
   /*--- Inverse-distance-squared weights give every neighbour's directional difference the same
    *    weight, so the fit does not depend on how far apart the neighbours are. ---*/
@@ -1231,18 +1205,12 @@ void CMultiGridIntegration::ComputeProlongationGradient(CSolver *sol_coarse, CGe
   SU2_OMP_FOR_STAT(roundUpDiv(nPointDomain, omp_get_num_threads()))
   for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++) {
 
-    for (auto iVar = 0u; iVar < nVar; iVar++)
-      for (auto iDim = 0u; iDim < nDim; iDim++) gradient(iPoint, iVar, iDim) = 0.0;
-
     const auto* Coord_i = geo_coarse->nodes->GetCoord(iPoint);
-    const auto* Correction_i = Field(iPoint);
 
     /*--- The extent matrix measures the stencil's stretching, the fit matrix is the weighted normal matrix. ---*/
     su2double extentMat[MAXNDIM][MAXNDIM] = {{0.0}}, fitMat[MAXNDIM][MAXNDIM] = {{0.0}};
-    su2double rhs[MAXNVAR][MAXNDIM] = {{0.0}};
 
     for (auto jPoint : geo_coarse->nodes->GetPoints(iPoint)) {
-
       su2double Distance[MAXNDIM] = {0.0};
       GeometryToolbox::Distance(nDim, geo_coarse->nodes->GetCoord(jPoint), Coord_i, Distance);
       const su2double dist2 = GeometryToolbox::SquaredNorm(nDim, Distance);
@@ -1253,18 +1221,11 @@ void CMultiGridIntegration::ComputeProlongationGradient(CSolver *sol_coarse, CGe
           extentMat[iDim][jDim] += Distance[iDim]*Distance[jDim];
           fitMat[iDim][jDim] += Distance[iDim]*Distance[jDim]/dist2;
         }
-
-      const auto* Correction_j = Field(jPoint);
-
-      for (auto iVar = 0u; iVar < nVar; iVar++) {
-        const su2double delta = Correction_j[iVar] - Correction_i[iVar];
-        for (auto iDim = 0u; iDim < nDim; iDim++) rhs[iVar][iDim] += Distance[iDim]*delta/dist2;
-      }
     }
 
     /*--- Neighbours that do not span every direction leave a slope undefined. A stencil much longer in
      *    one direction than another, from cell stretching, weakens the gradient or removes it. In both
-     *    cases the cell falls back to the constant operator. ---*/
+     *    cases the cell keeps the constant operator, its coefficients stay zero. ---*/
     su2double fitInv[MAXNDIM][MAXNDIM] = {{0.0}};
     const passivedouble aspect = sqrt(FitConditionNumber(nDim, extentMat));
     const passivedouble weight =
@@ -1278,37 +1239,94 @@ void CMultiGridIntegration::ComputeProlongationGradient(CSolver *sol_coarse, CGe
       continue;
     }
 
-    for (auto iVar = 0u; iVar < nVar; iVar++)
-      for (auto iDim = 0u; iDim < nDim; iDim++) {
-        su2double value = 0.0;
-        for (auto jDim = 0u; jDim < nDim; jDim++) value += fitInv[iDim][jDim]*rhs[iVar][jDim];
-        gradient(iPoint, iVar, iDim) = weight * value;
+    auto* coeff = &stencil.coeff[stencil.offset[iPoint]];
+    for (auto jPoint : geo_coarse->nodes->GetPoints(iPoint)) {
+      su2double Distance[MAXNDIM] = {0.0};
+      GeometryToolbox::Distance(nDim, geo_coarse->nodes->GetCoord(jPoint), Coord_i, Distance);
+      const su2double dist2 = GeometryToolbox::SquaredNorm(nDim, Distance);
+      if (dist2 > 0.0) {
+        for (auto iDim = 0u; iDim < nDim; iDim++)
+          for (auto jDim = 0u; jDim < nDim; jDim++) coeff[iDim] += weight * fitInv[iDim][jDim] * Distance[jDim] / dist2;
       }
+      coeff += nDim;
+    }
   }
   END_SU2_OMP_FOR
+
+  /*--- Each level is reported once, also when a moving grid rebuilds its stencil. ---*/
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
+  {
+    if (!prolongReported[iMesh]) {
+      prolongReported[iMesh] = true;
+      unsigned long local[2] = {prolongIllConditioned[iMesh], nPointDomain}, global[2] = {0, 0};
+      SU2_MPI::Allreduce(local, global, 2, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
+      if ((global[0] > 0) && (SU2_MPI::GetRank() == MASTER_NODE))
+        cout << "MG level " << iMesh << ": linear prolongation keeps the constant operator in " << global[0]
+             << " of " << global[1] << " coarse cells (stencil direction condition number above "
+             << PROLONG_MAX_CONDITION << " or aspect ratio above " << PROLONG_MAX_ASPECT << ")." << endl;
+    }
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+}
+
+void CMultiGridIntegration::ComputeProlongationGradient(CSolver *sol_coarse, CGeometry *geo_coarse,
+                                                        CGeometry *geo_fine, const CConfig *config,
+                                                        unsigned short iMesh, bool useSolution) {
+  SU2_ZONE_SCOPED
+
+  /*--- Stored values would carry stale tape indices into a new discrete adjoint recording. ---*/
+  const bool rebuild = config->GetGrid_Movement() || config->GetDeform_Mesh() || config->GetDiscrete_Adjoint();
+  if (rebuild || prolongStencil[iMesh].offset.empty()) BuildProlongationStencil(geo_coarse, config, iMesh);
+
+  const unsigned short nVar = sol_coarse->GetnVar();
+  const unsigned short nDim = geo_coarse->GetnDim();
+  const auto nPointDomain = geo_coarse->GetnPointDomain();
+  const auto& stencil = prolongStencil[iMesh];
+  auto* nodes = sol_coarse->GetNodes();
+  auto Field = [&](unsigned long iPoint) {
+    return useSolution ? nodes->GetSolution(iPoint) : nodes->GetSolution_Old(iPoint);
+  };
+
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
+  {
+    auto& grad = prolongGradient[iMesh];
+    if ((nPointDomain > 0) && ((grad.length() != nPointDomain) || (grad.rows() != nVar) || (grad.cols() != nDim)))
+      grad.resize(nPointDomain, nVar, nDim, 0.0);
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+
+  auto& gradient = prolongGradient[iMesh];
 
   /*--- The children of a wall agglomerate are all wall nodes, so their velocity correction is
    *    the constrained one the caller already imposed and only its gradient has to go. The
    *    remaining variables carry no wall condition and reconstruct along the surface. ---*/
-
   const short iVel = nodes->GetVelocityIndex();
+  const auto iVelEnd = (iVel >= 0) ? min<short>(iVel + nDim, nVar) : iVel;
 
-  if (iVel >= 0) {
-    for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
+  SU2_OMP_FOR_STAT(roundUpDiv(nPointDomain, omp_get_num_threads()))
+  for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++) {
 
-      const auto kindBC = config->GetMarker_All_KindBC(iMarker);
-      if (!config->GetViscous_Wall(iMarker) && (kindBC != EULER_WALL) && (kindBC != SYMMETRY_PLANE)) continue;
+    for (auto iVar = 0u; iVar < nVar; iVar++)
+      for (auto iDim = 0u; iDim < nDim; iDim++) gradient(iPoint, iVar, iDim) = 0.0;
 
-      SU2_OMP_FOR_STAT(32)
-      for (auto iVertex = 0ul; iVertex < geo_coarse->nVertex[iMarker]; iVertex++) {
-        const auto iPoint = geo_coarse->vertex[iMarker][iVertex]->GetNode();
-        if (iPoint >= nPointDomain) continue;
-        for (auto iVar = iVel; iVar < min<short>(iVel + nDim, nVar); iVar++)
-          for (auto iDim = 0u; iDim < nDim; iDim++) gradient(iPoint, iVar, iDim) = 0.0;
+    const auto* Correction_i = Field(iPoint);
+    const auto* coeff = &stencil.coeff[stencil.offset[iPoint]];
+
+    for (auto jPoint : geo_coarse->nodes->GetPoints(iPoint)) {
+      const auto* Correction_j = Field(jPoint);
+      for (auto iVar = 0u; iVar < nVar; iVar++) {
+        const su2double delta = Correction_j[iVar] - Correction_i[iVar];
+        for (auto iDim = 0u; iDim < nDim; iDim++) gradient(iPoint, iVar, iDim) += coeff[iDim] * delta;
       }
-      END_SU2_OMP_FOR
+      coeff += nDim;
+    }
+
+    if (stencil.onWall[iPoint]) {
+      for (auto iVar = iVel; iVar < iVelEnd; iVar++)
+        for (auto iDim = 0u; iDim < nDim; iDim++) gradient(iPoint, iVar, iDim) = 0.0;
     }
   }
+  END_SU2_OMP_FOR
 
   /*--- Barth-Jespersen limiter over the children. One factor per variable scales the whole
    *    gradient, which is what keeps the children averaging back to the coarse value. ---*/
@@ -1364,8 +1382,6 @@ void CMultiGridIntegration::ComputeProlongationGradient(CSolver *sol_coarse, CGe
     }
   }
   END_SU2_OMP_FOR
-
-  reportIllConditioned();
 }
 
 void CMultiGridIntegration::SmoothProlongated_Correction(unsigned short RunTime_EqSystem, CSolver *solver, CGeometry *geometry,
@@ -1460,15 +1476,15 @@ void CMultiGridIntegration::SmoothProlongated_Correction(unsigned short RunTime_
   }
 }
 
-void CMultiGridIntegration::ComputeCorrectionWeights(CGeometry** geometry, const CEulerVariable* flowNodes,
+void CMultiGridIntegration::ComputeCorrectionWeights(CGeometry** geometry, const CVariable* flowNodes,
                                                      const CConfig* config) {
   /*--- Coarse CVs over which the correction fades in from a wall end. ---*/
   constexpr unsigned long nBlend = 4;
   const auto nLevels = config->GetnMGLevels();
 
-  const unsigned long version = flowNodes ? flowNodes->WallEndFlagsVersion : 0;
+  const unsigned long version = flowNodes->GetWallEndFlagsVersion();
 
-  if (!flowNodes || !config->GetMUSCL_FirstOrderWallEnds()) {
+  if (!config->GetMUSCL_FirstOrderWallEnds()) {
     SU2_OMP_SAFE_GLOBAL_ACCESS(correctionWeightVersion = version;)
     return;
   }
@@ -1479,7 +1495,7 @@ void CMultiGridIntegration::ComputeCorrectionWeights(CGeometry** geometry, const
     correctionWeight.assign(nLevels, {});
     wallEnd.assign(geometry[MESH_0]->GetnPoint(), 0);
     for (auto iPoint = 0ul; iPoint < geometry[MESH_0]->GetnPointDomain(); iPoint++)
-      wallEnd[iPoint] = flowNodes->SkipMGCorrection(iPoint);
+      wallEnd[iPoint] = flowNodes->GetSkipMGCorrection(iPoint);
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
@@ -1540,12 +1556,11 @@ void CMultiGridIntegration::SetProlongated_Correction(CSolver *sol_fine, CSolver
 
   /*--- Use the adaptive damping factor uniformly across all prolongation levels. ---*/
   const su2double factor = config->GetDamp_Correc_Prolong();
-  const auto* flowNodes = sol_flow ? dynamic_cast<const CEulerVariable*>(sol_flow->GetNodes()) : nullptr;
-  const bool skipHere = flowNodes && (sol_fine == sol_flow);
+  const bool skipHere = config->GetMUSCL_FirstOrderWallEnds() && (sol_fine == sol_flow);
 
   SU2_OMP_FOR_STAT(roundUpDiv(geo_fine->GetnPointDomain(), omp_get_num_threads()))
   for (auto Point_Fine = 0ul; Point_Fine < geo_fine->GetnPointDomain(); Point_Fine++) {
-    if (skipHere && flowNodes->SkipMGCorrection(Point_Fine)) continue;
+    if (skipHere && sol_flow->GetNodes()->GetSkipMGCorrection(Point_Fine)) continue;
     auto* Residual_Fine = sol_fine->LinSysRes.GetBlock(Point_Fine);
     auto* Solution_Fine = sol_fine->GetNodes()->GetSolution(Point_Fine);
 
@@ -1572,37 +1587,14 @@ void CMultiGridIntegration::InterpolateSolutionToChildren(CSolver *sol_fine, CSo
                                                           unsigned short iMesh) {
   SU2_ZONE_SCOPED
 
-  const unsigned short nVar = sol_coarse->GetnVar();
-  const unsigned short nDim = geo_coarse->GetnDim();
   const bool linear = config->GetMGOptions().MG_Linear_Prolongation;
 
   if (linear) ComputeProlongationGradient(sol_coarse, geo_coarse, geo_fine, config, iMesh, true);
 
-  SU2_OMP_FOR_STAT(roundUpDiv(geo_coarse->GetnPointDomain(), omp_get_num_threads()))
-  for (auto Point_Coarse = 0ul; Point_Coarse < geo_coarse->GetnPointDomain(); Point_Coarse++) {
-    const auto* Solution_Coarse = sol_coarse->GetNodes()->GetSolution(Point_Coarse);
-    const auto* Coord_Coarse = geo_coarse->nodes->GetCoord(Point_Coarse);
-
-    for (auto iChildren = 0u; iChildren < geo_coarse->nodes->GetnChildren_CV(Point_Coarse); iChildren++) {
-      const auto Point_Fine = geo_coarse->nodes->GetChildren_CV(Point_Coarse, iChildren);
-
-      if (!linear) {
-        sol_fine->GetNodes()->SetSolution(Point_Fine, Solution_Coarse);
-        continue;
-      }
-
-      su2double Distance[MAXNDIM] = {0.0};
-      GeometryToolbox::Distance(nDim, geo_fine->nodes->GetCoord(Point_Fine), Coord_Coarse, Distance);
-
-      for (auto iVar = 0u; iVar < nVar; iVar++) {
-        su2double value = Solution_Coarse[iVar];
-        for (auto iDim = 0u; iDim < nDim; iDim++)
-          value += prolongGradient[iMesh](Point_Coarse, iVar, iDim) * Distance[iDim];
-        sol_fine->GetNodes()->SetSolution(Point_Fine, iVar, value);
-      }
-    }
-  }
-  END_SU2_OMP_FOR
+  ReconstructAtChildren(sol_coarse, geo_coarse, geo_fine, linear ? &prolongGradient[iMesh] : nullptr, true,
+                        geo_coarse->GetnPointDomain(), [&](unsigned long Point_Fine, const su2double* value) {
+                          sol_fine->GetNodes()->SetSolution(Point_Fine, value);
+                        });
 }
 
 void CMultiGridIntegration::SetProlongated_Solution(unsigned short RunTime_EqSystem, CSolver *sol_fine, CSolver *sol_coarse,

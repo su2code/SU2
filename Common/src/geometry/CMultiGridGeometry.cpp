@@ -1227,8 +1227,7 @@ CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, un
   if (iMesh != MESH_0) {
     /*--- Seed the coarse-level CFL with the same per-level reduction CMultiGridIntegration
           applies after every cycle. ---*/
-    const su2double scale = max(su2double(1e-6), min(su2double(1.0), config->GetMGOptions().MG_CflScaling[iMesh - 1]));
-    config->SetCFL(iMesh, config->GetCFL(iMesh - 1) * scale);
+    config->SetCFL(iMesh, config->GetCFL(iMesh - 1) * config->GetMGOptions().MG_CflScaling[iMesh - 1]);
   }
 
   const su2double ratio = su2double(Global_nPointFine) / su2double(Global_nPointCoarse);

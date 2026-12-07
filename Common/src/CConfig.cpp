@@ -5250,11 +5250,6 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
 
   if (Restart || ((Kind_MGCycle == MG_CYCLE::FULL) && ContinuousAdjoint)) Kind_MGCycle = MG_CYCLE::V;
 
-  /*--- The multigrid arrays hold at most 10 coarse levels (CMultiGridIntegration::MAX_MG_LEVELS). ---*/
-  if (nMGLevels > 10) {
-    SU2_MPI::Error("MGLEVEL must be between 0 and 10; larger multigrid hierarchies are not supported.", CURRENT_FUNCTION);
-  }
-
   FinestMesh = MESH_0;
   if (Kind_MGCycle == MG_CYCLE::FULL) FinestMesh = nMGLevels;
 
@@ -5322,14 +5317,13 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     fillSmooth(nMG_CorrecSmooth_p, MG_CorrecSmooth_p, MGOptions.MG_CorrecSmooth,
                [](unsigned short  ) { return (unsigned short)0; });
 
-    /*--- Fill MG_CflScaling to size nMGLevels (one entry per coarse level transition). ---*/
+    /*--- Fill MG_CflScaling to size nMGLevels (one entry per coarse level transition), clamped so a
+     *    coarse level never runs at a higher CFL than the grid above it. ---*/
     MGOptions.MG_CflScaling.resize(nMGLevels);
-    if (nMG_CflScaling_p != 0) {
-      for (unsigned short i = 0; i < nMGLevels; ++i)
-        MGOptions.MG_CflScaling[i] = (i < nMG_CflScaling_p) ? MG_CflScaling_p[i] : MG_CflScaling_p[nMG_CflScaling_p - 1];
-    } else {
-      for (unsigned short i = 0; i < nMGLevels; ++i)
-        MGOptions.MG_CflScaling[i] = 0.5;
+    for (unsigned short i = 0; i < nMGLevels; ++i) {
+      const su2double scale = (nMG_CflScaling_p == 0) ? su2double(0.5)
+                              : MG_CflScaling_p[min<unsigned short>(i, nMG_CflScaling_p - 1)];
+      MGOptions.MG_CflScaling[i] = max(su2double(1e-6), min(su2double(1.0), scale));
     }
 
     /*--- Linear solver iteration cap per level; level 0 always uses LINEAR_SOLVER_ITER. The discrete

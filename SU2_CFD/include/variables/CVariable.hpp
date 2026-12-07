@@ -970,12 +970,6 @@ public:
    * \return Value of the pressure sensor.
    */
   inline su2double GetSensor(unsigned long iPoint) const { return Sensor(iPoint); }
-
-  /*!
-   * \brief First-order reconstruction flag of a point (1) or MUSCL (0).
-   */
-  inline virtual uint8_t GetFirstOrderReconstruction(unsigned long iPoint) const { return 0; }
-  inline virtual void SetFirstOrderReconstruction(unsigned long iPoint, uint8_t val) {}
   inline const VectorType& GetSensor() const { return Sensor; }
 
   /*!
@@ -1646,6 +1640,22 @@ public:
    * \return The index, or -1 when the solution carries no velocity.
    */
   inline virtual short GetVelocityIndex() const { return -1; }
+
+  /*!
+   * \brief First-order reconstruction flag of a point (1) or MUSCL (0).
+   */
+  inline virtual uint8_t GetFirstOrderReconstruction(unsigned long iPoint) const { return 0; }
+  inline virtual void SetFirstOrderReconstruction(unsigned long iPoint, uint8_t val) {}
+
+  /*!
+   * \brief Whether the multigrid correction is not prolongated to a point (1) or is (0).
+   */
+  inline virtual uint8_t GetSkipMGCorrection(unsigned long iPoint) const { return 0; }
+
+  /*!
+   * \brief Counter incremented each time the wall-end flags are recomputed.
+   */
+  inline virtual unsigned long GetWallEndFlagsVersion() const { return 0; }
 
   /*!
    * \brief A virtual member.

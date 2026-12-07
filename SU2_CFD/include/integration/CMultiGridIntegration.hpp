@@ -28,8 +28,6 @@
 #include "CIntegration.hpp"
 #include "../../../Common/include/containers/container_decorators.hpp"
 
-class CEulerVariable;
-
 /*!
  * \class CMultiGridIntegration
  * \ingroup Drivers
@@ -229,6 +227,31 @@ private:
    */
   void ComputeProlongationGradient(CSolver *sol_coarse, CGeometry *geo_coarse, CGeometry *geo_fine,
                                    const CConfig *config, unsigned short iMesh, bool useSolution);
+
+  /*!
+   * \brief Least-squares coefficients of the prolongation gradient of a coarse level, which depend on the grid only.
+   * Must be called by all threads.
+   * \param[in] geo_coarse - Geometrical definition of the coarse grid.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iMesh - Index of the coarse mesh.
+   */
+  void BuildProlongationStencil(const CGeometry *geo_coarse, const CConfig *config, unsigned short iMesh);
+
+  /*!
+   * \brief Pass the parent value, plus the gradient times the child offset if a gradient is given, to every
+   * child of the first nCoarse coarse CVs.
+   * \param[in] sol_coarse - Solver on the coarse grid.
+   * \param[in] geo_coarse - Geometrical definition of the coarse grid.
+   * \param[in] geo_fine - Geometrical definition of the fine grid.
+   * \param[in] gradient - Gradient per coarse CV, nullptr for constant injection.
+   * \param[in] useSolution - Read Solution instead of Solution_Old.
+   * \param[in] nCoarse - Number of coarse CVs to visit.
+   * \param[in] store - Called with each fine point and its values.
+   */
+  template <class StoreFn>
+  void ReconstructAtChildren(CSolver *sol_coarse, CGeometry *geo_coarse, CGeometry *geo_fine,
+                             const CVectorOfMatrix *gradient, bool useSolution, unsigned long nCoarse,
+                             StoreFn&& store) const;
 
   /*!
    * \brief Do an implicit smoothing of the prolongated correction.
@@ -434,6 +457,15 @@ private:
   /*! \brief Limited least-squares gradient of the correction, indexed by coarse level.
    *  Allocated on first use, only when MG_LINEAR_PROLONGATION is on. */
   vector<CVectorOfMatrix> prolongGradient;
+
+  /*! \brief Per coarse level, the gradient is the sum over the neighbours of coeff times the difference to
+   *  them, nDim coefficients per neighbour in the order of GetPoints. */
+  struct CProlongStencil {
+    vector<unsigned long> offset; /*!< \brief Start of each coarse CV's coefficients. */
+    vector<su2double> coeff;      /*!< \brief Zero for a CV that keeps the constant operator. */
+    vector<char> onWall;          /*!< \brief CVs on a wall or symmetry plane, whose velocity gradient is dropped. */
+  };
+  vector<CProlongStencil> prolongStencil;
   vector<vector<passivedouble>> correctionWeight; /*!< \brief Per level, weight of the correction near wall ends. */
   unsigned long correctionWeightVersion = std::numeric_limits<unsigned long>::max(); /*!< \brief Wall-end flag version the weights belong to. */
   CSysVector<su2double> correctionHops;           /*!< \brief Coarse CVs from the nearest wall end, with halos. */
@@ -445,7 +477,7 @@ private:
    * \param[in] flowNodes - Flow variables of the finest grid, which flag the wall ends.
    * \param[in] config - Definition of the particular problem.
    */
-  void ComputeCorrectionWeights(CGeometry** geometry, const CEulerVariable* flowNodes, const CConfig* config);
+  void ComputeCorrectionWeights(CGeometry** geometry, const CVariable* flowNodes, const CConfig* config);
 
   /*! \brief Coarse cells per level whose gradient fit is too ill-conditioned and keep the constant
    *  operator, and whether that level has been reported. */

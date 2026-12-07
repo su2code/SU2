@@ -2107,8 +2107,7 @@ void CSolver::AdaptCFLNumber(CGeometry **geometry,
     if (iMesh == MESH_0) {
       MGFactor[iMesh] = 1.0;
     } else {
-      const su2double CFLRatio = max(su2double(1e-6), min(su2double(1.0), config->GetMGOptions().MG_CflScaling[iMesh-1]));
-      MGFactor[iMesh] = MGFactor[iMesh-1]*CFLRatio;
+      MGFactor[iMesh] = MGFactor[iMesh-1]*config->GetMGOptions().MG_CflScaling[iMesh-1];
     }
 
     /* Check whether we achieved the requested reduction in the linear
