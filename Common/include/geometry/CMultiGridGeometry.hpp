@@ -39,6 +39,8 @@ class CMultiGridQueue;
  */
 class CMultiGridGeometry final : public CGeometry {
  private:
+  class CCoarseRepair; /*!< \brief Passes that repair the coarse CVs after the agglomeration. */
+
   /*!
    * \brief Determine if a CVPoint can be agglomerated, if it has the same marker point as the seed.
    * \param[in] CVPoint - Control volume to be agglomerated.
@@ -66,6 +68,17 @@ class CMultiGridGeometry final : public CGeometry {
    * \param[in] config - Definition of the particular problem.
    */
   bool GeometricalCheck(unsigned long iPoint, const CGeometry* fine_grid, const CConfig* config) const;
+
+  /*!
+   * \brief The free quadrilateral or hexahedron around a seed that a domain CV takes whole, if any.
+   * \param[in] iPoint - Seed point.
+   * \param[in] fine_grid - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[out] cells - Storage of the candidate cells, which the result points into.
+   * \return The other nodes of the chosen cell, nullptr if no cell is free.
+   */
+  const vector<unsigned long>* BestWholeCell(unsigned long iPoint, const CGeometry* fine_grid, const CConfig* config,
+                                             vector<vector<unsigned long>>& cells) const;
 
   /*!
    * \brief Determine if a CVPoint can be agglomerated, if it has the same marker point as the seed.
