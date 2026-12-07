@@ -1216,13 +1216,10 @@ inline SST_ParsedOptions ParseSSTOptions(const SST_OPTIONS *SST_Options, unsigne
     SSTParsedOptions.production = SST_OPTIONS::UQ;
   }
 
-  // Parse compressibility options
+  // Parse compressibility options, stored in compWilcox and compSarkar so that they can be combined with a
+  // production modifier
   if (sst_compWilcox && sst_compSarkar) {
     SU2_MPI::Error("Please select only one compressibility correction (COMPRESSIBILITY-WILCOX or COMPRESSIBILITY-SARKAR).", CURRENT_FUNCTION);
-  } else if (sst_compWilcox) {
-    SSTParsedOptions.production = SST_OPTIONS::COMP_Wilcox;
-  } else if (sst_compSarkar) {
-    SSTParsedOptions.production = SST_OPTIONS::COMP_Sarkar;
   }
 
   SSTParsedOptions.sust = sst_sust;
@@ -1558,7 +1555,9 @@ enum FLAMELET_LOOKUP_OPS {
   PREFDIF,  /*!< \brief Preferential diffusion scalars. */
   SOURCES,  /*!< \brief Scalar source terms (controlling variables, passive species).*/
   LOOKUP,   /*!< \brief Passive look-up variables specified in config. */
-  PROGVAR_BOUNDS, /*!< \brief Minimum and maximum of the progress variable. */
+  PROGVAR_BOUNDS,    /*!< \brief Minimum and maximum of the progress variable. */
+  SOURCES_JACOBIAN,  /*!< \brief Scalar source terms and the derivative of the progress variable source. */
+  PREFDIF_JACOBIAN,  /*!< \brief Preferential diffusion scalars and their derivatives to the controlling variables. */
 };
 
 /*!

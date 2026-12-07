@@ -94,7 +94,9 @@ class CFluidFlamelet final : public CFluidModel {
   MLPToolbox::CIOMap* iomap_Sources;   /*!< \brief Input-output map for species source terms. */
   MLPToolbox::CIOMap* iomap_LookUp;    /*!< \brief Input-output map for passive look-up terms. */
   MLPToolbox::CIOMap* iomap_ProgVarBounds; /*!< \brief Input-output map for the progress variable range. */
-  MLPToolbox::CIOMap* iomap_SourceJacobian; /*!< \brief Input-output map for the progress variable source Jacobian. */
+  MLPToolbox::CIOMap* iomap_SourcesJacobian; /*!< \brief Map for source terms and the progress variable source Jacobian. */
+  MLPToolbox::CIOMap* iomap_PDJacobian;      /*!< \brief Map for preferential diffusion scalars and their Jacobian. */
+  MLPToolbox::CIOMap* iomap_TempJacobian;    /*!< \brief Map for the temperature and its Jacobian. */
 #endif
 
   vector<su2double> scalars_vector;
@@ -110,6 +112,13 @@ class CFluidFlamelet final : public CFluidModel {
       val_vars_LookUp,           /*!< \brief References passive look-up terms. */
       val_vars_PD,               /*!< \brief References to preferential diffusion scalars. */
       val_vars_ProgVarBounds;    /*!< \brief References to the minimum and maximum progress variable. */
+
+  su2double source_pv_jac = 0.0; /*!< \brief Derivative of the progress variable source to the progress variable. */
+
+  vector<su2double> pd_jac_beta, /*!< \brief Row-major d(beta_i)/d(phi_j) of the MLP, zero where unsupported. */
+      pd_jac_temperature,        /*!< \brief dT/d(phi_j) of the MLP, zero where unsupported. */
+      pd_values_temperature;     /*!< \brief Temperature returned alongside the MLP Jacobian. */
+  vector<su2double*> pd_refs_temperature; /*!< \brief Reference to the temperature value above. */
 
   void PreprocessLookUp(CConfig* config);
 
@@ -138,7 +147,20 @@ class CFluidFlamelet final : public CFluidModel {
 
   vector<bool> reduced_sources; /*!< \brief Whether a source is given divided by c*(1-c*). */
 
-  su2double source_pv_jac; /*!< \brief Network derivative of the progress variable source to the progress variable. */
+  /*!
+   * \brief Derivative of the progress variable source at constant normalized variance, zero where it is clipped.
+   * \note For the implicit diagonal only. Analytic for the MLP method, with the product rule for a reduced source.
+   *       For the table, a forward difference of the table source, or with a variance or a reduced source a
+   *       difference inside the progress variable range.
+   * \param[in] scalars - Transported scalars.
+   * \param[in] source_unscaled - Progress variable source before the reduction factor.
+   */
+  su2double ProgVarSourceJacobian(const vector<su2double>& scalars, su2double source_unscaled);
+
+  /*!
+   * \brief Index of the preferential diffusion scalar belonging to a controlling variable.
+   */
+  unsigned short BetaIndex(unsigned short i_cv) const;
 
   /*! \brief
    * Returns true if the string is null or zero (ignores case).
@@ -195,11 +217,26 @@ class CFluidFlamelet final : public CFluidModel {
   bool GetProgressVariableBounds(const su2double* scalars, su2double& c_min, su2double& c_max) override;
 
   /*!
-   * \brief Derivative of the progress variable source at constant normalized variance, zero where it is clipped.
-   * \note It approximates the derivative at constant variance, for the implicit diagonal only. Analytic for the
-   *       MLP method, a central difference inside the progress variable range for the table.
+   * \brief Derivatives of the preferential diffusion scalars and of the temperature to the controlling variables.
+   * \note The thermodynamic state must be set for input_scalar. For MLP, dbeta is taken from the preceding
+   *       EvaluateDataSet with PREFDIF_JACOBIAN at input_scalar. Central differences for LUT.
+   * \param[in] input_scalar - controlling variables used to interpolate manifold.
+   * \param[in] beta - preferential diffusion scalars at input_scalar.
+   * \param[in] step - finite difference step per controlling variable.
+   * \param[out] dbeta - row-major d(beta_i)/d(phi_j), with beta_i the scalar of controlling variable i.
+   * \param[out] dtemperature - dT/d(phi_j).
+   * \param[out] usable - whether column j holds a derivative, false at the edge of the manifold.
    */
-  su2double GetProgVarSourceJacobian(const vector<su2double>& scalars) override;
+  void EvaluatePrefDiffJacobian(const vector<su2double>& input_scalar, const vector<su2double>& beta,
+                                const passivedouble* step, su2double* dbeta, su2double* dtemperature, bool* usable);
+
+  /*!
+   * \brief Derivative of the progress variable source with respect to the progress variable.
+   * \note Set by EvaluateDataSet with SOURCES_JACOBIAN, zero where the source is not positive.
+   */
+  inline su2double GetChemicalSourceJacobian(int iVar) override {
+    return (iVar == flamelet_options.idx_progvar) ? source_pv_jac : 0.0;
+  }
 
   /*!
    * \brief Check for out-of-bounds condition for data set interpolation.

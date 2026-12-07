@@ -60,8 +60,7 @@ class CScalarFlux_Flamelet final
    *        states the model synthesises: div(D grad(beta - phi)) for each controlling variable,
    *        and a thermal term div(beta_T D grad(T)) on the enthalpy equation. With the excess
    *        scalars of the manifold, beta - phi and beta_T are read directly.
-   * \note The Jacobian couples the controlling variables through the derivatives of beta - phi, with
-   *       the thermal term folded into the enthalpy row; the solver evaluates them from the manifold.
+   * \note The Jacobian uses d(beta - phi)/dphi and dT/dphi from the solver, each with the diffusivity of its flux.
    */
   template <class VariableType>
   FORCEINLINE void extraDiffusionTerms(const FlowIndices& idx, const ScalarFluxOptions& opt, Int iPoint,
@@ -138,6 +137,20 @@ class CScalarFlux_Flamelet final
 
     res.flux_i(idxEnth) -= Dth * projGradT;
     if (!opt.oneSided) res.flux_j(idxEnth) += Dth * projGradT;
+
+    if (opt.implicit) {
+      const auto iFirst = nControlVars * nControlVars;
+      for (auto jScalar = 0u; jScalar < nControlVars; ++jScalar) {
+        const Double dT_i = gatherVariables(iPoint, side_i.scalarNodes.GetPrefDiffJacobian(), iFirst + jScalar);
+        const Double dT_j = gatherVariables(jPoint, side_j.scalarNodes.GetPrefDiffJacobian(), iFirst + jScalar);
+        res.jac_ii(idxEnth, jScalar) += Dth * proj_on_rho_i * dT_i;
+        if (!opt.oneSided) {
+          res.jac_ij(idxEnth, jScalar) -= Dth * proj_on_rho_j * dT_j;
+          res.jac_ji(idxEnth, jScalar) -= Dth * proj_on_rho_i * dT_i;
+          res.jac_jj(idxEnth, jScalar) += Dth * proj_on_rho_j * dT_j;
+        }
+      }
+    }
   }
 
  private:

@@ -111,6 +111,12 @@ CFluidFlamelet::CFluidFlamelet(CConfig* config, su2double value_pressure_operati
   }
 }
 
+unsigned short CFluidFlamelet::BetaIndex(unsigned short i_cv) const {
+  if (static_cast<int>(i_cv) == flamelet_options.idx_progvar) return I_BETA_PROGVAR;
+  if (static_cast<int>(i_cv) == flamelet_options.idx_enth) return I_BETA_ENTH;
+  return I_BETA_MIXFRAC;
+}
+
 CFluidFlamelet::~CFluidFlamelet() {
   if (Kind_DataDriven_Method == ENUM_DATADRIVEN_METHOD::LUT) delete look_up_table;
 #ifdef USE_MLPCPP
@@ -118,10 +124,14 @@ CFluidFlamelet::~CFluidFlamelet() {
     delete iomap_TD;
     delete iomap_Sources;
     delete iomap_LookUp;
+    delete iomap_SourcesJacobian;
     delete lookup_mlp;
-    if (preferential_diffusion) delete iomap_PD;
+    if (preferential_diffusion) {
+      delete iomap_PD;
+      delete iomap_PDJacobian;
+      delete iomap_TempJacobian;
+    }
     if (flamelet_options.idx_progvar_var >= 0) delete iomap_ProgVarBounds;
-    if (flamelet_options.idx_progvar >= 0) delete iomap_SourceJacobian;
   }
 #endif
 }
@@ -276,10 +286,45 @@ void CFluidFlamelet::PreprocessLookUp(CConfig* config) {
       lookup_mlp->PairVariableswithMLPs(*iomap_ProgVarBounds);
     }
     const int i_c = flamelet_options.idx_progvar;
-    if (i_c >= 0) {
-      iomap_SourceJacobian = new MLPToolbox::CIOMap(controlling_variable_names, {varnames_Sources[i_c]});
-      iomap_SourceJacobian->AddQueryJacobian(varnames_Sources[i_c], controlling_variable_names[i_c], &source_pv_jac);
-      lookup_mlp->PairVariableswithMLPs(*iomap_SourceJacobian);
+    iomap_SourcesJacobian = new MLPToolbox::CIOMap(controlling_variable_names, varnames_Sources);
+    if (i_c >= 0 && !noSource(varnames_Sources[i_c]))
+      iomap_SourcesJacobian->AddQueryJacobian(varnames_Sources[i_c], controlling_variable_names[i_c], &source_pv_jac);
+    lookup_mlp->PairVariableswithMLPs(*iomap_SourcesJacobian);
+
+    if (preferential_diffusion) {
+      /*--- A derivative is queried only where a network has the controlling variable as input, else it is zero. ---*/
+      auto has_derivative = [](const MLPToolbox::CIOMap& map, const string& output, const string& input) {
+        for (const auto& network : map.GetNetworksInQuery()) {
+          const auto network_inputs = network.MLP->GetInputVars();
+          const auto network_outputs = network.MLP->GetOutputVars();
+          if (find(network_outputs.begin(), network_outputs.end(), output) != network_outputs.end() &&
+              find(network_inputs.begin(), network_inputs.end(), input) != network_inputs.end())
+            return true;
+        }
+        return false;
+      };
+
+      pd_jac_beta.assign(n_control_vars * n_control_vars, 0.0);
+      pd_jac_temperature.assign(n_control_vars, 0.0);
+      pd_values_temperature.assign(1, 0.0);
+      pd_refs_temperature = {&pd_values_temperature[0]};
+
+      vector<string> beta_names;
+      for (auto i_cv = 0u; i_cv < n_control_vars; i_cv++) beta_names.push_back(varnames_PD[BetaIndex(i_cv)]);
+      iomap_PDJacobian = new MLPToolbox::CIOMap(controlling_variable_names, varnames_PD);
+      iomap_TempJacobian = new MLPToolbox::CIOMap(controlling_variable_names, {varnames_TD[LOOKUP_TD::TEMPERATURE]});
+      for (auto j_cv = 0u; j_cv < n_control_vars; j_cv++) {
+        for (auto i_cv = 0u; i_cv < n_control_vars; i_cv++) {
+          if (has_derivative(*iomap_PD, beta_names[i_cv], controlling_variable_names[j_cv]))
+            iomap_PDJacobian->AddQueryJacobian(beta_names[i_cv], controlling_variable_names[j_cv],
+                                               &pd_jac_beta[i_cv * n_control_vars + j_cv]);
+        }
+        if (has_derivative(*iomap_TD, varnames_TD[LOOKUP_TD::TEMPERATURE], controlling_variable_names[j_cv]))
+          iomap_TempJacobian->AddQueryJacobian(varnames_TD[LOOKUP_TD::TEMPERATURE], controlling_variable_names[j_cv],
+                                               &pd_jac_temperature[j_cv]);
+      }
+      lookup_mlp->PairVariableswithMLPs(*iomap_PDJacobian);
+      lookup_mlp->PairVariableswithMLPs(*iomap_TempJacobian);
     }
 #endif
   } else {
@@ -341,32 +386,33 @@ bool CFluidFlamelet::GetProgressVariableBounds(const su2double* scalars, su2doub
   return true;
 }
 
-su2double CFluidFlamelet::GetProgVarSourceJacobian(const vector<su2double>& scalars) {
+su2double CFluidFlamelet::ProgVarSourceJacobian(const vector<su2double>& scalars, su2double source_unscaled) {
   const int i_c = flamelet_options.idx_progvar;
-  if (i_c < 0) return 0.0;
 
   if (Kind_DataDriven_Method == ENUM_DATADRIVEN_METHOD::MLP) {
-    su2double jacobian{0};
-#ifdef USE_MLPCPP
-    SetManifoldInputs(scalars.data());
-    su2double source{0};
-    vector<su2double*> refs_vars{&source};
-    if (!lookup_mlp->Predict(*iomap_SourceJacobian, manifold_inputs, refs_vars)) return 0.0;
-    jacobian = source_pv_jac;
-    if (reduced_sources[i_c]) {
-      /*--- Product rule with the reduction factor c*(1-c*). ---*/
-      const su2double c_min = val_vars_ProgVarBounds[0], c_range = val_vars_ProgVarBounds[1] - c_min;
-      if (c_range <= 0) return 0.0;
-      const su2double c_star = (scalars[i_c] - c_min) / c_range;
-      if (c_star <= 0 || c_star >= 1) return 0.0;
-      jacobian = c_star * (1.0 - c_star) * source_pv_jac + source * (1.0 - 2.0 * c_star) / c_range;
-    }
-    if (source <= 0) return 0.0;
-#endif
-    return jacobian;
+    if (!reduced_sources[i_c]) return source_pv_jac;
+    /*--- Product rule with the reduction factor c*(1-c*). ---*/
+    const su2double c_min = val_vars_ProgVarBounds[0], c_range = val_vars_ProgVarBounds[1] - c_min;
+    if (c_range <= 0) return 0.0;
+    const su2double c_star = (scalars[i_c] - c_min) / c_range;
+    if (c_star <= 0 || c_star >= 1) return 0.0;
+    return c_star * (1.0 - c_star) * source_pv_jac + source_unscaled * (1.0 - 2.0 * c_star) / c_range;
   }
 
   const int idx_var = flamelet_options.idx_progvar_var;
+  if (idx_var < 0 && !reduced_sources[i_c]) {
+    /*--- Forward difference of the table source, backward at the manifold edge. ---*/
+    const su2double delta = 1e-6;
+    vector<su2double> inputs(manifold_inputs), sources_shifted(varnames_Sources.size());
+    inputs[i_c] += delta;
+    if (LookUpManifold(FLAMELET_LOOKUP_OPS::SOURCES, inputs, sources_shifted))
+      return (sources_shifted[i_c] - source_unscaled) / delta;
+    inputs[i_c] -= 2 * delta;
+    if (LookUpManifold(FLAMELET_LOOKUP_OPS::SOURCES, inputs, sources_shifted))
+      return (source_unscaled - sources_shifted[i_c]) / delta;
+    return 0.0;
+  }
+
   const su2double c = scalars[i_c];
   su2double c_min, c_max;
   su2double c_lo = c - progvar_fd_step, c_hi = c + progvar_fd_step, s_var = 0.0;
@@ -382,6 +428,7 @@ su2double CFluidFlamelet::GetProgVarSourceJacobian(const vector<su2double>& scal
     const su2double room = (c - c_min) * (c_max - c);
     if (idx_var >= 0 && room > 0) s_var = fmin(fmax(scalars[idx_var] / room, su2double(0.0)), su2double(1.0));
   }
+  const unsigned long extrapolation_state = extrapolation;
   vector<su2double> shifted(scalars), sources_shifted(varnames_Sources.size());
   su2double source_pm[2];
   for (int side = 0; side < 2; side++) {
@@ -390,6 +437,7 @@ su2double CFluidFlamelet::GetProgVarSourceJacobian(const vector<su2double>& scal
     EvaluateDataSet(shifted, FLAMELET_LOOKUP_OPS::SOURCES, sources_shifted);
     source_pm[side] = fmax(0, sources_shifted[i_c]);
   }
+  extrapolation = extrapolation_state;
   return (source_pm[0] - source_pm[1]) / (c_hi - c_lo);
 }
 
@@ -498,6 +546,18 @@ bool CFluidFlamelet::LookUpManifold(unsigned short lookup_type, const vector<su2
       iomap = iomap_Sources;
 #endif
       break;
+    case FLAMELET_LOOKUP_OPS::SOURCES_JACOBIAN:
+      LUT_idx = &LUT_idx_Sources;
+#ifdef USE_MLPCPP
+      iomap = iomap_SourcesJacobian;
+#endif
+      break;
+    case FLAMELET_LOOKUP_OPS::PREFDIF_JACOBIAN:
+      LUT_idx = &LUT_idx_PD;
+#ifdef USE_MLPCPP
+      iomap = iomap_PDJacobian;
+#endif
+      break;
     case FLAMELET_LOOKUP_OPS::LOOKUP:
       LUT_idx = &LUT_idx_LookUp;
 #ifdef USE_MLPCPP
@@ -545,12 +605,90 @@ unsigned long CFluidFlamelet::EvaluateDataSet(const vector<su2double>& input_sca
   AD::StartPreacc();
   for (auto iVar = 0u; iVar < input_scalar.size(); iVar++) AD::SetPreaccIn(input_scalar[iVar]);
 
+  const bool with_source_jacobian = (lookup_type == FLAMELET_LOOKUP_OPS::SOURCES_JACOBIAN);
+  const bool prefdif = (lookup_type == FLAMELET_LOOKUP_OPS::PREFDIF) || (lookup_type == FLAMELET_LOOKUP_OPS::PREFDIF_JACOBIAN);
+  const int i_c = flamelet_options.idx_progvar;
+  if (with_source_jacobian) source_pv_jac = 0.0;
+  if (lookup_type == FLAMELET_LOOKUP_OPS::PREFDIF_JACOBIAN) fill(pd_jac_beta.begin(), pd_jac_beta.end(), su2double(0.0));
+
   bool inside = SetManifoldInputs(input_scalar.data());
   inside = LookUpManifold(lookup_type, manifold_inputs, output_refs) && inside;
-  if (lookup_type == FLAMELET_LOOKUP_OPS::SOURCES) ScaleReducedSources(input_scalar.data(), output_refs);
+
+  /*--- Beyond the outer levels of a mixture fraction table, beta_Z - Z keeps its boundary value. ---*/
+  if (prefdif && (Kind_DataDriven_Method == ENUM_DATADRIVEN_METHOD::LUT) && (n_control_vars == 3) &&
+      (flamelet_options.idx_mixfrac == 2)) {
+    const auto limits_z = look_up_table->GetTableLimitsZ();
+    const su2double mixfrac = manifold_inputs[2];
+    const su2double mixfrac_bound = min(max(mixfrac, limits_z.first), limits_z.second);
+    output_refs[FLAMELET_PREF_DIFF_SCALARS::I_BETA_MIXFRAC] += mixfrac - mixfrac_bound;
+  }
+
+  const su2double pv_source_unscaled = (with_source_jacobian && i_c >= 0) ? output_refs[i_c] : su2double(0.0);
+  if ((lookup_type == FLAMELET_LOOKUP_OPS::SOURCES) || with_source_jacobian)
+    ScaleReducedSources(input_scalar.data(), output_refs);
 
   extrapolation = inside ? 0 : 1;
   for (auto iVar = 0u; iVar < output_refs.size(); iVar++) AD::SetPreaccOut(output_refs[iVar]);
   AD::EndPreacc();
+
+  if (with_source_jacobian && i_c >= 0)
+    source_pv_jac = (inside && output_refs[i_c] > 0) ? ProgVarSourceJacobian(input_scalar, pv_source_unscaled) : 0.0;
   return extrapolation;
+}
+
+void CFluidFlamelet::EvaluatePrefDiffJacobian(const vector<su2double>& input_scalar, const vector<su2double>& beta,
+                                              const passivedouble* step, su2double* dbeta, su2double* dtemperature,
+                                              bool* usable) {
+  const auto n_cv = n_control_vars;
+
+  if (Kind_DataDriven_Method == ENUM_DATADRIVEN_METHOD::MLP) {
+#ifdef USE_MLPCPP
+    fill(pd_jac_temperature.begin(), pd_jac_temperature.end(), su2double(0.0));
+    const bool inside = SetManifoldInputs(input_scalar.data()) &&
+                        lookup_mlp->Predict(*iomap_TempJacobian, manifold_inputs, pd_refs_temperature);
+    for (auto j_cv = 0u; j_cv < n_cv; j_cv++) {
+      usable[j_cv] = inside;
+      dtemperature[j_cv] = pd_jac_temperature[j_cv];
+      for (auto i_cv = 0u; i_cv < n_cv; i_cv++) dbeta[i_cv * n_cv + j_cv] = pd_jac_beta[i_cv * n_cv + j_cv];
+    }
+#endif
+    return;
+  }
+
+  /*--- Central differences, one-sided where a perturbed state is outside the manifold. ---*/
+  const unsigned long extrapolation_state = extrapolation;
+  vector<su2double> state(input_scalar), beta_plus(beta.size()), beta_minus(beta.size()), thermo(LOOKUP_TD::SIZE);
+
+  auto evaluate = [&](vector<su2double>& beta_out, su2double& temperature_out) {
+    bool inside = EvaluateDataSet(state, FLAMELET_LOOKUP_OPS::PREFDIF, beta_out) == 0;
+    inside = (EvaluateDataSet(state, FLAMELET_LOOKUP_OPS::THERMO, thermo) == 0) && inside;
+    temperature_out = thermo[LOOKUP_TD::TEMPERATURE];
+    return inside;
+  };
+
+  for (auto j_cv = 0u; j_cv < n_cv; j_cv++) {
+    su2double temperature_plus, temperature_minus;
+    state[j_cv] = input_scalar[j_cv] + step[j_cv];
+    bool inside_plus = evaluate(beta_plus, temperature_plus);
+    state[j_cv] = input_scalar[j_cv] - step[j_cv];
+    bool inside_minus = evaluate(beta_minus, temperature_minus);
+    state[j_cv] = input_scalar[j_cv];
+
+    su2double span = 2 * step[j_cv];
+    if (!inside_plus) {
+      beta_plus = beta;
+      temperature_plus = Temperature;
+      span = step[j_cv];
+    }
+    if (!inside_minus) {
+      beta_minus = beta;
+      temperature_minus = Temperature;
+      span = step[j_cv];
+    }
+    usable[j_cv] = inside_plus || inside_minus;
+    for (auto i_cv = 0u; i_cv < n_cv; i_cv++)
+      dbeta[i_cv * n_cv + j_cv] = (beta_plus[BetaIndex(i_cv)] - beta_minus[BetaIndex(i_cv)]) / span;
+    dtemperature[j_cv] = (temperature_plus - temperature_minus) / span;
+  }
+  extrapolation = extrapolation_state;
 }

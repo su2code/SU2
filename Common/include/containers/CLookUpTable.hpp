@@ -292,15 +292,6 @@ class CLookUpTable {
                                                               const su2double val_CV3);
 
   /*!
-   * \brief Interpolate linearly in the third controlling variable between two table levels, or extrapolate
-   *        when val_CV3 lies outside them.
-   * \returns whether the query point lies inside the data on both levels.
-   */
-  bool InterpolateBetweenLevels(const std::vector<unsigned long>& idx_var, std::vector<su2double>& val_vars,
-                                const su2double val_CV1, const su2double val_CV2, const su2double val_CV3,
-                                std::pair<unsigned long, unsigned long> levels);
-
-  /*!
    * \brief Find the triangle within which the query point (val_CV1, val_CV2) is located.
    * \param[in] val_CV1 - First controlling variable value.
    * \param[in] val_CV2 - Second controlling variable value.
@@ -427,6 +418,14 @@ class CLookUpTable {
    * \returns Pair of minimum and maximum value.
    */
   std::pair<su2double, su2double> GetRangeCV(unsigned short i_cv) const;
+
+  /*!
+   * \brief Determine the minimum and maximum value of the third controlling variable.
+   * \returns Pair of the values of the first and last table level.
+   */
+  inline std::pair<su2double, su2double> GetTableLimitsZ() const {
+    return std::make_pair(z_values_levels.front(), z_values_levels.back());
+  }
 
   /*!
    * \brief Check whether requested set of variables are included in the table.
