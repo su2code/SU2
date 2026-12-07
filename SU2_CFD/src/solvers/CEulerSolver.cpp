@@ -5787,9 +5787,15 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
 
         /*--- Retrieve the specified total conditions for this boundary. ---*/
 
-        if (gravity) P_static = config->GetRiemann_Var1(Marker_Tag) * HydrostaticFactor(config, geometry, iPoint);
-        else P_static  = config->GetRiemann_Var1(Marker_Tag);
+        P_static  = config->GetRiemann_Var1(Marker_Tag);
         Density_static  = config->GetRiemann_Var2(Marker_Tag);
+
+        /*--- Scale p and rho together so that the temperature stays constant (isothermal column). ---*/
+        if (gravity) {
+          const su2double factor = HydrostaticFactor(config, geometry, iPoint);
+          P_static *= factor;
+          Density_static *= factor;
+        }
         Mach = config->GetRiemann_FlowDir(Marker_Tag);
 
         /*--- Non-dim. the inputs if necessary. ---*/
