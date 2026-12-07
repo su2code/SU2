@@ -99,9 +99,9 @@ void CNSSolver::Preprocessing(CGeometry *geometry, CSolver **solver_container, C
     }
   }
 
-  /*--- Compute gradient of the primitive variables. Coarse levels take the viscous flux from the edge
-   *    difference only, as their Jacobian does, except for the output call that feeds the turbulence
-   *    model on the active level of the full-multigrid startup. ---*/
+  /*--- Coarse levels carry a zero primitive gradient, so their corrected viscous flux is the edge
+   *    difference, as the Jacobian assumes. The output call computes the gradient on the active
+   *    level of the full-multigrid startup, for the turbulence model. ---*/
 
   if ((iMesh != MESH_0) && !Output) {
     SU2_OMP_FOR_STAT(omp_chunk_size)

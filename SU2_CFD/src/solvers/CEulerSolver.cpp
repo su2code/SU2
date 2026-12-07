@@ -402,13 +402,8 @@ CEulerSolver::CEulerSolver(CGeometry *geometry, CConfig *config,
 void CEulerSolver::SetWallEndFlags(CGeometry* geometry, const CConfig* config) {
   if (!config->GetMUSCL_Flow() || !config->GetMUSCL_FirstOrderWallEnds()) return;
 
-  /*--- The gradient is singular where a no-slip wall meets another kind of boundary. Unlimited
-   *    reconstruction across it gives a defect the first-order multigrid levels cannot correct. ---*/
-
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
-    /*--- Only where the other boundary continues the wall surface does the condition jump along a
-     *    smooth surface. Where they meet at an angle, as at a wing root on a symmetry plane, the
-     *    flow is smooth. Halfway between parallel and perpendicular separates the two. ---*/
+    /*--- A wall end is another boundary whose normal lies within 45 degrees of parallel to the wall normal. ---*/
     const su2double minAlignment = sqrt(0.5);
 
     auto unitNormal = [&](unsigned short iMarker, long iVertex, su2double* normal) {
@@ -417,9 +412,7 @@ void CEulerSolver::SetWallEndFlags(CGeometry* geometry, const CConfig* config) {
       for (unsigned short iDim = 0; iDim < nDim; iDim++) normal[iDim] /= max(area, EPS);
     };
 
-    /*--- A sharp edge of the wall itself, such as a trailing edge, is singular as well. Its vertex
-     *    normal is much shorter than the area of the faces around it, cos(half the angle between
-     *    their normals); the same halfway threshold applies. ---*/
+    /*--- A sharp wall edge has a vertex normal much shorter than the area of the faces around it. ---*/
     vector<su2double> wallArea(nPoint, 0.0);
     for (unsigned short iWall = 0; iWall < config->GetnMarker_All(); iWall++) {
       if (!config->GetViscous_Wall(iWall)) continue;
@@ -480,8 +473,7 @@ void CEulerSolver::SetWallEndFlags(CGeometry* geometry, const CConfig* config) {
   InitiateComms(geometry, config, MPI_QUANTITIES::FIRST_ORDER_RECONSTRUCTION);
   CompleteComms(geometry, config, MPI_QUANTITIES::FIRST_ORDER_RECONSTRUCTION);
 
-  /*--- The coarse grid cannot represent the singular flow there, its correction is not prolongated to
-   *    those points and their neighbours. ---*/
+  /*--- The multigrid correction skips the flagged points and their neighbours. ---*/
   SU2_OMP_FOR_STAT(omp_chunk_size)
   for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++) {
     bool skip = nodes->FirstOrderReconstruction(iPoint);

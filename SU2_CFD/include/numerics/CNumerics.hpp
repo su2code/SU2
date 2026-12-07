@@ -211,6 +211,17 @@ protected:
 
 public:
   /*!
+   * \brief Viscous Jacobian distance |d|^2/|d.n|, the normal derivative of the corrected gradient,
+   * bounded by 10|d| for edges nearly tangent to the face.
+   * \param[in] dist2 - Squared edge length.
+   * \param[in] projDist - Absolute projection of the edge on the unit face normal.
+   */
+  template <class T>
+  static inline T EffectiveViscousDistance(const T& dist2, const T& projDist) {
+    return dist2 / fmax(projDist, 0.1 * sqrt(dist2));
+  }
+
+  /*!
    * \brief Return type used in some "ComputeResidual" overloads to give a
    * const-view of the internally stored flux vector and Jacobians to the outside.
    * \note The default template params make this an "all const" object, it cannot

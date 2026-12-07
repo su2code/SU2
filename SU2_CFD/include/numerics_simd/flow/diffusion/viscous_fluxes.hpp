@@ -179,10 +179,7 @@ protected:
 
     /*--- Flux Jacobians. ---*/
 
-    /*--- Effective distance |d|^2/|d.n| matches the normal derivative of the corrected gradient. ---*/
-
-    const Double projDist = abs(dot(vector_ij, unitNormal));
-    const Double dist_ij = dist2_ij / fmax(projDist, 0.1 * sqrt(dist2_ij));
+    const Double dist_ij = CNumerics::EffectiveViscousDistance(dist2_ij, Double(abs(dot(vector_ij, unitNormal))));
     auto dtau = stressTensorJacobian<nVar>(avgV, unitNormal, dist_ij);
 
     /*--- Energy flux Jacobian. ---*/

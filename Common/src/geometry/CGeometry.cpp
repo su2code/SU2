@@ -2904,8 +2904,7 @@ void CGeometry::UpdateGeometry(CGeometry** geometry_container, CConfig* config) 
     geometry_container[iMesh]->SetCoord(geometry_container[iMesh - 1]);
     geometry_container[iMesh]->UpdatePeriodicVolumes(config);
 
-    /*--- SetCoord centred a halo agglomerate on the partial child list this rank holds. Take
-     the owner's coordinate, otherwise coarse stencils depend on the partitioning. ---*/
+    /*--- A halo agglomerate takes its owner's coordinate, centred on the full child list. ---*/
 
     geometry_container[iMesh]->InitiateComms(geometry_container[iMesh], config, MPI_QUANTITIES::COORDINATES);
     geometry_container[iMesh]->CompleteComms(geometry_container[iMesh], config, MPI_QUANTITIES::COORDINATES);
@@ -3335,6 +3334,54 @@ void CGeometry::ComputeSurfStraightness(const CConfig* config, bool print_on_scr
       }    // for iMarker_Global
     }      // if rank==MASTER
   }        // if print_on_scren
+}
+
+void CGeometry::ReportControlVolumeClosure(const CConfig* config, unsigned short iLevel) const {
+  using CPassiveMPI = SelectMPIWrapper<passivedouble>::W;
+
+  const auto nDomain = GetnPointDomain();
+  const auto nDim = GetnDim();
+  vector<std::array<passivedouble, 3>> boundary(nDomain, {0.0, 0.0, 0.0});
+  for (auto iMarker = 0u; iMarker < GetnMarker(); iMarker++) {
+    if (config->GetMarker_All_KindBC(iMarker) == SEND_RECEIVE) continue;
+    for (auto iVertex = 0ul; iVertex < GetnVertex(iMarker); iVertex++) {
+      const auto iPoint = vertex[iMarker][iVertex]->GetNode();
+      if (iPoint >= nDomain) continue;
+      for (auto iDim = 0u; iDim < nDim; iDim++)
+        boundary[iPoint][iDim] -= SU2_TYPE::GetValue(vertex[iMarker][iVertex]->GetNormal(iDim));
+    }
+  }
+
+  passivedouble worst = 0.0;
+  unsigned long nBad = 0, nBadGlobal = 0;
+  for (auto iPoint = 0ul; iPoint < nDomain; iPoint++) {
+    std::array<passivedouble, 3> sum = boundary[iPoint];
+    passivedouble area = 0.0;
+    for (auto iDim = 0u; iDim < nDim; iDim++) area += fabs(sum[iDim]);
+    for (auto iNeigh = 0u; iNeigh < nodes->GetnPoint(iPoint); iNeigh++) {
+      const auto iEdge = nodes->GetEdge(iPoint, iNeigh);
+      const passivedouble sign = (edges->GetNode(iEdge, 0) == iPoint) ? 1.0 : -1.0;
+      passivedouble norm2 = 0.0;
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        const passivedouble n = SU2_TYPE::GetValue(edges->GetNormal(iEdge)[iDim]);
+        sum[iDim] += sign * n;
+        norm2 += n * n;
+      }
+      area += sqrt(norm2);
+    }
+    passivedouble defect = 0.0;
+    for (auto iDim = 0u; iDim < nDim; iDim++) defect += sum[iDim] * sum[iDim];
+    defect = sqrt(defect) / max(area, std::numeric_limits<passivedouble>::min());
+    if (defect > 1e-6) nBad++;
+    worst = std::max(worst, defect);
+  }
+  passivedouble worstGlobal = 0.0;
+  CPassiveMPI::Allreduce(&worst, &worstGlobal, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(&nBad, &nBadGlobal, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
+  if (rank == MASTER_NODE) {
+    cout << "  MG level " << iLevel << " CV closure: " << nBadGlobal << " CVs with a face normal sum above 1e-6 of the "
+         << "face area, worst " << worstGlobal << "\n";
+  }
 }
 
 void CGeometry::ComputeSurf_Curvature(CConfig* config) {

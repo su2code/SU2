@@ -78,9 +78,7 @@ vector<unsigned long> MarkerSetClasses(unsigned long nEntity, vector<std::pair<u
   return classOfEntity;
 }
 
-/*--- A symmetry plane met at an angle by the other boundaries of a 3D node imposes nothing they do
- *    not, so the node is agglomerated as if it were not on the plane. A plane continuing their
- *    surface keeps its own condition. ---*/
+/*--- Whether a 3D node is treated as off a symmetry plane that its other boundaries meet at an angle. ---*/
 bool AbsorbedSymmetry(const CGeometry* grid, const CConfig* config, unsigned long iPoint, unsigned short iMarker) {
   const auto nDim = grid->GetnDim();
   if ((nDim != 3) || (config->GetMarker_All_KindBC(iMarker) != SYMMETRY_PLANE)) return false;

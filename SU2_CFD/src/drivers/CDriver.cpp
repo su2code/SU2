@@ -822,54 +822,6 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
     return range;
   };
 
-  /*--- The face normals of a closed control volume sum to zero. Reports the largest sum
-   *    relative to the sum of the face areas, and how many CVs exceed a small tolerance. ---*/
-  auto closureReport = [&](const CGeometry* grid, unsigned short iLevel) {
-    const auto nDomain = grid->GetnPointDomain();
-    const auto nDim = grid->GetnDim();
-    vector<std::array<passivedouble, 3>> boundary(nDomain, {0.0, 0.0, 0.0});
-    for (auto iMarker = 0u; iMarker < grid->GetnMarker(); iMarker++) {
-      if (config->GetMarker_All_KindBC(iMarker) == SEND_RECEIVE) continue;
-      for (auto iVertex = 0ul; iVertex < grid->GetnVertex(iMarker); iVertex++) {
-        const auto iPoint = grid->vertex[iMarker][iVertex]->GetNode();
-        if (iPoint >= nDomain) continue;
-        for (auto iDim = 0u; iDim < nDim; iDim++)
-          boundary[iPoint][iDim] -= SU2_TYPE::GetValue(grid->vertex[iMarker][iVertex]->GetNormal(iDim));
-      }
-    }
-
-    passivedouble worst = 0.0;
-    unsigned long nBad = 0, nBadGlobal = 0;
-    for (auto iPoint = 0ul; iPoint < nDomain; iPoint++) {
-      std::array<passivedouble, 3> sum = boundary[iPoint];
-      passivedouble area = 0.0;
-      for (auto iDim = 0u; iDim < nDim; iDim++) area += fabs(sum[iDim]);
-      for (auto iNeigh = 0u; iNeigh < grid->nodes->GetnPoint(iPoint); iNeigh++) {
-        const auto iEdge = grid->nodes->GetEdge(iPoint, iNeigh);
-        const passivedouble sign = (grid->edges->GetNode(iEdge, 0) == iPoint) ? 1.0 : -1.0;
-        passivedouble norm2 = 0.0;
-        for (auto iDim = 0u; iDim < nDim; iDim++) {
-          const passivedouble n = SU2_TYPE::GetValue(grid->edges->GetNormal(iEdge)[iDim]);
-          sum[iDim] += sign * n;
-          norm2 += n * n;
-        }
-        area += sqrt(norm2);
-      }
-      passivedouble defect = 0.0;
-      for (auto iDim = 0u; iDim < nDim; iDim++) defect += sum[iDim] * sum[iDim];
-      defect = sqrt(defect) / max(area, std::numeric_limits<passivedouble>::min());
-      if (defect > 1e-6) nBad++;
-      worst = std::max(worst, defect);
-    }
-    passivedouble worstGlobal = 0.0;
-    CPassiveMPI::Allreduce(&worst, &worstGlobal, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
-    SU2_MPI::Allreduce(&nBad, &nBadGlobal, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
-    if (rank == MASTER_NODE) {
-      cout << "  MG level " << iLevel << " CV closure: " << nBadGlobal << " CVs with a face normal sum above 1e-6 of the "
-           << "face area, worst " << worstGlobal << "\n";
-    }
-  };
-
   /*--- Agglomeration should not spread the CV volumes far wider than the fine grid already does.
    *    An absolute limit cannot tell a coarsened mesh from a badly stretched input one. ---*/
   constexpr passivedouble VOL_RATIO_GROWTH_WARN = 10.0;
@@ -928,7 +880,7 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
 
     geometry[iMGlevel]->SetBoundControlVolume(geometry[iMGlevel-1], config, ALLOCATE);
 
-    if (config->GetMGOptions().MG_Smooth_Output) closureReport(geometry[iMGlevel], iMGlevel);
+    if (config->GetMGOptions().MG_Smooth_Output) geometry[iMGlevel]->ReportControlVolumeClosure(config, iMGlevel);
 
     geometry[iMGlevel]->SetCoord(geometry[iMGlevel-1]);
 
@@ -981,8 +933,7 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
 
   for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++) {
 
-    /*--- SetCoord centred a halo agglomerate on the partial child list this rank holds. Take
-     the owner's coordinate, otherwise coarse stencils depend on the partitioning. ---*/
+    /*--- A halo agglomerate takes its owner's coordinate, centred on the full child list. ---*/
 
     if (iMGlevel > MESH_0) {
       geometry[iMGlevel]->InitiateComms(geometry[iMGlevel], config, MPI_QUANTITIES::COORDINATES);
@@ -1865,9 +1816,9 @@ void CDriver::InitializeNumerics(CConfig *config, CGeometry **geometry, CSolver 
     if (compressible) {
       if (ideal_gas) {
 
-        /*--- Compressible flow Ideal gas ---*/
-        numerics[MESH_0][FLOW_SOL][visc_term] = new CAvgGrad_Flow(nDim, nVar_Flow, true, config);
-        for (iMGlevel = 1; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
+        /*--- Compressible flow Ideal gas. Coarse levels have no primitive gradient, so the corrected
+         *    gradient there is the edge difference. ---*/
+        for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
           numerics[iMGlevel][FLOW_SOL][visc_term] = new CAvgGrad_Flow(nDim, nVar_Flow, true, config);
 
         /*--- Definition of the boundary condition method ---*/
@@ -1876,9 +1827,8 @@ void CDriver::InitializeNumerics(CConfig *config, CGeometry **geometry, CSolver 
 
       } else {
 
-        /*--- Compressible flow Real gas ---*/
-        numerics[MESH_0][FLOW_SOL][visc_term] = new CGeneralAvgGrad_Flow(nDim, nVar_Flow, true, config);
-        for (iMGlevel = 1; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
+        /*--- Compressible flow Real gas, coarse levels as for the ideal gas. ---*/
+        for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
           numerics[iMGlevel][FLOW_SOL][visc_term] = new CGeneralAvgGrad_Flow(nDim, nVar_Flow, true, config);
 
         /*--- Definition of the boundary condition method ---*/

@@ -468,7 +468,7 @@ private:
   vector<CProlongStencil> prolongStencil;
   vector<vector<passivedouble>> correctionWeight; /*!< \brief Per level, weight of the correction near wall ends. */
   unsigned long correctionWeightVersion = std::numeric_limits<unsigned long>::max(); /*!< \brief Wall-end flag version the weights belong to. */
-  CSysVector<su2double> correctionHops;           /*!< \brief Coarse CVs from the nearest wall end, with halos. */
+  CSysVector<su2double> correctionHops;           /*!< \brief Coarse CVs from the nearest wall end, a CSysVector for its halo exchange. */
 
   /*!
    * \brief Weight each level's prolongated correction from zero where a wall ends to one a few coarse CVs away.

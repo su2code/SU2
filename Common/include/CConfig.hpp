@@ -452,6 +452,7 @@ private:
   CFLFineGrid,                 /*!< \brief CFL of the finest grid. */
   Max_DeltaTime,               /*!< \brief Max delta time. */
   Unst_CFL;                    /*!< \brief Unsteady CFL number. */
+  unsigned short Turb_SubIter; /*!< \brief Turbulence iterations per flow iteration. */
 
   TURBO_PERF_KIND *Kind_TurboPerf;           /*!< \brief Kind of turbomachynery architecture.*/
   TURBOMACHINERY_TYPE *Kind_TurboMachinery;
@@ -1151,7 +1152,6 @@ private:
   bool RelFrame_SlidingPlane;       /*!< \brief option for relative frame slidingplane */
   bool RampMotionFrame;             /*!< \brief option for ramping up or down the motion Frame values */
   bool RampOutlet;                  /*!< \brief option for ramping up or down the outlet values */
-  unsigned short Turb_SubIter; /*!< \brief Turbulence iterations per flow iteration. */
   bool RampMUSCL;
   bool RampRotatingFrame;           /*!< \brief option for ramping up or down the motion Frame values */
   bool RampTranslationFrame;        /*!< \brief option for ramping up or down the outlet values */
