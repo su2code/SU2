@@ -5633,8 +5633,13 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                      CURRENT_FUNCTION);
     }
 
-    if (Restart || Restart_Flow) {
-      SU2_MPI::Error("INC_CLOSED_DOMAIN currently does not support restart computations.",
+    if (Restart_Flow && !Restart) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN requires RESTART_SOL= YES for restart computations.",
+                     CURRENT_FUNCTION);
+    }
+
+    if (Restart && Restart_Iter < (TimeMarching == TIME_MARCHING::DT_STEPPING_2ND ? 2ul : 1ul)) {
+      SU2_MPI::Error("INC_CLOSED_DOMAIN restart requires one previous solution for BDF1 or two for BDF2.",
                      CURRENT_FUNCTION);
     }
 

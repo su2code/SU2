@@ -137,6 +137,7 @@ CIncEulerSolver::CIncEulerSolver(CGeometry *geometry, CConfig *config, unsigned 
   /*--- Activate the closed-domain formulation if requested. ---*/
 
   closed_domain = config->GetInc_Closed_Domain();
+  closed_domain_restart_pending = closed_domain && config->GetRestart();
 
   /*--- Initialize the thermodynamic pressure at previous time levels. ---*/
 
@@ -1066,12 +1067,17 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
   /*--- Adjust the thermodynamic pressure to conserve the total
         mass in closed-domain ideal-gas simulations. ---*/
 
-  if (closed_domain && !Output) {
+  if (closed_domain && (!Output || closed_domain_restart_pending)) {
 
     BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
     {
-      su2double local[2]  = {0.0, 0.0};
-      su2double global[2] = {0.0, 0.0};
+      /*--- Restart loading also invokes output preprocessing, before the
+            historical solution fields have been initialized. Only reconstruct
+            their pressures on the first actual residual preprocessing. ---*/
+      const bool restoreHistory = closed_domain_restart_pending && !Output;
+      const bool secondOrder = config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND;
+      su2double local[4]  = {0.0, 0.0, 0.0, 0.0};
+      su2double global[4] = {0.0, 0.0, 0.0, 0.0};
 
       const su2double gasConstant = config->GetGas_ConstantND();
       const su2double Cp = config->GetSpecific_Heat_CpND();
@@ -1088,9 +1094,14 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
 
         local[0] += volume;
         local[1] += volume/T;
+        if (restoreHistory) {
+          local[2] += volume/(nodes->GetSolution_time_n(iPoint, nDim+1)/Cp + Tref);
+          if (secondOrder)
+            local[3] += volume/(nodes->GetSolution_time_n1(iPoint, nDim+1)/Cp + Tref);
+        }
       }
 
-      SU2_MPI::Allreduce(local, global, 2, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
+      SU2_MPI::Allreduce(local, global, restoreHistory ? 4 : 2, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
 
       /*--- Initial mass for a uniform-density initialization on a static mesh. ---*/
 
@@ -1101,7 +1112,7 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
       const su2double Pressure_ThermodynamicND = massInitial*gasConstant/global[1];
       const su2double Pressure_Thermodynamic = Pressure_ThermodynamicND*config->GetPressure_Ref();
 
-      if (Jacobian.HasPressureCorrection()) {
+      if (!Output && Jacobian.HasPressureCorrection()) {
         for (unsigned long i = 0; i < nPointDomain; ++i) {
           for (unsigned short v = 0; v < nVar; ++v) Jacobian.PressureLeft(i, v) = 0.0;
           const su2double T = nodes->GetSolution(i, nDim+1)/Cp + Tref;
@@ -1113,7 +1124,13 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
       /*--- Advance the thermodynamic pressure history once per
             physical time step. ---*/
 
-      if (config->GetTimeIter() != Pressure_Thermodynamic_TimeIter) {
+      if (restoreHistory) {
+        Pressure_Thermodynamic_time_n = massInitial*gasConstant/global[2];
+        Pressure_Thermodynamic_time_n1 = secondOrder ? massInitial*gasConstant/global[3]
+                                                     : Pressure_Thermodynamic_time_n;
+        Pressure_Thermodynamic_TimeIter = config->GetTimeIter();
+        closed_domain_restart_pending = false;
+      } else if (!Output && config->GetTimeIter() != Pressure_Thermodynamic_TimeIter) {
         Pressure_Thermodynamic_time_n1 = Pressure_Thermodynamic_time_n;
         Pressure_Thermodynamic_time_n = Pressure_ThermodynamicND;
         Pressure_Thermodynamic_TimeIter = config->GetTimeIter();
@@ -1141,7 +1158,7 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
   ErrorCounter += SetPrimitive_Variables(solver_container, config);
 
   /*--- InnerIter is not reset while recording the discrete adjoint tape. ---*/
-  if (dual_time && (config->GetInnerIter() == 0 || AD::TapeActive())) {
+  if (dual_time && !closed_domain_restart_pending && (config->GetInnerIter() == 0 || AD::TapeActive())) {
     RecomputeDensity_time_n(solver_container, config);
   }
 

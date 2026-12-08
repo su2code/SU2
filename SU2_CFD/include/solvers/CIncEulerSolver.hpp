@@ -50,6 +50,7 @@ protected:
   /*--- Thermodynamic pressure history for closed-domain simulations. ---*/
 
   bool closed_domain = false;
+  bool closed_domain_restart_pending = false;
   su2double Pressure_Thermodynamic_time_n = 0.0;
   su2double Pressure_Thermodynamic_time_n1 = 0.0;
   unsigned long Pressure_Thermodynamic_TimeIter = 0;
