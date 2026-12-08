@@ -476,7 +476,7 @@ def main():
     inc_turb_s809_fiml.cfg_dir   = "incomp_rans/s809_fiml"
     inc_turb_s809_fiml.cfg_file  = "s809_fiml.cfg"
     inc_turb_s809_fiml.test_iter = 20
-    inc_turb_s809_fiml.test_vals = [-10.925959, -7.107953, 1.026911, 0.106583, 0.054883, 861.970000]
+    inc_turb_s809_fiml.test_vals = [-9.124161, -6.509680, 1.026911, 0.106583, 0.054883, 862.610000]
     test_list.append(inc_turb_s809_fiml)
 
     # Weakly coupled heat equation

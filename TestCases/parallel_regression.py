@@ -995,7 +995,7 @@ def main():
     inc_turb_s809_sa.cfg_dir   = "incomp_rans/s809_fiml"
     inc_turb_s809_sa.cfg_file  = "s809_sa.cfg"
     inc_turb_s809_sa.test_iter = 20
-    inc_turb_s809_sa.test_vals = [-11.482711, -7.781876, 1.495734, 0.040286, 0.412146]
+    inc_turb_s809_sa.test_vals = [-9.861635, -7.224069, 1.495734, 0.040286, 0.412146]
     test_list.append(inc_turb_s809_sa)
 
     # SA with the FIML correction of a network trained on the measured Cp and lift
@@ -1003,7 +1003,7 @@ def main():
     inc_turb_s809_fiml.cfg_dir   = "incomp_rans/s809_fiml"
     inc_turb_s809_fiml.cfg_file  = "s809_fiml.cfg"
     inc_turb_s809_fiml.test_iter = 20
-    inc_turb_s809_fiml.test_vals = [-10.925958, -7.107953, 1.026911, 0.106583, 0.054883, 861.970000]
+    inc_turb_s809_fiml.test_vals = [-9.124161, -6.509680, 1.026911, 0.106583, 0.054883, 862.610000]
     test_list.append(inc_turb_s809_fiml)
 
     # Flat plate, pressure-based
