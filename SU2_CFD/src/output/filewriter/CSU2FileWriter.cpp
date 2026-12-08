@@ -26,6 +26,7 @@
  */
 
 #include "../../../include/output/filewriter/CSU2FileWriter.hpp"
+#include <algorithm>
 
 const string CSU2FileWriter::fileExt = ".csv";
 
@@ -35,6 +36,16 @@ CSU2FileWriter::CSU2FileWriter(CParallelDataSorter *valDataSorter) :
 void CSU2FileWriter::WriteData(string val_filename){
 
   const vector<string> fieldNames = dataSorter->GetRequiredFieldNames();
+
+  /*--- Find the data column of each required field by name. ---*/
+  const auto& allFieldNames = dataSorter->GetFieldNames();
+  vector<unsigned short> fieldIndex;
+  for (const auto& field : fieldNames) {
+    const auto it = std::find(allFieldNames.begin(), allFieldNames.end(), field);
+    if (it == allFieldNames.end())
+      SU2_MPI::Error("Field " + field + " is not available in the output data.", CURRENT_FUNCTION);
+    fieldIndex.push_back(it - allFieldNames.begin());
+  }
 
   OpenMPIFile(val_filename);
 
@@ -60,7 +71,7 @@ void CSU2FileWriter::WriteData(string val_filename){
 
     /*--- Loop over the variables and write the values to file. ---*/
 
-    for (size_t iVar = 0; iVar < fieldNames.size(); iVar++)
+    for (const auto iVar : fieldIndex)
       data << ", " << scientific << dataSorter->GetData(iVar, iPoint);
     data << "\n";
   }
