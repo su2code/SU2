@@ -141,6 +141,14 @@ def main():
     discadj_incomp_turb_NACA0012_sst.test_vals_aarch64 = [-4.294502, -3.069650, -7.086569, 0.000000, -1.151213]
     test_list.append(discadj_incomp_turb_NACA0012_sst)
 
+    # Adjoint Incompressible Turbulent NACA 0012 GEKO, with corner and curvature corrections
+    discadj_incomp_turb_NACA0012_geko           = TestCase('discadj_incomp_turb_NACA0012_geko')
+    discadj_incomp_turb_NACA0012_geko.cfg_dir   = "disc_adj_incomp_rans/naca0012"
+    discadj_incomp_turb_NACA0012_geko.cfg_file  = "turb_naca0012_geko.cfg"
+    discadj_incomp_turb_NACA0012_geko.test_iter = 10
+    discadj_incomp_turb_NACA0012_geko.test_vals = [-3.375010, -2.664420, -7.662802, 0.000000, -0.946194]
+    test_list.append(discadj_incomp_turb_NACA0012_geko)
+
     # Adjoint Incompressible Turbulent Morse swirling jet, SA, one-cell periodic wedge
     discadj_incomp_turb_morse_swirl_jet           = TestCase('discadj_incomp_turb_morse_swirl_jet')
     discadj_incomp_turb_morse_swirl_jet.cfg_dir   = "incomp_rans/morse_swirl_jet"
