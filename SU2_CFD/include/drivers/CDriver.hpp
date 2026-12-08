@@ -451,6 +451,11 @@ class CDriver : public CDriverBase {
   virtual void Output(unsigned long TimeIter) {}
 
   /*!
+   * \brief Let the flow integration restore its fine-grid output data when a volume file is about to be written.
+   */
+  void PrepareVolumeOutput(unsigned short iZone, unsigned short iInst, unsigned long iter);
+
+  /*!
    * \brief Perform a dynamic mesh deformation, including grid velocity computation and update of the multi-grid
    * structure.
    */

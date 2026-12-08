@@ -622,6 +622,34 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
 
 }
 
+void CMultiGridIntegration::PrepareVolumeOutput(CGeometry** geometry, CSolver*** solver_container,
+                                                CNumerics**** numerics_container, CConfig* config) {
+  SU2_ZONE_SCOPED
+
+  CSolver* solver = solver_container[MESH_0][FLOW_SOL];
+  if ((config->GetnMGLevels() == 0) || (solver == nullptr) || config->GetDiscrete_Adjoint()) return;
+
+  const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
+
+  SU2_OMP_PARALLEL_(if(solver->GetHasHybridParallel()))
+  {
+    /*--- The residual needs no Jacobian. ---*/
+    if (implicit) {
+      SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetKind_TimeIntScheme(EULER_EXPLICIT);)
+    }
+
+    solver->Preprocessing(geometry[MESH_0], solver_container[MESH_0], config, MESH_0, NO_RK_ITER, RUNTIME_FLOW_SYS,
+                          false);
+    Space_Integration(geometry[MESH_0], solver_container[MESH_0], numerics_container[MESH_0][FLOW_SOL], config, MESH_0,
+                      NO_RK_ITER, RUNTIME_FLOW_SYS);
+
+    if (implicit) {
+      SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetKind_TimeIntScheme(EULER_IMPLICIT);)
+    }
+  }
+  END_SU2_OMP_PARALLEL
+}
+
 void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
                                             CSolver *****solver_container,
                                             CNumerics ******numerics_container,

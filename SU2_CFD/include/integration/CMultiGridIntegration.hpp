@@ -55,6 +55,12 @@ public:
                            unsigned short RunTime_EqSystem, unsigned short iZone, unsigned short iInst) override;
 
   /*!
+   * \brief Reassemble the fine flow residual, which the prolongated correction overwrote, for the volume output.
+   */
+  void PrepareVolumeOutput(CGeometry** geometry, CSolver*** solver_container, CNumerics**** numerics_container,
+                           CConfig* config) override;
+
+  /*!
    * \brief Record CONV_FIELD on the active Full-MG level and decide whether it is done.
    * \param[in] convFields - Name and log10 value of each monitored residual field.
    * \param[in] config - Definition of the particular problem.

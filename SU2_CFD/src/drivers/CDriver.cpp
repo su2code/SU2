@@ -3117,6 +3117,14 @@ bool CFluidDriver::Monitor(unsigned long ExtIter) {
 
 }
 
+void CDriver::PrepareVolumeOutput(unsigned short iZone, unsigned short iInst, unsigned long iter) {
+  auto* integration = integration_container[iZone][iInst][FLOW_SOL];
+  if ((integration == nullptr) || !output_container[iZone]->VolumeOutputDue(config_container[iZone], iter, StopCalc))
+    return;
+  integration->PrepareVolumeOutput(geometry_container[iZone][iInst], solver_container[iZone][iInst],
+                                   numerics_container[iZone][iInst], config_container[iZone]);
+}
+
 void CFluidDriver::Output(unsigned long InnerIter) {
   SU2_ZONE_SCOPED
 
@@ -3125,6 +3133,7 @@ void CFluidDriver::Output(unsigned long InnerIter) {
 
     for (iInst = 0; iInst < nInst[iZone]; ++iInst) {
       config_container[iZone]->SetiInst(iInst);
+      PrepareVolumeOutput(iZone, iInst, InnerIter);
       output_container[iZone]->SetResultFiles(geometry_container[iZone][iInst][MESH_0],
                                                config_container[iZone],
                                                solver_container[iZone][iInst][MESH_0],
