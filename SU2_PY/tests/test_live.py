@@ -32,7 +32,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-MODULE_PATH = Path(__file__).parents[2] / "bin" / "SU2_LIVE"
+MODULE_PATH = Path(__file__).parents[1] / "SU2_LIVE"
 LOADER = importlib.machinery.SourceFileLoader("su2_live", str(MODULE_PATH))
 SPEC = importlib.util.spec_from_loader("su2_live", LOADER)
 LIVE = importlib.util.module_from_spec(SPEC)

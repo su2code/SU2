@@ -41,6 +41,7 @@ CBaselineSolver::CBaselineSolver(CGeometry *geometry, CConfig *config) {
   /*--- Define geometry constants in the solver structure ---*/
 
   nDim = geometry->GetnDim();
+  nSymMat = 3 * (nDim - 1);
 
   /*--- Routines to access the number of variables and string names. ---*/
 
@@ -104,8 +105,7 @@ void CBaselineSolver::SetOutputVariables(CGeometry *geometry, CConfig *config) {
 
     filename = config->GetFilename(filename, ".dat", config->GetTimeIter());
 
-    char fname[100];
-    strcpy(fname, filename.c_str());
+    const char* fname = filename.c_str();
     int nVar_Buf = SU2_RESTART_HEADER_SIZE;
     int var_buf[SU2_RESTART_HEADER_SIZE];
 
@@ -242,8 +242,7 @@ void CBaselineSolver::SetOutputVariables(CGeometry *geometry, CConfig *config) {
 
     /*--- First, check that this is not a binary restart file. ---*/
 
-    char fname[100];
-    strcpy(fname, filename.c_str());
+    const char* fname = filename.c_str();
     int magic_number;
 
 #ifndef HAVE_MPI
