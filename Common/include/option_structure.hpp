@@ -1544,7 +1544,7 @@ inline LM_ParsedOptions ParseLMOptions(const LM_OPTIONS *LM_Options, unsigned sh
   if (LMParsedOptions.Correlation == TURB_TRANS_CORRELATION::DEFAULT){
     if (Kind_Turb_Model == TURB_MODEL::SST) {
       LMParsedOptions.Correlation = TURB_TRANS_CORRELATION::MENTER_LANGTRY;
-    } else if (Kind_Turb_Model == TURB_MODEL::SA) {
+    } else if (TurbModelFamily(Kind_Turb_Model) == TURB_FAMILY::SA) {
       LMParsedOptions.Correlation = TURB_TRANS_CORRELATION::MALAN;
     }
   }

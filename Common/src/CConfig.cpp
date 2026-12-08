@@ -6220,7 +6220,7 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
         "The use of MARKER_INLET_TURBULENT requires the number of entries when SST Model is used \n"
         "to be equal to 2 : Turbulent intensity and ratio turbulent to laminar viscosity",
         CURRENT_FUNCTION);
-  if (Marker_Inlet_Turb != nullptr && Kind_Turb_Model == TURB_MODEL::SA && nTurb_Properties != 1)
+  if (Marker_Inlet_Turb != nullptr && TurbModelFamily(Kind_Turb_Model) == TURB_FAMILY::SA && nTurb_Properties != 1)
     SU2_MPI::Error(
         "The use of MARKER_INLET_TURBULENT requires the number of entries when SA Model is used \n"
         "to be equal to 1 : ratio turbulent to laminar viscosity",
