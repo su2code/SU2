@@ -115,7 +115,7 @@ protected:
   /*!
    * \brief Set all scalar (turbulence/species) history field values.
    */
-  void LoadHistoryDataScalar(const CConfig* config, const CSolver* const* solver);
+  void LoadHistoryDataScalar(const CConfig* config, const CGeometry* geometry, const CSolver* const* solver);
 
   /*!
    * \brief Recompute history output field values that can be used as objective functions in the (multiphysics) discrete adjoint solver.

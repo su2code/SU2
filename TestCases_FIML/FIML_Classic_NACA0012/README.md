@@ -14,11 +14,11 @@ discrete adjoint and L-BFGS-B from SciPy.
 ## Problem
 
     OBJECTIVE_FUNCTION= CUSTOM_OBJFUNC
-    CUSTOM_OBJFUNC= 'pow(LIFT - 0.95, 2) + 1e-6 * BETA_REG'
+    CUSTOM_OBJFUNC= 'pow(LIFT - 0.95, 2) + 0.06 * BETA_REG'
 
 - `KIND_TURB_MODEL= SA_FIML` with `KIND_TRAIN_NN= NONE`: beta is a field, no neural network.
 - beta is read from and written to the column `Beta_FIML` of the flow restart.
-- `BETA_REG` is the history output sum_i (beta_i - 1)^2 (group `FIML`). Any history output can enter the
+- `BETA_REG` is the history output sum_i V_i (beta_i - 1)^2, V_i the dual-cell volume (group `FIML`). Any history output can enter the
   expression, for instance `DRAG` or `INVERSE_DESIGN_PRESSURE` (Cp difference to `TargetCp.dat`, group `CP_DIFF`).
 - The discrete adjoint writes dJ/dbeta as `Sensitivity_Beta_FIML` to the adjoint volume output and to
   `restart_adj_custom.csv`.
@@ -54,6 +54,9 @@ The adjoint gradient changes by 0.24% between 4,000 and 16,000 adjoint iteration
 remaining differences are finite-difference error (they grow at eps = 1e-3).
 
 ## Result
+
+The gradient verification and the result were computed with the unweighted `BETA_REG` = sum_i (beta_i - 1)^2
+and weights 1e-4 and 1e-6. The weight 0.06 gives the same regularization at the inverted beta.
 
 `../fiml_inversion.py -n 8 --maxiter 10 --adjoint_iter 3000`, starting from beta = 1, weight 1e-6 on `BETA_REG`:
 

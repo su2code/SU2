@@ -933,11 +933,12 @@ public:
   inline virtual void Evaluate_ObjFunc(const CConfig *config, CSolver **solver) {};
 
   /*!
-   * \brief Sum of (beta - 1)^2 over all domain points of the FIML correction.
-   * \param[in] config - Definition of the particular problem.
+   * \brief Volume integral of (beta - 1)^2 of the FIML correction.
    * \return Global value of the regularization term, 0 without FIML.
    */
-  inline virtual su2double ComputeFIMLRegularization(const CConfig *config) const { return 0.0; }
+  inline virtual su2double ComputeFIMLRegularization(const CGeometry *geometry, const CConfig *config) const {
+    return 0.0;
+  }
 
   /*!
    * \brief Unscaled values of all FIML inputs at a point, in the order of FIML_INPUT.

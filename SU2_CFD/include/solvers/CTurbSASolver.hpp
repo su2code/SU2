@@ -288,11 +288,10 @@ public:
                       unsigned short iMesh) override;
 
   /*!
-   * \brief Sum of (beta - 1)^2 over all domain points, the history output BETA_REG.
-   * \param[in] config - Definition of the particular problem.
+   * \brief Volume integral of (beta - 1)^2 over the domain points, the history output BETA_REG.
    * \return Global value of the regularization term.
    */
-  su2double ComputeFIMLRegularization(const CConfig* config) const override;
+  su2double ComputeFIMLRegularization(const CGeometry* geometry, const CConfig* config) const override;
 
   /*!
    * \brief Unscaled values of all FIML inputs at a point, in the order of FIML_INPUT.

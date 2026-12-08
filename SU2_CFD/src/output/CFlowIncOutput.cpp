@@ -208,7 +208,7 @@ void CFlowIncOutput::SetHistoryOutputFields(CConfig *config){
 
   if (config->GetKind_Turb_Model() == TURB_MODEL::SA_FIML) {
     AddHistoryOutput("BETA_REG", "Beta_Reg", ScreenOutputFormat::SCIENTIFIC, "FIML",
-                     "Sum of (beta - 1)^2 of the FIML correction", HistoryFieldType::COEFFICIENT);
+                     "Volume integral of (beta - 1)^2 of the FIML correction", HistoryFieldType::COEFFICIENT);
   }
 
   if (heat || weakly_coupled_heat) {
@@ -298,7 +298,7 @@ void CFlowIncOutput::LoadHistoryData(CConfig *config, CGeometry *geometry, CSolv
   SetHistoryOutputValue("MAX_CFL", flow_solver->GetMax_CFL_Local());
   SetHistoryOutputValue("AVG_CFL", flow_solver->GetAvg_CFL_Local());
 
-  LoadHistoryDataScalar(config, solver);
+  LoadHistoryDataScalar(config, geometry, solver);
 
   if(streamwisePeriodic) {
     SetHistoryOutputValue("STREAMWISE_MASSFLOW", flow_solver->GetStreamwisePeriodicValues().Streamwise_Periodic_MassFlow);

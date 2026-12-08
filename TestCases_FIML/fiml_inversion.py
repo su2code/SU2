@@ -9,6 +9,9 @@
 Each evaluation runs the direct solver from the previous restart, then the discrete adjoint, which restarts
 from the previous adjoint solution when there is one. The objective is ComboObj of the last history
 line, normally a CUSTOM_OBJFUNC expression.
+
+In field mode the optimizer works on sqrt(V / mean(V)) beta, with V the FIML_Volume column of the restart, so
+that L-BFGS-B uses the volume-weighted inner product of BETA_REG and its steps do not depend on the mesh.
 """
 
 import argparse
@@ -19,7 +22,6 @@ import subprocess
 import sys
 
 import numpy as np
-from scipy.optimize import minimize
 
 
 def write_config(base, path, overrides):
@@ -66,6 +68,16 @@ def write_column(path, name, values):
         f.write(",".join(rows[0]) + "\n")
         for r in rows[1:]:
             f.write(",".join(r) + "\n")
+
+
+def volume_scale(path):
+    """sqrt(mean(V) / V) per point, the scale from the optimizer variables to beta; 1 without FIML_Volume."""
+    try:
+        volume = read_column(path, "FIML_Volume")
+    except ValueError:
+        print(f"{path} has no FIML_Volume column, the optimizer works on beta directly", flush=True)
+        return 1.0
+    return np.sqrt(volume.mean() / volume)
 
 
 def last_history(path):
@@ -164,6 +176,8 @@ class Inversion:
 
 
 def main():
+    from scipy.optimize import minimize
+
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("-f", "--config", default="config_inversion.cfg")
     p.add_argument("-n", "--np", type=int, default=8, help="MPI ranks")
@@ -184,6 +198,8 @@ def main():
     p.add_argument("--scale", type=float, default=1.0, help="objective scale seen by the optimizer")
     p.add_argument("--x_scale", type=float, default=1.0,
                    help="the optimizer works on x / x_scale, so its first step has length x_scale")
+    p.add_argument("--no_volume_scaling", action="store_true",
+                   help="field mode: optimize beta itself instead of sqrt(V / mean(V)) beta")
     p.add_argument("--beta_bounds", type=float, nargs=2, default=(0.0, 2.0))
     p.add_argument("--fields", nargs="*", default=["CL", "CD", "Beta_Reg"], help="history columns to log")
     p.add_argument("--log", default="inversion_history.csv")
@@ -193,13 +209,14 @@ def main():
     inv = Inversion(args)
     if args.mode == "field":
         x0 = read_column(args.restart, "Beta_FIML")
-        bounds = [tuple(args.beta_bounds)] * x0.size
+        s = args.x_scale * (1.0 if args.no_volume_scaling else volume_scale(args.restart))
+        s = np.broadcast_to(s, x0.shape)
+        lo, hi = args.beta_bounds
+        bounds = list(zip(lo / s, hi / s))
     else:
         _, x0 = read_weights(args.weights)
+        s = args.x_scale
         bounds = None
-    s = args.x_scale
-    if bounds:
-        bounds = [(lo / s, hi / s) for lo, hi in bounds]
 
     def scaled(z):
         J, grad = inv.evaluate(s * z)

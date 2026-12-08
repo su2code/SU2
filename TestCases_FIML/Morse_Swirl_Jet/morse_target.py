@@ -51,7 +51,7 @@ def main():
     p.add_argument("--stations", default="2,3,4,5,6", help="profile stations (morse<n>.dat), comma separated")
     p.add_argument("--centreline", type=float, nargs=2, default=(1.0, 15.0), help="x/D range of U_cl targets")
     p.add_argument("--sigma", type=float, default=0.02 * morse_data.U_EXIT, help="velocity uncertainty, m/s")
-    p.add_argument("--beta_reg", type=float, default=0.05, help="lambda, weight of BETA_REG")
+    p.add_argument("--beta_reg", type=float, default=6.2e7, help="lambda, weight of BETA_REG")
     p.add_argument("--no_swirl", action="store_true", help="leave the swirl velocity out of the objective")
     p.add_argument("--predict", default="config_predict.cfg")
     p.add_argument("--inputs", default="CHI,VISC_RATIO,STRAIN_VORT,Q_CRIT",

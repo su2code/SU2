@@ -1821,13 +1821,13 @@ void CTurbSASolver::ComputeBoxCoxLambda(const CConfig* config, CSolver** solver_
   }
 }
 
-su2double CTurbSASolver::ComputeFIMLRegularization(const CConfig* config) const {
+su2double CTurbSASolver::ComputeFIMLRegularization(const CGeometry* geometry, const CConfig* config) const {
   if (config->GetKind_Turb_Model() != TURB_MODEL::SA_FIML) return 0.0;
 
   su2double local = 0.0;
   for (unsigned long iPoint = 0; iPoint < nPointDomain; iPoint++) {
     const su2double diff = nodes->GetBetaFiml(iPoint) - 1.0;
-    local += diff * diff;
+    local += geometry->nodes->GetVolume(iPoint) * diff * diff;
   }
   su2double global = 0.0;
   SU2_MPI::Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());

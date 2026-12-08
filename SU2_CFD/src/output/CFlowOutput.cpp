@@ -1243,14 +1243,15 @@ void CFlowOutput::AddHistoryOutputFieldsScalarLinsol(const CConfig* config) {
 }
 // clang-format on
 
-void CFlowOutput::LoadHistoryDataScalar(const CConfig* config, const CSolver* const* solver) {
+void CFlowOutput::LoadHistoryDataScalar(const CConfig* config, const CGeometry* geometry,
+                                        const CSolver* const* solver) {
 
   switch (TurbModelFamily(config->GetKind_Turb_Model())) {
     case TURB_FAMILY::SA:
       SetHistoryOutputValue("RMS_NU_TILDE", log10(solver[TURB_SOL]->GetRes_RMS(0)));
       SetHistoryOutputValue("MAX_NU_TILDE", log10(solver[TURB_SOL]->GetRes_Max(0)));
       if (config->GetKind_Turb_Model() == TURB_MODEL::SA_FIML) {
-        SetHistoryOutputValue("BETA_REG", solver[TURB_SOL]->ComputeFIMLRegularization(config));
+        SetHistoryOutputValue("BETA_REG", solver[TURB_SOL]->ComputeFIMLRegularization(geometry, config));
       }
       if (config->GetSBSParam().StochasticBackscatter && config->GetSBSParam().SBS_Ctau > 0.0) {
         SetHistoryOutputValue("RMS_STOCH_VAR-X", log10(solver[TURB_SOL]->GetRes_RMS(1)));
@@ -1612,6 +1613,7 @@ void CFlowOutput::SetVolumeOutputFieldsScalarMisc(const CConfig* config) {
 
   if (config->GetKind_Turb_Model() == TURB_MODEL::SA_FIML) {
     AddVolumeOutput("BETA_FIML", "Beta_FIML", "FIML", "FIML correction factor of the SA production term");
+    AddVolumeOutput("FIML_VOLUME", "FIML_Volume", "FIML", "Dual-cell volume, the weight of beta in BETA_REG");
     for (const auto& input : FIML::Catalogue()) {
       AddVolumeOutput(string("FIML_") + input.name, input.field, "FIML_INPUTS", input.description);
     }
@@ -1720,6 +1722,7 @@ void CFlowOutput::LoadVolumeDataScalar(const CConfig* config, const CSolver* con
 
   if (config->GetKind_Turb_Model() == TURB_MODEL::SA_FIML) {
     SetVolumeOutputValue("BETA_FIML", iPoint, Node_Turb->GetBetaFiml(iPoint));
+    SetVolumeOutputValue("FIML_VOLUME", iPoint, geometry->nodes->GetVolume(iPoint));
     su2double values[FIML::N_INPUTS];
     solver[TURB_SOL]->GetFIMLInputs(iPoint, geometry, solver, values);
     for (const auto& input : FIML::Catalogue()) {

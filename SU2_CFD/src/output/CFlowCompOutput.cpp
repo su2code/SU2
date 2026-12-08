@@ -196,7 +196,7 @@ void CFlowCompOutput::SetHistoryOutputFields(CConfig *config){
 
   if (config->GetKind_Turb_Model() == TURB_MODEL::SA_FIML) {
     AddHistoryOutput("BETA_REG", "Beta_Reg", ScreenOutputFormat::SCIENTIFIC, "FIML",
-                     "Sum of (beta - 1)^2 of the FIML correction", HistoryFieldType::COEFFICIENT);
+                     "Volume integral of (beta - 1)^2 of the FIML correction", HistoryFieldType::COEFFICIENT);
   }
 
   if (config->GetViscous()) {
@@ -470,7 +470,7 @@ void CFlowCompOutput::LoadHistoryData(CConfig *config, CGeometry *geometry, CSol
     SetHistoryOutputValue("CL_DRIVER_COMMAND", flow_solver->GetAoA_inc());
   }
 
-  LoadHistoryDataScalar(config, solver);
+  LoadHistoryDataScalar(config, geometry, solver);
 
   /*--- Set the analyse surface history values --- */
 

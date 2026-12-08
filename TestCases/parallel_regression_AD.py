@@ -154,7 +154,7 @@ def main():
     discadj_incomp_turb_NACA0012_fiml_weights.cfg_dir   = "disc_adj_incomp_rans/naca0012"
     discadj_incomp_turb_NACA0012_fiml_weights.cfg_file  = "turb_naca0012_fiml_weights.cfg"
     discadj_incomp_turb_NACA0012_fiml_weights.test_iter = 10
-    discadj_incomp_turb_NACA0012_fiml_weights.test_vals = [-0.800142, 1.116878, 0.218850]
+    discadj_incomp_turb_NACA0012_fiml_weights.test_vals = [-0.800143, 1.125857, 0.128510]
     test_list.append(discadj_incomp_turb_NACA0012_fiml_weights)
 
     # Adjoint Incompressible Turbulent Morse swirling jet, SA, one-cell periodic wedge

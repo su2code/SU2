@@ -15,7 +15,7 @@ def main():
     for label in LABELS:
         if os.path.exists(f"history_{label}.csv"):
             h = last_history(f"history_{label}.csv")
-            print(f"{label:10s} {h['CL']:8.4f} {h['CD']:8.4f} {h['Cp_Diff']:11.4e} {h['Beta_Reg']:10.2f} "
+            print(f"{label:10s} {h['CL']:8.4f} {h['CD']:8.4f} {h['Cp_Diff']:11.4e} {h['Beta_Reg']:10.3e} "
                   f"{h['ComboObj']:10.3f}")
     print("experiment     1.0546   (target)")
 

@@ -443,7 +443,7 @@ void CNEMOCompOutput::LoadHistoryData(CConfig *config, CGeometry *geometry, CSol
     SetHistoryOutputValue("CL_DRIVER_COMMAND", NEMO_solver->GetAoA_inc());
   }
 
-  LoadHistoryDataScalar(config, solver);
+  LoadHistoryDataScalar(config, geometry, solver);
 
   /*--- Set the analyse surface history values --- */
 

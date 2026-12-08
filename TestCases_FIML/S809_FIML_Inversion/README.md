@@ -16,11 +16,11 @@ measured upper-surface pressure and lift. Mesh, flow conditions and numerics are
 
 ## Objective
 
-    CUSTOM_OBJFUNC= '2500 * pow(LIFT - 1.0546, 2) + 667 * INVERSE_DESIGN_PRESSURE + 0.05 * BETA_REG'
+    CUSTOM_OBJFUNC= '2500 * pow(LIFT - 1.0546, 2) + 667 * INVERSE_DESIGN_PRESSURE + 1.8e4 * BETA_REG'
 
 - `INVERSE_DESIGN_PRESSURE` = sum over the wall nodes in `TargetCp.dat` of (Cp - Cp_target)^2 times the
   vertex length (m). Wall nodes without a target do not contribute.
-- `BETA_REG` = sum over all points of (beta - 1)^2.
+- `BETA_REG` = sum over all points of V (beta - 1)^2, V the dual-cell volume (m^2 per unit span).
 - The weights are 1/sigma^2 with sigma_CL = 0.02 and sigma_Cp = 0.05 (per unit of the 0.6 m upper surface).
 
 ## Steps
@@ -45,6 +45,9 @@ Every step reads the files of the previous one and prints the quantities to chec
   through the network and its features (`nn_weights_grad.dat`).
 
 ## Results
+
+The results were computed with the unweighted `BETA_REG` = sum of (beta - 1)^2 and weight 0.05. The weight
+1.8e4 gives the same regularization at the beta of the network.
 
 `compare.py` prints the table and writes `cp_upper.png` (upper-surface Cp of every step against the experiment).
 

@@ -90,11 +90,11 @@ measurements; a network then learns beta from local flow quantities. The steps a
 
 ### Objective
 
-    J = Misfit_Ucl + Misfit_U + Misfit_W + 0.05 * BETA_REG,    Misfit = sum ((u - u_exp) / sigma)^2
+    J = Misfit_Ucl + Misfit_U + Misfit_W + 6.2e7 * BETA_REG,    Misfit = sum ((u - u_exp) / sigma)^2
 
 - `Misfit_Ucl`: centreline velocity at the 37 measured x/D from 1 to 15.
 - `Misfit_U`, `Misfit_W`: axial and swirl velocity at the 79 measured radii of the stations x/D = 1, 2, 4, 6, 10.
-- sigma = 0.02 U_exit = 0.69 m/s. `BETA_REG` = sum over all points of (beta - 1)^2.
+- sigma = 0.02 U_exit = 0.69 m/s. `BETA_REG` = sum over all points of V (beta - 1)^2, V the dual-cell volume (m^3).
 - Each target is a `Probe` at a mesh node of the first azimuthal plane. The measurement is interpolated to the radius
   of that node, so the probe needs no interpolation. The swirl velocity is the tangential component in that plane.
 - An SU2 expression holds at most 255 nodes, so each misfit is a sum of partial sums of 30 terms (`part_*`).
@@ -165,6 +165,9 @@ measurements; a network then learns beta from local flow quantities. The steps a
            --fields Misfit_Ucl Misfit_U Misfit_W Beta_Reg --log direct_history.csv
 
 ### Results
+
+The results were computed with the unweighted `BETA_REG` = sum of (beta - 1)^2 and weight 0.05. The weight
+6.2e7 gives the same regularization at the inverted beta.
 
 Field inversion from the beta of an earlier inversion (J = 1507), 15 L-BFGS-B iterations, 22 evaluations, 4 ranks,
 6 h with 300 adjoint iterations per evaluation:

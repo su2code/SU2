@@ -90,10 +90,10 @@ The objective is a `CUSTOM_OBJFUNC` expression over history fields. Fields usefu
 |---|---|
 | `LIFT`, `DRAG`, `MOMENT_Z`, ... | integrated coefficients |
 | `INVERSE_DESIGN_PRESSURE` | sum over wall nodes with a target of vertex length x (Cp - Cp_target)^2 |
-| `BETA_REG` | sum over points of (beta - 1)^2, the regularization |
+| `BETA_REG` | sum over points of V (beta - 1)^2, V the dual-cell volume: the volume integral of (beta - 1)^2 |
 
     OBJECTIVE_FUNCTION= CUSTOM_OBJFUNC
-    CUSTOM_OBJFUNC= '2500 * pow(LIFT - 1.0546, 2) + 667 * INVERSE_DESIGN_PRESSURE + 0.05 * BETA_REG'
+    CUSTOM_OBJFUNC= '2500 * pow(LIFT - 1.0546, 2) + 667 * INVERSE_DESIGN_PRESSURE + 1.8e4 * BETA_REG'
 
 Choosing the weights: use 1/sigma^2 of each data term for the accuracy you trust in it, and set the weight on
 `BETA_REG` so that the correction stays moderate. The reference data cannot fix beta uniquely, so this
@@ -304,8 +304,9 @@ minutes with `--warm_adjoint --adjoint_iter 2000`, and a direct solve 2.5 to 12 
 
 History fields: `BETA_REG` (group `FIML`), `INVERSE_DESIGN_PRESSURE` (group `CP_DIFF`, column `Cp_Diff`), and in
 the adjoint `SENS_FIML` (group `SENSITIVITY`), the L2 norm of dJ/dbeta (`NONE`) or dJ/dw (`WEIGHTS`).
-Volume fields: `Beta_FIML` in the group `FIML`, and all inputs of section 9.1 in the group `FIML_INPUTS`
-(columns `FIML_Prod_Dest`, ..., `FIML_Fd`). The group `FIML` is always written, so beta is part of every flow restart.
+Volume fields: `Beta_FIML` and `FIML_Volume` (the weight V of `BETA_REG`) in the group `FIML`, and all inputs
+of section 9.1 in the group `FIML_INPUTS` (columns `FIML_Prod_Dest`, ..., `FIML_Fd`). The group `FIML` is always
+written, so beta and V are part of every flow restart.
 
 ### 9.1 Network inputs
 
