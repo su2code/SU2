@@ -1239,7 +1239,7 @@ void CConfig::SetConfig_Options() {
   addDoubleOption("LEARNING_RATE", Learning_Rate, 0.01);
   /*!\brief BETA_TARGET_FILE \n DESCRIPTION: File containing beta target values for NN training \n DEFAULT: beta_target.dat \ingroup Config*/
   addStringOption("BETA_TARGET_FILE", Beta_Target_FileName, string("beta_target.dat"));
-  /*!\brief FIML_INPUTS \n DESCRIPTION: Inputs of the FIML network, in order \n Options: see \link FIML_Input_Map \endlink \n DEFAULT: (PROD_DEST, CHI, DELTA, STRAIN_VORT) \ingroup Config*/
+  /*!\brief FIML_INPUTS \n DESCRIPTION: Inputs of the FIML network, in order \n Options: see \link FIML_Input_Map \endlink \n DEFAULT: (CHI, VISC_RATIO, STRAIN_VORT, Q_CRIT) \ingroup Config*/
   addEnumListOption("FIML_INPUTS", nFIML_Inputs, FIML_Inputs, FIML_Input_Map);
   /*!\brief FIML_SHIELD \n DESCRIPTION: Regions where the FIML network is switched off \n Options: see \link FIML_Shield_Map \endlink \n DEFAULT: NONE \ingroup Config*/
   addEnumOption("FIML_SHIELD", Kind_FIML_Shield, FIML_Shield_Map, FIML_SHIELD::NONE);
@@ -3951,7 +3951,7 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   }
 
   if (nFIML_Inputs == 0) {
-    FIML_Input_List = {FIML_INPUT::PROD_DEST, FIML_INPUT::CHI, FIML_INPUT::DELTA, FIML_INPUT::STRAIN_VORT};
+    FIML_Input_List = {FIML_INPUT::CHI, FIML_INPUT::VISC_RATIO, FIML_INPUT::STRAIN_VORT, FIML_INPUT::Q_CRIT};
   } else {
     FIML_Input_List.assign(FIML_Inputs, FIML_Inputs + nFIML_Inputs);
   }

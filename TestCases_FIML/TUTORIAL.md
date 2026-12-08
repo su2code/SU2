@@ -297,7 +297,7 @@ minutes with `--warm_adjoint --adjoint_iter 2000`, and a direct solve 2.5 to 12 
 | `ITER_START_NN` | 1000 | iteration from which the network acts (at least 1 is used) |
 | `NUM_EPOCH`, `LEARNING_RATE` | 1, 0.01 | in-solver training |
 | `BETA_TARGET_FILE` | `beta_target.dat` | one beta per line, global point order, for in-solver training |
-| `FIML_INPUTS` | `(PROD_DEST, CHI, DELTA, STRAIN_VORT)` | network inputs, in order (section 9.1) |
+| `FIML_INPUTS` | `(CHI, VISC_RATIO, STRAIN_VORT, Q_CRIT)` | network inputs, in order (section 9.1) |
 | `FIML_SHIELD` | `NONE` | where the correction is switched off (section 9.2) |
 | `FIML_SHIELD_COEFF` | 8 | C in f_d = 1 - tanh((C r_d)^3) for `FIML_SHIELD= FD` |
 | `SA_OPTIONS` | - | the usual SA options also apply to `SA_FIML` |
@@ -314,12 +314,12 @@ invariant, except `DELTA`, which divides by a wall stress built from the free st
 
 | Name | Definition | Range | Scaling |
 |---|---|---|---|
-| `PROD_DEST` | SA production / destruction | >= 0 | Box-Cox + z-score |
+| `PROD_DEST` | SA production / \|destruction\| | >= 0 | Box-Cox + z-score |
 | `CHI` | nu_tilde / nu | >= 0 | Box-Cox + z-score |
 | `DELTA` | mu_t S / (1.5 tau_w), tau_w of a flat plate at half `REF_LENGTH` in the free stream | >= 0 | Box-Cox + z-score |
 | `STRAIN_VORT` | S / Omega | >= 0 | Box-Cox + z-score |
 | `VISC_RATIO` | nu_t / (nu_t + 100 nu) | [0, 1) | none |
-| `PROD_DEST_RATIO` | P / (P + D) of SA | [0, 1] | none |
+| `PROD_DEST_RATIO` | P / (\|P\| + \|D\|) of SA | [0, 1] | none |
 | `Q_CRIT` | (Omega^2 - S^2) / (Omega^2 + S^2) | [-1, 1] | none |
 | `BL_RATIO` | 1 / (1 + r_d), r_d = (nu_t + nu) / (kappa^2 d^2 sqrt(u_i,j u_i,j)), r_d <= 10 | [1/11, 1] | none |
 | `FD` | 1 - tanh((8 r_d)^3) | [0, 1] | none |
@@ -327,7 +327,9 @@ invariant, except `DELTA`, which divides by a wall stress built from the free st
 - The Box-Cox constants are fitted on the training case and stored in `nn_weights.dat`; the bounded inputs need
   no constants, so a new case cannot push them outside the range the network was trained on.
 - `PROD_DEST` and `PROD_DEST_RATIO` use the SA source terms of the previous iteration; in the adjoint they are
-  constants. The other inputs are differentiated.
+  constants, so dJ/dw misses their dependence on the flow and SU2 warns. The other inputs are differentiated,
+  and the default inputs avoid the two.
+- A ratio a / b uses max(|b|, 1e-10 |a|) as denominator, so it stays finite where b vanishes.
 - The network file names its inputs on the line after the header, `Inputs: VISC_RATIO Q_CRIT BL_RATIO`, and SU2
   stops if they differ from `FIML_INPUTS`. A file without that line holds `PROD_DEST CHI DELTA STRAIN_VORT`.
 - `step4_train.py --inputs VISC_RATIO,Q_CRIT,BL_RATIO --shield FD` trains on the columns of `FIML_INPUTS` and

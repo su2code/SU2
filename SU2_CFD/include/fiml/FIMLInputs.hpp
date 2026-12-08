@@ -78,8 +78,8 @@ inline const std::array<InputDefinition, N_INPUTS>& Catalogue() {
       {FIML_INPUT::DELTA, "DELTA", "FIML_Delta", "Eddy stress over the flat-plate wall stress", TRANSFORM::BOX_COX},
       {FIML_INPUT::STRAIN_VORT, "STRAIN_VORT", "FIML_Strain_Vort", "Strain rate over vorticity", TRANSFORM::BOX_COX},
       {FIML_INPUT::VISC_RATIO, "VISC_RATIO", "FIML_Visc_Ratio", "nu_t / (nu_t + 100 nu)", TRANSFORM::NONE},
-      {FIML_INPUT::PROD_DEST_RATIO, "PROD_DEST_RATIO", "FIML_Prod_Dest_Ratio", "SA production / (production + destruction)",
-       TRANSFORM::NONE},
+      {FIML_INPUT::PROD_DEST_RATIO, "PROD_DEST_RATIO", "FIML_Prod_Dest_Ratio",
+       "SA production / (|production| + |destruction|)", TRANSFORM::NONE},
       {FIML_INPUT::Q_CRIT, "Q_CRIT", "FIML_Q_Crit", "(Omega^2 - S^2) / (Omega^2 + S^2)", TRANSFORM::NONE},
       {FIML_INPUT::BL_RATIO, "BL_RATIO", "FIML_BL_Ratio", "1 / (1 + r_d)", TRANSFORM::NONE},
       {FIML_INPUT::FD, "FD", "FIML_Fd", "1 - tanh((8 r_d)^3)", TRANSFORM::NONE},
@@ -91,6 +91,22 @@ inline const std::array<InputDefinition, N_INPUTS>& Catalogue() {
  * \brief Definition of one input.
  */
 inline const InputDefinition& Definition(FIML_INPUT kind) { return Catalogue()[static_cast<unsigned short>(kind)]; }
+
+/*!
+ * \brief Whether an input uses the SA production and destruction, which are passive in the discrete adjoint.
+ */
+inline bool UsesSourceTerms(FIML_INPUT kind) {
+  return kind == FIML_INPUT::PROD_DEST || kind == FIML_INPUT::PROD_DEST_RATIO;
+}
+
+/*!
+ * \brief a / |b|, with |b| raised to at least 1e-10 |a| so the ratio stays below 1e10, and 0 when both vanish.
+ */
+inline su2double GuardedRatio(const su2double& a, const su2double& b) {
+  const su2double denominator = std::max(su2double(fabs(b)), su2double(1e-10 * fabs(a)));
+  if (denominator == 0.0) return 0.0;
+  return a / denominator;
+}
 
 /*!
  * \brief r_d of delayed DES, (nu_t + nu) / (kappa^2 d^2 |grad u|), limited to 10.
@@ -115,17 +131,17 @@ inline su2double ShieldFunction(const LocalState& s, su2double coeff) {
 inline su2double Evaluate(FIML_INPUT kind, const LocalState& s) {
   switch (kind) {
     case FIML_INPUT::PROD_DEST:
-      return s.production / (s.destruction + 1e-16);
+      return GuardedRatio(s.production, s.destruction);
     case FIML_INPUT::CHI:
       return s.nu_tilde * s.density / s.mu_lam;
     case FIML_INPUT::DELTA:
       return s.mu_turb * s.strain / (1.5 * s.tau_wall_ref);
     case FIML_INPUT::STRAIN_VORT:
-      return s.strain / (s.vorticity + 1e-16);
+      return GuardedRatio(s.strain, s.vorticity);
     case FIML_INPUT::VISC_RATIO:
       return s.mu_turb / (s.mu_turb + 100.0 * s.mu_lam);
     case FIML_INPUT::PROD_DEST_RATIO:
-      return s.production / (s.production + s.destruction + 1e-16);
+      return GuardedRatio(s.production, fabs(s.production) + fabs(s.destruction));
     case FIML_INPUT::Q_CRIT: {
       const su2double omega2 = s.vorticity * s.vorticity, strain2 = s.strain * s.strain;
       return (omega2 - strain2) / (omega2 + strain2 + 1e-16);

@@ -224,6 +224,15 @@ CTurbSASolver::CTurbSASolver(CGeometry *geometry, CConfig *config, const CSolver
     shield_coeff = config->GetFIML_Shield_Coeff();
     SetReferenceWallShearStress(config);
     nn_filtered.resize(nPointDomain) = 0;
+
+    if (config->GetDiscrete_Adjoint() && config->GetKind_Train_NN() == NN_TRAIN_METHOD::WEIGHTS &&
+        iMesh == MESH_0 && rank == MASTER_NODE) {
+      for (const auto input : nn_inputs) {
+        if (!FIML::UsesSourceTerms(input)) continue;
+        cout << "WARNING: the FIML input " << FIML::Definition(input).name << " is passive in the adjoint, so the "
+             << "gradient with respect to the network weights misses its dependence on the flow." << endl;
+      }
+    }
   }
 
 }

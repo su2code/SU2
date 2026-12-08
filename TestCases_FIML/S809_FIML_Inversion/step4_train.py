@@ -115,7 +115,7 @@ def main():
     p.add_argument("--lr", type=float, default=2e-3)
     p.add_argument("--validation", type=float, default=0.2, help="fraction of points held out")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--inputs", default="PROD_DEST,CHI,DELTA,STRAIN_VORT", help="FIML_INPUTS, comma separated")
+    p.add_argument("--inputs", default="CHI,VISC_RATIO,STRAIN_VORT,Q_CRIT", help="FIML_INPUTS, comma separated")
     p.add_argument("--shield", default="LEGACY", choices=["NONE", "LEGACY", "FD"],
                    help="FIML_SHIELD; FD acts in the source term, so all points are used")
     args = p.parse_args()
