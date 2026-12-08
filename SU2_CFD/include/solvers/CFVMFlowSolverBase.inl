@@ -254,9 +254,8 @@ void CFVMFlowSolverBase<V, R>::CommunicateInitialState(CGeometry* geometry, cons
   /*--- Communicate and store volume and the number of neighbors for
    any dual CVs that lie on on periodic markers. ---*/
 
+  CommunicatePeriodicVolume(geometry, config);
   for (unsigned short iPeriodic = 1; iPeriodic <= config->GetnMarker_Periodic() / 2; iPeriodic++) {
-    InitiatePeriodicComms(geometry, config, iPeriodic, PERIODIC_VOLUME);
-    CompletePeriodicComms(geometry, config, iPeriodic, PERIODIC_VOLUME);
     InitiatePeriodicComms(geometry, config, iPeriodic, PERIODIC_NEIGHBORS);
     CompletePeriodicComms(geometry, config, iPeriodic, PERIODIC_NEIGHBORS);
   }
@@ -585,10 +584,10 @@ void CFVMFlowSolverBase<V, R>::ComputeVerificationError(CGeometry* geometry, CCo
 }
 
 template <class V, ENUM_REGIME R>
-void CFVMFlowSolverBase<V, R>::CompleteImplicitIteration(CGeometry *geometry, CSolver**, CConfig *config) {
+void CFVMFlowSolverBase<V, R>::CompleteImplicitIteration(CGeometry *geometry, CSolver** solver_container, CConfig *config) {
   SU2_ZONE_SCOPED
 
-  if constexpr (R == ENUM_REGIME::COMPRESSIBLE) ComputeUnderRelaxationFactor(config);
+  if constexpr (R == ENUM_REGIME::COMPRESSIBLE) ComputeUnderRelaxationFactor(config, solver_container);
 
   /*--- Update solution with under-relaxation and communicate it. ---*/
 
@@ -615,10 +614,10 @@ void CFVMFlowSolverBase<V, R>::CompleteImplicitIteration(CGeometry *geometry, CS
 }
 
 template <class V, ENUM_REGIME R>
-void CFVMFlowSolverBase<V, R>::ImplicitEuler_Iteration(CGeometry *geometry, CSolver**, CConfig *config) {
+void CFVMFlowSolverBase<V, R>::ImplicitEuler_Iteration(CGeometry *geometry, CSolver** solver_container, CConfig *config) {
   SU2_ZONE_SCOPED
 
-  PrepareImplicitIteration(geometry, nullptr, config);
+  PrepareImplicitIteration(geometry, solver_container, config);
 
   /*--- Solve or smooth the linear system. ---*/
 
@@ -637,7 +636,7 @@ void CFVMFlowSolverBase<V, R>::ImplicitEuler_Iteration(CGeometry *geometry, CSol
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
-  CompleteImplicitIteration(geometry, nullptr, config);
+  CompleteImplicitIteration(geometry, solver_container, config);
 }
 
 template <class V, ENUM_REGIME R>
@@ -1451,6 +1450,8 @@ void CFVMFlowSolverBase<V, R>::BC_Periodic(CGeometry* geometry, CSolver** solver
    accumulated correctly during the communications. For implicit calculations,
    the Jacobians and linear system are also correctly adjusted here. ---*/
 
+  CouplePeriodicJacobian(geometry, config);
+
   for (unsigned short iPeriodic = 1; iPeriodic <= config->GetnMarker_Periodic() / 2; iPeriodic++) {
     InitiatePeriodicComms(geometry, config, iPeriodic, PERIODIC_RESIDUAL);
     CompletePeriodicComms(geometry, config, iPeriodic, PERIODIC_RESIDUAL);
@@ -1515,6 +1516,11 @@ void CFVMFlowSolverBase<V, FlowRegime>::BC_Fluid_Interface(CGeometry* geometry, 
             /*--- Set primitive variables ---*/
 
             conv_numerics->SetPrimitive(PrimVar_i, PrimVar_j);
+            if (FlowRegime == ENUM_REGIME::COMPRESSIBLE && config->GetKind_Turb_Model() == TURB_MODEL::SST) {
+              const auto* turb = solver_container[TURB_SOL];
+              conv_numerics->SetTurbKineticEnergy(turb->GetNodes()->GetSolution(iPoint, 0),
+                                                 turb->GetSlidingState(iMarker, iVertex, 0, jVertex));
+            }
 
             if (FlowRegime == ENUM_REGIME::COMPRESSIBLE && !ideal_gas) {
               P_static = PrimVar_j[nDim + 1];

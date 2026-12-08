@@ -31,6 +31,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <fstream>
 #include <sstream>
@@ -87,7 +88,8 @@ protected:
   nPrimVarGrad,                  /*!< \brief Number of primitive variables of the problem in the gradient computation. */
   nSecondaryVar,                 /*!< \brief Number of primitive variables of the problem. */
   nVarGrad,                      /*!< \brief Number of variables for deallocating the LS Cvector. */
-  nDim;                          /*!< \brief Number of dimensions of the problem. */
+  nDim,                          /*!< \brief Number of dimensions of the problem. */
+  nSymMat;                       /*!< \brief Number of symmetric matrix componenents for Hessian and metric tensor. */
   unsigned long nPoint;          /*!< \brief Number of points of the computational grid. */
   unsigned long nPointDomain;    /*!< \brief Number of points of the computational grid. */
   su2double Max_Delta_Time, /*!< \brief Maximum value of the delta time for all the control volumes. */
@@ -149,6 +151,10 @@ protected:
   bool implicit_periodic;  /*!< \brief Flag that controls whether the implicit system should be treated by the periodic BC comms. */
   su2activematrix PeriodicProj;  /*!< \brief Min/max reconstruction increments at periodic receive points (for limiters). */
   std::unordered_map<unsigned long, size_t> PeriodicProjIndex;  /*!< \brief Local point to compact projection row. */
+  vector<long> PeriodicMaster;  /*!< \brief Local master point of each coupled passive periodic point, or -1. */
+  vector<unsigned short> PeriodicMasterMarker;  /*!< \brief Periodic marker of each passive point, gives its rotation. */
+  vector<unsigned long> PeriodicPassive;  /*!< \brief Coupled passive periodic points. */
+  vector<su2passivematrix> PeriodicRotation;  /*!< \brief Rotation of each periodic marker to its match, empty if none. */
 
   bool dynamic_grid;       /*!< \brief Flag that determines whether the grid is dynamic (moving or deforming + grid velocities). */
 
@@ -207,6 +213,17 @@ public:
   CVerificationSolution *VerificationSolution; /*!< \brief Verification solution class used within the solver. */
 
   vector<string> fields;
+
+  /*--- Metric sensors for mesh adaptation ---*/
+  struct AdaptiveMetricSensorInfo {
+    unsigned short var_idx;                        /*!< \brief Variable index in the source solver (PRIMITIVE: primitive, SOLVER_FIELD: solution). */
+    std::string name;                              /*!< \brief Sensor name as specified in config. */
+    SensorType type = SensorType::PRIMITIVE;       /*!< \brief Category of sensor. */
+    std::function<su2double(const su2double*)> fn; /*!< \brief Point-wise evaluator for COMPUTED sensors. */
+    unsigned short iSol = FLOW_SOL;                /*!< \brief Solver slot the values are read from (SOLVER_FIELD type). */
+  };
+  vector<AdaptiveMetricSensorInfo> AdaptiveMetricSensors;  /*!< \brief Sensor list in config order, one entry per sensor. */
+
 
 #ifdef HAVE_LIBROM
   std::unique_ptr<CAROM::BasisGenerator> u_basis_generator;
@@ -325,6 +342,41 @@ public:
                              const CConfig *config,
                              unsigned short val_periodic_index,
                              unsigned short commType);
+
+  /*!
+   * \brief Set the periodic volume of each periodic point, the volume of its matches on the other periodic faces.
+   * \note Called again when the mesh coordinates are recorded, so the periodic volume depends on them.
+   */
+  void CommunicatePeriodicVolume(CGeometry *geometry, const CConfig *config);
+
+  /*!
+   * \brief Move the off-diagonal Jacobian blocks of passive periodic points to their masters, rotated.
+   * \note Call before the PERIODIC_RESIDUAL comms. A passive point is coupled if its master is on the same rank and
+   *       all its blocks fit in the sparsity pattern.
+   */
+  void CouplePeriodicJacobian(CGeometry *geometry, const CConfig *config);
+
+  /*!
+   * \brief Map each coupled passive periodic point to its master on the same rank, and set the marker rotations.
+   */
+  void SetPeriodicMaster(CGeometry *geometry, const CConfig *config);
+
+  /*!
+   * \brief Whether jPoint is the periodic donor of iPoint on this rank.
+   * \note Only happens on meshes one cell thick in the periodic direction.
+   */
+  inline bool IsPeriodicImage(const CGeometry *geometry, const CConfig *config, unsigned long iPoint,
+                              unsigned long jPoint) const {
+    if (!geometry->nodes->GetPeriodicBoundary(iPoint) || !geometry->nodes->GetPeriodicBoundary(jPoint)) return false;
+    for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
+      if (config->GetMarker_All_KindBC(iMarker) != PERIODIC_BOUNDARY) continue;
+      const auto iVertex = geometry->nodes->GetVertex(iPoint, iMarker);
+      if (iVertex < 0) continue;
+      const auto* vertex = geometry->vertex[iMarker][iVertex];
+      if (vertex->GetDonorProcessor() == rank && vertex->GetDonorPoint() == static_cast<long>(jPoint)) return true;
+    }
+    return false;
+  }
 
   /*!
    * \brief Set number of linear solver iterations.
@@ -612,6 +664,43 @@ public:
    * \param[in] config - Definition of the particular problem.
    */
   inline virtual void SetPrimitive_Limiter(CGeometry *geometry, const CConfig *config) { }
+
+  /*!
+   * \brief Copy PRIMITIVE sensor values from primitive variable array into Sensor_Adapt.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   */
+  virtual void SetPrimitive_SensorAdapt(CGeometry *geometry, const CConfig *config);
+
+  /*!
+   * \brief Evaluate COMPUTED sensors (e.g. Mach number) and store results in Sensor_Adapt.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   */
+  virtual void SetComputed_SensorAdapt(CGeometry *geometry, const CConfig *config);
+
+  /*!
+   * \brief Copy SOLVER_FIELD sensor values (e.g. turbulence variables) from their source solver into Sensor_Adapt.
+   * \param[in] solver - Solver container holding the source solvers.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void SetSolverField_SensorAdapt(CSolver **solver, CGeometry *geometry, const CConfig *config);
+
+    /*!
+   * \brief Allocate Gradient_Adapt and Hessian arrays for the sensors assigned to this solver.
+   * \param[in] nSensors - Number of sensors to allocate arrays for.
+   */
+  virtual void AllocateAdaptiveMetricArrays(unsigned short nSensors);
+
+  /*!
+   * \brief Compute the Green-Gauss Hessian of the solution.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] idxVel - Index to velocity, -1 if no velocity is present in the solver.
+   * \param[in] reconstruction - indicator that the gradient being computed is for upwind reconstruction.
+   */
+  void SetHessian_GG(CGeometry *geometry, const CConfig *config, short idxVel, const unsigned short Kind_Solver);
 
   /*!
    * \brief A virtual member.
@@ -3775,14 +3864,6 @@ public:
                                            const CConfig *config) { }
 
   /*!
-   * \brief A virtual member. Set the volumetric heat source
-   * \param[in] geometry - Geometrical definition of the problem.
-   * \param[in] config - Definition of the particular problem.
-   */
-  inline virtual void SetVolumetricHeatSource(CGeometry *geometry,
-                                              CConfig *config) { }
-
-  /*!
    * \brief A virtual member.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] solver_container - Container vector with the solutions.
@@ -4288,6 +4369,26 @@ public:
   inline vector<string> GetSolutionFields() const{return fields;}
 
   /*!
+   * \brief Get the number of metric sensors assigned to this solver.
+   * \return Number of metric sensors in this solver.
+   */
+  inline unsigned short GetnAdaptiveMetricSensor() const { return static_cast<unsigned short>(AdaptiveMetricSensors.size()); }
+
+  /*!
+   * \brief Get the metric sensor list for this solver.
+   * \return Vector of AdaptiveMetricSensorInfo entries in config order.
+   */
+  inline const vector<AdaptiveMetricSensorInfo>& GetAdaptiveMetricSensors() const { return AdaptiveMetricSensors; }
+
+  /*!
+   * \brief Set the metric sensor list for this solver.
+   * \param[in] sensors - Sensor entries in config order.
+   */
+  inline void SetAdaptiveMetricSensors(const vector<AdaptiveMetricSensorInfo>& sensors) {
+    AdaptiveMetricSensors = sensors;
+  }
+
+  /*!
    * \brief A virtual member.
    * \param[in] geometry - Geometrical definition.
    * \param[in] config   - Definition of the particular problem.
@@ -4382,7 +4483,7 @@ public:
    * \param[in] iMesh - Index of the mesh in multigrid computations.
    */
   inline virtual void ComputeHbyA(CGeometry *geometry, CSolver **solver_container, CConfig *config, unsigned short iMesh) { }
-  
+
   /*!
    * \brief Save snapshot or POD data using libROM
    * \param[in] geometry - Geometrical definition of the problem.
@@ -4420,24 +4521,54 @@ public:
     END_SU2_OMP_FOR
   }
 
-inline void CustomSourceResidual(CGeometry *geometry, CSolver **solver_container,
-                                 CNumerics **numerics_container, CConfig *config, unsigned short iMesh) {
+  inline void CustomSourceResidual(CGeometry *geometry, CSolver **solver_container,
+                                  CNumerics **numerics_container, CConfig *config, unsigned short iMesh) {
 
-  AD::StartNoSharedReading();
+    AD::StartNoSharedReading();
 
-  SU2_OMP_FOR_STAT(roundUpDiv(nPointDomain,2*omp_get_max_threads()))
-  for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++) {
-    /*--- Get control volume size. ---*/
-    su2double Volume = geometry->nodes->GetVolume(iPoint);
-    /*--- Compute the residual for this control volume and subtract. ---*/
-    for (auto iVar = 0ul; iVar < nVar; iVar++) {
-      LinSysRes(iPoint,iVar) -= base_nodes->GetUserDefinedSource()(iPoint, iVar) * Volume;
+    SU2_OMP_FOR_STAT(roundUpDiv(nPointDomain,2*omp_get_max_threads()))
+    for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++) {
+      /*--- Get control volume size. ---*/
+      su2double Volume = geometry->nodes->GetVolume(iPoint);
+      /*--- Compute the residual for this control volume and subtract. ---*/
+      for (auto iVar = 0ul; iVar < nVar; iVar++) {
+        LinSysRes(iPoint,iVar) -= base_nodes->GetUserDefinedSource()(iPoint, iVar) * Volume;
+      }
     }
-  }
-  END_SU2_OMP_FOR
+    END_SU2_OMP_FOR
 
-  AD::EndNoSharedReading();
-}
+    AD::EndNoSharedReading();
+  }
+
+  /*!
+   * \brief Add the current Hessians of all sensors to their adaptive metrics.
+   * \note Steady: the metric is |H|, normalized if requested. Unsteady: |H| is integrated in time
+   *       with the trapezoidal rule, one sample per call; call FinalizeAdaptiveMetric when the run stops.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] restartMetric - Whether this is the initial sub-interval metric computation for an unsteady restart.
+   */
+  void ComputeAdaptiveMetric(CGeometry *geometry, const CConfig *config, bool restartMetric);
+
+  /*!
+   * \brief Finalize the time-integrated adaptive metric of an unsteady run at the step where it stops.
+   * \note Integrates and (if requested) normalizes the metric; the next sample starts a new time interval.
+   *       Does nothing for steady runs, or if nothing was accumulated since the last finalization.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void FinalizeAdaptiveMetric(CGeometry *geometry, const CConfig *config);
+
+private:
+  unsigned long nAdaptiveMetricSamples = 0; /*!< \brief Number of samples in the unsteady adaptive metric. */
+  CVectorOfMatrix AdaptiveMetricPrevHessian; /*!< \brief Hessians of the previous sample, for the trapezoidal rule. */
+
+  /*!
+   * \brief Integrate the adaptive metric of all sensors, print the integrals, and normalize if requested.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void IntegrateAndNormalizeAdaptiveMetric(CGeometry *geometry, const CConfig *config);
 
 protected:
   /*!
