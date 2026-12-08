@@ -581,6 +581,7 @@ private:
   bool ReconstructionGradientRequired; /*!< \brief Enable or disable a second gradient calculation for upwind reconstruction only. */
   bool LeastSquaresRequired;    /*!< \brief Enable or disable memory allocation for least-squares gradient methods. */
   bool Energy_Equation;         /*!< \brief Solve the energy equation for incompressible flows. */
+  bool Inc_Closed_Domain_Spatial_Pressure; /*!< Include spatial pressure derivative. */
   bool Inc_Closed_Domain_Implicit_Pressure; /*!< Experimental global pressure Jacobian. */
   bool Inc_Closed_Domain;       /*!< \brief Solve for incompressible flow in a closed domain. */
 
@@ -4198,6 +4199,8 @@ public:
    * \brief Flag for whether the incompressible flow is solved in a closed domain.
    * \return Flag for closed domain
    */
+  bool GetInc_Closed_Domain_Spatial_Pressure() const { return Inc_Closed_Domain_Spatial_Pressure; }
+
   bool GetInc_Closed_Domain_Implicit_Pressure() const { return Inc_Closed_Domain_Implicit_Pressure; }
 
   bool GetInc_Closed_Domain(void) const { return Inc_Closed_Domain; }

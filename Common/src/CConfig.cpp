@@ -1476,6 +1476,7 @@ void CConfig::SetConfig_Options() {
     /*!\brief INC_CLOSED_DOMAIN \n DESCRIPTION: Solve the incompressible flow in a closed domain. \ingroup Config*/
   addBoolOption("INC_CLOSED_DOMAIN", Inc_Closed_Domain, false);
   addBoolOption("INC_CLOSED_DOMAIN_IMPLICIT_PRESSURE", Inc_Closed_Domain_Implicit_Pressure, false);
+  addBoolOption("INC_CLOSED_DOMAIN_SPATIAL_PRESSURE", Inc_Closed_Domain_Spatial_Pressure, false);
   /*!\brief TEMPERATURE_LIMITS \n DESCRIPTION: Temperature limits for incompressible flows (0.0, 5000 K by default) \ingroup Config*/
   TemperatureLimits[0] = 0.0; TemperatureLimits[1] = 5000.0;
   addDoubleArrayOption("TEMPERATURE_LIMITS", 2, false, TemperatureLimits);
@@ -5577,6 +5578,21 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       (!Inc_Closed_Domain || GetCUDA() || Kind_Linear_Solver != FGMRES ||
        Kind_Linear_Solver_Inner != LINEAR_SOLVER_INNER::NONE)) {
     SU2_MPI::Error("Implicit closed-domain pressure requires INC_CLOSED_DOMAIN, CPU FGMRES and no inner solver.",
+                   CURRENT_FUNCTION);
+  }
+
+  if (Inc_Closed_Domain_Spatial_Pressure &&
+      (!Inc_Closed_Domain_Implicit_Pressure || Kind_Solver != MAIN_SOLVER::INC_NAVIER_STOKES ||
+       Kind_ConvNumScheme_Flow != SPACE_UPWIND || Kind_Upwind_Flow != UPWIND::FDS ||
+       Kind_SlopeLimit_Flow != LIMITER::NONE || GetAxisymmetric() || GetRotating_Frame() ||
+       GetnMarker_Euler() || GetnMarker_SymWall() || AddRadiation() || GetHeatSource() ||
+       (Kind_ViscosityModel != VISCOSITYMODEL::CONSTANT &&
+        Kind_ViscosityModel != VISCOSITYMODEL::SUTHERLAND &&
+        Kind_ViscosityModel != VISCOSITYMODEL::POLYNOMIAL) ||
+       (Kind_ConductivityModel != CONDUCTIVITYMODEL::CONSTANT &&
+        Kind_ConductivityModel != CONDUCTIVITYMODEL::CONSTANT_PRANDTL))) {
+    SU2_MPI::Error("Spatial closed-domain pressure correction requires implicit pressure, laminar FDS without limiting,\n"
+                   "temperature-only transport properties, stationary no-slip walls or periodic boundaries, and no extra sources.",
                    CURRENT_FUNCTION);
   }
 

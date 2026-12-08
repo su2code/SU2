@@ -1103,6 +1103,7 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
 
       if (Jacobian.HasPressureCorrection()) {
         for (unsigned long i = 0; i < nPointDomain; ++i) {
+          for (unsigned short v = 0; v < nVar; ++v) Jacobian.PressureLeft(i, v) = 0.0;
           const su2double T = nodes->GetSolution(i, nDim+1)/Cp + Tref;
           Jacobian.PressureRight(i, nDim+1) = SU2_TYPE::GetValue(
               Pressure_ThermodynamicND*geometry->nodes->GetVolume(i)/(global[1]*Cp*T*T));
@@ -1659,6 +1660,41 @@ void CIncEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_cont
 
     auto conv_residual = numerics->ComputeResidual(config);
 
+    if (config->GetInc_Closed_Domain_Spatial_Pressure()) {
+      /*--- At fixed velocity, enthalpy and beta, the FDS flux is affine in
+            thermodynamic pressure. Only the central dynamic pressure flux
+            and the pressure-jump column of the dissipation are independent
+            of density. Remove these before dividing by thermodynamic pressure.
+            The central Jacobian uses artificial compressibility, so subtract
+            its pressure column to isolate half the dissipation matrix. ---*/
+      const auto* vi = muscl ? Primitive_i : V_i;
+      const auto* vj = muscl ? Primitive_j : V_j;
+      const auto* normal = geometry->edges->GetNormal(iEdge);
+      su2double un = 0.0;
+      for (unsigned short d = 0; d < nDim; ++d) un += vi[d+1]*normal[d];
+      const su2double dp = vj[0] - vi[0];
+      const su2double pmean = 0.5*(vi[0] + vj[0]);
+      const su2double pth = config->GetPressure_ThermodynamicND();
+      for (unsigned short v = 0; v < nVar; ++v) {
+        const su2double q = v == 0 ? 1.0 : (v == nDim+1 ? vi[prim_idx.Enthalpy()] : vi[v]);
+        const su2double pn = (v > 0 && v <= nDim) ? normal[v-1] : 0.0;
+        const su2double centralJac = 0.5*(pn + q*un/vi[prim_idx.Beta()]);
+        const su2double derivative = (conv_residual[v] - pmean*pn +
+                                      (conv_residual.jacobian_i[v][0] - centralJac)*dp)/pth;
+        /*--- Reducer strategy can process edges sharing a node concurrently. ---*/
+        if (iPoint < nPointDomain) {
+          auto& entry = Jacobian.PressureLeft(iPoint, v);
+          SU2_OMP_ATOMIC
+          entry += SU2_TYPE::GetValue(derivative);
+        }
+        if (jPoint < nPointDomain) {
+          auto& entry = Jacobian.PressureLeft(jPoint, v);
+          SU2_OMP_ATOMIC
+          entry -= SU2_TYPE::GetValue(derivative);
+        }
+      }
+    }
+
     if (bounded_scalar) EdgeMassFluxes[iEdge] = conv_residual[0];
 
     /*--- Update residual value ---*/
@@ -1764,6 +1800,13 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
       /*--- Add the source residual to the total ---*/
 
       LinSysRes.AddBlock(iPoint, residual);
+
+      if (config->GetInc_Closed_Domain_Spatial_Pressure()) {
+        const su2double factor = -geometry->nodes->GetVolume(iPoint)*nodes->GetDensity(iPoint) /
+                                 (config->GetForce_Ref()*config->GetPressure_ThermodynamicND());
+        for (unsigned short d = 0; d < nDim; ++d)
+          Jacobian.PressureLeft(iPoint, d+1) += SU2_TYPE::GetValue(factor*config->GetBody_Force_Vector()[d]);
+      }
 
     }
     END_SU2_OMP_FOR
@@ -3372,7 +3415,7 @@ void CIncEulerSolver::SetResidual_DualTime(CGeometry *geometry, CSolver **solver
         if (Jacobian.HasPressureCorrection()) {
           const su2double p = config->GetPressure_ThermodynamicND();
           for (iVar = 0; iVar < nVar; ++iVar)
-            Jacobian.PressureLeft(iPoint, iVar) = SU2_TYPE::GetValue(factor*U_time_nP1[iVar]/p);
+            Jacobian.PressureLeft(iPoint, iVar) += SU2_TYPE::GetValue(factor*U_time_nP1[iVar]/p);
           Jacobian.PressureLeft(iPoint, nDim+1) -= SU2_TYPE::GetValue(factor);
         }
 
