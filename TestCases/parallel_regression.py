@@ -989,6 +989,14 @@ def main():
     inc_turb_morse_swirl_jet.test_vals = [-10.569500, -8.370534, -9.323232, 12.000000, -4.041427, 71.328000]
     test_list.append(inc_turb_morse_swirl_jet)
 
+    # Swirling jet, GEKO with curvature correction
+    inc_turb_morse_swirl_jet_geko_curv           = TestCase('inc_turb_morse_swirl_jet_geko_curv')
+    inc_turb_morse_swirl_jet_geko_curv.cfg_dir   = "incomp_rans/morse_swirl_jet"
+    inc_turb_morse_swirl_jet_geko_curv.cfg_file  = "morse_geko_curv.cfg"
+    inc_turb_morse_swirl_jet_geko_curv.test_iter = 20
+    inc_turb_morse_swirl_jet_geko_curv.test_vals = [-7.707407, -6.020113, -6.799817, -3.030375, 12.000000, -4.098829, 182.550000]
+    test_list.append(inc_turb_morse_swirl_jet_geko_curv)
+
     # NACA0012, SST_SUST
     inc_turb_naca0012_sst_sust           = TestCase('inc_turb_naca0012_sst_sust')
     inc_turb_naca0012_sst_sust.cfg_dir   = "incomp_rans/naca0012"

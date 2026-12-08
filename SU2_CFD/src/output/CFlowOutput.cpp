@@ -1562,6 +1562,7 @@ void CFlowOutput::SetVolumeOutputFieldsScalarPrimitive(const CConfig* config) {
     AddVolumeOutput("GEKO_F_JET", "GEKO_F_Jet", "GEKO", "GEKO jet function");
     AddVolumeOutput("GEKO_F_MIX", "GEKO_F_Mix", "GEKO", "GEKO mixing function");
     AddVolumeOutput("GEKO_F_NW", "GEKO_F_Nw", "GEKO", "GEKO near-wall cross diffusion function");
+    AddVolumeOutput("GEKO_F_CURV", "GEKO_F_Curv", "GEKO", "GEKO curvature correction factor of the production");
     AddVolumeOutput("GEKO_CD", "GEKO_CD", "GEKO", "GEKO cross diffusion without F_NW");
   }
 
@@ -1721,6 +1722,7 @@ void CFlowOutput::LoadVolumeDataScalar(const CConfig* config, const CSolver* con
     SetVolumeOutputValue("GEKO_F_JET", iPoint, Node_Turb->GetGEKOFunction(iPoint, GEKO::F_JET));
     SetVolumeOutputValue("GEKO_F_MIX", iPoint, Node_Turb->GetGEKOFunction(iPoint, GEKO::F_MIX));
     SetVolumeOutputValue("GEKO_F_NW", iPoint, Node_Turb->GetGEKOFunction(iPoint, GEKO::F_NW));
+    SetVolumeOutputValue("GEKO_F_CURV", iPoint, Node_Turb->GetGEKOFunction(iPoint, GEKO::F_CURV));
     SetVolumeOutputValue("GEKO_CD", iPoint, Node_Turb->GetCrossDiff(iPoint));
   }
 

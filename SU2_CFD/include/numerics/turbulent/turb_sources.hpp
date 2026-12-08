@@ -752,7 +752,7 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
   const su2double kAmb, omegaAmb;
 
   su2double F1_i, F2_i, CDkw_i;
-  su2double FMix_i = 1.0, FNw_i = 1.0; /*!< \brief GEKO mixing and near-wall functions. */
+  su2double FMix_i = 1.0, FNw_i = 1.0, FCurv_i = 1.0; /*!< \brief GEKO mixing, near-wall and curvature functions. */
   su2double Residual[2];
   su2double* Jacobian_i[2];
   su2double Jacobian_Buffer[4];  /// Static storage for the Jacobian (which needs to be pointer for return type).
@@ -823,12 +823,13 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
                                  ? su2double(StrainMag_i * GeometryToolbox::Norm(3, Vorticity_i))
                                  : su2double(StrainMag_i * StrainMag_i);
     const su2double G = Eddy_Viscosity_i * PBase2;
-    const su2double pk = max(0.0, min(G, GEKO::CPKlim * GEKO::Cmu * Density_i * omega * k));
+    const su2double pk = FCurv_i * max(0.0, min(G, GEKO::CPKlim * GEKO::Cmu * Density_i * omega * k));
 
     /*--- Comega1 follows from the log law with the blended sigma_omega. Pw uses the unlimited G. ---*/
     const su2double Comega1 = (GEKO::Comega2 - pow(GEKO::kappa, 2) * sqrt(GEKO::Cmu) *
                                GEKO::DiffusionOmega(F1_i, sstParsedOptions.gekoCsep)) / GEKO::Cmu;
-    const su2double pw = Comega1 * Density_i * max(0.0, G) / (Eddy_Viscosity_i + 0.001 * Laminar_Viscosity_i);
+    const su2double pw =
+        FCurv_i * Comega1 * Density_i * max(0.0, G) / (Eddy_Viscosity_i + 0.001 * Laminar_Viscosity_i);
 
     const su2double dk = GEKO::Cmu * Density_i * omega * k;
     const su2double dw = GEKO::Comega2 * FMix_i * Density_i * omega * omega;
@@ -905,11 +906,12 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
   }
 
   /*!
-   * \brief Set the mixing and near-wall functions of the GEKO model.
+   * \brief Set the mixing, near-wall and curvature functions of the GEKO model.
    */
-  inline void SetGEKOFunctions(su2double val_FMix_i, su2double val_FNw_i) override {
+  inline void SetGEKOFunctions(su2double val_FMix_i, su2double val_FNw_i, su2double val_FCurv_i) override {
     FMix_i = val_FMix_i;
     FNw_i = val_FNw_i;
+    FCurv_i = val_FCurv_i;
   }
 
   /*!
@@ -954,7 +956,7 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
     const su2double beta_blended = F1_i * beta_1 + (1.0 - F1_i) * beta_2;
 
     if (sstParsedOptions.geko) {
-      AD::SetPreaccIn(CDkw_i, FMix_i, FNw_i);
+      AD::SetPreaccIn(CDkw_i, FMix_i, FNw_i, FCurv_i);
       if (dist_i > 1e-10) ResidualGEKO();
       AD::SetPreaccOut(Residual, nVar);
       AD::EndPreacc();

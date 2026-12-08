@@ -1766,6 +1766,12 @@ public:
   inline virtual su2double GetGEKOFunction(unsigned long iPoint, unsigned short iFunc) const { return 0.0; }
 
   /*!
+   * \brief Set a calibration function of the GEKO model.
+   * \param[in] iFunc - Index of the function, see GEKO::FUNCTION.
+   */
+  inline virtual void SetGEKOFunction(unsigned long iPoint, unsigned short iFunc, su2double value) {}
+
+  /*!
    * \brief Get the value of the eddy viscosity.
    * \return the value of the eddy viscosity.
    */

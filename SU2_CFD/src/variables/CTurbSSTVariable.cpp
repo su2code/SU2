@@ -152,6 +152,6 @@ void CTurbSSTVariable::SetGEKOFunctions(unsigned long iPoint, su2double val_visc
   GEKOFunc(iPoint, GEKO::F_NW) = FNw;
 
   AD::SetPreaccOut(F1(iPoint)); AD::SetPreaccOut(CDkw(iPoint));
-  AD::SetPreaccOut(GEKOFunc[iPoint], GEKO::N_FUNCTIONS);
+  AD::SetPreaccOut(GEKOFunc[iPoint], GEKO::F_NW + 1);
   AD::EndPreacc();
 }

@@ -89,6 +89,13 @@ public:
   }
 
   /*!
+   * \brief Set a calibration function of the GEKO model.
+   */
+  inline void SetGEKOFunction(unsigned long iPoint, unsigned short iFunc, su2double value) override {
+    GEKOFunc(iPoint, iFunc) = value;
+  }
+
+  /*!
    * \brief Get the first blending function.
    */
   inline su2double GetF1blending(unsigned long iPoint) const override { return F1(iPoint); }

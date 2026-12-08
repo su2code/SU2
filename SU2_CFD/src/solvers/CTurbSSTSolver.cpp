@@ -302,6 +302,14 @@ void CTurbSSTSolver::Postprocessing(CGeometry *geometry, CSolver **solver_contai
     if (sstParsedOptions.geko) {
       nodes->SetGEKOFunctions(iPoint, mu, dist, rho, StrainMag, VorticityMag);
 
+      if (sstParsedOptions.gekoCcurv > 0.0) {
+        su2double vel[3] = {0.0};
+        for (unsigned short iDim = 0; iDim < nDim; iDim++) vel[iDim] = flowNodes->GetVelocity(iPoint, iDim);
+        nodes->SetGEKOFunction(iPoint, GEKO::F_CURV,
+                               GEKO::CurvatureFactor(nDim, vel, flowNodes->GetVelocityGradient(iPoint), omega,
+                                                     sstParsedOptions.gekoCcurv));
+      }
+
       /*--- Realizability limiter, MM: Eq. A16. ---*/
       nodes->SetmuT(iPoint, rho * kine / max(omega, StrainMag / GEKO::CRealize));
       continue;
@@ -437,7 +445,8 @@ void CTurbSSTSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
     numerics->SetCrossDiff(nodes->GetCrossDiff(iPoint));
 
     if (sstParsedOptions.geko) {
-      numerics->SetGEKOFunctions(nodes->GetGEKOFunction(iPoint, GEKO::F_MIX), nodes->GetGEKOFunction(iPoint, GEKO::F_NW));
+      numerics->SetGEKOFunctions(nodes->GetGEKOFunction(iPoint, GEKO::F_MIX), nodes->GetGEKOFunction(iPoint, GEKO::F_NW),
+                                 nodes->GetGEKOFunction(iPoint, GEKO::F_CURV));
     }
 
     /*--- Effective Intermittency ---*/
