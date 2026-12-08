@@ -7594,7 +7594,8 @@ vector<idx_t> CPhysicalGeometry::ComputeAnisotropyEdgeWeights(long maxWeight) co
 
   vector<passivedouble> localCoord(nPoint * nDim);
   for (auto iPoint = 0ul; iPoint < nPoint; iPoint++)
-    for (auto iDim = 0u; iDim < nDim; iDim++) localCoord[iPoint * nDim + iDim] = SU2_TYPE::GetValue(nodes->GetCoord(iPoint, iDim));
+    for (auto iDim = 0u; iDim < nDim; iDim++)
+      localCoord[iPoint * nDim + iDim] = SU2_TYPE::GetValue(nodes->GetCoord(iPoint, iDim));
   const auto remoteCoord = FetchFromOwners(remote, localCoord, MPI_DOUBLE, nDim);
 
   auto getCoord = [&](unsigned long iGlobal, unsigned short iDim) -> passivedouble {

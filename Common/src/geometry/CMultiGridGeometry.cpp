@@ -147,7 +147,7 @@ class CMultiGridGeometry::CCoarseRepair {
   CGeometry* fine;
   const unsigned short nDim;
   const short int maxAgglomSize;
-  const unsigned long nCV;  /*!< \brief Coarse CVs the agglomeration made. */
+  const unsigned long nCV; /*!< \brief Coarse CVs the agglomeration made. */
   const unsigned long firstLineCV, endLineCV;
 
   vector<bool> mustStayAlone;    /*!< \brief CVs left exactly as the agglomeration made them. */
@@ -183,7 +183,8 @@ class CMultiGridGeometry::CCoarseRepair {
   void RemoveChild(unsigned long fromCV, unsigned long iFinePoint) {
     vector<unsigned long> kept;
     for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(fromCV); iChildren++)
-      if (nodes->GetChildren_CV(fromCV, iChildren) != iFinePoint) kept.push_back(nodes->GetChildren_CV(fromCV, iChildren));
+      if (nodes->GetChildren_CV(fromCV, iChildren) != iFinePoint)
+        kept.push_back(nodes->GetChildren_CV(fromCV, iChildren));
     nodes->SetChildren_CV(fromCV, kept);
     nodes->SetnChildren_CV(fromCV, kept.size());
   }
@@ -256,7 +257,7 @@ CMultiGridGeometry::CCoarseRepair::CCoarseRepair(CMultiGridGeometry& coarse_, CG
 }
 
 std::pair<su2double, unsigned short> CMultiGridGeometry::CCoarseRepair::SharedFaces(unsigned long iCV,
-                                                                                   unsigned long jCV) const {
+                                                                                    unsigned long jCV) const {
   su2double area = 0.0;
   unsigned short nEdges = 0;
   for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(iCV); iChildren++) {
@@ -271,7 +272,7 @@ std::pair<su2double, unsigned short> CMultiGridGeometry::CCoarseRepair::SharedFa
 }
 
 unsigned long CMultiGridGeometry::CCoarseRepair::BestPartner(unsigned long iCV, unsigned short maxPartnerSize,
-                                                            bool keepOffPartition, bool compact) const {
+                                                             bool keepOffPartition, bool compact) const {
   auto best = NO_CV;
   auto best_nChildren = std::numeric_limits<unsigned short>::max();
   su2double best_area = -1.0;
@@ -470,7 +471,8 @@ void CMultiGridGeometry::CCoarseRepair::FreeEnclosedHalos(unsigned long& Index_C
         for (auto iNeigh = 0u; iNeigh < fine->nodes->GetnPoint(iFinePoint); iNeigh++) {
           const auto jCV = fine->nodes->GetParent_CV(fine->nodes->GetPoint(iFinePoint, iNeigh));
           if ((jCV >= nCV) || (jCV == enclosing) || !MayMerge(enclosing, jCV)) continue;
-          const auto area = GeometryToolbox::Norm(nDim, fine->edges->GetNormal(fine->nodes->GetEdge(iFinePoint, iNeigh)));
+          const auto area =
+              GeometryToolbox::Norm(nDim, fine->edges->GetNormal(fine->nodes->GetEdge(iFinePoint, iNeigh)));
           if (area > bestArea) {
             bestArea = area;
             moved = iFinePoint;
@@ -495,8 +497,8 @@ void CMultiGridGeometry::CCoarseRepair::FreeEnclosedHalos(unsigned long& Index_C
 }
 
 const vector<unsigned long>* CMultiGridGeometry::BestWholeCell(unsigned long iPoint, const CGeometry* fine_grid,
-                                                              const CConfig* config,
-                                                              vector<vector<unsigned long>>& cells) const {
+                                                               const CConfig* config,
+                                                               vector<vector<unsigned long>>& cells) const {
   /*--- A grid without elements, a coarse one, offers the 4-cycles of its connectivity as quadrilaterals. ---*/
   cells.clear();
   if (HasElements(fine_grid)) {
