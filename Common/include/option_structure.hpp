@@ -1165,6 +1165,7 @@ struct SST_ParsedOptions {
   su2double gekoCnw = 0.5;                    /*!< \brief GEKO near-wall coefficient C_NW. */
   su2double gekoCmix = 0.0;                   /*!< \brief GEKO free shear mixing coefficient C_MIX. */
   su2double gekoCjet = 1.0;                   /*!< \brief GEKO jet coefficient C_JET. */
+  su2double gekoCcorner = 0.0;                /*!< \brief GEKO corner coefficient C_CORNER, 0 disables the corner term. */
 };
 
 /*!

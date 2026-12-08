@@ -997,6 +997,14 @@ def main():
     inc_turb_naca0012_sst_sust.test_vals = [-7.169837, 0.332730, -0.000001, 0.312131]
     test_list.append(inc_turb_naca0012_sst_sust)
 
+    # Square duct, GEKO with corner correction
+    inc_turb_geko_corner_duct           = TestCase('inc_turb_geko_corner_duct')
+    inc_turb_geko_corner_duct.cfg_dir   = "incomp_rans/square_duct"
+    inc_turb_geko_corner_duct.cfg_file  = "turb_GEKO_corner_duct.cfg"
+    inc_turb_geko_corner_duct.test_iter = 20
+    inc_turb_geko_corner_duct.test_vals = [-7.662268, -5.302734, -7.220216, -6.324788, -3.815950, -0.934091, 10.000000]
+    test_list.append(inc_turb_geko_corner_duct)
+
     # Flat plate, pressure-based
     inc_flatplate_pb = TestCase('inc_flatplate_pb')
     inc_flatplate_pb.cfg_dir = "incomp_rans/rough_flatplate"

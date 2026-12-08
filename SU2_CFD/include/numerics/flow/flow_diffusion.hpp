@@ -216,6 +216,12 @@ public:
   void SetStochReynStress(const CConfig* config);
 
   /*!
+   * \brief Add the quadratic stress of SA-QCR2000 or of the GEKO corner correction to tau.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void AddQuadraticStress(const CConfig* config);
+
+  /*!
    * \brief Get a component of the viscous stress tensor.
    *
    * \param[in] iDim - The first index

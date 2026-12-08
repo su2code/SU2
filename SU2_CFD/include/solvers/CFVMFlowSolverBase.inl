@@ -2602,6 +2602,7 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
 
   const bool energy = config->GetEnergy_Equation();
   const bool QCR = config->GetSAParsedOptions().qcr2000;
+  const su2double cCorner = config->GetSSTParsedOptions().gekoCcorner;
   const bool axisymmetric = config->GetAxisymmetric();
   const bool roughwall = (config->GetnRoughWall() > 0);
   const bool nemo = config->GetNEMOProblem();
@@ -2725,6 +2726,9 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
       /*--- If necessary evaluate the QCR contribution to Tau ---*/
 
       if (QCR) CNumerics::AddQCR(nDim, Grad_Vel, Tau, EddyViscosity / Viscosity);
+
+      /*--- GEKO corner correction, nonzero at rough walls only; the 0.3 omega bound is not applied here. ---*/
+      if (cCorner > 0.0) CNumerics::AddQCR(nDim, Grad_Vel, Tau, EddyViscosity / Viscosity, cCorner);
 
       /*--- Project Tau in each surface element ---*/
 

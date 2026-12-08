@@ -495,9 +495,12 @@ public:
    * \param[in] gradvel: Velocity gradients.
    * \param[in,out] tau: Shear stress tensor.
    * \param[in] turb_fraction: Turbulent share of the viscosity in tau.
+   * \param[in] coeff: Multiplier of the QCR constant, C_CORNER for the GEKO corner correction.
+   * \param[in] minDenom: Lower bound of the velocity gradient norm, 0.3 omega for the GEKO corner correction.
    */
   template <class Mat1, class Mat2, class Scalar2>
-  FORCEINLINE static void AddQCR(size_t nDim, const Mat1& gradvel, Mat2& tau, Scalar2 turb_fraction) {
+  FORCEINLINE static void AddQCR(size_t nDim, const Mat1& gradvel, Mat2& tau, Scalar2 turb_fraction,
+                                 su2double coeff = 1.0, su2double minDenom = 0.0) {
     using Scalar = typename std::decay<decltype(gradvel[0][0])>::type;
 
     const Scalar c_cr1 = 0.3;
@@ -508,7 +511,7 @@ public:
     for (size_t iDim = 0; iDim < nDim; iDim++)
       for (size_t jDim = 0; jDim < nDim; jDim++)
         factor += gradvel[iDim][jDim] * gradvel[iDim][jDim];
-    factor = 1.0 / sqrt(max(factor,1E-10));
+    factor = 1.0 / max(Scalar(sqrt(max(factor,1E-10))), Scalar(minDenom));
 
     /*--- Adding the QCR contribution ---*/
 
@@ -526,7 +529,7 @@ public:
 
     for (size_t iDim = 0; iDim < nDim; iDim++)
       for (size_t jDim = 0; jDim < nDim; jDim++)
-        tau[iDim][jDim] -= turb_fraction * c_cr1 * tauQCR[iDim][jDim];
+        tau[iDim][jDim] -= turb_fraction * c_cr1 * coeff * tauQCR[iDim][jDim];
   }
 
   /*!
