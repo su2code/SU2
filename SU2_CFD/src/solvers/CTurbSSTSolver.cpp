@@ -62,7 +62,7 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
 
   /*--- Single grid simulation ---*/
 
-  if (iMesh == MESH_0 || config->GetMGCycle() == MG_CYCLE::FULL) {
+  if (iMesh == MESH_0 || config->GetMGCycle() == MG_CYCLE::FULL || config->GetMGOptions().MG_Turb != MG_TURB::NONE) {
 
     /*--- Define some auxiliary vector related with the residual ---*/
 
@@ -449,7 +449,7 @@ void CTurbSSTSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
     /*--- Subtract residual and the Jacobian ---*/
 
     LinSysRes.SubtractBlock(iPoint, residual);
-    if (implicit) Jacobian.SubtractBlock2Diag(iPoint, residual.jacobian_i);
+    if (implicit) SubtractSourceJacobian(geometry, config, iPoint, residual.jacobian_i);
 
   }
   END_SU2_OMP_FOR
@@ -486,6 +486,9 @@ void CTurbSSTSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_cont
     return;
   }
 
+  /*--- Below the active level of a multigrid cycle the wall keeps the restricted fine value. ---*/
+  const bool fasLevel = geometry->GetMGLevel() > config->GetFinestMesh();
+
   SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
   for (auto iVertex = 0u; iVertex < geometry->nVertex[val_marker]; iVertex++) {
 
@@ -493,6 +496,15 @@ void CTurbSSTSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_cont
 
     /*--- Check if the node belongs to the domain (i.e, not a halo node) ---*/
     if (!geometry->nodes->GetDomain(iPoint)) continue;
+
+    if (fasLevel) {
+      LinSysRes.SetBlock_Zero(iPoint);
+      if (implicit) {
+        Jacobian.DeleteValsRowi(iPoint, 0);
+        Jacobian.DeleteValsRowi(iPoint, 1);
+      }
+      continue;
+    }
 
     /*--- distance to closest neighbor ---*/
     su2double wall_dist = geometry->vertex[val_marker][iVertex]->GetNearestNeighborDistance();

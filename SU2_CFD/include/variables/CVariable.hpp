@@ -766,6 +766,11 @@ public:
   inline su2double *GetResTruncError(unsigned long iPoint) { return Res_TruncError[iPoint]; }
 
   /*!
+   * \brief Whether the multigrid truncation error is stored.
+   */
+  inline bool HasResTruncError() const { return Res_TruncError.size() > 0; }
+
+  /*!
    * \brief Get the truncation error.
    * \param[in] iPoint - Point index.
    * \param[in] val_trunc_error - Pointer to the truncation error.

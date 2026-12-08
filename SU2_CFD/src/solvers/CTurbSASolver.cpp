@@ -68,7 +68,7 @@ CTurbSASolver::CTurbSASolver(CGeometry *geometry, CConfig *config, const CSolver
 
   /*--- Single grid simulation ---*/
 
-  if (iMesh == MESH_0 || config->GetMGCycle() == MG_CYCLE::FULL) {
+  if (iMesh == MESH_0 || config->GetMGCycle() == MG_CYCLE::FULL || config->GetMGOptions().MG_Turb != MG_TURB::NONE) {
 
     /*--- Define some auxiliar vector related with the residual ---*/
 
@@ -495,7 +495,7 @@ void CTurbSASolver::Source_Residual(CGeometry *geometry, CSolver **solver_contai
 
     LinSysRes.SubtractBlock(iPoint, residual);
 
-    if (implicit) Jacobian.SubtractBlock2Diag(iPoint, residual.jacobian_i);
+    if (implicit) SubtractSourceJacobian(geometry, config, iPoint, residual.jacobian_i);
 
   }
   END_SU2_OMP_FOR
@@ -1527,6 +1527,12 @@ void CTurbSASolver::SetUniformInlet(const CConfig* config, unsigned short iMarke
       Inlet_TurbVars[iMarker][iVertex][0] = GetNuTilde_Inf();
     }
   }
+}
+
+su2double CTurbSASolver::GetMaxUpdateFraction(const CConfig* config) const {
+  if (config->GetSAParsedOptions().version == SA_OPTIONS::NEG || config->GetSBSParam().StochasticBackscatter)
+    return std::numeric_limits<su2double>::max();
+  return config->GetMaxUpdateFractionSA();
 }
 
 void CTurbSASolver::ComputeUnderRelaxationFactor(CSolver** solver_container, const CConfig *config) {

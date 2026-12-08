@@ -171,4 +171,42 @@ public:
    * \param[in] allowableRatio - Maximum percentage update in variable per iteration.
    */
   void ComputeUnderRelaxationFactorHelper(CSolver** solver_container, su2double allowableRatio);
+
+  /*!
+   * \brief Subtract the source Jacobian from the system. Below the active multigrid level only its stabilizing
+   *        diagonal part is kept, so the coarse systems stay diagonally positive.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iPoint - Point index.
+   * \param[in] jacobian - Source Jacobian block.
+   */
+  void SubtractSourceJacobian(const CGeometry* geometry, const CConfig* config, unsigned long iPoint,
+                              const su2double* const* jacobian) {
+    if (geometry->GetMGLevel() <= config->GetFinestMesh()) {
+      Jacobian.SubtractBlock2Diag(iPoint, jacobian);
+      return;
+    }
+    su2double block[MAXNVAR][MAXNVAR] = {{0.0}};
+    for (unsigned short iVar = 0; iVar < nVar; iVar++)
+      for (unsigned short jVar = 0; jVar < nVar; jVar++)
+        block[iVar][jVar] = (iVar == jVar) ? min(jacobian[iVar][jVar], su2double(0.0)) : jacobian[iVar][jVar];
+    Jacobian.SubtractBlock2Diag(iPoint, block);
+  }
+
+  /*!
+   * \brief Maximum relative change of the turbulence variables per update, unbounded by default.
+   * \param[in] config - Definition of the particular problem.
+   */
+  virtual su2double GetMaxUpdateFraction(const CConfig* config) const {
+    return std::numeric_limits<su2double>::max();
+  }
+
+ public:
+  /*!
+   * \brief Limit the relative increase of the multigrid correction to the model's maximum update
+   *        fraction and its decrease to 20%, and keep the corrected solution within the variable bounds.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] damping - Factor the correction is multiplied with when it is added.
+   */
+  void MultigridLimitCorrection(const CConfig* config, su2double damping) final;
 };

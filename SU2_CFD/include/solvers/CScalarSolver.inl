@@ -510,6 +510,9 @@ void CScalarSolver<VariableType>::PrepareImplicitIteration(CGeometry* geometry, 
   su2double resMax[MAXNVAR] = {0.0}, resRMS[MAXNVAR] = {0.0};
   unsigned long idxMax[MAXNVAR] = {0};
 
+  /*--- On coarse multigrid levels the residual carries the FAS forcing term. ---*/
+  const bool truncError = nodes->HasResTruncError();
+
   /*--- Build implicit system ---*/
 
   SU2_OMP_FOR_(schedule(static, omp_chunk_size) SU2_NOWAIT)
@@ -526,6 +529,8 @@ void CScalarSolver<VariableType>::PrepareImplicitIteration(CGeometry* geometry, 
     }
 
     /*--- Right hand side of the system (-Residual) and initial guess (x = 0) ---*/
+
+    if (truncError && dt != 0.0) LinSysRes.AddBlock(iPoint, nodes->GetResTruncError(iPoint));
 
     for (unsigned short iVar = 0; iVar < nVar; iVar++) {
       LinSysRes(iPoint, iVar) = -LinSysRes(iPoint, iVar);

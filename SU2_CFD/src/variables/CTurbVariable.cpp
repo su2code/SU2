@@ -36,6 +36,12 @@ CTurbVariable::CTurbVariable(unsigned long npoint, unsigned long ndim, unsigned 
   turb_index.resize(nPoint) = su2double(1.0);
   intermittency.resize(nPoint) = su2double(1.0);
 
+  if (config->GetMGOptions().MG_Turb != MG_TURB::NONE) {
+    Res_TruncError.resize(nPoint, nVar) = su2double(0.0);
+    Residual_Sum.resize(nPoint, nVar);
+    Residual_Old.resize(nPoint, nVar);
+  }
+
   const auto hybrid = config->GetKind_HybridRANSLES();
   if (hybrid != NO_HYBRIDRANSLES) {
     DES_LengthScale.resize(nPoint) = su2double(0.0);

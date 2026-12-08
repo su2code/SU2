@@ -96,6 +96,12 @@ private:
   void ComputeUnderRelaxationFactor(CSolver** solver_container, const CConfig *config) final;
 
   /*!
+   * \brief Maximum relative change of nu tilde per update, unbounded for the SA variants that allow negative values.
+   * \param[in] config - Definition of the particular problem.
+   */
+  su2double GetMaxUpdateFraction(const CConfig* config) const final;
+
+  /*!
    * \brief Resolve the compile-time parameters of CScalarFlux_SA and run one of this solver's
    *        boundaries through the shared boundary flux pass.
    * \param[in] opt - Flags of the boundary, from one of ScalarFluxOptions' named constructors.

@@ -74,6 +74,17 @@ protected:
   void Time_Integration(CGeometry *geometry, CSolver **solver_container, CConfig *config,
                         unsigned short iRKStep, unsigned short RunTime_EqSystem);
 
+  /*!
+   * \brief Volume-average the eddy viscosity from a fine to a coarse grid, zero at viscous walls.
+   * \param[in] sol_fine - Turbulence solver on the fine grid.
+   * \param[out] sol_coarse - Turbulence solver on the coarse grid.
+   * \param[in] geo_fine - Geometrical definition of the fine grid.
+   * \param[in] geo_coarse - Geometrical definition of the coarse grid.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void SetRestricted_EddyVisc(CSolver *sol_fine, CSolver *sol_coarse, CGeometry *geo_fine, CGeometry *geo_coarse,
+                              CConfig *config);
+
 public:
   /*!
    * \brief Constructor of the class.

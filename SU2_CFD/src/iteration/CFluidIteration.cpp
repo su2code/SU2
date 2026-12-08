@@ -132,10 +132,18 @@ void CFluidIteration::CommonAuxiliarySolvers(CIntegration**** integration, CGeom
 
     /*--- Solve the turbulence model ---*/
 
+    const auto mgTurb = config[val_iZone]->GetMGOptions().MG_Turb;
     config[val_iZone]->SetGlobalParam(main_solver, RUNTIME_TURB_SYS);
-    for (auto iSub = 0u; iSub < config[val_iZone]->GetTurb_SubIter(); iSub++)
-      integration[val_iZone][val_iInst][TURB_SOL]->SingleGrid_Iteration(geometry, solver, numerics, config,
-                                                                        RUNTIME_TURB_SYS, val_iZone, val_iInst);
+    /*--- With coupled multigrid the flow cycle already solved the turbulence equations. ---*/
+    for (auto iSub = 0u; iSub < config[val_iZone]->GetTurb_SubIter(); iSub++) {
+      if (mgTurb == MG_TURB::SEGREGATED) {
+        integration[val_iZone][val_iInst][TURB_SOL]->MultiGrid_Iteration(geometry, solver, numerics, config,
+                                                                         RUNTIME_TURB_SYS, val_iZone, val_iInst);
+      } else if (mgTurb == MG_TURB::NONE) {
+        integration[val_iZone][val_iInst][TURB_SOL]->SingleGrid_Iteration(geometry, solver, numerics, config,
+                                                                          RUNTIME_TURB_SYS, val_iZone, val_iInst);
+      }
+    }
   }
 
   if (config[val_iZone]->GetKind_Species_Model() != SPECIES_MODEL::NONE) {

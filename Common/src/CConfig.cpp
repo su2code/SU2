@@ -1952,7 +1952,8 @@ void CConfig::SetConfig_Options() {
   addDoubleOption("CFL_REDUCTION_ADJFLOW", CFLRedCoeff_AdjFlow, 0.8);
   /* DESCRIPTION: Reduction factor of the CFL coefficient in the level set problem */
   addDoubleOption("CFL_REDUCTION_TURB", CFLRedCoeff_Turb, 1.0);
-  /* DESCRIPTION: Number of turbulence iterations per flow iteration. */
+  /*!\brief TURB_SUBITER \n DESCRIPTION: Number of turbulence iterations per flow iteration, ignored with MG_TURB= COUPLED.
+   * DEFAULT: 1 \ingroup Config*/
   addUnsignedShortOption("TURB_SUBITER", Turb_SubIter, 1);
   /* DESCRIPTION: Reduction factor of the CFL coefficient in the turbulent adjoint problem */
   addDoubleOption("CFL_REDUCTION_ADJTURB", CFLRedCoeff_AdjTurb, 1.0);
@@ -2141,6 +2142,13 @@ void CConfig::SetConfig_Options() {
    * gradient over the coarse control volume instead of injecting the parent value into every child. Coarse CVs on
    * walls and symmetry planes keep the constant operator. DEFAULT: NO \ingroup Config*/
   addBoolOption("MG_LINEAR_PROLONGATION", MGOptions.MG_Linear_Prolongation, false);
+  /*!\brief MG_TURB\n DESCRIPTION: Multigrid for the turbulence equations. SEGREGATED runs its own FAS cycle after the
+   * flow cycle with the flow frozen, COUPLED smooths and corrects them on every level of the flow cycle. DEFAULT: NO
+   * \ingroup Config*/
+  addEnumOption("MG_TURB", MGOptions.MG_Turb, MG_Turb_Map, MG_TURB::NONE);
+  /*!\brief MG_CFL_REDUCTION_TURB\n DESCRIPTION: Factor on the turbulence CFL of the coarse multigrid levels, applied on
+   * top of CFL_REDUCTION_TURB to the coarse flow CFL. DEFAULT: 0.25 \ingroup Config*/
+  addDoubleOption("MG_CFL_REDUCTION_TURB", MGOptions.MG_CFL_Reduction_Turb, 0.25);
   /*!\brief MG_STARTUP_ITER\n DESCRIPTION: Max number of iterations spent on each mesh during the Full
    * Multigrid (FMG) startup phase. DEFAULT: 100 \ingroup Config*/
   addUnsignedLongOption("MG_STARTUP_ITER", MGOptions.MG_Startup_Iter, 100);
@@ -4354,6 +4362,18 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
 
   if ((ContinuousAdjoint && !MG_AdjointFlow) ||
       (TimeMarching == TIME_MARCHING::TIME_STEPPING)) { nMGLevels = 0; }
+
+  /*--- Turbulence multigrid supports the steady primal RANS problem only. ---*/
+
+  if ((MGOptions.MG_Turb != MG_TURB::NONE) &&
+      (ContinuousAdjoint || DiscreteAdjoint || (TimeMarching != TIME_MARCHING::STEADY) ||
+       (Kind_Turb_Model == TURB_MODEL::NONE) || (Kind_Trans_Model != TURB_TRANS_MODEL::NONE) ||
+       (Kind_TimeIntScheme_Turb != EULER_IMPLICIT))) {
+    if (rank == MASTER_NODE)
+      cout << "WARNING: MG_TURB requires a steady, primal, implicit RANS problem without transition. "
+              "It is switched off." << endl;
+    MGOptions.MG_Turb = MG_TURB::NONE;
+  }
 
   if (Kind_Solver == MAIN_SOLVER::EULER ||
       Kind_Solver == MAIN_SOLVER::NAVIER_STOKES ||

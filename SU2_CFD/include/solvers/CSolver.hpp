@@ -966,6 +966,14 @@ public:
                                                 bool /*use_solution_old*/) {}
 
   /*!
+   * \brief Scale the prolongated multigrid correction in LinSysRes so that adding damping times it
+   *        keeps the solution within its admissible range.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] damping - Factor the correction is multiplied with when it is added.
+   */
+  inline virtual void MultigridLimitCorrection(const CConfig* /*config*/, su2double /*damping*/) {}
+
+  /*!
    * \brief A virtual member.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] config - Definition of the particular problem.

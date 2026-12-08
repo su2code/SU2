@@ -62,6 +62,12 @@ private:
   void ComputeUnderRelaxationFactor(CSolver** solver_container, const CConfig *config) override;
 
   /*!
+   * \brief Maximum relative change of k and omega per update.
+   * \param[in] config - Definition of the particular problem.
+   */
+  su2double GetMaxUpdateFraction(const CConfig* config) const override { return config->GetMaxUpdateFractionSST(); }
+
+  /*!
    * \brief Resolve the compile-time parameters of CScalarFlux_SST and run one of this solver's
    *        boundaries through the shared boundary flux pass.
    * \param[in] opt - Flags of the boundary, from one of ScalarFluxOptions' named constructors.

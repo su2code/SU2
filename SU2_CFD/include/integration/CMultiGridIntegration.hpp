@@ -54,6 +54,44 @@ public:
                            CNumerics ******numerics_container, CConfig **config,
                            unsigned short RunTime_EqSystem, unsigned short iZone, unsigned short iInst) override;
 
+private:
+  /*!
+   * \brief FAS cycle of the turbulence equations with the flow frozen on every level. The coarse levels
+   *        are left holding the restricted fine turbulence state, which is what the flow cycle reads.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] solver_container - Container vector with all the solutions.
+   * \param[in] numerics_container - Description of the numerical method.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void Turbulence_Iteration(CGeometry ****geometry, CSolver *****solver_container,
+                            CNumerics ******numerics_container, CConfig **config,
+                            unsigned short iZone, unsigned short iInst);
+
+  /*!
+   * \brief Implicit smoothing steps of the turbulence equations on one level of the coupled flow cycle.
+   * \param[in] geometry - Geometry of the level.
+   * \param[in] solvers - Solvers of the level.
+   * \param[in] numerics - Turbulence numerics of the level.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iMesh - Level index.
+   * \param[in] nSmooth - Number of smoothing steps.
+   */
+  void SmoothCoupledTurbulence(CGeometry* geometry, CSolver** solvers, CNumerics** numerics, CConfig* config,
+                               unsigned short iMesh, unsigned short nSmooth);
+
+  /*!
+   * \brief Skip the Jacobian in a residual-only evaluation. Scalar solvers reset the time scheme in their preprocessing.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] implicit - Whether the scheme was implicit.
+   */
+  static void SetExplicitForResidual(CConfig* config, bool implicit) {
+    if (implicit) {
+      SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetKind_TimeIntScheme(EULER_EXPLICIT);)
+    }
+  }
+
+public:
+
   /*!
    * \brief Reassemble the fine flow residual, which the prolongated correction overwrote, for the volume output.
    */
@@ -95,6 +133,7 @@ private:
    * \param[in] sol_coarse - Pointer to the solution on the coarse grid.
    * \param[in] geo_coarse - Geometrical definition of the coarse grid.
    * \param[in] config - Definition of the particular problem.
+   * \param[in] wallDirichlet - All variables are fixed at viscous walls, not only the velocity.
    */
   void SetRestricted_Residual(CSolver *sol_fine, CSolver *sol_coarse, CGeometry *geo_coarse, CConfig *config);
 
@@ -102,8 +141,10 @@ private:
    * \brief Subtract the coarse-grid residual from the restricted defect, which gives the forcing term.
    * \param[in] sol_coarse - Pointer to the solution on the coarse grid.
    * \param[in] geo_coarse - Geometrical definition of the coarse grid.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] wallDirichlet - All variables are fixed at viscous walls, not only the velocity.
    */
-  void SetForcing_Term(CSolver *sol_coarse, CGeometry *geo_coarse);
+  void SetForcing_Term(CSolver *sol_coarse, CGeometry *geo_coarse, const CConfig *config, bool wallDirichlet);
 
   /*!
    * \brief Add the truncation error to the residual.
@@ -230,9 +271,10 @@ private:
    * \param[in] config - Definition of the particular problem.
    * \param[in] iMesh - Index of the coarse mesh.
    * \param[in] useSolution - Differentiate Solution instead of Solution_Old.
+   * \param[in] wallDirichlet - All variables are fixed at viscous walls, not only the velocity.
    */
   void ComputeProlongationGradient(CSolver *sol_coarse, CGeometry *geo_coarse, CGeometry *geo_fine,
-                                   const CConfig *config, unsigned short iMesh, bool useSolution);
+                                   const CConfig *config, unsigned short iMesh, bool useSolution, bool wallDirichlet);
 
   /*!
    * \brief Least-squares coefficients of the prolongation gradient of a coarse level, which depend on the grid only.

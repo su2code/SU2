@@ -422,3 +422,32 @@ su2double CTurbSolver::ShearLayerAdaptedLengthScale(const CGeometry* geometry, u
 
   return deltaOmega * fKH;
 }
+
+void CTurbSolver::MultigridLimitCorrection(const CConfig* config, su2double damping) {
+  SU2_ZONE_SCOPED
+
+  /*--- Turbulence may grow fast but a coarse correction may shrink it by at most a fifth. ---*/
+  const su2double maxIncrease = GetMaxUpdateFraction(config);
+  const su2double maxDecrease = min(maxIncrease, su2double(0.2));
+
+  SU2_OMP_FOR_STAT(omp_chunk_size)
+  for (unsigned long iPoint = 0; iPoint < nPointDomain; iPoint++) {
+    su2double relax = 1.0;
+
+    for (unsigned short iVar = 0; iVar < nVar; iVar++) {
+      const su2double sol = nodes->GetSolution(iPoint, iVar);
+      const su2double corr = damping * LinSysRes(iPoint, iVar);
+      if (corr == 0.0 || corr != corr) continue;
+
+      const su2double allowableRatio = (corr * sol < 0.0) ? maxDecrease : maxIncrease;
+      if (fabs(corr) > allowableRatio * fabs(sol)) relax = min(relax, allowableRatio * fabs(sol) / fabs(corr));
+
+      const su2double bound = (corr < 0.0) ? lowerlimit[iVar] : upperlimit[iVar];
+      if ((corr < 0.0) ? (sol + corr < bound) : (sol + corr > bound)) relax = min(relax, (bound - sol) / corr);
+    }
+
+    relax = max(relax, su2double(0.0));
+    for (unsigned short iVar = 0; iVar < nVar; iVar++) LinSysRes(iPoint, iVar) *= relax;
+  }
+  END_SU2_OMP_FOR
+}
