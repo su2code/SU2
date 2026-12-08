@@ -164,6 +164,16 @@ protected:
                        su2double val_dist_ij_2,
                        const unsigned short val_nPrimVar);
 
+  /*!
+   * \brief Distance for the Jacobian, the effective one with the corrected gradient, else the edge length.
+   */
+  su2double JacobianDistance(su2double dist_ij_2, const su2double* edge_vector, const su2double* unit_normal) const {
+    if (!correct_gradient) return sqrt(dist_ij_2);
+    su2double proj = 0.0;
+    for (unsigned short iDim = 0; iDim < nDim; iDim++) proj += edge_vector[iDim] * unit_normal[iDim];
+    return EffectiveViscousDistance(dist_ij_2, su2double(fabs(proj)));
+  }
+
 public:
 
   /*!

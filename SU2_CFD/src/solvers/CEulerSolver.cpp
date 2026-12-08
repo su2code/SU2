@@ -326,6 +326,16 @@ CEulerSolver::CEulerSolver(CGeometry *geometry, CConfig *config,
     nodes->NonPhysicalEdgeCounter.resize(geometry->GetnEdge()) = 0;
   }
 
+  if ((iMesh == MESH_0) && config->GetMUSCL_Flow() && config->GetMUSCL_FirstOrderWallEnds()) {
+    SetWallEndFlags(geometry, config);
+
+    unsigned long nFlagged = 0, nFlaggedGlobal = 0;
+    for (iPoint = 0; iPoint < nPointDomain; iPoint++) nFlagged += nodes->FirstOrderReconstruction(iPoint);
+    SU2_MPI::Allreduce(&nFlagged, &nFlaggedGlobal, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
+    if (rank == MASTER_NODE)
+      cout << "First-order reconstruction at " << nFlaggedGlobal << " points where a no-slip wall ends or has a sharp edge." << endl;
+  }
+
   /*--- Check that the initial solution is physical, report any non-physical nodes ---*/
 
   counter_local = 0;
@@ -387,6 +397,93 @@ CEulerSolver::CEulerSolver(CGeometry *geometry, CConfig *config,
    *    check at the bottom to make sure we consider the "final" values). ---*/
   if((nDim > MAXNDIM) || (nPrimVar > MAXNVAR) || (nSecondaryVar > MAXNVAR))
     SU2_MPI::Error("Oops! The CEulerSolver static array sizes are not large enough.",CURRENT_FUNCTION);
+}
+
+void CEulerSolver::SetWallEndFlags(CGeometry* geometry, const CConfig* config) {
+  if (!config->GetMUSCL_Flow() || !config->GetMUSCL_FirstOrderWallEnds()) return;
+
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+    /*--- A wall end is another boundary whose normal lies within 45 degrees of parallel to the wall normal. ---*/
+    const su2double minAlignment = sqrt(0.5);
+
+    auto unitNormal = [&](unsigned short iMarker, long iVertex, su2double* normal) {
+      geometry->vertex[iMarker][iVertex]->GetNormal(normal);
+      const su2double area = GeometryToolbox::Norm(nDim, normal);
+      for (unsigned short iDim = 0; iDim < nDim; iDim++) normal[iDim] /= max(area, EPS);
+    };
+
+    /*--- A sharp wall edge has a vertex normal much shorter than the area of the faces around it. ---*/
+    vector<su2double> wallArea(nPoint, 0.0);
+    for (unsigned short iWall = 0; iWall < config->GetnMarker_All(); iWall++) {
+      if (!config->GetViscous_Wall(iWall)) continue;
+      for (unsigned long iElem = 0; iElem < geometry->GetnElem_Bound(iWall); iElem++) {
+        const auto* elem = geometry->bound[iWall][iElem];
+        const auto nNodes = elem->GetnNodes();
+        su2double area = 0.0;
+        if (nDim == 2) {
+          su2double edge[MAXNDIM] = {0.0};
+          GeometryToolbox::Distance(nDim, geometry->nodes->GetCoord(elem->GetNode(1)),
+                                    geometry->nodes->GetCoord(elem->GetNode(0)), edge);
+          area = GeometryToolbox::Norm(nDim, edge);
+        } else {
+          for (unsigned short iNode = 1; iNode + 1 < nNodes; iNode++) {
+            su2double a[3] = {0.0}, b[3] = {0.0}, c[3] = {0.0};
+            GeometryToolbox::Distance(3, geometry->nodes->GetCoord(elem->GetNode(iNode)),
+                                      geometry->nodes->GetCoord(elem->GetNode(0)), a);
+            GeometryToolbox::Distance(3, geometry->nodes->GetCoord(elem->GetNode(iNode + 1)),
+                                      geometry->nodes->GetCoord(elem->GetNode(0)), b);
+            GeometryToolbox::CrossProduct(a, b, c);
+            area += 0.5 * GeometryToolbox::Norm(3, c);
+          }
+        }
+        for (unsigned short iNode = 0; iNode < nNodes; iNode++) wallArea[elem->GetNode(iNode)] += area / nNodes;
+      }
+    }
+    const su2double minFlatness = cos(PI_NUMBER / 8);
+
+    for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
+      bool wallEnds = false;
+      for (unsigned short iWall = 0; iWall < config->GetnMarker_All(); iWall++) {
+        const auto wallVertex = geometry->nodes->GetVertex(iPoint, iWall);
+        if (!config->GetViscous_Wall(iWall) || (wallVertex < 0)) continue;
+
+        const su2double vertexArea = GeometryToolbox::Norm(nDim, geometry->vertex[iWall][wallVertex]->GetNormal());
+        if (vertexArea < minFlatness * wallArea[iPoint]) wallEnds = true;
+
+        su2double wallNormal[MAXNDIM] = {0.0};
+        unitNormal(iWall, wallVertex, wallNormal);
+
+        for (unsigned short jMarker = 0; jMarker < config->GetnMarker_All(); jMarker++) {
+          const auto kindBC = config->GetMarker_All_KindBC(jMarker);
+          if (config->GetViscous_Wall(jMarker) || (kindBC == SEND_RECEIVE) || (kindBC == PERIODIC_BOUNDARY) ||
+              (kindBC == INTERNAL_BOUNDARY) || (kindBC == NEARFIELD_BOUNDARY) || (kindBC == FLUID_INTERFACE)) continue;
+          const auto iVertex = geometry->nodes->GetVertex(iPoint, jMarker);
+          if (iVertex < 0) continue;
+          su2double normal[MAXNDIM] = {0.0};
+          unitNormal(jMarker, iVertex, normal);
+          if (fabs(GeometryToolbox::DotProduct(nDim, wallNormal, normal)) > minAlignment) wallEnds = true;
+        }
+      }
+      nodes->FirstOrderReconstruction(iPoint) = wallEnds;
+    }
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+
+  /*--- A halo may lack one of the markers its owner has, so it takes the owner's flag. ---*/
+  InitiateComms(geometry, config, MPI_QUANTITIES::FIRST_ORDER_RECONSTRUCTION);
+  CompleteComms(geometry, config, MPI_QUANTITIES::FIRST_ORDER_RECONSTRUCTION);
+
+  /*--- The multigrid correction skips the flagged points and their neighbours. ---*/
+  SU2_OMP_FOR_STAT(omp_chunk_size)
+  for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++) {
+    bool skip = nodes->FirstOrderReconstruction(iPoint);
+    for (auto iNeigh = 0u; !skip && (iNeigh < geometry->nodes->GetnPoint(iPoint)); iNeigh++)
+      skip = nodes->FirstOrderReconstruction(geometry->nodes->GetPoint(iPoint, iNeigh));
+    nodes->SkipMGCorrection(iPoint) = skip;
+  }
+  END_SU2_OMP_FOR
+
+  SU2_OMP_SAFE_GLOBAL_ACCESS(++nodes->WallEndFlagsVersion;)
 }
 
 CEulerSolver::~CEulerSolver() {
@@ -1887,7 +1984,7 @@ void CEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_contain
 
     /*--- Set them with or without high order reconstruction using MUSCL strategy. ---*/
 
-    if (!muscl) {
+    if (!muscl || nodes->FirstOrderReconstruction(iPoint) || nodes->FirstOrderReconstruction(jPoint)) {
 
       numerics->SetPrimitive(V_i, V_j);
       numerics->SetSecondary(S_i, S_j);

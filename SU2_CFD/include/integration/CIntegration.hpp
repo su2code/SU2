@@ -114,6 +114,12 @@ public:
                                    unsigned short RunTime_EqSystem, unsigned short iZone, unsigned short iInst) { };
 
   /*!
+   * \brief Restore whatever the volume output reads from the fine-grid solvers that the iteration overwrote.
+   */
+  virtual void PrepareVolumeOutput(CGeometry** geometry, CSolver*** solver_container, CNumerics**** numerics_container,
+                                   CConfig* config) {}
+
+  /*!
    * \brief Report the convergence fields on the active mesh level to a Full-MG startup.
    * \param[in] convFields - Name and log10 value of each monitored residual field.
    * \param[in] config - Definition of the particular problem.

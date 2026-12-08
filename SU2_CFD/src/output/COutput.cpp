@@ -867,6 +867,12 @@ bool COutput::GetCauchyCorrectedTimeConvergence(const CConfig *config){
   return TimeConvergence;
 }
 
+bool COutput::VolumeOutputDue(CConfig *config, unsigned long iter, bool force_writing) {
+  for (unsigned short iFile = 0; iFile < config->GetnVolumeOutputFiles(); iFile++)
+    if (WriteVolumeOutput(config, iter, force_writing || cauchyTimeConverged, iFile)) return true;
+  return false;
+}
+
 bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** solver_container,
                               unsigned long iter, bool force_writing) {
 

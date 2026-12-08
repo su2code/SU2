@@ -627,6 +627,10 @@ void CGeometry::GetCommCountAndType(const CConfig* config, MPI_QUANTITIES commTy
       COUNT_PER_POINT = 1;
       MPI_TYPE = COMM_TYPE::DOUBLE;
       break;
+    case MPI_QUANTITIES::WALL_DISTANCE:
+      COUNT_PER_POINT = 2;
+      MPI_TYPE = COMM_TYPE::DOUBLE;
+      break;
     case MPI_QUANTITIES::NEIGHBORS:
       COUNT_PER_POINT = 1;
       MPI_TYPE = COMM_TYPE::UNSIGNED_SHORT;
@@ -717,6 +721,10 @@ void CGeometry::InitiateComms(CGeometry* geometry, const CConfig* config, MPI_QU
           break;
         case MPI_QUANTITIES::MAX_LENGTH:
           bufDSend[buf_offset] = nodes->GetMaxLength(iPoint);
+          break;
+        case MPI_QUANTITIES::WALL_DISTANCE:
+          bufDSend[buf_offset] = nodes->GetWall_Distance(iPoint);
+          bufDSend[buf_offset + 1] = nodes->GetRoughnessHeight(iPoint);
           break;
         case MPI_QUANTITIES::NEIGHBORS:
           bufSSend[buf_offset] = geometry->nodes->GetnNeighbor(iPoint);
@@ -810,6 +818,10 @@ void CGeometry::CompleteComms(CGeometry* geometry, const CConfig* config, MPI_QU
           break;
         case MPI_QUANTITIES::MAX_LENGTH:
           nodes->SetMaxLength(iPoint, bufDRecv[buf_offset]);
+          break;
+        case MPI_QUANTITIES::WALL_DISTANCE:
+          nodes->SetWall_Distance(iPoint, bufDRecv[buf_offset]);
+          nodes->SetRoughnessHeight(iPoint, bufDRecv[buf_offset + 1]);
           break;
         case MPI_QUANTITIES::NEIGHBORS:
           nodes->SetnNeighbor(iPoint, bufSRecv[buf_offset]);
@@ -2891,6 +2903,11 @@ void CGeometry::UpdateGeometry(CGeometry** geometry_container, CConfig* config) 
     geometry_container[iMesh]->SetBoundControlVolume(geometry_container[iMesh - 1], config, UPDATE);
     geometry_container[iMesh]->SetCoord(geometry_container[iMesh - 1]);
     geometry_container[iMesh]->UpdatePeriodicVolumes(config);
+
+    /*--- A halo agglomerate takes its owner's coordinate, centred on the full child list. ---*/
+
+    geometry_container[iMesh]->InitiateComms(geometry_container[iMesh], config, MPI_QUANTITIES::COORDINATES);
+    geometry_container[iMesh]->CompleteComms(geometry_container[iMesh], config, MPI_QUANTITIES::COORDINATES);
   }
 
   /*--- Compute the global surface areas for all markers. ---*/
@@ -3319,6 +3336,54 @@ void CGeometry::ComputeSurfStraightness(const CConfig* config, bool print_on_scr
   }        // if print_on_scren
 }
 
+void CGeometry::ReportControlVolumeClosure(const CConfig* config, unsigned short iLevel) const {
+  using CPassiveMPI = SelectMPIWrapper<passivedouble>::W;
+
+  const auto nDomain = GetnPointDomain();
+  const auto nDim = GetnDim();
+  vector<std::array<passivedouble, 3>> boundary(nDomain, {0.0, 0.0, 0.0});
+  for (auto iMarker = 0u; iMarker < GetnMarker(); iMarker++) {
+    if (config->GetMarker_All_KindBC(iMarker) == SEND_RECEIVE) continue;
+    for (auto iVertex = 0ul; iVertex < GetnVertex(iMarker); iVertex++) {
+      const auto iPoint = vertex[iMarker][iVertex]->GetNode();
+      if (iPoint >= nDomain) continue;
+      for (auto iDim = 0u; iDim < nDim; iDim++)
+        boundary[iPoint][iDim] -= SU2_TYPE::GetValue(vertex[iMarker][iVertex]->GetNormal(iDim));
+    }
+  }
+
+  passivedouble worst = 0.0;
+  unsigned long nBad = 0, nBadGlobal = 0;
+  for (auto iPoint = 0ul; iPoint < nDomain; iPoint++) {
+    std::array<passivedouble, 3> sum = boundary[iPoint];
+    passivedouble area = 0.0;
+    for (auto iDim = 0u; iDim < nDim; iDim++) area += fabs(sum[iDim]);
+    for (auto iNeigh = 0u; iNeigh < nodes->GetnPoint(iPoint); iNeigh++) {
+      const auto iEdge = nodes->GetEdge(iPoint, iNeigh);
+      const passivedouble sign = (edges->GetNode(iEdge, 0) == iPoint) ? 1.0 : -1.0;
+      passivedouble norm2 = 0.0;
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        const passivedouble n = SU2_TYPE::GetValue(edges->GetNormal(iEdge)[iDim]);
+        sum[iDim] += sign * n;
+        norm2 += n * n;
+      }
+      area += sqrt(norm2);
+    }
+    passivedouble defect = 0.0;
+    for (auto iDim = 0u; iDim < nDim; iDim++) defect += sum[iDim] * sum[iDim];
+    defect = sqrt(defect) / max(area, std::numeric_limits<passivedouble>::min());
+    if (defect > 1e-6) nBad++;
+    worst = std::max(worst, defect);
+  }
+  passivedouble worstGlobal = 0.0;
+  CPassiveMPI::Allreduce(&worst, &worstGlobal, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(&nBad, &nBadGlobal, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
+  if (rank == MASTER_NODE) {
+    cout << "  MG level " << iLevel << " CV closure: " << nBadGlobal << " CVs with a face normal sum above 1e-6 of the "
+         << "face area, worst " << worstGlobal << "\n";
+  }
+}
+
 void CGeometry::ComputeSurf_Curvature(CConfig* config) {
   unsigned short iMarker, iNeigh_Point, iDim, iNode, iNeighbor_Nodes, Neighbor_Node;
   unsigned long Neighbor_Point, iVertex, iPoint, jPoint, iElem_Bound, iEdge, nLocalVertex, MaxLocalVertex,
@@ -3333,6 +3398,9 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
   /*--- Allocate surface curvature ---*/
   K = new su2double[nPoint];
   for (iPoint = 0; iPoint < nPoint; iPoint++) K[iPoint] = 0.0;
+
+  /*--- Cusps (coincident surface neighbors) have no finite curvature and are sharp edges by definition. ---*/
+  vector<bool> cusp(nPoint, false);
 
   if (nDim == 2) {
     /*--- Loop over all the markers ---*/
@@ -3367,10 +3435,15 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
               Y2 = nodes->GetCoord(Point_Edge[0], 1);
               Y3 = nodes->GetCoord(Point_Edge[1], 1);
 
-              radius = sqrt(((X2 - X1) * (X2 - X1) + (Y2 - Y1) * (Y2 - Y1)) *
-                            ((X2 - X3) * (X2 - X3) + (Y2 - Y3) * (Y2 - Y3)) *
-                            ((X3 - X1) * (X3 - X1) + (Y3 - Y1) * (Y3 - Y1))) /
-                       (2.0 * fabs(X1 * Y2 + X2 * Y3 + X3 * Y1 - X1 * Y3 - X2 * Y1 - X3 * Y2) + EPS);
+              const su2double sideProduct = ((X2 - X1) * (X2 - X1) + (Y2 - Y1) * (Y2 - Y1)) *
+                                            ((X2 - X3) * (X2 - X3) + (Y2 - Y3) * (Y2 - Y3)) *
+                                            ((X3 - X1) * (X3 - X1) + (Y3 - Y1) * (Y3 - Y1));
+              if (sideProduct == 0.0) {
+                cusp[iPoint] = true;
+                continue;
+              }
+              radius =
+                  sqrt(sideProduct) / (2.0 * fabs(X1 * Y2 + X2 * Y3 + X3 * Y1 - X1 * Y3 - X2 * Y1 - X3 * Y2) + EPS);
 
               K[iPoint] = 1.0 / radius;
               nodes->SetCurvature(iPoint, K[iPoint]);
@@ -3568,7 +3641,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
     if (config->GetMarker_All_KindBC(iMarker) != SEND_RECEIVE) {
       for (iVertex = 0; iVertex < nVertex[iMarker]; iVertex++) {
         iPoint = vertex[iMarker][iVertex]->GetNode();
-        if (nodes->GetDomain(iPoint)) {
+        if (nodes->GetDomain(iPoint) && !cusp[iPoint]) {
           MaxK = max(MaxK, fabs(K[iPoint]));
           MinK = min(MinK, fabs(K[iPoint]));
           MeanK += fabs(K[iPoint]);
@@ -3588,7 +3661,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
   SU2_MPI::Allreduce(&MyMaxK, &MaxK, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
   SU2_MPI::Allreduce(&MynPointDomain, &TotalnPointDomain, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
 
-  /*--- Compute the mean ---*/
+  TotalnPointDomain = max<unsigned long>(TotalnPointDomain, 1);
   MeanK /= su2double(TotalnPointDomain);
 
   /*--- Compute the standard deviation ---*/
@@ -3597,7 +3670,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
     if (config->GetMarker_All_KindBC(iMarker) != SEND_RECEIVE) {
       for (iVertex = 0; iVertex < nVertex[iMarker]; iVertex++) {
         iPoint = vertex[iMarker][iVertex]->GetNode();
-        if (nodes->GetDomain(iPoint)) {
+        if (nodes->GetDomain(iPoint) && !cusp[iPoint]) {
           SigmaK += (fabs(K[iPoint]) - MeanK) * (fabs(K[iPoint]) - MeanK);
         }
       }
@@ -3620,7 +3693,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
       for (iVertex = 0; iVertex < nVertex[iMarker]; iVertex++) {
         iPoint = vertex[iMarker][iVertex]->GetNode();
         if (nodes->GetDomain(iPoint)) {
-          if (fabs(K[iPoint]) > MeanK + config->GetRefSharpEdges() * SigmaK) {
+          if (cusp[iPoint] || fabs(K[iPoint]) > MeanK + config->GetRefSharpEdges() * SigmaK) {
             Point_Critical.push_back(iPoint);
           }
         }
@@ -4736,6 +4809,45 @@ su2double NearestNeighborDistance(CGeometry* geometry, const CConfig* config, co
   const su2double Vol = geometry->nodes->GetVolume(iPoint) + geometry->nodes->GetPeriodicVolume(iPoint);
   return 2 * Vol / GeometryToolbox::Norm(3, Normal);
 }
+
+/*--- Volume-averages the wall distance and roughness of the children onto a coarse grid, then sets the
+ *    nearest-neighbor distance of its viscous wall vertices. ---*/
+void RestrictWallDistance(const CGeometry* geo_fine, CGeometry* geo_coarse, const CConfig* config) {
+  SU2_OMP_FOR_STAT(roundUpDiv(geo_coarse->GetnPointDomain(), omp_get_num_threads()))
+  for (auto iPoint = 0ul; iPoint < geo_coarse->GetnPointDomain(); iPoint++) {
+    su2double dist = 0.0, roughness = 0.0, vol = 0.0;
+    for (auto iChild = 0u; iChild < geo_coarse->nodes->GetnChildren_CV(iPoint); iChild++) {
+      const auto jPoint = geo_coarse->nodes->GetChildren_CV(iPoint, iChild);
+      const su2double volChild = geo_fine->nodes->GetVolume(jPoint);
+      dist += geo_fine->nodes->GetWall_Distance(jPoint) * volChild;
+      roughness += geo_fine->nodes->GetRoughnessHeight(jPoint) * volChild;
+      vol += volChild;
+    }
+    geo_coarse->nodes->SetWall_Distance(iPoint, (vol > 0.0) ? su2double(dist / vol) : su2double(0.0));
+    geo_coarse->nodes->SetRoughnessHeight(iPoint, (vol > 0.0) ? su2double(roughness / vol) : su2double(0.0));
+  }
+  END_SU2_OMP_FOR
+
+  /*--- A halo agglomerate only holds the children on this rank, so take the owner's values. ---*/
+
+  geo_coarse->InitiateComms(geo_coarse, config, MPI_QUANTITIES::WALL_DISTANCE);
+  geo_coarse->CompleteComms(geo_coarse, config, MPI_QUANTITIES::WALL_DISTANCE);
+
+  for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); ++iMarker) {
+    const auto viscous = config->GetViscous_Wall(iMarker);
+
+    SU2_OMP_FOR_STAT(roundUpDiv(geo_coarse->nVertex[iMarker], omp_get_num_threads()))
+    for (auto iVertex = 0u; iVertex < geo_coarse->nVertex[iMarker]; iVertex++) {
+      const auto iPoint = geo_coarse->vertex[iMarker][iVertex]->GetNode();
+      const su2double dist = (viscous && geo_coarse->nodes->GetDomain(iPoint))
+                                 ? NearestNeighborDistance(geo_coarse, config, iPoint)
+                                 : geo_coarse->nodes->GetWall_Distance(iPoint);
+      geo_coarse->vertex[iMarker][iVertex]->SetNearestNeighborDistance(dist);
+    }
+    END_SU2_OMP_FOR
+  }
+}
+
 /*! \brief Average the vertex normals of a wall element and normalize the result.
  *  With active = false the vertex normals are read as passive values. */
 std::array<su2double, 3> WallElementNormal(const CGeometry* geometry, unsigned short iMarker, unsigned long iElem,
@@ -4862,6 +4974,12 @@ void CGeometry::ComputeWallDistance(const CConfig* const* config_container, CGeo
       for (int iZone = 0; iZone < nZone; iZone++) {
         CGeometry* geometry = geometry_container[iZone][iInst][MESH_0];
         geometry->SetWallDistance(noWallDistance);
+
+        if (!wallDistanceNeeded[iZone]) continue;
+        for (unsigned short iMesh = 1; iMesh <= config_container[iZone]->GetnMGLevels(); iMesh++) {
+          RestrictWallDistance(geometry_container[iZone][iInst][iMesh - 1], geometry_container[iZone][iInst][iMesh],
+                               config_container[iZone]);
+        }
       }
       continue;
     }
@@ -4942,6 +5060,13 @@ void CGeometry::ComputeWallDistance(const CConfig* const* config_container, CGeo
           geometry->vertex[iMarker][iVertex]->SetNearestNeighborDistance(dist);
         }
         END_SU2_OMP_FOR
+      }
+
+      /*--- The Full-MG startup solves the turbulence model on coarse grids. ---*/
+
+      for (unsigned short iMesh = 1; iMesh <= config->GetnMGLevels(); iMesh++) {
+        RestrictWallDistance(geometry_container[iZone][iInst][iMesh - 1], geometry_container[iZone][iInst][iMesh],
+                             config);
       }
     }
   }

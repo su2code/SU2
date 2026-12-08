@@ -629,6 +629,11 @@ public:
   void PrintVolumeFields();
 
   /*!
+   * \brief Whether SetResultFiles will write at least one volume file for these arguments.
+   */
+  bool VolumeOutputDue(CConfig *config, unsigned long iter, bool force_writing);
+
+  /*!
    * \brief Loop through all requested output files and write the volume output data.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] config - Definition of the particular problem.

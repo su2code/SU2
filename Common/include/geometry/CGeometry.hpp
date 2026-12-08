@@ -1171,6 +1171,14 @@ class CGeometry {
   void ComputeSurf_Curvature(CConfig* config);
 
   /*!
+   * \brief Print how many control volumes have face normals that do not sum to zero, and the worst sum
+   *        relative to the face area.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iLevel - Multigrid level, for the label.
+   */
+  void ReportControlVolumeClosure(const CConfig* config, unsigned short iLevel) const;
+
+  /*!
    * \brief A virtual member.
    * \param[in] config - Definition of the particular problem.
    */
