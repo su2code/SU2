@@ -921,6 +921,7 @@ void CSysMatrix<ScalarType>::MatrixInverse(ScalarType* matrix, ScalarType* inver
 template <class ScalarType>
 void CSysMatrix<ScalarType>::DeleteValsRowi(unsigned long block_i, unsigned long row) {
   SU2_ZONE_SCOPED
+  if (pressureCorrection) PressureLeft(block_i, row) = 0.0;
   const auto blkSz = nVar * nEqn;
 
   auto* d = &mat.d[block_i * blkSz];
@@ -993,6 +994,8 @@ void CSysMatrix<ScalarType>::MatrixVectorProduct(const CSysVector<ScalarType>& v
     }
     END_SU2_OMP_FOR
   }
+
+  AddPressureProduct(vec, prod);
 
   /*--- MPI Parallelization. ---*/
 

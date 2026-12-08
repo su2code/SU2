@@ -211,6 +211,7 @@ void CSolver::GetPeriodicCommCountAndType(const CConfig* config,
       break;
     case PERIODIC_RESIDUAL:
       COUNT_PER_POINT  = nVar + nVar*nVar + 1;
+      if (Jacobian.HasPressureCorrection()) COUNT_PER_POINT += nVar + 1;
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case PERIODIC_IMPLICIT:
@@ -679,6 +680,17 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
               }
             }
 
+            if (Jacobian.HasPressureCorrection()) {
+              for (iVar = 0; iVar < nVar; ++iVar)
+                bufDSend[buf_offset+iVar] = Jacobian.PressureLeft(iPoint, iVar);
+              if (rotate_periodic) {
+                su2double momentum[3] = {0.0};
+                for (iVar = 0; iVar < nDim; ++iVar) momentum[iVar] = bufDSend[buf_offset+1+iVar];
+                Rotate(zeros, momentum, &bufDSend[buf_offset+1]);
+              }
+              buf_offset += nVar;
+              bufDSend[buf_offset] = Jacobian.PressureRight(iPoint, nVar-1);
+            }
             break;
 
           case PERIODIC_IMPLICIT:
@@ -1294,6 +1306,14 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
                 }
 
                 Jacobian.AddBlock2Diag(iPoint, Jacobian_i);
+
+                if (Jacobian.HasPressureCorrection()) {
+                  for (iVar = 0; iVar < nVar; ++iVar)
+                    Jacobian.PressureLeft(iPoint, iVar) += SU2_TYPE::GetValue(bufDRecv[buf_offset++]);
+                  Jacobian.PressureRight(iPoint, nVar-1) += SU2_TYPE::GetValue(bufDRecv[buf_offset++]);
+                  if (iPeriodic == val_periodic_index + nPeriodic/2)
+                    Jacobian.PressureRight(iPoint, nVar-1) = 0.0;
+                }
 
                 if (iPeriodic == val_periodic_index + nPeriodic/2) {
                   for (iVar = 0; iVar < nVar; iVar++) {

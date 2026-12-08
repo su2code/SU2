@@ -257,6 +257,9 @@ class CSysMatrix {
  private:
   friend struct CSysMatrixComms;
 
+  CSysVector<ScalarType> pressureLeft, pressureRight;
+  bool pressureCorrection = false;
+
   const int rank; /*!< \brief MPI Rank. */
   const int size; /*!< \brief MPI Size. */
 
@@ -703,6 +706,22 @@ class CSysMatrix {
   void ComputeLU_SGSPreconditionerBackward(CSysVector<ScalarType>& prod) const;
 
  public:
+  void EnablePressureCorrection() {
+    pressureLeft.Initialize(nPoint, nPointDomain, nVar, ScalarType(0));
+    pressureRight.Initialize(nPoint, nPointDomain, nVar, ScalarType(0));
+    pressureCorrection = true;
+  }
+  bool HasPressureCorrection() const { return pressureCorrection; }
+  ScalarType& PressureLeft(unsigned long i, unsigned long j) { return pressureLeft[i*nVar+j]; }
+  ScalarType& PressureRight(unsigned long i, unsigned long j) { return pressureRight[i*nVar+j]; }
+  void AddPressureProduct(const CSysVector<ScalarType>& x, CSysVector<ScalarType>& y) const {
+    if (!pressureCorrection) return;
+    const auto alpha = pressureRight.dot(x);
+    SU2_OMP_FOR_STAT(omp_light_size)
+    for (unsigned long i = 0; i < nPointDomain*nVar; ++i)
+      y[i] += pressureLeft[i]*alpha;
+    END_SU2_OMP_FOR
+  }
   /*!
    * \brief Constructor of the class.
    */

@@ -172,6 +172,7 @@ CIncEulerSolver::CIncEulerSolver(CGeometry *geometry, CConfig *config, unsigned 
       cout << "Initialize Jacobian structure (" << description << "). MG level: " << iMesh <<"." << endl;
 
     Jacobian.Initialize(nPoint, nPointDomain, nVar, nVar, true, geometry, config, ReducerStrategy, true);
+    if (config->GetInc_Closed_Domain_Implicit_Pressure()) Jacobian.EnablePressureCorrection();
   }
   else {
     if (rank == MASTER_NODE)
@@ -1099,6 +1100,14 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
 
       const su2double Pressure_ThermodynamicND = massInitial*gasConstant/global[1];
       const su2double Pressure_Thermodynamic = Pressure_ThermodynamicND*config->GetPressure_Ref();
+
+      if (Jacobian.HasPressureCorrection()) {
+        for (unsigned long i = 0; i < nPointDomain; ++i) {
+          const su2double T = nodes->GetSolution(i, nDim+1)/Cp + Tref;
+          Jacobian.PressureRight(i, nDim+1) = SU2_TYPE::GetValue(
+              Pressure_ThermodynamicND*geometry->nodes->GetVolume(i)/(global[1]*Cp*T*T));
+        }
+      }
 
       /*--- Advance the thermodynamic pressure history once per
             physical time step. ---*/
@@ -3359,6 +3368,13 @@ void CIncEulerSolver::SetResidual_DualTime(CGeometry *geometry, CSolver **solver
       if (implicit) {
         const su2double factor = (second_order ? 1.5 : 1.0) * Volume_nP1 / TimeStep;
         const su2double delta = factor * Density;
+
+        if (Jacobian.HasPressureCorrection()) {
+          const su2double p = config->GetPressure_ThermodynamicND();
+          for (iVar = 0; iVar < nVar; ++iVar)
+            Jacobian.PressureLeft(iPoint, iVar) = SU2_TYPE::GetValue(factor*U_time_nP1[iVar]/p);
+          Jacobian.PressureLeft(iPoint, nDim+1) -= SU2_TYPE::GetValue(factor);
+        }
 
         /*--- Diagonal contribution assuming constant density. ---*/
 
