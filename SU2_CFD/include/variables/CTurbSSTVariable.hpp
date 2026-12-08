@@ -44,6 +44,7 @@ protected:
   VectorType F1;
   VectorType F2;    /*!< \brief Menter blending function for blending of k-w and k-eps. */
   VectorType CDkw;  /*!< \brief Cross-diffusion. */
+  MatrixType GEKOFunc; /*!< \brief GEKO calibration functions, see GEKO::FUNCTION. */
   SST_ParsedOptions sstParsedOptions;
 public:
   /*!
@@ -72,6 +73,20 @@ public:
    * \param[in] val_density - Value of the density.
    */
   void SetBlendingFunc(unsigned long iPoint, su2double val_viscosity, su2double val_dist, su2double val_density, TURB_TRANS_MODEL trans_model) override;
+
+  /*!
+   * \brief Set the GEKO functions: F_Blend in F1, the cross diffusion in CDkw and the calibration functions.
+   * \note MM: Eqs. A6, A8-A14, A18.
+   */
+  void SetGEKOFunctions(unsigned long iPoint, su2double val_viscosity, su2double val_dist, su2double val_density,
+                        su2double val_strainMag, su2double val_vorticityMag) override;
+
+  /*!
+   * \brief Get a calibration function of the GEKO model.
+   */
+  inline su2double GetGEKOFunction(unsigned long iPoint, unsigned short iFunc) const override {
+    return GEKOFunc(iPoint, iFunc);
+  }
 
   /*!
    * \brief Get the first blending function.

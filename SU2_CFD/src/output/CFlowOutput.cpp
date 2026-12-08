@@ -37,6 +37,7 @@
 #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
 #include "../../include/solvers/CSolver.hpp"
 #include "../../include/variables/CPrimitiveIndices.hpp"
+#include "../../include/numerics/turbulent/turb_geko.hpp"
 #include "../../include/fluid/CCoolProp.hpp"
 
 CFlowOutput::CFlowOutput(const CConfig *config, unsigned short nDim, bool fem_output) :
@@ -1555,6 +1556,15 @@ void CFlowOutput::SetVolumeOutputFieldsScalarPrimitive(const CConfig* config) {
     AddVolumeOutput("EDDY_VISCOSITY", "Eddy_Viscosity", "PRIMITIVE", "Turbulent eddy viscosity");
   }
 
+  if (config->GetKind_Turb_Model() == TURB_MODEL::SST && config->GetSSTParsedOptions().geko) {
+    AddVolumeOutput("GEKO_F_BLEND", "GEKO_F_Blend", "GEKO", "GEKO boundary layer shielding function");
+    AddVolumeOutput("GEKO_F_SEP", "GEKO_F_Sep", "GEKO", "GEKO separation function");
+    AddVolumeOutput("GEKO_F_JET", "GEKO_F_Jet", "GEKO", "GEKO jet function");
+    AddVolumeOutput("GEKO_F_MIX", "GEKO_F_Mix", "GEKO", "GEKO mixing function");
+    AddVolumeOutput("GEKO_F_NW", "GEKO_F_Nw", "GEKO", "GEKO near-wall cross diffusion function");
+    AddVolumeOutput("GEKO_CD", "GEKO_CD", "GEKO", "GEKO cross diffusion without F_NW");
+  }
+
 }
 
 void CFlowOutput::SetVolumeOutputFieldsScalarSource(const CConfig* config) {
@@ -1703,6 +1713,15 @@ void CFlowOutput::LoadVolumeDataScalar(const CConfig* config, const CSolver* con
 
   if (config->GetSAParsedOptions().bc) {
     SetVolumeOutputValue("INTERMITTENCY", iPoint, Node_Turb->GetIntermittencyEff(iPoint));
+  }
+
+  if (config->GetKind_Turb_Model() == TURB_MODEL::SST && config->GetSSTParsedOptions().geko) {
+    SetVolumeOutputValue("GEKO_F_BLEND", iPoint, Node_Turb->GetF1blending(iPoint));
+    SetVolumeOutputValue("GEKO_F_SEP", iPoint, Node_Turb->GetGEKOFunction(iPoint, GEKO::F_SEP));
+    SetVolumeOutputValue("GEKO_F_JET", iPoint, Node_Turb->GetGEKOFunction(iPoint, GEKO::F_JET));
+    SetVolumeOutputValue("GEKO_F_MIX", iPoint, Node_Turb->GetGEKOFunction(iPoint, GEKO::F_MIX));
+    SetVolumeOutputValue("GEKO_F_NW", iPoint, Node_Turb->GetGEKOFunction(iPoint, GEKO::F_NW));
+    SetVolumeOutputValue("GEKO_CD", iPoint, Node_Turb->GetCrossDiff(iPoint));
   }
 
   switch (config->GetKind_Trans_Model()) {

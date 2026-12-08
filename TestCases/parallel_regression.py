@@ -578,6 +578,14 @@ def main():
     turb_flatplate_CC_Sarkar.test_vals = [-1.209772, 2.144482, 1.433487, 5.210979, -3.842471, 9.760448]
     test_list.append(turb_flatplate_CC_Sarkar)
 
+    # Flat plate, generalized k-omega (GEKO) model
+    turb_flatplate_geko           = TestCase('turb_flatplate_geko')
+    turb_flatplate_geko.cfg_dir   = "rans/flatplate"
+    turb_flatplate_geko.cfg_file  = "turb_GEKO_flatplate.cfg"
+    turb_flatplate_geko.test_iter = 20
+    turb_flatplate_geko.test_vals = [-5.371280, -2.405087, -2.970599, 0.114803, -2.258454, 5.901316, 0.002893]
+    test_list.append(turb_flatplate_geko)
+
     # FLAT PLATE, ROUGHNESS BC KNOPP SST
     turb_flatplate_sst_roughBCKnopp = TestCase('turb_sst_flatplate_roughBCKnopp')
     turb_flatplate_sst_roughBCKnopp.cfg_dir = "rans/flatplate/roughness/bc_knopp"

@@ -752,6 +752,11 @@ public:
   virtual void SetCrossDiff(su2double val_CDkw_i) {/* empty */};
 
   /*!
+   * \brief Set the mixing and near-wall functions of the GEKO model at point i.
+   */
+  virtual void SetGEKOFunctions(su2double val_FMix_i, su2double val_FNw_i) {/* empty */};
+
+  /*!
    * \brief Set the value of the effective intermittency for the LM model.
    * \param[in] intermittency_eff_i - Value of the effective intermittency at point i.
    */
