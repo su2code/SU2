@@ -39,6 +39,7 @@ CTurbSASolver::CTurbSASolver(CGeometry *geometry, CConfig *config, const CSolver
                              CFluidModel* FluidModel)
              : CTurbSolver(geometry, config, flow_solver, false) {
   SU2_ZONE_SCOPED
+  MGLevel = iMesh;
   unsigned long iPoint;
   su2double Density_Inf, Viscosity_Inf, Factor_nu_Inf, Factor_nu_Engine, Factor_nu_ActDisk;
 
@@ -1537,12 +1538,11 @@ su2double CTurbSASolver::GetMaxUpdateFraction(const CConfig* config) const {
 void CTurbSASolver::ComputeUnderRelaxationFactor(CSolver** solver_container, const CConfig *config) {
   SU2_ZONE_SCOPED
 
-  /* Apply the turbulent under-relaxation to the SA variants. The
-   SA_NEG model is more robust due to allowing for negative nu_tilde,
-   so the under-relaxation is not applied to that variant. */
+  /* Apply the turbulent under-relaxation to the SA variants. SA_NEG allows negative nu_tilde and skips it,
+   except on the coarse multigrid levels where the forcing term can drive nu_tilde far through zero. */
 
-  if (config->GetSAParsedOptions().version == SA_OPTIONS::NEG ||
-      config->GetSBSParam().StochasticBackscatter) return;
+  if (config->GetSBSParam().StochasticBackscatter) return;
+  if (config->GetSAParsedOptions().version == SA_OPTIONS::NEG && MGLevel <= config->GetFinestMesh()) return;
 
   /* Loop over the solution update given by relaxing the linear
    system for this nonlinear iteration. */

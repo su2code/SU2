@@ -38,6 +38,7 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
                                unsigned short iMesh)
     : CTurbSolver(geometry, config, flow_solver, true) {
   SU2_ZONE_SCOPED
+  MGLevel = iMesh;
   unsigned long iPoint;
   ifstream restart_file;
   string text_line;
