@@ -3,6 +3,7 @@
 import csv
 import importlib.util
 import math
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -112,6 +113,36 @@ class AeroacousticsTests(unittest.TestCase):
 
         self.assertIn("probe_1_PSD_Pa2_per_Hz", header)
         self.assertIn("probe_1_2_PSD_Pa2_per_Hz", header)
+
+    def test_analyze_rejects_overlapping_paths_before_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            history = Path(directory) / "history.csv"
+            output = Path(directory) / "spectrum.csv"
+            alias = Path(directory) / "alias.csv"
+            source = "Cur_Time,mic\n0,1\n1,2\n2,1\n3,2\n"
+            history.write_text(source, encoding="utf-8")
+            os.link(history, alias)
+            for spectrum, summary in [
+                (alias, output),
+                (output, history),
+                (output, output),
+            ]:
+                with self.subTest(spectrum=spectrum, summary=summary):
+                    args = AEROACOUSTICS.build_parser().parse_args(
+                        [
+                            str(history),
+                            "-p",
+                            "mic",
+                            "-o",
+                            str(spectrum),
+                            "--summary",
+                            str(summary),
+                        ]
+                    )
+                    with self.assertRaisesRegex(ValueError, "distinct"):
+                        AEROACOUSTICS.analyze(args)
+                    self.assertEqual(history.read_text(encoding="utf-8"), source)
+                    self.assertFalse(output.exists())
 
     def test_analyze_writes_spectrum_and_summary(self):
         with tempfile.TemporaryDirectory() as directory:

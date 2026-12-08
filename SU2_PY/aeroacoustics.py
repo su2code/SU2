@@ -31,6 +31,7 @@ import csv
 import json
 import math
 import re
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -273,6 +274,17 @@ def write_spectrum(filename, frequencies, spectra):
 
 def analyze(args):
     """Run the command-line analysis and return its summary."""
+    paths = [
+        Path(p).resolve()
+        for p in (args.input, args.output, args.summary)
+        if p is not None
+    ]
+    for first, second in combinations(paths, 2):
+        if first == second or (
+            first.exists() and second.exists() and first.samefile(second)
+        ):
+            raise ValueError("input, spectrum and summary paths must be distinct")
+
     columns = read_history(args.input)
     pressure_names = [resolve_column(columns, name) for name in args.pressure]
     if len(set(pressure_names)) != len(pressure_names):
