@@ -194,7 +194,7 @@ public:
   }
 
   /*!
-   * \brief Maximum relative change of the turbulence variables per update, unbounded by default.
+   * \brief Maximum relative increase of the turbulence variables per multigrid correction, unbounded by default.
    * \param[in] config - Definition of the particular problem.
    */
   virtual su2double GetMaxUpdateFraction(const CConfig* config) const {

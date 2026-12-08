@@ -96,7 +96,7 @@ private:
   void ComputeUnderRelaxationFactor(CSolver** solver_container, const CConfig *config) final;
 
   /*!
-   * \brief Maximum relative change of nu tilde per update, unbounded for the SA variants that allow negative values.
+   * \brief Maximum relative increase of nu tilde per multigrid correction, unbounded with stochastic backscatter.
    * \param[in] config - Definition of the particular problem.
    */
   su2double GetMaxUpdateFraction(const CConfig* config) const final;

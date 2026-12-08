@@ -1530,8 +1530,7 @@ void CTurbSASolver::SetUniformInlet(const CConfig* config, unsigned short iMarke
 }
 
 su2double CTurbSASolver::GetMaxUpdateFraction(const CConfig* config) const {
-  if (config->GetSAParsedOptions().version == SA_OPTIONS::NEG || config->GetSBSParam().StochasticBackscatter)
-    return std::numeric_limits<su2double>::max();
+  if (config->GetSBSParam().StochasticBackscatter) return std::numeric_limits<su2double>::max();
   return config->GetMaxUpdateFractionSA();
 }
 
