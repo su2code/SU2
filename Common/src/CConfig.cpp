@@ -3944,6 +3944,10 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       SU2_MPI::Error("The discrete adjoint of SA_FIML needs KIND_TRAIN_NN= NONE (beta at every point) or "
                      "WEIGHTS (network weights).", CURRENT_FUNCTION);
     }
+    if (DiscreteAdjoint && Time_Domain) {
+      SU2_MPI::Error("The discrete adjoint of SA_FIML needs a steady problem (TIME_DOMAIN= NO): the gradient with "
+                     "respect to beta or the network weights is not summed over the time steps.", CURRENT_FUNCTION);
+    }
   }
 
   if (nFIML_Inputs == 0) {
