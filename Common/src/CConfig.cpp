@@ -3979,6 +3979,16 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       beta  = atan(vel_init[1]/Vx)*180.0/PI_NUMBER;
     }
 
+    /*--- AOA and SIDESLIP_ANGLE do not set the flow direction, warn if they disagree with INC_VELOCITY_INIT.
+     Only the zone configs know the number of dimensions, the warning is printed once for each of them. ---*/
+
+    const bool aoaIgnored = OptionIsSet("AOA") && fabs(AoA - alpha) > 1e-6;
+    const bool aosIgnored = OptionIsSet("SIDESLIP_ANGLE") && fabs(AoS - beta) > 1e-6;
+    if ((aoaIgnored || aosIgnored) && val_nDim > 1 && rank == MASTER_NODE) {
+      cout << "WARNING: AOA and SIDESLIP_ANGLE are ignored by the incompressible solvers, the flow direction is set by "
+              "INC_VELOCITY_INIT. Using AoA = " << alpha << " deg and sideslip = " << beta << " deg." << endl;
+    }
+
     /*--- Set alpha and beta in the config class. ---*/
 
     SetAoA(alpha);
