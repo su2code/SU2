@@ -203,7 +203,9 @@ class HistoryReader:
         if byTime and self.hasTime():
             keep[:-1] &= counter[1:] != counter[:-1]
         rows = np.flatnonzero(keep)
-        return rows[:: max(1, -(-len(rows) // MAX_POINTS))]
+        if len(rows) > MAX_POINTS:
+            rows = rows[np.linspace(0, len(rows) - 1, MAX_POINTS, dtype=int)]
+        return rows
 
     def append(self, rows, iters, times):
         needed = self.n + len(rows)

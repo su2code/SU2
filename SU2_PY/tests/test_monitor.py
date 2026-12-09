@@ -105,6 +105,14 @@ class MonitorTests(unittest.TestCase):
         rows = reader.rowsFrom(15)
         np.testing.assert_array_equal(reader.iters[rows], [20, 30])
 
+    def test_thinning_keeps_latest_iteration(self):
+        reader = self.reader(CSV + "".join(row(i) for i in range(10)))
+        with unittest.mock.patch.object(MONITOR, "MAX_POINTS", 4):
+            rows = reader.rowsFrom(1)
+        self.assertLessEqual(len(rows), 4)
+        self.assertEqual(reader.iters[rows[0]], 1)
+        self.assertEqual(reader.iters[rows[-1]], 9)
+
     def test_incremental_append_and_incomplete_line(self):
         reader = self.reader(CSV + row(0) + row(1))
         with open(self.path, "a") as f:
