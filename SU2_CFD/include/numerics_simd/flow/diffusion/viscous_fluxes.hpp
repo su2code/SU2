@@ -84,6 +84,7 @@ protected:
   const size_t uq_eigval_comp;
   const su2double uq_delta_b;
   const su2double uq_urlx;
+  const su2double galerkinScale;
 
   const CVariable* turbVars;
 
@@ -91,7 +92,7 @@ protected:
    * \brief Constructor, initialize constants and booleans.
    */
   template<class... Ts>
-  CCompressibleViscousFluxBase(const CConfig& config, int,
+  CCompressibleViscousFluxBase(const CConfig& config, int iMesh,
                                const CVariable* turbVars_, Ts&...) :
     gamma(config.GetGamma()),
     gasConst(config.GetGas_ConstantND()),
@@ -104,6 +105,8 @@ protected:
     uq_eigval_comp(config.GetEig_Val_Comp()),
     uq_delta_b(config.GetUQ_Delta_B()),
     uq_urlx(config.GetUQ_URLX()),
+    galerkinScale((iMesh > 0 && config.GetMGOptions().MG_Galerkin_Viscous) ?
+                  pow(config.GetMGOptions().MG_Galerkin_Viscous_Scale, iMesh) : 0.0),
     turbVars(turbVars_) {
   }
 
@@ -136,16 +139,25 @@ protected:
     const auto& solution = static_cast<const CNSVariable&>(solution_);
     const auto& gradient = solution.GetGradient_Primitive();
 
+    /*--- On agglomerated levels, a normal of length area/coefficient replaces the edge vector. ---*/
+
+    auto edgeVector = vector_ij;
+    if (galerkinScale > 0.0) {
+      const Double coeff = galerkinScale * gatherVariables(iEdge, geometry.edges->GetDiffusionCoeff());
+      const Double length = area / fmax(coeff, EPS);
+      for (size_t iDim = 0; iDim < nDim; ++iDim) edgeVector(iDim) = unitNormal(iDim) * length;
+    }
+
     /*--- Compute distance and handle zero without "ifs" by making it large. ---*/
 
-    auto dist2_ij = squaredNorm(vector_ij);
+    auto dist2_ij = squaredNorm(edgeVector);
     Double mask = dist2_ij < EPS*EPS;
     dist2_ij += mask / (EPS*EPS);
 
     /*--- Compute the corrected mean gradient on all levels. ---*/
 
     auto avgGrad = averageGradient<nPrimVarGrad,nDim>(iPoint, jPoint, gradient);
-    correctGradient(V, vector_ij, dist2_ij, avgGrad);
+    correctGradient(V, edgeVector, dist2_ij, avgGrad);
 
     /*--- Stress and heat flux tensors. ---*/
 
@@ -179,7 +191,7 @@ protected:
 
     /*--- Flux Jacobians. ---*/
 
-    const Double dist_ij = CNumerics::EffectiveViscousDistance(dist2_ij, Double(abs(dot(vector_ij, unitNormal))));
+    const Double dist_ij = CNumerics::EffectiveViscousDistance(dist2_ij, Double(abs(dot(edgeVector, unitNormal))));
     auto dtau = stressTensorJacobian<nVar>(avgV, unitNormal, dist_ij);
 
     /*--- Energy flux Jacobian. ---*/

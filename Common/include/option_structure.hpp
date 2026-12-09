@@ -1251,6 +1251,9 @@ struct CMGOptions {
   bool MG_Implicit_Lines{false};          /*!< \brief Enable implicit-lines agglomeration from walls. */
   bool MG_Linear_Prolongation{false};     /*!< \brief Prolong the correction with a limited least-squares
                                                  gradient instead of piecewise-constant injection. */
+  bool MG_Galerkin_Viscous{false};        /*!< \brief Coarse viscous fluxes from the summed |n|/d of the fine edges
+                                                 crossing each face instead of the coarse centroid distance. */
+  su2double MG_Galerkin_Viscous_Scale{0.75}; /*!< \brief Factor applied per level to the summed |n|/d. */
   unsigned long MG_Startup_Iter{100};     /*!< \brief Iterations per mesh during FMG startup, and the length of each level's CFL ramp. 0 = no iteration budget. */
   su2double MG_Startup_Convergence{-2.0}; /*!< \brief FMG: orders of magnitude (log10) that CONV_FIELD must drop on the
                                                  active level before promoting to the next finer one. Negative is a

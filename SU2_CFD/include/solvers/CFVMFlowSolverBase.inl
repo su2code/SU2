@@ -454,8 +454,20 @@ CNumerics::ResidualType<> CFVMFlowSolverBase<V, R>::Viscous_Residual_impl(unsign
   auto iPoint = geometry->edges->GetNode(iEdge,0);
   auto jPoint = geometry->edges->GetNode(iEdge,1);
 
-  numerics->SetCoord(geometry->nodes->GetCoord(iPoint),
-                     geometry->nodes->GetCoord(jPoint));
+  /*--- On agglomerated levels, jPoint is placed at normal/coefficient from iPoint. ---*/
+
+  const su2double* coord_j = geometry->nodes->GetCoord(jPoint);
+  su2double coordAlongNormal[MAXNDIM] = {0.0};
+  if ((MGLevel != MESH_0) && config->GetMGOptions().MG_Galerkin_Viscous) {
+    const su2double coeff = pow(config->GetMGOptions().MG_Galerkin_Viscous_Scale, MGLevel) *
+                            geometry->edges->GetDiffusionCoeff(iEdge);
+    const su2double* normal = geometry->edges->GetNormal(iEdge);
+    for (unsigned short iDim = 0; iDim < nDim; iDim++)
+      coordAlongNormal[iDim] = geometry->nodes->GetCoord(iPoint, iDim) + normal[iDim] / max(coeff, EPS);
+    coord_j = coordAlongNormal;
+  }
+
+  numerics->SetCoord(geometry->nodes->GetCoord(iPoint), coord_j);
 
   numerics->SetNormal(geometry->edges->GetNormal(iEdge));
 

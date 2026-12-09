@@ -1627,6 +1627,23 @@ void CMultiGridGeometry::SetControlVolume(const CGeometry* fine_grid, unsigned s
     if (action != ALLOCATE) {
       edges->SetZeroValues();
     }
+    edges->SetZeroDiffusionCoeff();
+
+    /*--- Diffusion coefficient |n|/d of a fine edge, with d clipped as in the viscous Jacobians.
+     *    An agglomerated fine grid supplies its own summed coefficient. ---*/
+    const bool fineIsAgglomerated = fine_grid->edges->GetDiffusionCoeff().size() > 0;
+    auto fineDiffusionCoeff = [&](unsigned long iEdge) -> su2double {
+      if (fineIsAgglomerated) return fine_grid->edges->GetDiffusionCoeff(iEdge);
+      const auto* normal = fine_grid->edges->GetNormal(iEdge);
+      su2double edgeVector[MAXNDIM] = {0.0};
+      GeometryToolbox::Distance(nDim, fine_grid->nodes->GetCoord(fine_grid->edges->GetNode(iEdge, 1)),
+                                fine_grid->nodes->GetCoord(fine_grid->edges->GetNode(iEdge, 0)), edgeVector);
+      const su2double dist2 = GeometryToolbox::SquaredNorm(nDim, edgeVector);
+      const su2double area = GeometryToolbox::Norm(nDim, normal);
+      if (dist2 <= 0.0 || area <= 0.0) return 0.0;
+      const su2double projDist = fabs(GeometryToolbox::DotProduct(nDim, edgeVector, normal)) / area;
+      return area * max(projDist, 0.1 * sqrt(dist2)) / dist2;
+    };
 
     for (auto iCoarsePoint = 0u; iCoarsePoint < nPoint; iCoarsePoint++)
       for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(iCoarsePoint); iChildren++) {
@@ -1649,6 +1666,7 @@ void CMultiGridGeometry::SetControlVolume(const CGeometry* fine_grid, unsigned s
             } else {
               edges->AddNormal(CoarseEdge, Normal);
             }
+            edges->AddDiffusionCoeff(CoarseEdge, fineDiffusionCoeff(FineEdge));
           }
         }
       }

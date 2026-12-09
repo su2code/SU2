@@ -2141,6 +2141,14 @@ void CConfig::SetConfig_Options() {
    * gradient over the coarse control volume instead of injecting the parent value into every child. Coarse CVs on
    * walls and symmetry planes keep the constant operator. DEFAULT: NO \ingroup Config*/
   addBoolOption("MG_LINEAR_PROLONGATION", MGOptions.MG_Linear_Prolongation, false);
+  /*!\brief MG_GALERKIN_VISCOUS\n DESCRIPTION: On coarse MG levels, give each face the sum of the two-point viscous
+   * coefficients |n|/d of the fine edges crossing it, instead of using the distance between coarse centroids.
+   * DEFAULT: NO \ingroup Config*/
+  addBoolOption("MG_GALERKIN_VISCOUS", MGOptions.MG_Galerkin_Viscous, false);
+  /*!\brief MG_GALERKIN_VISCOUS_SCALE\n DESCRIPTION: Factor applied per coarsening to the summed coefficients of
+   * MG_GALERKIN_VISCOUS, so level k uses the factor to the power k. 0.5 reproduces the centroid coefficient on
+   * regular 2x2(x2) agglomeration, larger values stiffen the coarse viscous terms. DEFAULT: 0.75 \ingroup Config*/
+  addDoubleOption("MG_GALERKIN_VISCOUS_SCALE", MGOptions.MG_Galerkin_Viscous_Scale, 0.75);
   /*!\brief MG_STARTUP_ITER\n DESCRIPTION: Max number of iterations spent on each mesh during the Full
    * Multigrid (FMG) startup phase. DEFAULT: 100 \ingroup Config*/
   addUnsignedLongOption("MG_STARTUP_ITER", MGOptions.MG_Startup_Iter, 100);
@@ -5330,6 +5338,8 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
      *    adjoint transposes each recorded solve with LINEAR_SOLVER_ITER, so it caps no level. ---*/
     for (unsigned short i = 0; i < nMG_LinSolIter_p; ++i)
       if (MG_LinSolIter_p[i] == 0) SU2_MPI::Error("MG_LINEAR_SOLVER_ITER entries must be positive.", CURRENT_FUNCTION);
+    if (MGOptions.MG_Galerkin_Viscous && MGOptions.MG_Galerkin_Viscous_Scale <= 0.0)
+      SU2_MPI::Error("MG_GALERKIN_VISCOUS_SCALE must be positive.", CURRENT_FUNCTION);
     MGOptions.MG_LinSolIter.assign(nMGLevels + 1, Linear_Solver_Iter);
     for (unsigned short i = 1; (i <= nMGLevels) && !DiscreteAdjoint; ++i) {
       const unsigned long cap = (nMG_LinSolIter_p != 0) ? MG_LinSolIter_p[min<unsigned short>(i - 1, nMG_LinSolIter_p - 1)] : 3;
