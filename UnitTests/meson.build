@@ -13,20 +13,30 @@ su2_cfd_tests = files(['Common/CConfig_tests.cpp',
                        'Common/vectorization.cpp',
                        'Common/toolboxes/ndflattener_tests.cpp',
                        'Common/containers/CLookupTable_tests.cpp',
+                       'Common/containers/container_decorators_tests.cpp',
                        'SU2_CFD/fluid/CFluidCantera_tests.cpp',
                        'Common/toolboxes/multilayer_perceptron/CLookUp_ANN_tests.cpp',
                        'SU2_CFD/numerics/CNumerics_tests.cpp',
                        'SU2_CFD/numerics/roe_contact_tests.cpp',
                        'SU2_CFD/numerics/hllc_jacobian_tests.cpp',
+                       'SU2_CFD/numerics/roe_tke_tests.cpp',
+                       'SU2_CFD/numerics/ausm_tke_tests.cpp',
                        'SU2_CFD/fluid/CFluidModel_tests.cpp',
                        'SU2_CFD/output/CNEMOCompOutput_tests.cpp',
                        'SU2_CFD/output/COutput_convergence_tests.cpp',
+                       'SU2_CFD/output/CFileWriter_tests.cpp',
+                       'SU2_CFD/output/CSurfaceFVMDataSorter_tests.cpp',
                        'SU2_CFD/gradients.cpp',
+                       'SU2_CFD/adaptive_metric.cpp',
                        'SU2_CFD/periodic_limiters.cpp',
                        'SU2_CFD/scalar_muscl.cpp',
                        'SU2_CFD/scalar_limiter_eps.cpp',
                        'SU2_CFD/solvers/CNEMOEulerSolver_tests.cpp',
+                       'SU2_CFD/solvers/characteristic_pressure_outlet_tests.cpp',
+                       'SU2_CFD/solvers/pressure_outlet_boundary_tests.cpp',
+                       'SU2_CFD/solvers/turbo_pressure_outlet_tests.cpp',
                        'SU2_CFD/solvers/moving_wall_tests.cpp',
+                       'SU2_CFD/solvers/sst_energy_tests.cpp',
                        'SU2_CFD/solvers/supersonic_outlet_tests.cpp',
                        'SU2_CFD/nemo_viscous_assembly.cpp',
                        'SU2_CFD/windowing.cpp',
@@ -37,6 +47,7 @@ su2_cfd_tests = files(['Common/CConfig_tests.cpp',
 
 # Reverse-mode (algorithmic differentiation) tests:
 su2_cfd_tests_ad = files(['Common/simple_ad_test.cpp',
+                          'SU2_CFD/solvers/pressure_outlet_ad_tests.cpp',
                           'SU2_CFD/scalar_limiter_eps.cpp',
                           'SU2_CFD/solvers/under_relaxation_ad_tests.cpp',
                           'SU2_CFD/fluid/CFluidModel_tests_AD.cpp',
@@ -44,6 +55,7 @@ su2_cfd_tests_ad = files(['Common/simple_ad_test.cpp',
 
 # Forward-mode (direct differentiation) tests:
 su2_cfd_tests_dd = files(['Common/simple_directdiff_test.cpp',
+                          'SU2_CFD/solvers/pressure_outlet_ad_tests.cpp',
                           'SU2_CFD/scalar_limiter_eps.cpp',
                           'SU2_CFD/solvers/under_relaxation_ad_tests.cpp'])
 
@@ -72,6 +84,9 @@ if get_option('enable-tests')
          timeout: 150)
     test('NEMO convergence field migration', python,
          args: files('SU2_CFD/output/check_nemo_convergence_migration.py') + [test_driver.full_path()],
+         timeout: 300)
+    test('CConfig option errors', python,
+         args: files('Common/check_config_errors.py') + [test_driver.full_path()],
          timeout: 300)
   endif
 
