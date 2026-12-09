@@ -164,6 +164,32 @@ The driver stops if the adjoint diverges (non-finite gradient or no residual red
 NACA0012 example (`FIML_Classic_NACA0012`, CL target 0.95, 4 ranks): J falls from 1.49e-2 to 5.6e-5 in
 three iterations (CL 1.072 to 0.949) in about 12 minutes.
 
+### 4.4 Checking the gradient
+
+`fiml_gradient_check.py` compares the adjoint derivative along the optimizer's first search direction with a
+central difference of two direct runs:
+
+    python3 ../fiml_gradient_check.py config.cfg --mode field --su2_cfd SU2_CFD \
+        --adjoint_iter 10000 --adjoint_tol -12 --adjoint_cfl 25 --direct_iter 12000 --direct_tol -14 --eps 1e-2 3e-3
+
+It converges the configuration, runs the adjoint, perturbs beta (`field`) or the weights (`weights`) by
++/- eps along the direction and prints both derivatives. `--reuse` keeps the base and adjoint solutions for
+further values of eps. Converge all runs tightly: a perturbed run stopped early gives a wrong difference.
+
+NACA0012 (`turb_naca0012_fiml_*.cfg`, 2 ranks):
+
+| Mode | Inputs | eps | Adjoint | Finite difference | Difference |
+|---|---|---|---|---|---|
+| field | - | 1e-2 | 3.7335e-5 | 3.7315e-5 | 0.05% |
+| field | - | 3e-3 | 1.1200e-5 | 1.1181e-5 | 0.18% |
+| weights | PROD_DEST, CHI, DELTA, STRAIN_VORT | 1e-2 | 1.6250 | 1.4452 | 12% |
+| weights | PROD_DEST, CHI, DELTA, STRAIN_VORT | 3e-3 | 0.48750 | 0.42651 | 14% |
+| weights | CHI, VISC_RATIO, STRAIN_VORT, Q_CRIT | 1e-2 | 1.4196 | 1.4637 | 3.0% |
+| weights | CHI, VISC_RATIO, STRAIN_VORT, Q_CRIT | 3e-3 | 0.42589 | 0.42737 | 0.35% |
+
+With the default inputs the difference falls with eps, as finite-difference error does. With `PROD_DEST` it
+does not: that difference is the passive input (section 9.1).
+
 ## 5. FIML-Direct: network weights as unknowns
 
 ### 5.1 The network
@@ -224,7 +250,8 @@ direct solves are short (`S809_FIML_Inversion/step5_predict.py`).
 ### 5.5 Notes on the gradient
 
 - The network and its features are recorded on the AD tape, so the gradient includes how the features respond
-  to the flow. The production/destruction input is treated as constant, because the source terms are lagged.
+  to the flow. The inputs `PROD_DEST` and `PROD_DEST_RATIO` are treated as constant, because the source terms
+  are lagged; on NACA0012 this makes dJ/dw 12% too large (section 4.4).
 - `FIML_SHIELD= LEGACY` switches points to beta = 1 when a feature crosses its threshold, which makes J slightly
   non-smooth in the weights. For a finite-difference check, set `FIML_SHIELD= NONE`.
 

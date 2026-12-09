@@ -106,10 +106,13 @@ class Inversion:
         self.direct_cfg = "inv_direct.cfg"
         self.adjoint_cfg = "inv_adjoint.cfg"
         # The residual alone can already be converged after a change of beta, so ComboObj must settle too.
-        write_config(args.config, self.direct_cfg, {
-            "MATH_PROBLEM": "DIRECT", "RESTART_SOL": "YES", "ITER": str(args.direct_iter),
-            "CONV_FIELD": "RMS_PRESSURE, COMBO", "CONV_STARTITER": "10",
-            "CONV_CAUCHY_ELEMS": "100", "CONV_CAUCHY_EPS": str(args.cauchy_eps)})
+        direct = {"MATH_PROBLEM": "DIRECT", "RESTART_SOL": "YES", "ITER": str(args.direct_iter),
+                  "CONV_FIELD": "RMS_PRESSURE, COMBO", "CONV_STARTITER": "10",
+                  "CONV_CAUCHY_ELEMS": "100", "CONV_CAUCHY_EPS": str(args.cauchy_eps)}
+        if args.mode == "weights":
+            # The network must act from the first iteration of a restart.
+            direct["ITER_START_NN"] = "1"
+        write_config(args.config, self.direct_cfg, direct)
         adjoint = {"MATH_PROBLEM": "DISCRETE_ADJOINT", "RESTART_SOL": "NO", "ITER": str(args.adjoint_iter),
                    "CONV_FIELD": "RMS_ADJ_PRESSURE", "CONV_RESIDUAL_MINVAL": str(args.adjoint_tol),
                    "OUTPUT_FILES": "RESTART_ASCII", "CONV_FILENAME": "history_adjoint",
