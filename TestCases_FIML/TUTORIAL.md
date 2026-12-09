@@ -287,9 +287,10 @@ direct solves are short (`S809_FIML_Inversion/step5_predict.py`).
 
 ### 5.5 Notes on the gradient
 
-- The network and its features are recorded on the AD tape, so the gradient includes how the features respond
-  to the flow. The inputs `PROD_DEST` and `PROD_DEST_RATIO` are treated as constant, because the source terms
-  are lagged; on NACA0012 this makes dJ/dw 12% too large (section 4.4).
+- The features are recorded on the AD tape, so the gradient includes how they respond to the flow. The network
+  enters the tape as one external function with a hand-written reverse pass, which keeps the tape small. The
+  inputs `PROD_DEST` and `PROD_DEST_RATIO` are treated as constant, because the source terms are lagged; on
+  NACA0012 this makes dJ/dw 12% too large (section 4.4).
 - `FIML_SHIELD= LEGACY` switches points to beta = 1 when a feature crosses its threshold, which makes J slightly
   non-smooth in the weights. For a finite-difference check, set `FIML_SHIELD= NONE`.
 

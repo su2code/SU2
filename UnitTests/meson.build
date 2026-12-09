@@ -41,6 +41,7 @@ su2_cfd_tests = files(['Common/CConfig_tests.cpp',
                        'SU2_CFD/nemo_viscous_assembly.cpp',
                        'SU2_CFD/windowing.cpp',
                        'SU2_CFD/limiters.cpp',
+                       'SU2_CFD/fiml_network_tests.cpp',
                        'Common/toolboxes/random_toolbox_tests.cpp',
                        'Common/linear_algebra/quantization_tests.cpp',
                        'Common/linear_algebra/edge_residual_blocks_tests.cpp'])
@@ -51,7 +52,8 @@ su2_cfd_tests_ad = files(['Common/simple_ad_test.cpp',
                           'SU2_CFD/scalar_limiter_eps.cpp',
                           'SU2_CFD/solvers/under_relaxation_ad_tests.cpp',
                           'SU2_CFD/fluid/CFluidModel_tests_AD.cpp',
-                          'Common/toolboxes/multilayer_perceptron/MLP_Jacobian_tests.cpp'])
+                          'Common/toolboxes/multilayer_perceptron/MLP_Jacobian_tests.cpp',
+                          'SU2_CFD/fiml_network_tests.cpp'])
 
 # Forward-mode (direct differentiation) tests:
 su2_cfd_tests_dd = files(['Common/simple_directdiff_test.cpp',

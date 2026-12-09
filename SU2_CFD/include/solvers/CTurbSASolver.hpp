@@ -30,6 +30,7 @@
 
 #include "CTurbSolver.hpp"
 #include "../fiml/FIMLInputs.hpp"
+#include "../fiml/FIMLNetwork.hpp"
 
 /*!
  * \class CTurbSASolver
@@ -47,6 +48,7 @@ private:
   /*--- FIML neural network. ---*/
   vector<su2activematrix> weights;             /*!< \brief Weights per layer, (inputs + bias) x outputs. */
   vector<su2activematrix> weight_gradients;    /*!< \brief Gradients of the training loss or of the objective. */
+  FIML::NetworkLayout nn_layout;               /*!< \brief Layer sizes of the network. */
   unsigned short n_neurons = 0;                /*!< \brief Number of neurons per hidden layer */
   unsigned short n_hidden_layers = 0;          /*!< \brief Number of hidden layers */
   vector<FIML_INPUT> nn_inputs;                /*!< \brief Network inputs, in order. */
@@ -65,6 +67,8 @@ private:
   su2double tau_wall_ref = 1.0;                /*!< \brief Flat-plate wall shear stress that normalizes the Delta feature. */
   vector<su2double> adam_m, adam_v;            /*!< \brief Adam moments of the weights, in file order. */
   unsigned long adam_step = 0;                 /*!< \brief Number of Adam updates. */
+  vector<unsigned long> nn_points;             /*!< \brief Unfiltered points of the recorded forward pass. */
+  vector<su2double> nn_features, nn_outputs;   /*!< \brief Scaled inputs and outputs of the recorded forward pass. */
 
   /*!
    * \brief Call f(layer, i, j) for every weight, in the order of nn_weights.dat (bias last in each layer).
@@ -83,19 +87,20 @@ private:
   void InitializeNeuralNetwork(const CConfig* config);
 
   /*!
-   * \brief Activation buffers of one point: each layer's inputs followed by the bias input 1, then tanh(output).
+   * \brief Weights in file order.
    */
-  vector<vector<su2double>> NetworkActivations() const;
-
-  /*!
-   * \brief Evaluate the network for scaled inputs, filling the activations of every layer.
-   */
-  void EvaluateNetwork(const su2double* inputs, vector<vector<su2double>>& activations) const;
+  vector<su2double> FlatWeights() const;
 
   /*!
    * \brief Set beta_fiml at all domain points from the network, or to 1 where the shield excludes the point.
    */
   void ForwardPropagate(const CGeometry* geometry, CSolver** solver_container);
+
+  /*!
+   * \brief ForwardPropagate while the adjoint records; the network enters the tape as one external function of the
+   *        scaled inputs and weights.
+   */
+  void RecordForwardPropagate(const CGeometry* geometry, CSolver** solver_container);
 
   /*!
    * \brief Local quantities of a point from which the inputs are computed.

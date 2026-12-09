@@ -1641,11 +1641,14 @@ void CTurbSASolver::InitializeNeuralNetwork(const CConfig* config) {
 
   weights.resize(n_hidden_layers + 1);
   weight_gradients.resize(n_hidden_layers + 1);
+  nn_layout = FIML::NetworkLayout();
   for (unsigned short layer = 0; layer <= n_hidden_layers; layer++) {
     const unsigned short n_from = (layer == 0) ? n_inputs : n_neurons;
     const unsigned short n_to = (layer == n_hidden_layers) ? 1 : n_neurons;
     weights[layer].resize(n_from + 1, n_to) = su2double(0.0);
     weight_gradients[layer].resize(n_from + 1, n_to) = su2double(0.0);
+    nn_layout.n_in.push_back(n_from);
+    nn_layout.n_out.push_back(n_to);
   }
 
   /*--- Without saved weights: Xavier-uniform hidden layers, zero output layer, so beta starts at 1. ---*/
@@ -1662,32 +1665,26 @@ void CTurbSASolver::InitializeNeuralNetwork(const CConfig* config) {
   }
 }
 
-vector<vector<su2double>> CTurbSASolver::NetworkActivations() const {
-  vector<vector<su2double>> activations(weights.size() + 1);
-  for (unsigned long layer = 0; layer < weights.size(); layer++) activations[layer].assign(weights[layer].rows(), 1.0);
-  activations.back().assign(1, 0.0);
-  return activations;
-}
-
-void CTurbSASolver::EvaluateNetwork(const su2double* inputs, vector<vector<su2double>>& activations) const {
-  for (unsigned short i = 0; i < n_inputs; i++) activations[0][i] = inputs[i];
-
-  for (unsigned long layer = 0; layer < weights.size(); layer++) {
-    const auto& W = weights[layer];
-    for (unsigned long j = 0; j < W.cols(); j++) {
-      su2double sum = 0.0;
-      for (unsigned long i = 0; i < W.rows(); i++) sum += W(i, j) * activations[layer][i];
-      activations[layer + 1][j] = tanh(sum);
-    }
-  }
+vector<su2double> CTurbSASolver::FlatWeights() const {
+  vector<su2double> w;
+  w.reserve(nn_layout.NumWeights());
+  ForEachWeight([&](unsigned long layer, unsigned long i, unsigned long j) { w.push_back(weights[layer](i, j)); });
+  return w;
 }
 
 void CTurbSASolver::ForwardPropagate(const CGeometry* geometry, CSolver** solver_container) {
+#ifdef CODI_REVERSE_TYPE
+  if (AD::TapeActive()) {
+    RecordForwardPropagate(geometry, solver_container);
+    return;
+  }
+#endif
 
   auto* turbNodes = su2staticcast_p<CTurbSAVariable*>(nodes);
 
-  /*--- Activations of one point, private to each thread. ---*/
-  auto activations = NetworkActivations();
+  /*--- Weights and activations private to each thread. ---*/
+  const auto w = FlatWeights();
+  FIML::Network<su2double> network(nn_layout);
   su2double features[FIML::N_INPUTS];
 
   SU2_OMP_FOR_STAT(omp_chunk_size)
@@ -1701,11 +1698,88 @@ void CTurbSASolver::ForwardPropagate(const CGeometry* geometry, CSolver** solver
     }
     ComputeNNInputFeatures(state, features);
     ScaleNNInputs(features);
-    EvaluateNetwork(features, activations);
-    turbNodes->SetBetaFiml(iPoint, 1.0 + activations.back()[0]);
+    turbNodes->SetBetaFiml(iPoint, 1.0 + network.Forward(features, w.data()));
   }
   END_SU2_OMP_FOR
 }
+
+#ifdef CODI_REVERSE_TYPE
+namespace {
+using Real = su2double::Real;
+
+/*--- The global AD::FuncHelper drops the primal inputs, which the reverse pass of the network needs. ---*/
+AD::ExtFuncHelper network_helper;
+
+/*--- Network as an external function: x holds the scaled inputs of n points, then the weights. ---*/
+void NetworkPrimal(const Real* x, size_t, Real* y, size_t n, codi::ExternalFunctionUserData* d) {
+  const FIML::NetworkLayout* layout = nullptr;
+  d->getDataByIndex(layout, 0);
+  const auto n_in = layout->n_in[0];
+  FIML::Network<Real> network(*layout);
+
+  SU2_OMP_FOR_STAT(roundUpDiv(n, omp_get_num_threads()))
+  for (size_t k = 0; k < n; k++) y[k] = network.Forward(x + k * n_in, x + n * n_in);
+  END_SU2_OMP_FOR
+}
+
+void NetworkReverse(const Real* x, Real* x_b, size_t m, const Real*, const Real* y_b, size_t n,
+                    codi::ExternalFunctionUserData* d) {
+  const FIML::NetworkLayout* layout = nullptr;
+  d->getDataByIndex(layout, 0);
+  const auto n_in = layout->n_in[0];
+
+  /*--- Serial, since every point adds to the adjoints of the weights. ---*/
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+    FIML::Network<Real> network(*layout);
+    for (size_t i = 0; i < m; i++) x_b[i] = 0.0;
+    for (size_t k = 0; k < n; k++) {
+      network.Forward(x + k * n_in, x + n * n_in);
+      network.Reverse(y_b[k], x + n * n_in, x_b + k * n_in, x_b + n * n_in);
+    }
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+}
+}  // namespace
+
+void CTurbSASolver::RecordForwardPropagate(const CGeometry* geometry, CSolver** solver_container) {
+  auto* turbNodes = su2staticcast_p<CTurbSAVariable*>(nodes);
+
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+    nn_points.clear();
+    nn_features.clear();
+    su2double features[FIML::N_INPUTS];
+
+    for (unsigned long iPoint = 0; iPoint < nPointDomain; iPoint++) {
+      const auto state = GetFIMLLocalState(iPoint, geometry, solver_container);
+      nn_filtered[iPoint] = FilterShield(state);
+      if (nn_filtered[iPoint]) {
+        turbNodes->SetBetaFiml(iPoint, 1.0);
+        continue;
+      }
+      ComputeNNInputFeatures(state, features);
+      ScaleNNInputs(features);
+      nn_points.push_back(iPoint);
+      nn_features.insert(nn_features.end(), features, features + n_inputs);
+    }
+    nn_outputs.resize(nn_points.size());
+
+    for (const auto& feature : nn_features) network_helper.addInput(feature);
+    ForEachWeight(
+        [&](unsigned long layer, unsigned long i, unsigned long j) { network_helper.addInput(weights[layer](i, j)); });
+    for (auto& output : nn_outputs) network_helper.addOutput(output);
+    const FIML::NetworkLayout* layout = &nn_layout;
+    network_helper.addUserData(layout);
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+
+  network_helper.callPrimalFunc(NetworkPrimal);
+  network_helper.addToTape(NetworkReverse);
+
+  SU2_OMP_FOR_STAT(omp_chunk_size)
+  for (unsigned long k = 0; k < nn_points.size(); k++) turbNodes->SetBetaFiml(nn_points[k], 1.0 + nn_outputs[k]);
+  END_SU2_OMP_FOR
+}
+#endif
 
 FIML::LocalState CTurbSASolver::GetFIMLLocalState(unsigned long iPoint, const CGeometry* geometry,
                                                   const CSolver* const* solver_container) const {
@@ -1910,52 +1984,26 @@ su2double CTurbSASolver::ComputeTrainingLoss() const {
 }
 
 void CTurbSASolver::BackwardPropagate(const CGeometry* geometry, CSolver** solver_container) {
-
   const auto* turbNodes = su2staticcast_p<const CTurbSAVariable*>(nodes);
-  const auto n_layers = weights.size();
 
-  for (auto& gradient : weight_gradients) gradient = su2double(0.0);
-
-  auto activations = NetworkActivations();
-  vector<vector<su2double>> deltas(n_layers);
-  for (unsigned long layer = 0; layer < n_layers; layer++) deltas[layer].resize(weights[layer].cols());
+  const auto w = FlatWeights();
+  vector<su2double> local(w.size() + 1, 0.0), global(w.size() + 1);
+  FIML::Network<su2double> network(nn_layout);
   su2double features[FIML::N_INPUTS];
-  su2double local_count = 0.0;
 
   for (unsigned long iPoint = 0; iPoint < nPointDomain; iPoint++) {
     if (nn_filtered[iPoint]) continue;
 
     ComputeNNInputFeatures(GetFIMLLocalState(iPoint, geometry, solver_container), features);
     ScaleNNInputs(features);
-    EvaluateNetwork(features, activations);
-    local_count += 1.0;
+    local.back() += 1.0;
 
-    /*--- Loss 0.5 (beta - target)^2 with beta = 1 + tanh(output), back through the tanh layers. ---*/
-    const su2double output = activations.back()[0];
-    deltas.back()[0] = (output + 1.0 - turbNodes->GetBetaFimlTrain(iPoint)) * (1.0 - output * output);
-
-    for (int layer = static_cast<int>(n_layers) - 2; layer >= 0; layer--) {
-      const auto& W = weights[layer + 1];
-      for (unsigned long j = 0; j < deltas[layer].size(); j++) {
-        su2double sum = 0.0;
-        for (unsigned long k = 0; k < W.cols(); k++) sum += deltas[layer + 1][k] * W(j, k);
-        const su2double a = activations[layer + 1][j];
-        deltas[layer][j] = sum * (1.0 - a * a);
-      }
-    }
-
-    ForEachWeight([&](unsigned long layer, unsigned long i, unsigned long j) {
-      weight_gradients[layer](i, j) += deltas[layer][j] * activations[layer][i];
-    });
+    /*--- Loss 0.5 (beta - target)^2 with beta = 1 + output. ---*/
+    const su2double output = network.Forward(features, w.data());
+    network.Reverse(output + 1.0 - turbNodes->GetBetaFimlTrain(iPoint), w.data(), nullptr, local.data());
   }
 
   /*--- Average over the points of all ranks, so the step size does not depend on the mesh size. ---*/
-  vector<su2double> local, global;
-  ForEachWeight([&](unsigned long layer, unsigned long i, unsigned long j) {
-    local.push_back(weight_gradients[layer](i, j));
-  });
-  local.push_back(local_count);
-  global.resize(local.size());
   SU2_MPI::Allreduce(local.data(), global.data(), local.size(), MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
 
   const su2double inv_count = 1.0 / max(global.back(), su2double(1.0));
