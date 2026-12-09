@@ -173,10 +173,10 @@ class CFVMFlowSolverBase : public CSolver {
   vector<su2double> Surface_HF_Visc;     /*!< \brief Total (integrated) heat flux for each monitored surface. */
   vector<su2double> Surface_MaxHF_Visc;  /*!< \brief Maximum heat flux for each monitored surface. */
   vector<su2double> HF_Visc;             /*!< \brief Heat load (viscous contribution) for each boundary. */
-  const CSolver* RadSolver = nullptr;    /*!< \brief Radiation solver, whose wall heat flux is added to HeatFlux. */
   vector<su2double> MaxHF_Visc;          /*!< \brief Maximum heat flux (viscous contribution) for each boundary. */
   su2double AllBound_HF_Visc = 0.0;      /*!< \brief Heat load (viscous contribution) for all the boundaries. */
   su2double AllBound_MaxHF_Visc = 0.0;   /*!< \brief Maximum heat flux (viscous contribution) for all boundaries. */
+  const CSolver* RadSolver = nullptr;    /*!< \brief Radiation solver, whose wall heat flux is added to HeatFlux. */
 
   vector<vector<su2double> > Inlet_Ptotal;      /*!< \brief Value of the Total P. */
   vector<vector<su2double> > Inlet_Ttotal;      /*!< \brief Value of the Total T. */
@@ -2032,6 +2032,11 @@ class CFVMFlowSolverBase : public CSolver {
    * \return Value of the integrated heat flux (viscous contribution) on the surface <i>val_marker</i>.
    */
   inline su2double GetSurface_HF_Visc(unsigned short val_marker) const final { return Surface_HF_Visc[val_marker]; }
+
+  /*!
+   * \brief Get the radiation solver whose wall heat flux is added to HeatFlux.
+   */
+  inline const CSolver* GetRadSolver() const final { return RadSolver; }
 
   /*!
    * \brief Get the maximum (per surface) heat flux.

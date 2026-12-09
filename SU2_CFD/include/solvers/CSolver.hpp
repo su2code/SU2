@@ -2426,6 +2426,23 @@ public:
   }
 
   /*!
+   * \brief Get the radiation solver coupled to a flow solver.
+   * \return Pointer to the radiation solver, or nullptr when there is no radiation model.
+   */
+  inline virtual const CSolver* GetRadSolver() const { return nullptr; }
+
+  /*!
+   * \brief Get the integrated radiative heat flux into a marker.
+   * \param[in] iMarker_CfgFile - Index of the marker in the config file.
+   */
+  inline virtual su2double GetMarker_HeatFlux_Rad(unsigned short iMarker_CfgFile) const { return 0; }
+
+  /*!
+   * \brief Get the integrated radiative heat flux over all markers.
+   */
+  inline virtual su2double GetTotal_HeatFlux_Rad() const { return 0; }
+
+  /*!
    * \brief A virtual member.
    * \return Value of the heat load (integrated heat flux).
    */

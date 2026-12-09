@@ -300,6 +300,20 @@ def main():
     pass_list.append(discadj_rht.run_filediff(args.tsan, args.asan, args.tapetests))
     test_list.append(discadj_rht)
 
+    # Coupled CFD-RHT adjoint with the total heat flux, including radiation, as objective
+    discadj_rht_heatflux                = TestCase('discadj_rht_heatflux')
+    discadj_rht_heatflux.cfg_dir        = "radiation/p1adjoint"
+    discadj_rht_heatflux.cfg_file       = "configp1adjoint_heatflux.cfg"
+    discadj_rht_heatflux.test_iter      = 10
+    discadj_rht_heatflux.command        = TestCase.Command(exec = "discrete_adjoint.py", param = "-f")
+    discadj_rht_heatflux.timeout        = 1600
+    discadj_rht_heatflux.reference_file = "of_grad_totheat.csv.ref"
+    discadj_rht_heatflux.reference_file_aarch64 = "of_grad_totheat_aarch64.csv.ref"
+    discadj_rht_heatflux.test_file      = "of_grad_totheat.csv"
+    discadj_rht_heatflux.enabled_with_asan = False
+    pass_list.append(discadj_rht_heatflux.run_filediff(args.tsan, args.asan, args.tapetests))
+    test_list.append(discadj_rht_heatflux)
+
     ######################################
     ### RUN PYTHON TESTS               ###
     ######################################

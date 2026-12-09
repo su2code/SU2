@@ -35,6 +35,16 @@ private:
 protected:
 
   su2double Temperature_Inf;      /*!< \brief Temperature at the infinity. */
+  vector<su2double> Marker_HF_Rad; /*!< \brief Integrated radiative heat flux for each marker of the config file. */
+  su2double Total_HF_Rad = 0.0;    /*!< \brief Integrated radiative heat flux over all markers. */
+
+  /*!
+   * \brief Integrate the radiative heat flux over every marker with a Marshak or far-field condition.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] solver_container - Container vector with all the solutions.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void Compute_Boundary_HeatFlux(const CGeometry *geometry, CSolver **solver_container, const CConfig *config);
 
   /*!
    * \brief Impose the Marshak boundary condition.
@@ -267,5 +277,32 @@ public:
     const su2double Theta = emissivity / (2.0 * (2.0 - emissivity));
     return Theta * (nodes->GetSolution(iPoint, 0) - 4.0 * STEFAN_BOLTZMANN * pow(Twall, 4.0));
   }
+
+  /*!
+   * \brief Check if the P1 model applies a radiative boundary condition on a kind of marker.
+   * \param[in] kind_bc - Kind of boundary condition.
+   */
+  static bool RadiativeBoundary(unsigned short kind_bc) {
+    switch (kind_bc) {
+      case ISOTHERMAL: case HEAT_FLUX: case CHT_WALL_INTERFACE: case FAR_FIELD:
+      case INLET_FLOW: case OUTLET_FLOW: case EULER_WALL: case FLUID_INTERFACE:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /*!
+   * \brief Get the integrated radiative heat flux into a marker, positive when the marker absorbs heat.
+   * \param[in] iMarker_CfgFile - Index of the marker in the config file.
+   */
+  inline su2double GetMarker_HeatFlux_Rad(unsigned short iMarker_CfgFile) const override {
+    return Marker_HF_Rad[iMarker_CfgFile];
+  }
+
+  /*!
+   * \brief Get the integrated radiative heat flux over all markers, positive when they absorb heat.
+   */
+  inline su2double GetTotal_HeatFlux_Rad() const override { return Total_HF_Rad; }
 
 };
