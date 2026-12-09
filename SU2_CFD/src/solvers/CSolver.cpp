@@ -219,7 +219,8 @@ void CSolver::GetPeriodicCommCountAndType(const CConfig* config,
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case PERIODIC_LAPLACIAN:
-      COUNT_PER_POINT  = nVar;
+      /*--- With SST and JST_MAT the Laplacian has an extra column for rho*k. ---*/
+      COUNT_PER_POINT  = base_nodes->GetUndivided_Laplacian().cols();
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case PERIODIC_MAX_EIG:
@@ -456,8 +457,8 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
   unsigned long iPoint, msg_offset, buf_offset, iPeriodic;
 
-  auto *Diff      = new su2double[nVar];
-  auto *Und_Lapl  = new su2double[nVar];
+  auto *Diff      = new su2double[nVar + 1];
+  auto *Und_Lapl  = new su2double[nVar + 1];
   auto *Sol_Min   = new su2double[std::max(nVar, nPrimVarGrad)];
   auto *Sol_Max   = new su2double[std::max(nVar, nPrimVarGrad)];
   auto *rotPrim_i = new su2double[nRotVars];
@@ -756,7 +757,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
              consistently by using the complete control volume info
              from both sides of the periodic face. ---*/
 
-            for (iVar = 0; iVar < nVar; iVar++)
+            for (iVar = 0; iVar < COUNT_PER_POINT; iVar++)
               Und_Lapl[iVar] = 0.0;
 
             for (auto jPoint : geometry->nodes->GetPoints(iPoint)) {
@@ -781,6 +782,11 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
                                   (base_nodes->GetSolution(jPoint,nVar-1) + Pressure_j));
                 }
 
+                /*--- Extra column (SST with JST_MAT): rho*k. ---*/
+
+                if (COUNT_PER_POINT > nVar)
+                  Diff[nVar] = base_nodes->GetRhoTke(iPoint) - base_nodes->GetRhoTke(jPoint);
+
                 boundary_i = geometry->nodes->GetPhysicalBoundary(iPoint);
                 boundary_j = geometry->nodes->GetPhysicalBoundary(jPoint);
 
@@ -789,7 +795,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
                 if (!boundary_i || boundary_j) {
                   if (geometry->nodes->GetDomain(iPoint)){
-                    for (iVar = 0; iVar< nVar; iVar++)
+                    for (iVar = 0; iVar< COUNT_PER_POINT; iVar++)
                     Und_Lapl[iVar] -= Diff[iVar];
                   }
                 }
@@ -798,7 +804,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
             /*--- Store the components to be communicated in the buffer. ---*/
 
-            for (iVar = 0; iVar < nVar; iVar++)
+            for (iVar = 0; iVar < COUNT_PER_POINT; iVar++)
               bufDSend[buf_offset+iVar] = Und_Lapl[iVar];
 
             /*--- Rotate the momentum components of the Laplacian. ---*/
@@ -1427,7 +1433,7 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
               /*--- Adjust the undivided Laplacian. The accumulation was
                with a subtraction before communicating, so now just add. ---*/
 
-              for (auto iField = 0u; iField < nVar; iField++)
+              for (auto iField = 0u; iField < COUNT_PER_POINT; iField++)
                 base_nodes->AddUnd_Lapl(iPoint, iField, bufDRecv[buf_offset+iField]);
 
               break;
@@ -1580,9 +1586,13 @@ void CSolver::GetCommCountAndType(const CConfig* config,
   switch (commType) {
     case MPI_QUANTITIES::SOLUTION:
     case MPI_QUANTITIES::SOLUTION_OLD:
-    case MPI_QUANTITIES::UNDIVIDED_LAPLACIAN:
     case MPI_QUANTITIES::SOLUTION_LIMITER:
       COUNT_PER_POINT  = nVar;
+      MPI_TYPE         = COMM_TYPE::DOUBLE;
+      break;
+    case MPI_QUANTITIES::UNDIVIDED_LAPLACIAN:
+      /*--- With SST and JST_MAT the Laplacian has an extra column for rho*k. ---*/
+      COUNT_PER_POINT  = base_nodes->GetUndivided_Laplacian().cols();
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case MPI_QUANTITIES::MAX_EIGENVALUE:
@@ -1778,7 +1788,7 @@ void CSolver::InitiateComms(CGeometry *geometry,
             bufDSend[buf_offset] = base_nodes->GetDES_LengthScale(iPoint);
             break;
           case MPI_QUANTITIES::UNDIVIDED_LAPLACIAN:
-            for (iVar = 0; iVar < nVar; iVar++)
+            for (iVar = 0; iVar < COUNT_PER_POINT; iVar++)
               bufDSend[buf_offset+iVar] = base_nodes->GetUndivided_Laplacian(iPoint, iVar);
             break;
           case MPI_QUANTITIES::SOLUTION_LIMITER:
@@ -1957,7 +1967,7 @@ void CSolver::CompleteComms(CGeometry *geometry,
             base_nodes->SetDES_LengthScale(iPoint, bufDRecv[buf_offset]);
             break;
           case MPI_QUANTITIES::UNDIVIDED_LAPLACIAN:
-            for (iVar = 0; iVar < nVar; iVar++)
+            for (iVar = 0; iVar < COUNT_PER_POINT; iVar++)
               base_nodes->SetUnd_Lapl(iPoint, iVar, bufDRecv[buf_offset+iVar]);
             break;
           case MPI_QUANTITIES::SOLUTION_LIMITER:
