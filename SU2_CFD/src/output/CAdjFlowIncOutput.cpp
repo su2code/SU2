@@ -473,6 +473,6 @@ void CAdjFlowIncOutput::LoadSurfaceData(CConfig *config, CGeometry *geometry, CS
 bool CAdjFlowIncOutput::SetInitResiduals(const CConfig *config) {
 
   return (config->GetTime_Marching() != TIME_MARCHING::STEADY && (curInnerIter == 0))||
-         (config->GetTime_Marching() == TIME_MARCHING::STEADY && (curTimeIter < 2));
+         (config->GetTime_Marching() == TIME_MARCHING::STEADY && (curInnerIter < 2));
 
 }
