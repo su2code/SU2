@@ -122,7 +122,7 @@ measurements; a network then learns beta from local flow quantities. The steps a
    and an adjoint run.
 
        python3 ../fiml_inversion.py -f config_inversion.cfg -n 8 --mode field \
-           --adjoint_iter 300 --adjoint_cfl 100 --maxiter 15 \
+           --adjoint_iter 2000 --adjoint_cfl 300 --adjoint_reduction 4 --maxiter 15 \
            --fields Misfit_Ucl Misfit_U Misfit_W Beta_Reg
        cp restart_flow.csv restart_inverted.csv
 
@@ -161,7 +161,7 @@ measurements; a network then learns beta from local flow quantities. The steps a
 
        cp nn_weights.dat nn_weights_trained.dat
        python3 ../fiml_inversion.py -f config_predict.cfg -n 8 --mode weights --x_scale 0.01 \
-           --adjoint_iter 300 --adjoint_cfl 100 --maxiter 10 \
+           --adjoint_iter 2000 --adjoint_cfl 300 --adjoint_reduction 4 --maxiter 10 \
            --fields Misfit_Ucl Misfit_U Misfit_W Beta_Reg --log direct_history.csv
 
 ### Results
@@ -199,11 +199,15 @@ Errors at the stations (`plot_centreline.py`):
 - After a change of beta the previous solution often already has rms[P] < -10, while J changes over hundreds of
   iterations; a residual criterion alone stops the direct run too early. A large step (beta at its bound over a wide
   region) needs up to 3000 iterations.
-- The adjoint at CFL 100 reaches its lowest rms[A_P] (-4.3) after 50 iterations and then rises slowly, -3.9 after
-  300; rms[A_nu] keeps falling. Do not use `--warm_adjoint`: the driver stops when rms[A_P] ends above its first
-  value, which a warm start near the minimum gives. 300 adjoint iterations take 7.5 min on 4 ranks.
-- Gradient check at the baseline: beta = 1 -/+ 0.05 g / max|g|, g the adjoint sensitivity after 300 iterations, gives
-  J = 2351.76 and 2099.77; the central difference -126.0 against -124.2 from the adjoint (ratio 1.015).
+- `morse_sa.cfg` has no limiter on the flow, CFL 25 to 1000 and linear solves to 0.1: SA converges from the initial
+  state to rms[P] = -12 in 1,505 iterations (19 min on 2 ranks). With the Venkatakrishnan limiter, CFL up to 2500
+  and linear solves to 1e-4 it needed 1,033 iterations and 50 min.
+- The adjoint converges at CFL 300 without the flow limiter: rms[A_P] from -3.3 to -7.5 and rms[A_nu] from 0.9 to
+  -4.4 in 1,500 iterations, 2.3 s per iteration on 2 ranks. At CFL 1000 it stalls; at CFL 100, and with the
+  limiter, rms[A_P] rises after 50 iterations. `--adjoint_reduction 4` stops it after about 1,400 iterations.
+- The results above used the limiter and 300 adjoint iterations at CFL 100. Gradient check of that setup at the
+  baseline: beta = 1 -/+ 0.05 g / max|g| gives J = 2351.76 and 2099.77; the central difference -126.0 against
+  -124.2 from the adjoint (ratio 1.015).
 - The sensitivity dJ/dbeta is negative everywhere: more production gives more mixing and a lower J. It lies in the
   shear layer up to x/D = 6 and is zero beyond x/D = 15, where there are no data.
 - The probes and the misfit functions need the custom outputs evaluated in the order probes, then functions

@@ -41,8 +41,10 @@ above, or copy `incomp_rans/s809_fiml/s809_cmesh.su2` from the su2code/TestCases
 
 All three share the same numerics:
 
-- `NUM_METHOD_GRAD_RECON= LEAST_SQUARES` with the Venkatakrishnan limiter, `MUSCL_TURB= YES`;
-- CFL ramped from 1 and capped at 100;
+- `NUM_METHOD_GRAD_RECON= LEAST_SQUARES`, no limiter on the flow, `MUSCL_TURB= YES` with the Venkatakrishnan
+  limiter;
+- CFL adapted from 25 to 1000, linear solver to 0.1: the baseline reaches rms[P] = -12 in about 1,600
+  iterations;
 - the Cauchy test on `LIFT` (`CONV_CAUCHY_EPS= 1E-7` over 500 iterations) stops the run, `ITER= 15000` is an upper limit.
 
 ## Workflow
@@ -79,6 +81,9 @@ restart file. On restart it is read back, so beta is continuous before `ITER_STA
 |---|---|---|---|
 | 4.10 deg | 0.6016 | 0.0135 | stopped by the Cauchy test after 2,407 iterations |
 | 14.24 deg | 1.4957 | 0.0403 | stopped by the Cauchy test after 10,422 iterations; separation at x/c = 0.62 |
+
+These results and the grid study below used the Venkatakrishnan limiter on the flow and CFL up to 100. With the
+configuration above, 14.24 deg gives CL = 1.4833 and CD = 0.0372, rms[P] = -12 after 1,557 iterations.
 
 SA over-predicts lift at 14.24 deg by about 42% (experiment 1.0546), so the correction has
 to reduce production (beta < 1) where the flow should separate.

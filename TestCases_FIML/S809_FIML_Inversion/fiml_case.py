@@ -82,6 +82,25 @@ def run_parser(description):
     return p
 
 
+def add_adjoint_options(p):
+    """Adjoint options of the inversion driver."""
+    p.add_argument("--adjoint_iter", type=int, default=3000)
+    p.add_argument("--adjoint_reduction", type=float, default=6.0,
+                   help="orders of magnitude by which rms[A_P] falls before the adjoint stops")
+    p.add_argument("--adjoint_cfl", type=float, default=1000.0)
+    p.add_argument("--adjoint_linear_tol", type=float, default=1e-2, help="LINEAR_SOLVER_ERROR of the adjoint")
+    p.add_argument("--adjoint_linear_iter", type=int, default=30, help="LINEAR_SOLVER_ITER of the adjoint")
+    p.add_argument("--warm_adjoint", action="store_true", help="start each adjoint from the previous one")
+
+
+def adjoint_arguments(args):
+    """Driver arguments for the options of add_adjoint_options."""
+    cmd = ["--adjoint_iter", str(args.adjoint_iter), "--adjoint_reduction", str(args.adjoint_reduction),
+           "--adjoint_cfl", str(args.adjoint_cfl), "--adjoint_linear_tol", str(args.adjoint_linear_tol),
+           "--adjoint_linear_iter", str(args.adjoint_linear_iter)]
+    return cmd + (["--warm_adjoint"] if args.warm_adjoint else [])
+
+
 def run_su2(args, name, overrides, exe=None):
     """Write name.cfg from the base configuration with the overrides and run it, logging to log_name.txt."""
     cfg = f"{name}.cfg"

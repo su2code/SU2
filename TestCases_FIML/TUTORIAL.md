@@ -74,6 +74,25 @@ Output and restart settings that the driver relies on:
 With `SA_FIML`, the flow restart carries the extra column `Beta_FIML`, and `BETA_REG` appears in the history
 (group `FIML`).
 
+Numerics. Every evaluation needs a direct flow converged to machine precision, and the adjoint converges at
+the rate of the direct iteration. These settings converge the NACA0012 and S809 cases:
+
+    NUM_METHOD_GRAD_RECON= LEAST_SQUARES   % Green-Gauss reconstruction diverges at the trailing edge above CFL 25
+    SLOPE_LIMITER_FLOW= NONE               % a limiter stalls the direct and the adjoint residual
+    CFL_NUMBER= 25
+    CFL_ADAPT= YES
+    CFL_ADAPT_PARAM= ( 0.5, 1.05, 25, 1000, 0.001 )
+    LINEAR_SOLVER_ERROR= 0.1
+    LINEAR_SOLVER_ITER= 20
+
+| Case | Previous settings | These settings |
+|---|---|---|
+| NACA0012, direct from free stream | rms[P] -10 after 3,879 iterations, -12 not reached | -12 after 315 iterations |
+| NACA0012, adjoint | -10 after 4,554 iterations (CFL 25) | -10 after 170 iterations (CFL 1000) |
+| S809, direct from free stream | stalls at -8.2 (Venkatakrishnan limiter, CFL 100) | -12 after 1,557 iterations |
+
+The adjoint runs at a fixed CFL and needs tighter linear solves than the direct solver (section 4.1).
+
 ### 3.2 Baseline
 
 Run SA from free stream with `RESTART_SOL= NO`. With `KIND_TRAIN_NN= NONE` and beta = 1 everywhere,
@@ -117,14 +136,20 @@ wall nodes of the mesh.
 Beta is read from the `Beta_FIML` column of `restart_flow.csv` and is initialized to 1 by the baseline run.
 The driver edits this column for every evaluation.
 
-The adjoint does not adapt the CFL, so it runs at the fixed CFL that you give with `--adjoint_cfl`.
+The adjoint does not adapt the CFL, so it runs at the fixed CFL that you give with `--adjoint_cfl`. Use the
+highest CFL at which its residual falls: 1000 on NACA0012 and S809 (10000 diverges on NACA0012). The driver
+sets the linear solver of the adjoint to `--adjoint_linear_tol` (default 1e-3) and `--adjoint_linear_iter`
+(default 50); with the 0.1 of the direct solver the adjoint residual stalls. The adjoint residual falls at a
+constant rate and the error of the gradient falls with it. The driver stops the adjoint when rms[A_P] has
+fallen `--adjoint_reduction` orders (default 6) below its largest value; `--adjoint_tol` stops it at a fixed
+rms[A_P] instead.
 
 ### 4.2 Running
 
     python3 ../fiml_inversion.py -n 8 --mode field \
         --su2_cfd  /path/to/build/SU2_CFD/src/SU2_CFD \
         --su2_cfd_ad /path/to/build_ad/SU2_CFD/src/SU2_CFD_AD \
-        --maxiter 10 --adjoint_iter 3000 --adjoint_cfl 25 \
+        --maxiter 10 --adjoint_iter 1000 --adjoint_cfl 1000 \
         --fields CL CD Beta_Reg
 
 Each evaluation (L-BFGS-B asks for J and the gradient at a new beta):
@@ -143,13 +168,22 @@ Useful options:
 |---|---|
 | `--maxiter` | L-BFGS-B iterations; a run usually needs a few more evaluations than iterations (line search) |
 | `--adjoint_iter`, `--adjoint_cfl` | adjoint iteration limit and fixed CFL |
+| `--adjoint_reduction`, `--adjoint_tol` | orders by which rms[A_P] falls, or the rms[A_P], at which the adjoint stops |
+| `--adjoint_linear_tol`, `--adjoint_linear_iter` | linear solver of the adjoint |
 | `--warm_adjoint` | start each adjoint from the previous one; faster, but a diverged adjoint spoils the next ones |
-| `--scale` | scales the objective seen by the optimizer, to get a first step of a useful size |
+| `--max_step` | largest change of beta in the first L-BFGS-B step, default 0.2 |
+| `--scale` | scales the objective seen by the optimizer, which changes its stopping tests |
 | `--beta_bounds` | bounds on beta, default 0 to 2 |
 | `--restart`, `--log`, `--output` | file names |
 
-The driver stops if the adjoint diverges (non-finite gradient or no residual reduction). Lower
-`--adjoint_cfl` and check that the direct flow is converged.
+A strongly changed beta can make the adjoint diverge at the CFL that worked before (non-finite gradient or no
+residual reduction). The driver then reruns it from zero at a quarter of the CFL and keeps that CFL; below
+`--adjoint_cfl_min` (default 10) it stops. Check then that the direct flow is converged.
+
+The optimizer works on sqrt(V) beta, V the dual-cell volume, so that it measures beta as `BETA_REG` does
+(`--no_volume_scaling` works on beta). On bounded variables the first L-BFGS-B step is the full gradient
+step; the driver scales the variables after the first evaluation so that this step changes beta by
+`--max_step` at most.
 
 ### 4.3 What to check
 
@@ -161,8 +195,8 @@ The driver stops if the adjoint diverges (non-finite gradient or no residual red
 - The direct flow must be converged at each evaluation. A rising `rms[P]` at the end of a direct solve means
   that the gradient will be inaccurate.
 
-NACA0012 example (`FIML_Classic_NACA0012`, CL target 0.95, 4 ranks): J falls from 1.49e-2 to 5.6e-5 in
-three iterations (CL 1.072 to 0.949) in about 12 minutes.
+NACA0012 example (`FIML_Classic_NACA0012`, CL target 0.95, 2 ranks): CL reaches the target at evaluation 10
+after about 17 minutes, J falls from 1.23e-2 to 1.8e-4; the later evaluations lower the regularization.
 
 ### 4.4 Checking the gradient
 
@@ -236,7 +270,7 @@ direct solves are short (`S809_FIML_Inversion/step5_predict.py`).
     python3 ../fiml_inversion.py -n 8 --mode weights \
         --su2_cfd ... --su2_cfd_ad ... \
         --weights nn_weights.dat --x_scale 0.01 \
-        --maxiter 5 --adjoint_iter 5000 --adjoint_cfl 100 \
+        --maxiter 5 --adjoint_iter 3000 --adjoint_cfl 1000 --adjoint_linear_tol 1e-2 \
         --fields CL CD Cp_Diff Beta_Reg --log direct_history.csv
 
 - `--x_scale` sets the length of the first L-BFGS-B step in weight space. The default of 1 is far too large for
@@ -279,8 +313,9 @@ Result on the S809 at 14.24 degrees, objective J as above:
 | network (trained on Classic beta) | 1.087 | 0.083 | 92.3 |
 | network, weights refined | 1.027 | 0.055 | 81.6 |
 
-The inversion needs several hours on 8 ranks: an adjoint of 5,000 iterations takes about 28 minutes, 11
-minutes with `--warm_adjoint --adjoint_iter 2000`, and a direct solve 2.5 to 12 minutes.
+The table was computed with the earlier numerics (Venkatakrishnan limiter on the flow, CFL up to 100). With the
+settings of section 3.1 the S809 adjoint falls 6 orders, from rms[A_P] = -0.6 to -6.6, in about 1,950
+iterations (25 minutes on 2 ranks); the gradient error is then about 2e-5.
 
 ## 7. Setting up your own case
 
@@ -290,8 +325,9 @@ minutes with `--warm_adjoint --adjoint_iter 2000`, and a direct solve 2.5 to 12 
    all terms should be finite and J should be the number you expect.
 4. Choose the adjoint CFL: run the adjoint once on the baseline (`MATH_PROBLEM= DISCRETE_ADJOINT`,
    `RESTART_SOL= NO`, fixed `CFL_NUMBER`, `CFL_ADAPT= NO`; the flow restart is always read) and make sure the
-   residual falls. On a small mesh CFL 25 worked, on the S809 CFL 100. The history field `SENS_FIML`, the norm
-   of dJ/dbeta or dJ/dw, shows when the gradient has settled.
+   residual falls. CFL 1000 worked on NACA0012 and S809. The adjoint falls at the rate of the direct solver, so
+   a direct solver that converges slowly gives a slow adjoint. The history field `SENS_FIML`, the norm of
+   dJ/dbeta or dJ/dw, shows when the gradient has settled.
 5. Check the gradient once, before an expensive run: central differences of J along the gradient direction
    of beta or of the weights (`FIML_SHIELD= NONE` or `FD`; `LEGACY` makes J jump) against the adjoint gradient.
    Converge the perturbed flows until J stops changing, not only until the residual is small: with
@@ -307,6 +343,8 @@ minutes with `--warm_adjoint --adjoint_iter 2000`, and a direct solve 2.5 to 12 
 |---|---|
 | "The adjoint of the neural network needs nn_weights.dat." | Direct mode adjoint without a weight file; create it (section 5.2) |
 | Adjoint residual rises, or the driver stops with "the adjoint diverged" | CFL of the adjoint too high, or the direct flow not converged |
+| Adjoint residual stalls | linear solves of the adjoint too loose (`--adjoint_linear_tol`, `--adjoint_linear_iter`), or a slope limiter |
+| Direct residual stalls or cycles | slope limiter on the flow (`SLOPE_LIMITER_FLOW= NONE`), or CFL too high at a sharp trailing edge (section 3.1) |
 | Surface CSV has no `Pressure_Coefficient` | `WRT_RESTART_COMPACT= YES`; set it to `NO` |
 | `INVERSE_DESIGN_PRESSURE` is zero | `TargetCp.dat` missing from the working directory, or not listing wall nodes |
 | J does not fall in the first Direct iterations | `--x_scale` too small, or beta of most points frozen by `FIML_SHIELD` |

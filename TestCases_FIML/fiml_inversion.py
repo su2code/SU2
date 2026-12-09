@@ -102,6 +102,7 @@ def write_weights(path, head, w):
 class Inversion:
     def __init__(self, args):
         self.args = args
+        self.last = None
         self.n_eval = 0
         self.direct_cfg = "inv_direct.cfg"
         self.adjoint_cfg = "inv_adjoint.cfg"
@@ -114,11 +115,16 @@ class Inversion:
             direct["ITER_START_NN"] = "1"
         write_config(args.config, self.direct_cfg, direct)
         adjoint = {"MATH_PROBLEM": "DISCRETE_ADJOINT", "RESTART_SOL": "NO", "ITER": str(args.adjoint_iter),
-                   "CONV_FIELD": "RMS_ADJ_PRESSURE", "CONV_RESIDUAL_MINVAL": str(args.adjoint_tol),
+                   "CONV_FIELD": "REL_RMS_ADJ_PRESSURE", "CONV_RESIDUAL_MINVAL": str(-args.adjoint_reduction),
                    "OUTPUT_FILES": "RESTART_ASCII", "CONV_FILENAME": "history_adjoint",
                    "SCREEN_OUTPUT": "INNER_ITER, RMS_ADJ_PRESSURE, RMS_ADJ_NU_TILDE"}
+        if args.adjoint_tol is not None:
+            adjoint.update({"CONV_FIELD": "RMS_ADJ_PRESSURE", "CONV_RESIDUAL_MINVAL": str(args.adjoint_tol)})
         if args.adjoint_cfl:
             adjoint.update({"CFL_NUMBER": str(args.adjoint_cfl), "CFL_ADAPT": "NO"})
+        # The adjoint iteration stalls when the linear solves are loose.
+        adjoint.update({"LINEAR_SOLVER_ERROR": str(args.adjoint_linear_tol),
+                        "LINEAR_SOLVER_ITER": str(args.adjoint_linear_iter)})
         self.adjoint = adjoint
         if args.mode == "weights":
             self.weight_head, _ = read_weights(args.weights)
@@ -126,32 +132,45 @@ class Inversion:
         self.log.write("eval,J," + ",".join(args.fields) + ",beta_min,beta_max,grad_norm,adjoint_rms_p\n")
 
     def run_adjoint(self):
-        """Run the adjoint, from the previous adjoint solution with --warm_adjoint, and return the gradient
-        and the final rms[A_P]. Stops if the adjoint residual did not fall."""
-        overrides = dict(self.adjoint)
-        if self.args.warm_adjoint and os.path.exists(self.args.adjoint_restart):
-            overrides["RESTART_SOL"] = "YES"
-        write_config(self.args.config, self.adjoint_cfg, overrides)
-        self.run(self.args.su2_cfd_ad, self.adjoint_cfg, f"log_adjoint_{self.n_eval:03d}.txt")
-        header, rows = read_csv("history_adjoint.csv")
-        col = header.index("rms[A_P]")
-        rms_start, rms_end = float(rows[0][col]), float(rows[-1][col])
-        if self.args.mode == "field":
-            grad = read_column(self.args.adjoint_restart, "Sensitivity_Beta_FIML")
-        else:
-            grad = np.loadtxt("nn_weights_grad.dat")
-        if not (np.all(np.isfinite(grad)) and rms_end < rms_start):
-            sys.exit(f"eval {self.n_eval}: the adjoint diverged (rms[A_P] {rms_start:.2f} -> {rms_end:.2f}), "
-                     "lower --adjoint_cfl or the step of the optimizer")
-        return grad, rms_end
+        """Run the adjoint and return the gradient and the final rms[A_P]. A diverged adjoint is rerun from zero
+        at a quarter of its CFL, which the later evaluations keep."""
+        cold = False
+        while True:
+            overrides = dict(self.adjoint)
+            if self.args.warm_adjoint and not cold and os.path.exists(self.args.adjoint_restart):
+                overrides["RESTART_SOL"] = "YES"
+            write_config(self.args.config, self.adjoint_cfg, overrides)
+            log = f"log_adjoint_{self.n_eval:03d}.txt"
+            if self.run(self.args.su2_cfd_ad, self.adjoint_cfg, log, check=False):
+                header, rows = read_csv("history_adjoint.csv")
+                col = header.index("rms[A_P]")
+                rms_start, rms_end = float(rows[0][col]), float(rows[-1][col])
+                if self.args.mode == "field":
+                    grad = read_column(self.args.adjoint_restart, "Sensitivity_Beta_FIML")
+                else:
+                    grad = np.loadtxt("nn_weights_grad.dat")
+                if np.all(np.isfinite(grad)) and rms_end < rms_start:
+                    return grad, rms_end
+            cfl = float(self.adjoint.get("CFL_NUMBER", 0.0)) / 4
+            if cfl < self.args.adjoint_cfl_min:
+                sys.exit(f"eval {self.n_eval}: the adjoint diverged, see {log}; "
+                         "lower --adjoint_cfl or the step of the optimizer")
+            print(f"eval {self.n_eval}: the adjoint diverged, rerunning it at CFL {cfl:g}", flush=True)
+            self.adjoint.update({"CFL_NUMBER": str(cfl), "CFL_ADAPT": "NO"})
+            cold = True
 
-    def run(self, exe, cfg, log):
+    def run(self, exe, cfg, log, check=True):
+        """Run SU2 on cfg; return whether it succeeded, or stop on failure with check."""
         cmd = ["mpirun", "-n", str(self.args.np), exe, cfg]
         with open(log, "w") as f:
-            if subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT) != 0:
-                sys.exit(f"{' '.join(cmd)} failed, see {log}")
+            ok = subprocess.call(cmd, stdout=f, stderr=subprocess.STDOUT) == 0
+        if check and not ok:
+            sys.exit(f"{' '.join(cmd)} failed, see {log}")
+        return ok
 
     def evaluate(self, x):
+        if self.last is not None and np.allclose(x, self.last[0], rtol=1e-12, atol=1e-14):
+            return self.last[1], self.last[2]
         if self.args.mode == "field":
             write_column(self.args.restart, "Beta_FIML", x)
         else:
@@ -175,7 +194,8 @@ class Inversion:
         print(f"eval {self.n_eval}: J = {J:.6e}, " +
               ", ".join(f"{k} = {hist[k]:.6g}" for k in self.args.fields), flush=True)
         self.n_eval += 1
-        return self.args.scale * J, self.args.scale * grad
+        self.last = (np.copy(x), self.args.scale * J, self.args.scale * grad)
+        return self.last[1], self.last[2]
 
 
 def main():
@@ -194,13 +214,22 @@ def main():
     p.add_argument("--cauchy_eps", type=float, default=1e-5,
                    help="mean relative change of ComboObj over 100 iterations at which the direct solver stops")
     p.add_argument("--adjoint_iter", type=int, default=5000)
-    p.add_argument("--adjoint_tol", type=float, default=-11)
+    p.add_argument("--adjoint_reduction", type=float, default=6.0,
+                   help="orders of magnitude by which rms[A_P] falls below its largest value before the adjoint stops")
+    p.add_argument("--adjoint_tol", type=float,
+                   help="rms[A_P] at which the adjoint stops, instead of --adjoint_reduction")
     p.add_argument("--adjoint_cfl", type=float, help="fixed CFL of the adjoint, which does not adapt it")
+    p.add_argument("--adjoint_cfl_min", type=float, default=10.0,
+                   help="lowest CFL at which a diverged adjoint is rerun")
+    p.add_argument("--adjoint_linear_tol", type=float, default=1e-3, help="LINEAR_SOLVER_ERROR of the adjoint")
+    p.add_argument("--adjoint_linear_iter", type=int, default=50, help="LINEAR_SOLVER_ITER of the adjoint")
     p.add_argument("--warm_adjoint", action="store_true", help="start each adjoint from the previous one")
     p.add_argument("--maxiter", type=int, default=20)
     p.add_argument("--scale", type=float, default=1.0, help="objective scale seen by the optimizer")
     p.add_argument("--x_scale", type=float, default=1.0,
-                   help="the optimizer works on x / x_scale, so its first step has length x_scale")
+                   help="weights mode: the optimizer works on w / x_scale, so its first step has length x_scale")
+    p.add_argument("--max_step", type=float, default=0.2,
+                   help="field mode: largest change of beta in the first L-BFGS-B step")
     p.add_argument("--no_volume_scaling", action="store_true",
                    help="field mode: optimize beta itself instead of sqrt(V / mean(V)) beta")
     p.add_argument("--beta_bounds", type=float, nargs=2, default=(0.0, 2.0))
@@ -212,9 +241,14 @@ def main():
     inv = Inversion(args)
     if args.mode == "field":
         x0 = read_column(args.restart, "Beta_FIML")
-        s = args.x_scale * (1.0 if args.no_volume_scaling else volume_scale(args.restart))
-        s = np.broadcast_to(s, x0.shape)
+        s = np.broadcast_to(1.0 if args.no_volume_scaling else volume_scale(args.restart), x0.shape)
         lo, hi = args.beta_bounds
+        # The first step on bounded variables is the projected gradient step, beta - s^2 dJ/dbeta.
+        _, g0 = inv.evaluate(x0)
+        free = ~(((x0 <= lo) & (g0 > 0)) | ((x0 >= hi) & (g0 < 0)))
+        largest = np.max(np.abs(s**2 * g0)[free], initial=0.0)
+        if largest > 0:
+            s = s * np.sqrt(args.max_step / largest)
         bounds = list(zip(lo / s, hi / s))
     else:
         _, x0 = read_weights(args.weights)

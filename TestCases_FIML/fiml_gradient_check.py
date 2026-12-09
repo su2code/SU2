@@ -38,6 +38,8 @@ def main():
     p.add_argument("--adjoint_iter", type=int, default=2000)
     p.add_argument("--adjoint_tol", type=float, default=-11, help="log10 of rms[A_P] at which the adjoint stops")
     p.add_argument("--adjoint_cfl", type=float, help="fixed CFL of the adjoint")
+    p.add_argument("--adjoint_linear_tol", type=float, default=1e-3, help="LINEAR_SOLVER_ERROR of the adjoint")
+    p.add_argument("--adjoint_linear_iter", type=int, default=50, help="LINEAR_SOLVER_ITER of the adjoint")
     p.add_argument("--eps", type=float, nargs="+", default=[1e-2],
                    help="largest change of beta (field) or of a weight, one central difference per value")
     p.add_argument("--reuse", action="store_true", help="keep gc_base.csv and the adjoint of an earlier run")
@@ -62,6 +64,9 @@ def main():
                "RESTART_ADJ_FILENAME": "gc_adjoint", "CONV_FILENAME": "gc_history_adjoint"}
     if a.adjoint_cfl:
         adjoint.update({"CFL_NUMBER": str(a.adjoint_cfl), "CFL_ADAPT": "NO"})
+    # The adjoint iteration stalls when the linear solves are loose.
+    adjoint.update({"LINEAR_SOLVER_ERROR": str(a.adjoint_linear_tol),
+                    "LINEAR_SOLVER_ITER": str(a.adjoint_linear_iter)})
     write_config(a.config, "gc_adjoint.cfg", adjoint)
     if not a.reuse:
         run(f"{launch}{a.su2_cfd_ad} gc_adjoint.cfg", "gc_adjoint.log")

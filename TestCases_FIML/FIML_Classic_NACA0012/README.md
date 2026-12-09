@@ -8,7 +8,9 @@ discrete adjoint and L-BFGS-B from SciPy.
 - **Mesh**: `n0012_225-65.su2` from the SU2 TestCases repository
   (`disc_adj_incomp_rans/naca0012`), 14,576 points.
 - **Flow**: incompressible SA, same conditions as the `disc_adj_incomp_rans` NACA0012 test
-  (AoA 10 deg); baseline CL = 1.0722, CD = 0.01738.
+  (AoA 10 deg); baseline CL = 1.0608, CD = 0.01853.
+- **Numerics**: least-squares reconstruction without limiter, CFL 25 to 1000, linear solves to 0.1; the
+  baseline converges to rms[P] = -13 in 340 iterations (10 s on 2 ranks).
 - **Target**: CL = 0.95, a synthetic value that requires beta < 1.
 
 ## Problem
@@ -32,7 +34,7 @@ discrete adjoint and L-BFGS-B from SciPy.
 
 2. Inversion (needs `SU2_CFD` and `SU2_CFD_AD`, built with `-Denable-autodiff=true`):
 
-       python3 ../fiml_inversion.py -n 8 --maxiter 10 --adjoint_iter 3000
+       python3 ../fiml_inversion.py -n 8 --maxiter 25 --adjoint_iter 1000 --adjoint_cfl 1000
 
    Each evaluation runs the direct solver from the previous restart, then the adjoint. The script
    logs J and the history fields given with `--fields` per evaluation to `inversion_history.csv`, keeps beta
@@ -42,7 +44,8 @@ discrete adjoint and L-BFGS-B from SciPy.
 ## Gradient verification
 
 Central differences along three directions d, at a non-uniform beta and a weight of 1e-4 on `BETA_REG`,
-against g.d from the adjoint (direct runs converged to rms[P] = -12):
+against g.d from the adjoint (direct runs converged to rms[P] = -12), computed with the earlier numerics
+(Green-Gauss reconstruction, CFL 25) and the unweighted `BETA_REG`:
 
 | Direction | FD, eps = 1e-2 | Adjoint | Ratio |
 |---|---|---|---|
@@ -55,19 +58,20 @@ remaining differences are finite-difference error (they grow at eps = 1e-3).
 
 ## Result
 
-The gradient verification and the result were computed with the unweighted `BETA_REG` = sum_i (beta_i - 1)^2
-and weights 1e-4 and 1e-6. The weight 0.06 gives the same regularization at the inverted beta.
+`../fiml_inversion.py -n 2 --maxiter 25 --adjoint_iter 1000 --adjoint_cfl 1000`, starting from beta = 1:
 
-`../fiml_inversion.py -n 8 --maxiter 10 --adjoint_iter 3000`, starting from beta = 1, weight 1e-6 on `BETA_REG`:
+| Evaluation | J | CL | CD | BETA_REG |
+|---|---|---|---|---|
+| 0 | 1.228e-2 | 1.0608 | 0.01853 | 0 |
+| 8 | 3.15e-4 | 0.9621 | 0.02120 | 2.83e-3 |
+| 10 | 1.84e-4 | 0.9502 | 0.02180 | 3.06e-3 |
+| 31 | 1.07e-4 | 0.9499 | 0.02542 | 1.78e-3 |
 
-| Evaluation | J | CL | CD |
-|---|---|---|---|
-| 0 | 1.492e-2 | 1.0721 | 0.01738 |
-| 4 | 8.96e-5 | 0.9444 | 0.02033 |
-| 9 | 5.94e-5 | 0.9500 | 0.01991 |
-| 13 | 5.73e-5 | 0.9505 | 0.01994 |
+CL reaches the target at evaluation 10; the later evaluations lower the regularization term at the same CL.
+The 32 evaluations took 61 min on 2 ranks. The first step changes beta by 0.2 at most (`--max_step`), so J falls
+slowly in the first 4 evaluations. The adjoint diverged at CFL 1000 at evaluation 4 and ran at CFL 250 from
+then on; from evaluation 7 it stops at the iteration limit, 3 to 6 orders below its largest residual.
 
-CL reaches the target within 9 evaluations (14 in total, about 2.4 min each on 8 ranks); J is then
-the regularization term. beta differs from 1 by more than 0.1 at 368 points, all in the boundary
-layer (|y| < 0.07); at 18 points beta is below 0.1. A larger weight on `BETA_REG` gives a smoother, less
-intrusive correction.
+beta differs from 1 by more than 0.1 at 655 points, all in the boundary layer (|y| < 0.07, x < 1.04); it is
+below 0.1 at 20 points and above 1.5 at 121. A larger weight on `BETA_REG` gives a smoother, less intrusive
+correction.

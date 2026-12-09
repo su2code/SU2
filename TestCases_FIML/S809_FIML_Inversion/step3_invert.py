@@ -11,15 +11,14 @@ import sys
 
 import numpy as np
 
-from fiml_case import keep, last_history, read_restart, report, require, run_parser, write_config, BASE_CONFIG
+from fiml_case import (add_adjoint_options, adjoint_arguments, keep, last_history, read_restart, report,
+                       require, run_parser, write_config, BASE_CONFIG)
 
 
 def main():
     p = run_parser(__doc__)
+    add_adjoint_options(p)
     p.add_argument("--maxiter", type=int, default=15, help="L-BFGS-B iterations")
-    p.add_argument("--adjoint_iter", type=int, default=5000)
-    p.add_argument("--adjoint_cfl", type=float, default=100.0)
-    p.add_argument("--warm_adjoint", action="store_true", help="start each adjoint from the previous one")
     p.add_argument("--resume", action="store_true", help="continue from the beta in restart_flow.csv")
     args = p.parse_args()
 
@@ -32,10 +31,8 @@ def main():
     driver = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fiml_inversion.py")
     cmd = [sys.executable, driver, "-f", "invert.cfg", "-n", str(args.np), "--mode", "field",
            "--su2_cfd", args.su2_cfd, "--su2_cfd_ad", args.su2_cfd_ad, "--maxiter", str(args.maxiter),
-           "--adjoint_iter", str(args.adjoint_iter), "--adjoint_cfl", str(args.adjoint_cfl),
+           *adjoint_arguments(args),
            "--fields", "CL", "CD", "Cp_Diff", "Beta_Reg"]
-    if args.warm_adjoint:
-        cmd.append("--warm_adjoint")
     if subprocess.call(cmd) != 0:
         sys.exit("the inversion failed")
 

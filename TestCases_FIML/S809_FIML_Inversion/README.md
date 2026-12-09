@@ -46,8 +46,10 @@ Every step reads the files of the previous one and prints the quantities to chec
 
 ## Results
 
-The results were computed with the unweighted `BETA_REG` = sum of (beta - 1)^2 and weight 0.05. The weight
-1.8e4 gives the same regularization at the beta of the network.
+The results were computed with the unweighted `BETA_REG` = sum of (beta - 1)^2 and weight 0.05, and with the
+earlier numerics: Venkatakrishnan limiter on the flow, CFL up to 100, linear solver to 1e-4. The weight 1.8e4
+gives the same regularization at the beta of the network. Without the flow limiter the baseline gives
+CL = 1.4833.
 
 `compare.py` prints the table and writes `cp_upper.png` (upper-surface Cp of every step against the experiment).
 
@@ -69,9 +71,7 @@ Target CL = 1.0546. Upper-surface Cp at x/c = 0.1, 0.3, 0.5, 0.7, 0.9:
 | experiment | -1.2 | -0.58 | -0.61 | -0.63 | -0.64 |
 
 - Step 3: J falls from 761 to 81 in the first 7 evaluations, then little progress; beta in [0, 1.23], differing from 1 by
-  more than 0.1 at 2,982 of 113,747 points. The reported runs restarted each adjoint from the previous one for 2,000
-  iterations (about 11 min on 8 ranks, `--warm_adjoint --adjoint_iter 2000`); a cold adjoint needs about 5,000
-  iterations (28 min). A direct solve takes 2.5 to 12 min.
+  more than 0.1 at 2,982 of 113,747 points.
 - Step 4: 17,323 points inside the filter; validation RMS(beta) 0.021, R^2 = 0.989 for the 961 weights.
   The 1,058 points outside the filter with |beta - 1| > 0.05 stay at beta = 1 in SU2.
 - Step 5: stops at ITER with CL still falling by 0.001 per 1000 iterations.
@@ -79,6 +79,12 @@ Target CL = 1.0546. Upper-surface Cp at x/c = 0.1, 0.3, 0.5, 0.7, 0.9:
   started with `--resume` from weights that an earlier run had brought to J = 86.4.
 - The remaining misfit is ahead of x/c = 0.4, where the plateau of the experiment starts at x/c ~ 0.15 and
   the computed suction stays higher. The beta penalty keeps the correction from going further.
-- The adjoint runs at a fixed CFL (`--adjoint_cfl`, default 100) and the driver stops if its residual does not
-  fall. `--warm_adjoint` starts each adjoint from the previous one: faster, but a diverged adjoint then
-  spoils the following ones.
+- The baseline converges to rms[P] = -12 in 1,557 iterations from free stream. The last orders fall at 0.25 per
+  100 iterations, set by the separated flow: neither CFL 10000 nor tighter linear solves change this rate.
+- The adjoint runs at CFL 1000 with linear solves to 1e-2 (`--adjoint_cfl`, `--adjoint_linear_tol`) and falls at
+  the rate of the direct solver, 6 orders from rms[A_P] = -0.6 in about 1,950 iterations (25 min on 2 ranks).
+  The gradient error falls with the residual: 0.18 at -2.5, below 1e-6 at -7.9, about 2e-5 at -6.6 where the
+  adjoint stops (`--adjoint_reduction`). Linear solves to 1e-3 give the same convergence at 1.6 times the cost;
+  CFL 100 or 300 with 20 or 30 linear iterations stalls.
+- The driver stops if the adjoint residual does not fall. `--warm_adjoint` starts each adjoint from the previous
+  one: faster, but a diverged adjoint then spoils the following ones.
