@@ -6,9 +6,9 @@
 --mode weights: the design variables are the network weights in nn_weights.dat (KIND_TRAIN_NN= WEIGHTS),
                 the gradient is nn_weights_grad.dat.
 
-Each evaluation runs the direct solver from the previous restart, then the discrete adjoint, which restarts
-from the previous adjoint solution when there is one. The objective is ComboObj of the last history
-line, normally a CUSTOM_OBJFUNC expression.
+Each evaluation runs the direct solver from the flow of the best evaluation so far, then the discrete adjoint.
+A point at which the direct solver does not converge is rejected without an adjoint. The objective is ComboObj
+of the last history line, normally a CUSTOM_OBJFUNC expression.
 
 In field mode the optimizer works on sqrt(V / mean(V)) beta, with V the FIML_Volume column of the restart, so
 that L-BFGS-B uses the volume-weighted inner product of BETA_REG and its steps do not depend on the mesh.
@@ -103,7 +103,16 @@ class Inversion:
     def __init__(self, args):
         self.args = args
         self.last = None
+        self.best = None
+        self.best_eval = None
         self.n_eval = 0
+        self.best_restart = "restart_best.csv"
+        self.best_adjoint = "restart_adj_best.csv"
+        shutil.copy(args.restart, self.best_restart)
+        if os.path.exists(args.adjoint_restart):
+            shutil.copy(args.adjoint_restart, self.best_adjoint)
+        elif os.path.exists(self.best_adjoint):
+            os.remove(self.best_adjoint)
         self.direct_cfg = "inv_direct.cfg"
         self.adjoint_cfg = "inv_adjoint.cfg"
         # The residual alone can already be converged after a change of beta, so ComboObj must settle too.
@@ -131,16 +140,17 @@ class Inversion:
         self.log = open(args.log, "w")
         self.log.write("eval,J," + ",".join(args.fields) + ",beta_min,beta_max,grad_norm,adjoint_rms_p\n")
 
-    def run_adjoint(self):
+    def run_adjoint(self, n):
         """Run the adjoint and return the gradient and the final rms[A_P]. A diverged adjoint is rerun from zero
         at a quarter of its CFL, which the later evaluations keep."""
         cold = False
         while True:
             overrides = dict(self.adjoint)
-            if self.args.warm_adjoint and not cold and os.path.exists(self.args.adjoint_restart):
+            if self.args.warm_adjoint and not cold and os.path.exists(self.best_adjoint):
+                shutil.copy(self.best_adjoint, self.args.adjoint_restart)
                 overrides["RESTART_SOL"] = "YES"
             write_config(self.args.config, self.adjoint_cfg, overrides)
-            log = f"log_adjoint_{self.n_eval:03d}.txt"
+            log = f"log_adjoint_{n:03d}.txt"
             if self.run(self.args.su2_cfd_ad, self.adjoint_cfg, log, check=False):
                 header, rows = read_csv("history_adjoint.csv")
                 col = header.index("rms[A_P]")
@@ -153,9 +163,9 @@ class Inversion:
                     return grad, rms_end
             cfl = float(self.adjoint.get("CFL_NUMBER", 0.0)) / 4
             if cfl < self.args.adjoint_cfl_min:
-                sys.exit(f"eval {self.n_eval}: the adjoint diverged, see {log}; "
+                sys.exit(f"eval {n}: the adjoint diverged, see {log}; "
                          "lower --adjoint_cfl or the step of the optimizer")
-            print(f"eval {self.n_eval}: the adjoint diverged, rerunning it at CFL {cfl:g}", flush=True)
+            print(f"eval {n}: the adjoint diverged, rerunning it at CFL {cfl:g}", flush=True)
             self.adjoint.update({"CFL_NUMBER": str(cfl), "CFL_ADAPT": "NO"})
             cold = True
 
@@ -169,33 +179,63 @@ class Inversion:
         return ok
 
     def evaluate(self, x):
+        """J and dJ/dx, both multiplied by --scale. A point at which the direct solver does not converge gets J
+        just above the best one and the reversed gradient of the best point, so that the line search halves its step."""
         if self.last is not None and np.allclose(x, self.last[0], rtol=1e-12, atol=1e-14):
             return self.last[1], self.last[2]
+        n = self.n_eval
+        self.n_eval += 1
+        shutil.copy(self.best_restart, self.args.restart)
         if self.args.mode == "field":
             write_column(self.args.restart, "Beta_FIML", x)
         else:
             write_weights(self.args.weights, self.weight_head, x)
 
-        self.run(self.args.su2_cfd, self.direct_cfg, f"log_direct_{self.n_eval:03d}.txt")
+        self.run(self.args.su2_cfd, self.direct_cfg, f"log_direct_{n:03d}.txt")
         hist = last_history("history.csv")
-        if hist["Inner_Iter"] + 1 >= self.args.direct_iter:
-            print(f"eval {self.n_eval}: the direct solver did not converge in {self.args.direct_iter} iterations",
-                  flush=True)
-        shutil.copy("history.csv", f"history_eval_{self.n_eval:03d}.csv")
+        shutil.copy("history.csv", f"history_eval_{n:03d}.csv")
+        np.save(f"x_eval_{n:03d}.npy", x)
         J = hist["ComboObj"]
-        grad, adj_rms = self.run_adjoint()
-
         beta = read_column(self.args.restart, "Beta_FIML")
-        np.save(f"x_eval_{self.n_eval:03d}.npy", x)
         terms = ",".join(f"{hist[k]:.10e}" for k in self.args.fields)
-        self.log.write(f"{self.n_eval},{J:.10e},{terms},{beta.min():.6f},{beta.max():.6f},"
-                       f"{np.linalg.norm(grad):.6e},{adj_rms:.3f}\n")
-        self.log.flush()
-        print(f"eval {self.n_eval}: J = {J:.6e}, " +
-              ", ".join(f"{k} = {hist[k]:.6g}" for k in self.args.fields), flush=True)
-        self.n_eval += 1
+        summary = ", ".join(f"{k} = {hist[k]:.6g}" for k in self.args.fields)
+
+        if hist["Inner_Iter"] + 1 >= self.args.direct_iter or not np.isfinite(J):
+            if self.best is None:
+                sys.exit(f"eval {n}: the direct solver did not converge at the starting point, "
+                         f"see log_direct_{n:03d}.txt")
+            print(f"eval {n}: the direct solver did not converge in {self.args.direct_iter} iterations, "
+                  f"the point is rejected ({summary})", flush=True)
+            self.log.write(f"{n},{J:.10e},{terms},{beta.min():.6f},{beta.max():.6f},nan,nan\n")
+            self.log.flush()
+            J_best, x_best, grad_best = self.best
+            J, grad = J_best + 1e-3 * abs(grad_best @ (x - x_best)), -grad_best
+        else:
+            grad, adj_rms = self.run_adjoint(n)
+            self.log.write(f"{n},{J:.10e},{terms},{beta.min():.6f},{beta.max():.6f},"
+                           f"{np.linalg.norm(grad):.6e},{adj_rms:.3f}\n")
+            self.log.flush()
+            print(f"eval {n}: J = {J:.6e}, {summary}", flush=True)
+            if self.best is None or J < self.best[0]:
+                self.best = (J, np.copy(x), grad)
+                self.best_eval = n
+                shutil.copy(self.args.restart, self.best_restart)
+                if os.path.exists(self.args.adjoint_restart):
+                    shutil.copy(self.args.adjoint_restart, self.best_adjoint)
+
         self.last = (np.copy(x), self.args.scale * J, self.args.scale * grad)
         return self.last[1], self.last[2]
+
+    def finish(self):
+        """Leave the restart, the weights and the outputs of the direct solver at the best point."""
+        _, x, _ = self.best
+        shutil.copy(self.best_restart, self.args.restart)
+        if self.args.mode == "weights":
+            write_weights(self.args.weights, self.weight_head, x)
+        if self.best_eval != self.n_eval - 1:
+            self.run(self.args.su2_cfd, self.direct_cfg, "log_direct_final.txt")
+        self.log.close()
+        return x
 
 
 def main():
@@ -223,7 +263,8 @@ def main():
                    help="lowest CFL at which a diverged adjoint is rerun")
     p.add_argument("--adjoint_linear_tol", type=float, default=1e-3, help="LINEAR_SOLVER_ERROR of the adjoint")
     p.add_argument("--adjoint_linear_iter", type=int, default=50, help="LINEAR_SOLVER_ITER of the adjoint")
-    p.add_argument("--warm_adjoint", action="store_true", help="start each adjoint from the previous one")
+    p.add_argument("--warm_adjoint", action="store_true",
+                   help="start each adjoint from the adjoint of the best point, the first from --adjoint_restart")
     p.add_argument("--maxiter", type=int, default=20)
     p.add_argument("--scale", type=float, default=1.0, help="objective scale seen by the optimizer")
     p.add_argument("--x_scale", type=float, default=1.0,
@@ -262,20 +303,9 @@ def main():
     result = minimize(scaled, x0 / s, jac=True, method="L-BFGS-B", bounds=bounds,
                       options={"maxiter": args.maxiter, "ftol": 1e-12, "gtol": 1e-14})
     print(result.message)
-    result.x = s * result.x
-
-    # The restart must hold the flow of the optimum, not of the last line-search trial.
-    last = np.load(f"x_eval_{inv.n_eval - 1:03d}.npy")
-    if not np.array_equal(last, result.x):
-        if args.mode == "field":
-            write_column(args.restart, "Beta_FIML", result.x)
-        else:
-            write_weights(args.weights, inv.weight_head, result.x)
-        inv.run(args.su2_cfd, inv.direct_cfg, "log_direct_final.txt")
+    x = inv.finish()
     if args.mode == "field":
-        np.savetxt(args.output, result.x)
-    else:
-        write_weights(args.weights, inv.weight_head, result.x)
+        np.savetxt(args.output, x)
 
 
 if __name__ == "__main__":

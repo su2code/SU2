@@ -118,18 +118,18 @@ measurements; a network then learns beta from local flow quantities. The steps a
 
    Check: the run stops after a few iterations with J = 2224 (`Misfit_Ucl` 1036, `Misfit_U` 987, `Misfit_W` 201).
 
-3. **Field inversion.** L-BFGS-B on beta at every point; each evaluation is a direct run from the previous solution
-   and an adjoint run.
+3. **Field inversion.** L-BFGS-B on beta at every point; each evaluation is a direct run from the best solution so
+   far and an adjoint run.
 
        python3 ../fiml_inversion.py -f config_inversion.cfg -n 8 --mode field \
            --adjoint_iter 2000 --adjoint_cfl 300 --adjoint_reduction 4 --maxiter 15 \
            --fields Misfit_Ucl Misfit_U Misfit_W Beta_Reg
        cp restart_flow.csv restart_inverted.csv
 
-   `inversion_history.csv` holds J and its terms per evaluation, `beta_inverted.dat` the final beta, `restart_flow.csv`
-   the flow of the final beta. Run it in a copy of the case directory: the driver overwrites `restart_flow.csv`.
+   `inversion_history.csv` holds J and its terms per evaluation, `beta_inverted.dat` the best beta, `restart_flow.csv`
+   the flow of the best beta. Run it in a copy of the case directory: the driver overwrites `restart_flow.csv`.
    A direct run stops when rms[P] < -10 and the mean relative change of J over 100 iterations is below 1e-5
-   (`--cauchy_eps`), or after 3000 iterations (`--direct_iter`).
+   (`--cauchy_eps`). A run that reaches 3000 iterations (`--direct_iter`) rejects the point.
 
    Figures, SA against the inversion:
 

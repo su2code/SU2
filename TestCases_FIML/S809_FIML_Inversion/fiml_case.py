@@ -90,7 +90,8 @@ def add_adjoint_options(p):
     p.add_argument("--adjoint_cfl", type=float, default=1000.0)
     p.add_argument("--adjoint_linear_tol", type=float, default=1e-2, help="LINEAR_SOLVER_ERROR of the adjoint")
     p.add_argument("--adjoint_linear_iter", type=int, default=30, help="LINEAR_SOLVER_ITER of the adjoint")
-    p.add_argument("--warm_adjoint", action="store_true", help="start each adjoint from the previous one")
+    p.add_argument("--warm_adjoint", action="store_true",
+                   help="start each adjoint from the adjoint of the best point, the first from --adjoint_restart")
 
 
 def adjoint_arguments(args):

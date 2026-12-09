@@ -47,7 +47,8 @@ differentiates with respect to.
       ./meson.py setup build_ad -Denable-autodiff=true
       ninja -C build -j4; ninja -C build_ad -j4
 
-- Python 3 with NumPy and SciPy for the driver `fiml_inversion.py` (L-BFGS-B).
+- Python 3 with NumPy and SciPy for the driver `fiml_inversion.py` (L-BFGS-B). `python3 test_fiml_inversion.py`
+  tests the driver with SU2 replaced by an analytic model.
 - MPI. Examples below use `mpirun -n 8`.
 - Tested with `SOLVER= INC_RANS`. The SA-FIML source terms are also compiled for the compressible solver,
   but the Cp objective output (`INVERSE_DESIGN_PRESSURE`) is only hooked into the incompressible output.
@@ -154,23 +155,26 @@ rms[A_P] instead.
 
 Each evaluation (L-BFGS-B asks for J and the gradient at a new beta):
 
-1. writes beta to `restart_flow.csv` and runs the direct solver from that restart;
+1. copies the flow of the best evaluation so far (`restart_best.csv`) to `restart_flow.csv`, writes beta into
+   it and runs the direct solver from that restart;
 2. runs the discrete adjoint on the converged flow and reads `Sensitivity_Beta_FIML`;
 3. logs J and the requested history fields to `inversion_history.csv` and keeps beta as `x_eval_NNN.npy`.
 
-At the end the restart holds the flow of the best beta, and `beta_inverted.dat` holds beta in global point
-order (one value per line). The direct solves start from the previous restart, so after the first one they
-are short.
+A point at which the direct solver reaches `--direct_iter` without converging is rejected: it gets no adjoint,
+`nan` in the last two columns of `inversion_history.csv`, and the line search halves its step. At the end
+`restart_flow.csv` holds the flow of the best beta, and `beta_inverted.dat` holds that beta in global point
+order (one value per line).
 
 Useful options:
 
 | Option | Use |
 |---|---|
 | `--maxiter` | L-BFGS-B iterations; a run usually needs a few more evaluations than iterations (line search) |
+| `--direct_iter`, `--cauchy_eps` | iteration limit of the direct solver, and the relative change of J at which it stops |
 | `--adjoint_iter`, `--adjoint_cfl` | adjoint iteration limit and fixed CFL |
 | `--adjoint_reduction`, `--adjoint_tol` | orders by which rms[A_P] falls, or the rms[A_P], at which the adjoint stops |
 | `--adjoint_linear_tol`, `--adjoint_linear_iter` | linear solver of the adjoint |
-| `--warm_adjoint` | start each adjoint from the previous one; faster, but a diverged adjoint spoils the next ones |
+| `--warm_adjoint` | start each adjoint from the adjoint of the best point (`restart_adj_best.csv`) |
 | `--max_step` | largest change of beta in the first L-BFGS-B step, default 0.2 |
 | `--scale` | scales the objective seen by the optimizer, which changes its stopping tests |
 | `--beta_bounds` | bounds on beta, default 0 to 2 |
@@ -278,8 +282,8 @@ direct solves are short (`S809_FIML_Inversion/step5_predict.py`).
   the first steps are tiny.
 - The adjoint writes `nn_weights_grad.dat` (summed over ranks); the driver reads it, writes the new weights to
   `nn_weights.dat` and runs the next direct solve.
-- The direct solves are not warm-started from a separate restart: they continue from `restart_flow.csv`, which
-  the previous evaluation wrote. Trial points far from the best can need many more iterations.
+- The direct solves start from the flow of the best evaluation so far. Trial points far from it need more
+  iterations; one that does not converge within `--direct_iter` is rejected.
 
 ### 5.5 Notes on the gradient
 
@@ -343,6 +347,7 @@ iterations (25 minutes on 2 ranks); the gradient error is then about 2e-5.
 |---|---|
 | "The adjoint of the neural network needs nn_weights.dat." | Direct mode adjoint without a weight file; create it (section 5.2) |
 | Adjoint residual rises, or the driver stops with "the adjoint diverged" | CFL of the adjoint too high, or the direct flow not converged |
+| "the point is rejected" at many evaluations | steps too large (`--max_step`, `--x_scale`), or `--direct_iter` too low |
 | Adjoint residual stalls | linear solves of the adjoint too loose (`--adjoint_linear_tol`, `--adjoint_linear_iter`), or a slope limiter |
 | Direct residual stalls or cycles | slope limiter on the flow (`SLOPE_LIMITER_FLOW= NONE`), or CFL too high at a sharp trailing edge (section 3.1) |
 | Surface CSV has no `Pressure_Coefficient` | `WRT_RESTART_COMPACT= YES`; set it to `NO` |

@@ -86,5 +86,5 @@ Target CL = 1.0546. Upper-surface Cp at x/c = 0.1, 0.3, 0.5, 0.7, 0.9:
   The gradient error falls with the residual: 0.18 at -2.5, below 1e-6 at -7.9, about 2e-5 at -6.6 where the
   adjoint stops (`--adjoint_reduction`). Linear solves to 1e-3 give the same convergence at 1.6 times the cost;
   CFL 100 or 300 with 20 or 30 linear iterations stalls.
-- The driver stops if the adjoint residual does not fall. `--warm_adjoint` starts each adjoint from the previous
-  one: faster, but a diverged adjoint then spoils the following ones.
+- An adjoint whose residual does not fall is rerun from zero at a quarter of its CFL. `--warm_adjoint` starts
+  each adjoint from the adjoint of the best point.

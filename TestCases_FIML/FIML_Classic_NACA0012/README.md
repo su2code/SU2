@@ -36,7 +36,7 @@ discrete adjoint and L-BFGS-B from SciPy.
 
        python3 ../fiml_inversion.py -n 8 --maxiter 25 --adjoint_iter 1000 --adjoint_cfl 1000
 
-   Each evaluation runs the direct solver from the previous restart, then the adjoint. The script
+   Each evaluation runs the direct solver from the flow of the best evaluation so far, then the adjoint. The script
    logs J and the history fields given with `--fields` per evaluation to `inversion_history.csv`, keeps beta
    of every evaluation as `x_eval_NNN.npy`, and writes the final field to `beta_inverted.dat` (ordered by
    global point index).
