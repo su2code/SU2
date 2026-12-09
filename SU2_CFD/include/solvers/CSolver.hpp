@@ -933,6 +933,42 @@ public:
   inline virtual void Evaluate_ObjFunc(const CConfig *config, CSolver **solver) {};
 
   /*!
+   * \brief Volume integral of (beta - 1)^2 of the FIML correction.
+   * \return Global value of the regularization term, 0 without FIML.
+   */
+  inline virtual su2double ComputeFIMLRegularization(const CGeometry *geometry, const CConfig *config) const {
+    return 0.0;
+  }
+
+  /*!
+   * \brief Unscaled values of all FIML inputs at a point, in the order of FIML_INPUT.
+   */
+  inline virtual void GetFIMLInputs(unsigned long iPoint, const CGeometry* geometry,
+                                    const CSolver* const* solver_container, su2double* values) const {}
+
+  /*!
+   * \brief Register the FIML neural network weights as AD inputs, or reset their AD indices.
+   */
+  inline virtual void RegisterNNWeights(bool reset) {}
+
+  /*!
+   * \brief Store the adjoints of the FIML neural network weights.
+   */
+  inline virtual void ExtractNNWeightAdjoints() {}
+
+  /*!
+   * \brief Write the objective gradient with respect to the FIML neural network weights.
+   */
+  inline virtual void WriteNNWeightGradients(const string& filename) const {}
+
+  /*!
+   * \brief L2 norm of the objective gradient with respect to the FIML design variables.
+   * \param[in] config - Definition of the particular problem.
+   * \return Norm of dJ/dbeta (KIND_TRAIN_NN= NONE) or dJ/dw (WEIGHTS), 0 without FIML.
+   */
+  inline virtual su2double ComputeFIMLSensitivityNorm(const CConfig *config) const { return 0.0; }
+
+  /*!
    * \brief A virtual member.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] solver_container - Container vector with all the solutions.

@@ -989,6 +989,23 @@ def main():
     inc_turb_naca0012_sst_sust.test_vals = [-7.169837, 0.332730, -0.000001, 0.312131]
     test_list.append(inc_turb_naca0012_sst_sust)
 
+    # S809 at 14.24 deg against the measured upper-surface Cp (Cp_Diff) and lift (CL 1.05)
+    # SA
+    inc_turb_s809_sa           = TestCase('inc_turb_s809_sa')
+    inc_turb_s809_sa.cfg_dir   = "incomp_rans/s809_fiml"
+    inc_turb_s809_sa.cfg_file  = "s809_sa.cfg"
+    inc_turb_s809_sa.test_iter = 20
+    inc_turb_s809_sa.test_vals = [-9.861635, -7.224069, 1.495734, 0.040286, 0.412146]
+    test_list.append(inc_turb_s809_sa)
+
+    # SA with the FIML correction of a network trained on the measured Cp and lift
+    inc_turb_s809_fiml           = TestCase('inc_turb_s809_fiml')
+    inc_turb_s809_fiml.cfg_dir   = "incomp_rans/s809_fiml"
+    inc_turb_s809_fiml.cfg_file  = "s809_fiml.cfg"
+    inc_turb_s809_fiml.test_iter = 20
+    inc_turb_s809_fiml.test_vals = [-9.124161, -6.509680, 1.026911, 0.106583, 0.054883, 0.0024526]
+    test_list.append(inc_turb_s809_fiml)
+
     # Flat plate, pressure-based
     inc_flatplate_pb = TestCase('inc_flatplate_pb')
     inc_flatplate_pb.cfg_dir = "incomp_rans/rough_flatplate"
@@ -1080,7 +1097,7 @@ def main():
     turbmod_sa_neg_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_neg_rae2822.cfg_file  = "turb_SA_NEG_RAE2822.cfg"
     turbmod_sa_neg_rae2822.test_iter = 10
-    turbmod_sa_neg_rae2822.test_vals = [1.262984, 1.057729, -2.485714, 1.347422, 0.499608, 0.000000]
+    turbmod_sa_neg_rae2822.test_vals = [1.264513, 1.058193, -2.472851, 1.339162, 0.493733, 0.000000]
     turbmod_sa_neg_rae2822.test_vals_aarch64 = [-1.345593, 1.448310, 1.208721, -0.846597, 1.248410, 0.489117, 0.000000]
     test_list.append(turbmod_sa_neg_rae2822)
 

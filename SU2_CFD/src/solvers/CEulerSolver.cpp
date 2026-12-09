@@ -9327,7 +9327,7 @@ void CEulerSolver::PreprocessAverage(CSolver **solver, CGeometry *geometry, CCon
 
   const auto nSpanWiseSections = config->GetnSpanWiseSections();
   const auto iZone = config->GetiZone();
-  const bool spalart_allmaras = (config->GetKind_Turb_Model() == TURB_MODEL::SA);
+  const bool spalart_allmaras = (TurbModelFamily(config->GetKind_Turb_Model()) == TURB_FAMILY::SA);
   const bool menter_sst       = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
 
   for (auto iSpan= 0u; iSpan < nSpanWiseSections; iSpan++){
@@ -9498,7 +9498,7 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
   const auto performance_average_process = config->GetKind_PerformanceAverageProcess();
   const auto iZone     = config->GetiZone();
   const bool turbulent = (config->GetKind_Turb_Model() != TURB_MODEL::NONE);
-  const bool spalart_allmaras = (config->GetKind_Turb_Model() == TURB_MODEL::SA);
+  const bool spalart_allmaras = (TurbModelFamily(config->GetKind_Turb_Model()) == TURB_FAMILY::SA);
   const bool menter_sst       = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
   const auto nSpanWiseSections = config->GetnSpanWiseSections();
 

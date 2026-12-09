@@ -426,7 +426,7 @@ void CBaselineSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConf
         /*--- First, remove any variables for the turbulence model that
          appear in the restart file before the grid velocities. ---*/
 
-        if (turb_model == TURB_MODEL::SA) {
+        if (TurbModelFamily(turb_model) == TURB_FAMILY::SA) {
           index++;
         } else if (turb_model == TURB_MODEL::SST) {
           index+=2;
