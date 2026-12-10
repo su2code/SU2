@@ -48,6 +48,7 @@ CNEMOGas::CNEMOGas(const CConfig* config, unsigned short val_nDim): CFluidModel(
   temperatures.resize(nEnergyEq,0.0);
   energies.resize(nEnergyEq,0.0);
   ThermalConductivities.resize(nEnergyEq,0.0);
+  ChargeSpecies.resize(nSpecies,0.0);
 
   gas_model            = config->GetGasModel();
   Kind_TransCoeffModel = config->GetKind_TransCoeffModel();
@@ -155,7 +156,6 @@ su2double CNEMOGas::ComputerhoCvve() {
 
 void CNEMOGas::ComputedPdU(const su2double *V, const vector<su2double>& val_eves, su2double *val_dPdU){
 
-  // Note: Electron energy not included properly.
 
   if (val_dPdU == nullptr) {
     SU2_MPI::Error("Array dPdU not allocated!", CURRENT_FUNCTION);
@@ -198,7 +198,7 @@ void CNEMOGas::ComputedPdU(const su2double *V, const vector<su2double>& val_eves
 
   /*--- Species density derivatives ---*/
   su2double ef = 0.0;
-  for (iSpecies = nEl; iSpecies < nHeavy; iSpecies++) {
+  for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++) {
     ef = Enthalpy_Formation[iSpecies] - Ru/MolarMass[iSpecies]*Ref_Temperature[iSpecies];
     val_dPdU[iSpecies] = T*Ru/MolarMass[iSpecies] + Ru*conc/rhoCvtr *
                          (-Cvtrs[iSpecies]*(T-Ref_Temperature[iSpecies]) -
@@ -220,7 +220,7 @@ void CNEMOGas::ComputedPdU(const su2double *V, const vector<su2double>& val_eves
     }
     ef = Enthalpy_Formation[0] - Ru/MolarMass[0]*Ref_Temperature[0];
     val_dPdU[0] = Ru*conc/rhoCvtr * (-ef + 0.5*sqvel) + Ru/MolarMass[0]*Tve
-                - rho_el*Ru/MolarMass[0] * (-3.0/2.0*Ru/MolarMass[0]*Tve)/rhoCvve;
+                - rho_el*Ru/MolarMass[0] * (3.0/2.0*Ru/MolarMass[0]*Tve)/rhoCvve;
   }
 
   /*--- Momentum derivatives ---*/
@@ -231,8 +231,8 @@ void CNEMOGas::ComputedPdU(const su2double *V, const vector<su2double>& val_eves
   val_dPdU[nSpecies+nDim]   = conc*Ru / rhoCvtr;
 
   /*--- Vib.-el energy derivative ---*/
-  val_dPdU[nSpecies+nDim+1] = -val_dPdU[nSpecies+nDim] +
-                               rho_el*Ru/MolarMass[0]*1.0/rhoCvve;
+  val_dPdU[nSpecies+nDim+1] = -val_dPdU[nSpecies+nDim];
+  if (rhoCvve != 0.) val_dPdU[nSpecies+nDim+1] += rho_el*Ru/MolarMass[0]*1.0/rhoCvve;
 
 }
 
@@ -253,11 +253,17 @@ void CNEMOGas::ComputedTdU(const su2double *V, su2double *val_dTdU){
 
   /*--- Calculate supporting quantities ---*/
   const su2double v2 = GeometryToolbox::SquaredNorm(nDim, &V[VEL_INDEX]);
-
+  su2double ef = 0.0;
   /*--- Species density derivatives ---*/
   for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++) {
-    su2double ef    = Enthalpy_Formation[iSpecies] - Ru/MolarMass[iSpecies]*Ref_Temperature[iSpecies];
+    ef    = Enthalpy_Formation[iSpecies] - Ru/MolarMass[iSpecies]*Ref_Temperature[iSpecies];
     val_dTdU[iSpecies]   = (-ef + 0.5*v2 + Cvtrs[iSpecies]*(Ref_Temperature[iSpecies]-T)) / rhoCvtr;
+  }
+
+  // Electrons
+  if (ionization){
+    ef = Enthalpy_Formation[0] - Ru/MolarMass[0]*Ref_Temperature[0];
+    val_dTdU[0] = (-ef + 0.5*v2)/rhoCvtr;
   }
 
   /*--- Momentum derivatives ---*/
@@ -279,8 +285,12 @@ void CNEMOGas::ComputedTvedU(const su2double *V, const vector<su2double>& val_ev
   su2double rhoCvve = V[RHOCVVE_INDEX];
 
   /*--- Species density derivatives ---*/
-  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) {
-    val_dTvedU[iSpecies] = -val_eves[iSpecies]/rhoCvve;
+  if(rhoCvve == 0.) {
+    for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) 
+      val_dTvedU[iSpecies] = 0.0;
+  } else {
+    for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) 
+      val_dTvedU[iSpecies] = -val_eves[iSpecies]/rhoCvve;
   }
   /*--- Momentum derivatives ---*/
   for (iDim = 0; iDim < nDim; iDim++)
@@ -288,6 +298,7 @@ void CNEMOGas::ComputedTvedU(const su2double *V, const vector<su2double>& val_ev
 
   /*--- Energy derivatives ---*/
   val_dTvedU[nSpecies+nDim]   = 0.0;
-  val_dTvedU[nSpecies+nDim+1] = 1.0 / rhoCvve;
+  if (rhoCvve == 0.) val_dTvedU[nSpecies+nDim+1] = 0.0;
+  else val_dTvedU[nSpecies+nDim+1] = 1.0 / rhoCvve;
 
 }

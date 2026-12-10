@@ -59,8 +59,10 @@ CMutationTCLib::CMutationTCLib(const CConfig* config, unsigned short val_nDim): 
   mix.reset(new Mutation::Mixture(opt));
 
   // x1000 to have Molar Mass in kg/kmol
-  for(iSpecies = 0; iSpecies < nSpecies; iSpecies++)
+  for(iSpecies = 0; iSpecies < nSpecies; iSpecies++){
     MolarMass[iSpecies] = 1000* mix->speciesMw(iSpecies);
+    ChargeSpecies[iSpecies] = mix->speciesCharge(iSpecies)/1.602176565E-19;
+  }
 
   if (mix->hasElectrons()) { nHeavy = nSpecies-1; nEl = 1; }
   else { nHeavy = nSpecies; nEl = 0; }
@@ -121,6 +123,13 @@ vector<su2double>& CMutationTCLib::GetSpeciesMolarMass(){
    for(iSpecies = 0; iSpecies < nSpecies; iSpecies++) MolarMass[iSpecies] = 1000* mix->speciesMw(iSpecies); // x1000 to have Molar Mass in kg/kmol
 
    return MolarMass;
+}
+
+vector<su2double>& CMutationTCLib::GetSpeciesCharge(){
+  
+  for(iSpecies = 0; iSpecies < nSpecies; iSpecies++) ChargeSpecies[iSpecies] = mix->speciesCharge(iSpecies)/1.602176565E-19; // Divided by elementary charge
+
+  return ChargeSpecies;
 }
 
 vector<su2double>& CMutationTCLib::GetSpeciesCvTraRot(){
