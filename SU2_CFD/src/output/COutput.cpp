@@ -58,6 +58,36 @@ void signalHandler(int signum) {
    std::cout << "Interrupt signal (" << signum << ") received, saving files and exiting.\n";
    STOP = 1;
 }
+
+/*!
+ * \brief Read the column names and the last row of an existing history file.
+ * \param[in] filename - Name of the history file.
+ * \param[in] tecplot - Whether the header is preceded by the Tecplot "VARIABLES" line.
+ * \param[in] sep - Column separator.
+ * \param[out] columns - Column names, empty if the file does not exist or is empty.
+ * \param[out] lastRow - Values of the last row, empty if the file has no rows below the header.
+ */
+void ReadHistoryFile(const string& filename, bool tecplot, char sep, vector<string>& columns, vector<string>& lastRow) {
+  columns.clear();
+  lastRow.clear();
+
+  ifstream file(filename);
+  string line;
+  if (tecplot) getline(file, line);
+  if (!getline(file, line)) return;
+
+  for (auto& column : PrintingToolbox::split(line, sep)) {
+    columns.push_back(PrintingToolbox::trim(column));
+  }
+
+  string lastLine;
+  while (getline(file, line)) {
+    if (line.find_first_not_of(PrintingToolbox::ws) != string::npos) lastLine = line;
+  }
+  for (auto& value : PrintingToolbox::split(lastLine, sep)) {
+    lastRow.push_back(PrintingToolbox::trim(value));
+  }
+}
 }
 
 COutput::COutput(const CConfig *config, unsigned short ndim, bool fem_output):
@@ -1382,23 +1412,47 @@ void COutput::CheckFullMG_Startup(const CConfig *config) const {
 
 void COutput::PrepareHistoryFile(CConfig *config){
 
-  /*--- With WRT_HISTORY_OVERWRITE= NO, read the column names of an existing history file. ---*/
+  const bool tecplot = (config->GetTabular_FileFormat() == TAB_OUTPUT::TAB_TECPLOT);
+  vector<string> existingColumns, lastRow;
 
-  vector<string> existingColumns;
-  if (!config->GetWrt_History_Overwrite()) {
-    ifstream existingFile(historyFilename);
-    string headerLine;
-    getline(existingFile, headerLine);
-    if (config->GetTabular_FileFormat() == TAB_OUTPUT::TAB_TECPLOT) {
-      getline(existingFile, headerLine);  // the first line is "VARIABLES = \"
-    }
-    for (auto& column : PrintingToolbox::split(headerLine, historySep[0])) {
-      existingColumns.push_back(PrintingToolbox::trim(column));
+  /*--- With WRT_HISTORY_OVERWRITE= NO, a restart writes to a new history file named after the
+   * iteration the run starts from, e.g. history_000100.csv. Steady restarts count the iterations
+   * from 0 again, so the starting iteration is found by going through the history files of the
+   * previous runs and adding up their last iterations. ---*/
+
+  if (!config->GetWrt_History_Overwrite() && config->GetRestart()) {
+    const string ext = tecplot ? ".dat" : ".csv";
+    const string iterColumn = config->GetMultizone_Problem() ? "\"Outer_Iter\"" : "\"Inner_Iter\"";
+
+    string baseName = historyFilename;
+    PrintingToolbox::TrimExtension(ext, baseName);
+
+    unsigned long startIter = 0;
+    ReadHistoryFile(historyFilename, tecplot, historySep[0], existingColumns, lastRow);
+
+    while (!lastRow.empty()) {
+      const auto iterPos = find(existingColumns.begin(), existingColumns.end(), iterColumn);
+      unsigned long lastIter = 0;
+      if (iterPos == existingColumns.end() || lastRow.size() != existingColumns.size() ||
+          !(istringstream(lastRow[iterPos - existingColumns.begin()]) >> lastIter)) {
+        SU2_MPI::Error("Could not read the last iteration from the history file " + historyFilename + ".\n"
+                       "The ITER group must be part of HISTORY_OUTPUT, or set WRT_HISTORY_OVERWRITE= YES.",
+                       CURRENT_FUNCTION);
+      }
+      startIter += lastIter + 1;
+      historyFilename = config->GetFilename_Iter(baseName, startIter, startIter) + ext;
+      ReadHistoryFile(historyFilename, tecplot, historySep[0], existingColumns, lastRow);
     }
   }
-  const bool appendToFile = !existingColumns.empty();
 
-  /*--- Open the history file. Appending keeps the existing rows, otherwise the file is overwritten. ---*/
+  /*--- With APPEND_HISTORY= YES, new rows are added to the end of an existing history file. ---*/
+
+  if (config->GetAppend_History()) {
+    ReadHistoryFile(historyFilename, tecplot, historySep[0], existingColumns, lastRow);
+  }
+  const bool appendToFile = config->GetAppend_History() && !existingColumns.empty();
+
+  /*--- Open the history file ---*/
 
   histFile.open(historyFilename, appendToFile ? ios::app : ios::out);
 
@@ -1419,7 +1473,7 @@ void COutput::PrepareHistoryFile(CConfig *config){
   if (appendToFile && existingColumns != historyFileTable->GetColumnHeaders()) {
     SU2_MPI::Error("The columns of the existing history file " + historyFilename +
                    " do not match the requested HISTORY_OUTPUT.\n"
-                   "Use the same HISTORY_OUTPUT as the previous run, or set WRT_HISTORY_OVERWRITE= YES.",
+                   "Use the same HISTORY_OUTPUT as the previous run, or set APPEND_HISTORY= NO.",
                    CURRENT_FUNCTION);
   }
 

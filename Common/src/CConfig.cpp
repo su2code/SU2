@@ -1277,8 +1277,10 @@ void CConfig::SetConfig_Options() {
   addBoolOption("WRT_SURFACE_OVERWRITE", Wrt_Surface_Overwrite, true);
   /*!\brief WRT_VOLUME_OVERWRITE \n DESCRIPTION: overwrite visualisation files or append iteration number. \n Options: YES, NO \ingroup Config */
   addBoolOption("WRT_VOLUME_OVERWRITE", Wrt_Volume_Overwrite, true);
-  /*!\brief WRT_HISTORY_OVERWRITE \n DESCRIPTION: overwrite the history file or append new rows to it. \n Options: YES, NO \ingroup Config */
+  /*!\brief WRT_HISTORY_OVERWRITE \n DESCRIPTION: overwrite the history file on a restart or append the restart iteration to its name. \n Options: YES, NO \ingroup Config */
   addBoolOption("WRT_HISTORY_OVERWRITE", Wrt_History_Overwrite, true);
+  /*!\brief APPEND_HISTORY \n DESCRIPTION: append new rows to an existing history file instead of overwriting it. \n Options: YES, NO \ingroup Config */
+  addBoolOption("APPEND_HISTORY", Append_History, false);
   /*!\brief SYSTEM_MEASUREMENTS \n DESCRIPTION: System of measurements \n OPTIONS: see \link Measurements_Map \endlink \n DEFAULT: SI \ingroup Config*/
   addEnumOption("SYSTEM_MEASUREMENTS", SystemMeasurements, Measurements_Map, SI);
   /*!\brief MULTIZONE_ADAPT_FILENAME \n DESCRIPTION: Append zone number to restart and solution filenames. \ingroup Config*/
@@ -4221,6 +4223,13 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   }
   if (Time_Domain && !GetWrt_Volume_Overwrite()){
     SU2_MPI::Error("Appending iterations to the filename (WRT_VOLUME_OVERWRITE=NO) is incompatible with transient problems.", CURRENT_FUNCTION);
+  }
+  if (Time_Domain && !GetWrt_History_Overwrite()){
+    SU2_MPI::Error("Appending iterations to the filename (WRT_HISTORY_OVERWRITE=NO) is incompatible with transient problems.\n"
+                   "The history file of a transient restart already carries the restart iteration in its name.", CURRENT_FUNCTION);
+  }
+  if (GetAppend_History() && !GetWrt_History_Overwrite()){
+    SU2_MPI::Error("APPEND_HISTORY=YES and WRT_HISTORY_OVERWRITE=NO cannot be used together.", CURRENT_FUNCTION);
   }
 
 
