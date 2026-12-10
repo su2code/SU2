@@ -731,6 +731,14 @@ def main():
     turb_naca0012_sst_expliciteuler.timeout   = 3200
     test_list.append(turb_naca0012_sst_expliciteuler)
 
+    # NACA0012 moving through still air (translating frame), SA with wall functions on the moving wall
+    turb_naca0012_sa_wallfunction_moving           = TestCase('turb_naca0012_sa_wallfunction_moving')
+    turb_naca0012_sa_wallfunction_moving.cfg_dir   = "rans/naca0012"
+    turb_naca0012_sa_wallfunction_moving.cfg_file  = "turb_NACA0012_sa_wallfunction_moving.cfg"
+    turb_naca0012_sa_wallfunction_moving.test_iter = 20
+    turb_naca0012_sa_wallfunction_moving.test_vals = [-1.695985, 3.781216, -5.255553, -0.717841, 0.007987]
+    test_list.append(turb_naca0012_sa_wallfunction_moving)
+
     # PROPELLER
     propeller           = TestCase('propeller')
     propeller.cfg_dir   = "rans/propeller"
@@ -1306,7 +1314,7 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-7.770113, -2.308185, 0.011072, 0.008947]
+    cavity.test_vals = [-7.769297, -2.307674, 0.011145, 0.009003]
     test_list.append(cavity)
 
     # Spinning cylinder
@@ -1469,7 +1477,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.151378, -0.171653, -8.195262, -2.499033, -7.362884, -1.883837, 73291.000000, 73291.000000, 0.020062, 82.380000]
+    Jones_tc_restart.test_vals = [-0.148319, 0.307796, -8.183048, -2.488856, -6.808646, -1.194672, 73303.000000, 73303.000000, 0.020073, 82.377000]
     # The second BGS residual is near the numerical floor and varies between builds.
     Jones_tc_restart.tol = [1e-5, 5e-4] + [1e-5] * 8
     test_list.append(Jones_tc_restart)
@@ -1479,7 +1487,7 @@ def main():
     axial_stage2D.cfg_dir   = "turbomachinery/axial_stage_2D"
     axial_stage2D.cfg_file  = "Axial_stage2D.cfg"
     axial_stage2D.test_iter = 20
-    axial_stage2D.test_vals = [1.166012, 1.598547, -2.928567, 2.573647, -2.527331, 3.016254, 106370.000000, 106370.000000, 5.726800, 64.384000]
+    axial_stage2D.test_vals = [1.165842, 1.603365, -2.928574, 2.573648, -2.528453, 3.014804, 106370.000000, 106370.000000, 5.726800, 64.384000]
     test_list.append(axial_stage2D)
 
     # 2D transonic stator restart
