@@ -423,7 +423,7 @@ void CSpeciesFlameletSolver::Source_Residual(CGeometry* geometry, CSolver** solv
                                              CNumerics** numerics_container, CConfig* config, unsigned short iMesh) {
   SU2_ZONE_SCOPED
 
-  const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
+  const bool implicit = (config->GetKind_TimeIntScheme_Species() == EULER_IMPLICIT);
   const auto n_CV = flamelet_config_options.n_control_vars;
   const auto n_aux = flamelet_config_options.n_user_scalars;
   const auto* fn = static_cast<const CSpeciesFlameletVariable*>(nodes);
@@ -644,7 +644,7 @@ unsigned long CSpeciesFlameletSolver::SetScalarSources(const CConfig* config, CF
   /*--- Compute total source terms from the production and consumption. ---*/
 
   /*--- The progress variable source derivative is only needed by the implicit scheme, outside the recording. ---*/
-  const bool jacobian = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT) && !AD::TapeActive();
+  const bool jacobian = (config->GetKind_TimeIntScheme_Species() == EULER_IMPLICIT) && !AD::TapeActive();
 
   vector<su2double> table_sources(flamelet_config_options.n_control_vars + 2 * flamelet_config_options.n_user_scalars);
   unsigned long misses = fluid_model_local->EvaluateDataSet(
