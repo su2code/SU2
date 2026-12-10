@@ -50,7 +50,7 @@ def main():
     discadj_naca0012.cfg_dir   = "cont_adj_euler/naca0012"
     discadj_naca0012.cfg_file  = "inv_NACA0012_discadj.cfg"
     discadj_naca0012.test_iter = 100
-    discadj_naca0012.test_vals = [-3.562611, -8.932639, -0.000000, 0.005608]
+    discadj_naca0012.test_vals = [-3.560182, -8.932173, -0.000000, 0.005610]
     test_list.append(discadj_naca0012)
 
     # Inviscid NACA0012 (via discadj multizone driver)
@@ -58,7 +58,7 @@ def main():
     discadj_naca0012_via_mz.cfg_dir = "cont_adj_euler/naca0012"
     discadj_naca0012_via_mz.cfg_file = "inv_NACA0012_discadj_multizone.cfg"
     discadj_naca0012_via_mz.test_iter = 100
-    discadj_naca0012_via_mz.test_vals = [-3.563784, -5.975641, -6.326231, -8.929567]
+    discadj_naca0012_via_mz.test_vals = [-3.561302, -5.975311, -6.325761, -8.929119]
     discadj_naca0012_via_mz.enabled_with_tapetests = True
     discadj_naca0012_via_mz.tapetest_vals = [0]
     test_list.append(discadj_naca0012_via_mz)
@@ -68,7 +68,7 @@ def main():
     discadj_cylinder3D.cfg_dir   = "disc_adj_euler/cylinder3D"
     discadj_cylinder3D.cfg_file  = "inv_cylinder3D.cfg"
     discadj_cylinder3D.test_iter = 5
-    discadj_cylinder3D.test_vals = [-3.702109, -3.895140, -0.000000, 0.000000]
+    discadj_cylinder3D.test_vals = [-3.702245, -3.896200, -0.000000, 0.000000]
     test_list.append(discadj_cylinder3D)
 
     # Arina nozzle 2D
@@ -76,7 +76,7 @@ def main():
     discadj_arina2k.cfg_dir      = "disc_adj_euler/arina2k"
     discadj_arina2k.cfg_file     = "Arina2KRS.cfg"
     discadj_arina2k.test_iter    = 20
-    discadj_arina2k.test_vals    = [-2.928012, -3.351813, 0.073362, 0.000000]
+    discadj_arina2k.test_vals    = [-2.929403, -3.352210, 0.073398, 0.000000]
     test_list.append(discadj_arina2k)
 
     #######################################################
@@ -96,7 +96,7 @@ def main():
     discadj_rans_naca0012_sst.cfg_dir   = "disc_adj_rans/naca0012"
     discadj_rans_naca0012_sst.cfg_file  = "turb_NACA0012_sst.cfg"
     discadj_rans_naca0012_sst.test_iter = 10
-    discadj_rans_naca0012_sst.test_vals = [-2.096075, -0.181237, 0.350380, -0.023435]
+    discadj_rans_naca0012_sst.test_vals = [-2.096038, -0.178557, 0.351620, -0.023443]
     test_list.append(discadj_rans_naca0012_sst)
 
     #######################################
@@ -158,7 +158,7 @@ def main():
     discadj_pitchingNACA0012.cfg_dir   = "disc_adj_euler/naca0012_pitching"
     discadj_pitchingNACA0012.cfg_file  = "inv_NACA0012_pitching.cfg"
     discadj_pitchingNACA0012.test_iter = 4
-    discadj_pitchingNACA0012.test_vals = [-1.138369, -1.575068, -0.005301, 0.000003]
+    discadj_pitchingNACA0012.test_vals = [-1.140869, -1.575299, -0.005305, 0.000003]
     discadj_pitchingNACA0012.unsteady  = True
     test_list.append(discadj_pitchingNACA0012)
 
@@ -167,7 +167,7 @@ def main():
     unst_deforming_naca0012.cfg_dir   = "disc_adj_euler/naca0012_pitching_def"
     unst_deforming_naca0012.cfg_file  = "inv_NACA0012_pitching_deform_ad.cfg"
     unst_deforming_naca0012.test_iter = 4
-    unst_deforming_naca0012.test_vals = [-1.875062, -1.766683, 4307.900000, 0.000003]
+    unst_deforming_naca0012.test_vals = [-1.876120, -1.766274, 4314.900000, 0.000003]
     unst_deforming_naca0012.unsteady  = True
     test_list.append(unst_deforming_naca0012)
 
@@ -200,8 +200,8 @@ def main():
     discadj_trans_stator.cfg_dir   = "disc_adj_turbomachinery/transonic_stator_2D"
     discadj_trans_stator.cfg_file  = "transonic_stator.cfg"
     discadj_trans_stator.test_iter = 79
-    discadj_trans_stator.test_vals = [79.000000, -7.308175, -9.891136, -10.038680, -13.368508]
-    discadj_trans_stator.test_vals_aarch64 = [79.000000, -7.308167, -9.891117, -10.038669, -13.368501]
+    discadj_trans_stator.test_vals = [79.000000, -5.696470, -8.530050, -8.456571, -11.791459]
+    discadj_trans_stator.test_vals_aarch64 = [79.000000, -5.696470, -8.530050, -8.456571, -11.791459]
     test_list.append(discadj_trans_stator)
 
     # Axial stage 2D
@@ -209,7 +209,7 @@ def main():
     discadj_axial_stage.cfg_dir   = "disc_adj_turbomachinery/axial_stage_2D"
     discadj_axial_stage.cfg_file  = "Axial_stage2D.cfg"
     discadj_axial_stage.test_iter = 79
-    discadj_axial_stage.test_vals = [79.000000, -6.605593, -7.138207]
+    discadj_axial_stage.test_vals = [79.000000, -6.499484, -6.634634]
     discadj_axial_stage.test_vals_aarch64 = [79.000000, -6.605593, -7.138207]
     test_list.append(discadj_axial_stage)
 

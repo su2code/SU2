@@ -584,10 +584,10 @@ void CFVMFlowSolverBase<V, R>::ComputeVerificationError(CGeometry* geometry, CCo
 }
 
 template <class V, ENUM_REGIME R>
-void CFVMFlowSolverBase<V, R>::CompleteImplicitIteration(CGeometry *geometry, CSolver**, CConfig *config) {
+void CFVMFlowSolverBase<V, R>::CompleteImplicitIteration(CGeometry *geometry, CSolver** solver_container, CConfig *config) {
   SU2_ZONE_SCOPED
 
-  if constexpr (R == ENUM_REGIME::COMPRESSIBLE) ComputeUnderRelaxationFactor(config);
+  if constexpr (R == ENUM_REGIME::COMPRESSIBLE) ComputeUnderRelaxationFactor(config, solver_container);
 
   /*--- Update solution with under-relaxation and communicate it. ---*/
 
@@ -614,10 +614,10 @@ void CFVMFlowSolverBase<V, R>::CompleteImplicitIteration(CGeometry *geometry, CS
 }
 
 template <class V, ENUM_REGIME R>
-void CFVMFlowSolverBase<V, R>::ImplicitEuler_Iteration(CGeometry *geometry, CSolver**, CConfig *config) {
+void CFVMFlowSolverBase<V, R>::ImplicitEuler_Iteration(CGeometry *geometry, CSolver** solver_container, CConfig *config) {
   SU2_ZONE_SCOPED
 
-  PrepareImplicitIteration(geometry, nullptr, config);
+  PrepareImplicitIteration(geometry, solver_container, config);
 
   /*--- Solve or smooth the linear system. ---*/
 
@@ -636,7 +636,7 @@ void CFVMFlowSolverBase<V, R>::ImplicitEuler_Iteration(CGeometry *geometry, CSol
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
-  CompleteImplicitIteration(geometry, nullptr, config);
+  CompleteImplicitIteration(geometry, solver_container, config);
 }
 
 template <class V, ENUM_REGIME R>
@@ -953,6 +953,11 @@ void CFVMFlowSolverBase<V, R>::SetCompressibleNonDimValues(CConfig *config, su2d
   const su2double Omega_FreeStreamND =
       Density_FreeStreamND*Tke_FreeStreamND/max(Viscosity_FreeStreamND*config->GetTurb2LamViscRatio_FreeStream(), EPS);
   config->SetOmega_FreeStreamND(Omega_FreeStreamND);
+
+  /*--- Free-stream k and omega from SST_OPTIONS= TMR_FREESTREAM or SST_SUST_*_AMB, if set. ---*/
+
+  config->SetSSTFreeStreamFromOptions(ModVel_FreeStream, Density_FreeStream, Viscosity_FreeStream,
+                                      ModVel_FreeStreamND, Density_FreeStreamND, Viscosity_FreeStreamND);
 }
 
 template <class V, ENUM_REGIME R>
@@ -1516,6 +1521,11 @@ void CFVMFlowSolverBase<V, FlowRegime>::BC_Fluid_Interface(CGeometry* geometry, 
             /*--- Set primitive variables ---*/
 
             conv_numerics->SetPrimitive(PrimVar_i, PrimVar_j);
+            if (FlowRegime == ENUM_REGIME::COMPRESSIBLE && config->GetKind_Turb_Model() == TURB_MODEL::SST) {
+              const auto* turb = solver_container[TURB_SOL];
+              conv_numerics->SetTurbKineticEnergy(turb->GetNodes()->GetSolution(iPoint, 0),
+                                                 turb->GetSlidingState(iMarker, iVertex, 0, jVertex));
+            }
 
             if (FlowRegime == ENUM_REGIME::COMPRESSIBLE && !ideal_gas) {
               P_static = PrimVar_j[nDim + 1];
