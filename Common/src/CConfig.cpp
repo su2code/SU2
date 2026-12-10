@@ -4356,8 +4356,9 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     SU2_MPI::Error("Appending iterations to the filename (WRT_VOLUME_OVERWRITE=NO) is incompatible with transient problems.", CURRENT_FUNCTION);
   }
   if (Time_Domain && !GetWrt_History_Overwrite()){
-    SU2_MPI::Error("Appending iterations to the filename (WRT_HISTORY_OVERWRITE=NO) is incompatible with transient problems.\n"
-                   "The history file of a transient restart already carries the restart iteration in its name.", CURRENT_FUNCTION);
+    SU2_MPI::Error("WRT_HISTORY_OVERWRITE= NO is only available for steady problems.\n"
+                   "A transient restart already writes a new history file named after RESTART_ITER, e.g. history_00100.csv.",
+                   CURRENT_FUNCTION);
   }
   if (GetAppend_History() && !GetWrt_History_Overwrite()){
     SU2_MPI::Error("APPEND_HISTORY=YES and WRT_HISTORY_OVERWRITE=NO cannot be used together.", CURRENT_FUNCTION);
