@@ -953,6 +953,11 @@ void CFVMFlowSolverBase<V, R>::SetCompressibleNonDimValues(CConfig *config, su2d
   const su2double Omega_FreeStreamND =
       Density_FreeStreamND*Tke_FreeStreamND/max(Viscosity_FreeStreamND*config->GetTurb2LamViscRatio_FreeStream(), EPS);
   config->SetOmega_FreeStreamND(Omega_FreeStreamND);
+
+  /*--- Free-stream k and omega from SST_OPTIONS= TMR_FREESTREAM or SST_SUST_*_AMB, if set. ---*/
+
+  config->SetSSTFreeStreamFromOptions(ModVel_FreeStream, Density_FreeStream, Viscosity_FreeStream,
+                                      ModVel_FreeStreamND, Density_FreeStreamND, Viscosity_FreeStreamND);
 }
 
 template <class V, ENUM_REGIME R>

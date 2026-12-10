@@ -1279,6 +1279,10 @@ private:
   nHistoryOutput, nVolumeOutput;  /*!< \brief Number of variables printed to the history file. */
   bool Multizone_Residual;        /*!< \brief Determines if memory should be allocated for the multizone residual. */
   SST_ParsedOptions sstParsedOptions; /*!< \brief Additional parameters for the SST turbulence model. */
+  su2double sstDomainLength;   /*!< \brief Domain length of SST_OPTIONS= TMR_FREESTREAM (dimensional). */
+  su2double sstSustTkeAmb;     /*!< \brief Ambient k of the SST sustaining terms (dimensional). */
+  su2double sstSustOmegaAmb;   /*!< \brief Ambient omega of the SST sustaining terms (dimensional). */
+  bool sstSustAmbient = false; /*!< \brief True if SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB are set. */
   SA_ParsedOptions saParsedOptions;   /*!< \brief Additional parameters for the SA turbulence model. */
   LM_ParsedOptions lmParsedOptions;   /*!< \brief Additional parameters for the LM transition model. */
   su2double uq_delta_b;         /*!< \brief Parameter used to perturb eigenvalues of Reynolds Stress Matrix */
@@ -10469,6 +10473,37 @@ public:
    * \return SST option data structure.
    */
   SST_ParsedOptions GetSSTParsedOptions() const { return sstParsedOptions; }
+
+  /*!
+   * \brief Check if the free-stream k and omega of the SST model come from SST_OPTIONS= TMR_FREESTREAM or from
+   *        SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB, instead of the turbulence intensity and the viscosity ratio.
+   * \return True if they come from these options.
+   */
+  bool GetSSTFreeStreamFromOptions() const { return sstParsedOptions.tmrFreeStream || sstSustAmbient; }
+
+  /*!
+   * \brief Free-stream k and omega of the SST model when GetSSTFreeStreamFromOptions() is true.
+   * \note TMR_FREESTREAM: omega = 10 U / SST_DOMAIN_LENGTH and k = omega mu viscRatio / rho. Otherwise the ambient
+   *       values SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB.
+   * \param[in] velMag - Velocity magnitude.
+   * \param[in] density - Density.
+   * \param[in] lamVisc - Laminar viscosity.
+   * \param[in] viscRatio - Ratio of eddy to laminar viscosity.
+   * \param[in] nonDim - True if the inputs and the outputs are non-dimensional (the reference values must be set).
+   * \return k and omega.
+   */
+  std::array<su2double, 2> GetSSTFreeStreamTurbVars(su2double velMag, su2double density, su2double lamVisc,
+                                                    su2double viscRatio, bool nonDim) const;
+
+  /*!
+   * \brief If GetSSTFreeStreamFromOptions() is true, overwrite the free-stream k and omega (dimensional and
+   *        non-dimensional) with GetSSTFreeStreamTurbVars, using FREESTREAM_TURB2LAMVISCRATIO.
+   * \note Call after the reference values are set.
+   * \param[in] velMag, density, lamVisc - Free-stream velocity magnitude, density and laminar viscosity.
+   * \param[in] velMagND, densityND, lamViscND - The same, non-dimensional.
+   */
+  void SetSSTFreeStreamFromOptions(su2double velMag, su2double density, su2double lamVisc, su2double velMagND,
+                                   su2double densityND, su2double lamViscND);
 
   /*!
    * \brief Get parsed SA option data structure.
