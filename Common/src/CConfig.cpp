@@ -1205,6 +1205,13 @@ void CConfig::SetConfig_Options() {
   addEnumOption("KIND_TURB_MODEL", Kind_Turb_Model, Turb_Model_Map, TURB_MODEL::NONE);
   /*!\brief SST_OPTIONS \n DESCRIPTION: Specify SST turbulence model options/corrections. \n Options: see \link SST_Options_Map \endlink \n DEFAULT: NONE \ingroup Config*/
   addEnumListOption("SST_OPTIONS", nSST_Options, SST_Options, SST_Options_Map);
+  /*!\brief GEKO_COEFFICIENTS \n DESCRIPTION: Free coefficients of SST_OPTIONS= GEKO: C_SEP, C_NW, C_MIX, C_JET. Fewer may be given. \n DEFAULT: (1.75, 0.5, 0.0, 1.0) \ingroup Config*/
+  geko_coeffs[0] = 1.75; geko_coeffs[1] = 0.5; geko_coeffs[2] = 0.0; geko_coeffs[3] = 1.0;
+  addDoubleArrayOption("GEKO_COEFFICIENTS", 4, true, geko_coeffs);
+  /*!\brief GEKO_C_CORNER \n DESCRIPTION: Coefficient of the GEKO corner flow correction (quadratic stress), 0 disables it. \n DEFAULT: 0.0 \ingroup Config*/
+  addDoubleOption("GEKO_C_CORNER", geko_c_corner, 0.0);
+  /*!\brief GEKO_C_CURV \n DESCRIPTION: Coefficient of the GEKO curvature correction of the production terms, 0 disables it. \n DEFAULT: 0.0 \ingroup Config*/
+  addDoubleOption("GEKO_C_CURV", geko_c_curv, 0.0);
   /*!\brief SST_OPTIONS \n DESCRIPTION: Specify SA turbulence model options/corrections. \n Options: see \link SA_Options_Map \endlink \n DEFAULT: NONE \ingroup Config*/
   addEnumListOption("SA_OPTIONS", nSA_Options, SA_Options, SA_Options_Map);
 
@@ -3908,6 +3915,12 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   /*--- Postprocess SST_OPTIONS into structure. ---*/
   if (Kind_Turb_Model == TURB_MODEL::SST) {
     sstParsedOptions = ParseSSTOptions(SST_Options, nSST_Options, rank);
+    sstParsedOptions.gekoCsep = geko_coeffs[0];
+    sstParsedOptions.gekoCnw = geko_coeffs[1];
+    sstParsedOptions.gekoCmix = geko_coeffs[2];
+    sstParsedOptions.gekoCjet = geko_coeffs[3];
+    sstParsedOptions.gekoCcorner = geko_c_corner;
+    sstParsedOptions.gekoCcurv = geko_c_curv;
   } else if (Kind_Turb_Model == TURB_MODEL::SA) {
     saParsedOptions = ParseSAOptions(SA_Options, nSA_Options, rank);
   }
@@ -3918,6 +3931,28 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
 
   if (Kind_Solver == MAIN_SOLVER::INC_RANS && sstParsedOptions.compWilcox){
     SU2_MPI::Error("COMPRESSIBILITY-WILCOX only supported for SOLVER= RANS", CURRENT_FUNCTION);
+  }
+
+  if ((geko_c_corner != 0.0 || geko_c_curv != 0.0) && !sstParsedOptions.geko) {
+    SU2_MPI::Error("GEKO_C_CORNER and GEKO_C_CURV require KIND_TURB_MODEL= SST with SST_OPTIONS= GEKO.", CURRENT_FUNCTION);
+  }
+  if (sstParsedOptions.geko) {
+    if (geko_c_corner < 0.0 || geko_c_curv < 0.0) {
+      SU2_MPI::Error("GEKO_C_CORNER and GEKO_C_CURV must not be negative.", CURRENT_FUNCTION);
+    }
+    if (geko_c_curv > 0.0 && Kind_GridMovement == ROTATING_FRAME) {
+      SU2_MPI::Error("GEKO_C_CURV does not include the frame rotation terms, it cannot be used in a rotating frame.",
+                     CURRENT_FUNCTION);
+    }
+    if (!(geko_coeffs[0] > 0.0)) {
+      SU2_MPI::Error("GEKO_COEFFICIENTS: C_SEP must be positive.", CURRENT_FUNCTION);
+    }
+    if (Kind_Trans_Model != TURB_TRANS_MODEL::NONE) {
+      SU2_MPI::Error("SST_OPTIONS= GEKO is not available with a transition model (KIND_TRANS_MODEL).", CURRENT_FUNCTION);
+    }
+    if (Kind_HybridRANSLES != NO_HYBRIDRANSLES) {
+      SU2_MPI::Error("SST_OPTIONS= GEKO is not available with hybrid RANS/LES models (HYBRID_RANSLES).", CURRENT_FUNCTION);
+    }
   }
 
   /*--- Postprocess LM_OPTIONS into structure. ---*/
@@ -7057,6 +7092,16 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
             cout << endl;
             break;
           case TURB_MODEL::SST:
+            if (sstParsedOptions.geko) {
+              cout << "Generalized k-omega (GEKO) with C_SEP= " << geko_coeffs[0] << ", C_NW= " << geko_coeffs[1]
+                   << ", C_MIX= " << geko_coeffs[2] << ", C_JET= " << geko_coeffs[3];
+              if (geko_c_corner > 0.0) cout << ", with corner correction C_CORNER= " << geko_c_corner;
+              if (geko_c_curv > 0.0) cout << ", with curvature correction C_CURV= " << geko_c_curv;
+              if (sstParsedOptions.production == SST_OPTIONS::KL) cout << ", with Kato-Launder production";
+              if (sstParsedOptions.dll) cout << ", with non dimensional lower limits";
+              cout << "." << endl;
+              break;
+            }
             cout << "Menter's k-omega SST";
             if (sstParsedOptions.version == SST_OPTIONS::V1994) cout << "-1994";
             else cout << "-2003";

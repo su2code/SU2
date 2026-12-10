@@ -28,6 +28,7 @@
 
 #include "../../../../Common/include/toolboxes/geometry_toolbox.hpp"
 #include "../scalar/scalar_sources.hpp"
+#include "turb_geko.hpp"
 
 /*!
  * \class CSAVariables
@@ -751,6 +752,7 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
   const su2double kAmb, omegaAmb;
 
   su2double F1_i, F2_i, CDkw_i;
+  su2double FMix_i = 1.0, FNw_i = 1.0, FCurv_i = 1.0; /*!< \brief GEKO mixing, near-wall and curvature functions. */
   su2double Residual[2];
   su2double* Jacobian_i[2];
   su2double Jacobian_Buffer[4];  /// Static storage for the Jacobian (which needs to be pointer for return type).
@@ -777,7 +779,7 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
   /*!
    * \brief Add contribution from convection and diffusion due to axisymmetric formulation to 2D residual
    */
-  inline void ResidualAxisymmetricConvectionDiffusion(su2double alfa_blended, su2double zeta) {
+  inline void ResidualAxisymmetricConvectionDiffusion() {
     if (Coord_i[1] < EPS) return;
 
     const su2double yinv = 1.0 / Coord_i[1];
@@ -785,9 +787,12 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
     const su2double& k = ScalarVar_i[0];
     const su2double& w = ScalarVar_i[1];
 
-    /*--- Compute blended constants ---*/
-    const su2double sigma_k_i = F1_i * sigma_k_1 + (1.0 - F1_i) * sigma_k_2;
-    const su2double sigma_w_i = F1_i * sigma_w_1 + (1.0 - F1_i) * sigma_w_2;
+    /*--- Compute blended constants, for GEKO F1 holds F_Blend. ---*/
+    const su2double Csep = sstParsedOptions.gekoCsep;
+    const su2double sigma_k_i = sstParsedOptions.geko ? GEKO::DiffusionK(F1_i, Csep)
+                                                      : su2double(F1_i * sigma_k_1 + (1.0 - F1_i) * sigma_k_2);
+    const su2double sigma_w_i = sstParsedOptions.geko ? GEKO::DiffusionOmega(F1_i, Csep)
+                                                      : su2double(F1_i * sigma_w_1 + (1.0 - F1_i) * sigma_w_2);
 
     /*--- Convection-Diffusion ---*/
     const su2double cdk_axi = rhov * k - (Laminar_Viscosity_i + sigma_k_i * Eddy_Viscosity_i) * ScalarVar_Grad_i[0][1];
@@ -804,6 +809,43 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
     Jacobian_i[0][0] -= jac_axi;
     Jacobian_i[1][1] -= jac_axi;
 
+  }
+
+  /*!
+   * \brief Sources and their Jacobian of the GEKO model, MM: Eqs. A1, A2, A4, A15.
+   * \note F1_i holds F_Blend and CDkw_i the cross diffusion without F_NW.
+   */
+  inline void ResidualGEKO() {
+    const su2double& k = ScalarVar_i[0];
+    const su2double& omega = ScalarVar_i[1];
+
+    const su2double PBase2 = (sstParsedOptions.production == SST_OPTIONS::KL)
+                                 ? su2double(StrainMag_i * GeometryToolbox::Norm(3, Vorticity_i))
+                                 : su2double(StrainMag_i * StrainMag_i);
+    const su2double G = Eddy_Viscosity_i * PBase2;
+    const su2double pk = FCurv_i * max(0.0, min(G, GEKO::CPKlim * GEKO::Cmu * Density_i * omega * k));
+
+    /*--- Comega1 follows from the log law with the blended sigma_omega. Pw uses the unlimited G. ---*/
+    const su2double Comega1 = (GEKO::Comega2 - pow(GEKO::kappa, 2) * sqrt(GEKO::Cmu) *
+                               GEKO::DiffusionOmega(F1_i, sstParsedOptions.gekoCsep)) / GEKO::Cmu;
+    const su2double pw =
+        FCurv_i * Comega1 * Density_i * max(0.0, G) / (Eddy_Viscosity_i + 0.001 * Laminar_Viscosity_i);
+
+    const su2double dk = GEKO::Cmu * Density_i * omega * k;
+    const su2double dw = GEKO::Comega2 * FMix_i * Density_i * omega * omega;
+    const su2double cd = FNw_i * CDkw_i;
+
+    Residual[0] += (pk - dk) * Volume;
+    Residual[1] += (pw - dw + cd) * Volume;
+
+    /*--- Derivatives with respect to (rho k, rho omega); a negative cross diffusion is explicit. ---*/
+    Jacobian_i[0][0] = -GEKO::Cmu * omega * Volume;
+    Jacobian_i[0][1] = -GEKO::Cmu * k * Volume;
+    Jacobian_i[1][0] = 0.0;
+    Jacobian_i[1][1] = -2.0 * GEKO::Comega2 * FMix_i * omega * Volume;
+    if (cd > 0.0) Jacobian_i[1][1] -= cd / (Density_i * omega) * Volume;
+
+    if (axisymmetric) ResidualAxisymmetricConvectionDiffusion();
   }
 
  public:
@@ -864,6 +906,15 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
   }
 
   /*!
+   * \brief Set the mixing, near-wall and curvature functions of the GEKO model.
+   */
+  inline void SetGEKOFunctions(su2double val_FMix_i, su2double val_FNw_i, su2double val_FCurv_i) override {
+    FMix_i = val_FMix_i;
+    FNw_i = val_FNw_i;
+    FCurv_i = val_FCurv_i;
+  }
+
+  /*!
    * \brief Residual for source term integration.
    * \param[in] config - Definition of the particular problem.
    * \return A lightweight const-view (read-only) of the residual/flux and Jacobians.
@@ -903,6 +954,14 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
 
     const su2double alfa_blended = F1_i * alfa_1 + (1.0 - F1_i) * alfa_2;
     const su2double beta_blended = F1_i * beta_1 + (1.0 - F1_i) * beta_2;
+
+    if (sstParsedOptions.geko) {
+      AD::SetPreaccIn(CDkw_i, FMix_i, FNw_i, FCurv_i);
+      if (dist_i > 1e-10) ResidualGEKO();
+      AD::SetPreaccOut(Residual, nVar);
+      AD::EndPreacc();
+      return ResidualType<>(Residual, Jacobian_i, nullptr);
+    }
 
     su2double eff_intermittency = 1.0;
 
@@ -963,9 +1022,6 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
 
       su2double P = Eddy_Viscosity_i * pow(P_Base, 2);
       su2double pk = max(0.0, min(P, prod_limit));
-
-      const su2double eddy_visc_var = sstParsedOptions.version == SST_OPTIONS::V1994 ? VorticityMag : StrainMag_i;
-      const su2double zeta = max(ScalarVar_i[1], eddy_visc_var * F2_i / a1);
 
       /*--- Production limiter only for V2003, recompute for V1994. ---*/
       su2double pw;
@@ -1042,7 +1098,7 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
       /*--- Contribution due to 2D axisymmetric formulation, after the implicit part since it
        * adds to the Jacobian (which the assignments above would otherwise overwrite). ---*/
 
-      if (axisymmetric) ResidualAxisymmetricConvectionDiffusion(alfa_blended, zeta);
+      if (axisymmetric) ResidualAxisymmetricConvectionDiffusion();
     }
 
     AD::SetPreaccOut(Residual, nVar);

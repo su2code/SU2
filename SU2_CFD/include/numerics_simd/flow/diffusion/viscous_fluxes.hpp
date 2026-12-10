@@ -78,6 +78,7 @@ protected:
   const su2double prandtlTurb;
   const bool correct;
   const bool useSA_QCR;
+  const su2double cornerCoeff;
   const bool wallFun;
   const bool uq;
   const bool tkeInEnergy;
@@ -99,6 +100,7 @@ protected:
     prandtlTurb(config.GetPrandtl_Turb()),
     correct(iMesh == MESH_0),
     useSA_QCR(config.GetSAParsedOptions().qcr2000),
+    cornerCoeff(config.GetSSTParsedOptions().gekoCcorner),
     wallFun(config.GetWall_Functions()),
     uq(config.GetSSTParsedOptions().uq),
     tkeInEnergy(config.GetKind_Turb_Model() == TURB_MODEL::SST),
@@ -154,6 +156,13 @@ protected:
     const Double eddyVisc = uq? Double(0.0) : avgV.eddyVisc();
     auto tau = stressTensor(avgV.laminarVisc() + eddyVisc, avgGrad);
     if(useSA_QCR) addQCR(avgGrad, tau, eddyVisc / (avgV.laminarVisc() + eddyVisc));
+    if(cornerCoeff > 0.0) {
+      /*--- GEKO corner correction. rho k / mu_t equals omega wherever the 0.3 omega bound is active. ---*/
+      const Double turb_ke = 0.5*(gatherVariables(iPoint, turbVars->GetSolution()) +
+                                  gatherVariables(jPoint, turbVars->GetSolution()));
+      const Double omega = avgV.density() * turb_ke / fmax(eddyVisc, EPS);
+      addQCR(avgGrad, tau, eddyVisc / (avgV.laminarVisc() + eddyVisc), Double(cornerCoeff), 0.3 * omega);
+    }
     if(uq) {
       Double turb_ke = 0.5*(gatherVariables(iPoint, turbVars->GetSolution()) +
                             gatherVariables(jPoint, turbVars->GetSolution()));

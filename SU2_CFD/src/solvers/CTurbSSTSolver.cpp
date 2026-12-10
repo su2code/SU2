@@ -30,6 +30,7 @@
 #include "../../include/variables/CTurbSSTVariable.hpp"
 #include "../../include/variables/CFlowVariable.hpp"
 #include "../../include/numerics/turbulent/turb_sst_edge_flux.hpp"
+#include "../../include/numerics/turbulent/turb_geko.hpp"
 #include "../../../Common/include/parallelization/omp_structure.hpp"
 #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
 
@@ -112,6 +113,11 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
     constants[8] = 5.0 / 9.0;  //gamma_1
     constants[9] = 0.44;  //gamma_2
     constants[10] = 10.0; // production limiter constant
+  }
+  if (sstParsedOptions.geko) {
+    /*--- Near-wall omega destruction coefficient, Comega2 * F_SEP with f_D = F_Blend = 1. ---*/
+    constants[4] = GEKO::Comega2 * (1.0 + GEKO::Psi(sstParsedOptions.gekoCsep));
+    constants[10] = GEKO::CPKlim;
   }
 
   /*--- Far-field flow state quantities and initialization. ---*/
@@ -290,14 +296,30 @@ void CTurbSSTSolver::Postprocessing(CGeometry *geometry, CSolver **solver_contai
 
     const su2double VorticityMag = max(GeometryToolbox::Norm(3, flowNodes->GetVorticity(iPoint)), 1e-12);
     const su2double StrainMag = max(flowNodes->GetStrainMag(iPoint), 1e-12);
+    const su2double kine = nodes->GetSolution(iPoint,0);
+    const su2double omega = nodes->GetSolution(iPoint,1);
+
+    if (sstParsedOptions.geko) {
+      nodes->SetGEKOFunctions(iPoint, mu, dist, rho, StrainMag, VorticityMag);
+
+      if (sstParsedOptions.gekoCcurv > 0.0) {
+        su2double vel[3] = {0.0};
+        for (unsigned short iDim = 0; iDim < nDim; iDim++) vel[iDim] = flowNodes->GetVelocity(iPoint, iDim);
+        nodes->SetGEKOFunction(iPoint, GEKO::F_CURV,
+                               GEKO::CurvatureFactor(nDim, vel, flowNodes->GetVelocityGradient(iPoint), omega,
+                                                     sstParsedOptions.gekoCcurv));
+      }
+
+      /*--- Realizability limiter, MM: Eq. A16. ---*/
+      nodes->SetmuT(iPoint, rho * kine / max(omega, StrainMag / GEKO::CRealize));
+      continue;
+    }
+
     nodes->SetBlendingFunc(iPoint, mu, dist, rho, config->GetKind_Trans_Model());
 
     const su2double F2 = nodes->GetF2blending(iPoint);
 
     /*--- Compute the eddy viscosity ---*/
-
-    const su2double kine = nodes->GetSolution(iPoint,0);
-    const su2double omega = nodes->GetSolution(iPoint,1);
 
     const su2double eddy_visc_var = sstParsedOptions.version == SST_OPTIONS::V1994 ? VorticityMag : StrainMag;
     const su2double muT = max(0.0, rho * a1 * kine / max(a1 * omega, eddy_visc_var * F2));
@@ -421,6 +443,11 @@ void CTurbSSTSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
     /*--- Cross diffusion ---*/
 
     numerics->SetCrossDiff(nodes->GetCrossDiff(iPoint));
+
+    if (sstParsedOptions.geko) {
+      numerics->SetGEKOFunctions(nodes->GetGEKOFunction(iPoint, GEKO::F_MIX), nodes->GetGEKOFunction(iPoint, GEKO::F_NW),
+                                 nodes->GetGEKOFunction(iPoint, GEKO::F_CURV));
+    }
 
     /*--- Effective Intermittency ---*/
     if (config->GetKind_Trans_Model() == TURB_TRANS_MODEL::LM) {

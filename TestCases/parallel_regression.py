@@ -578,6 +578,14 @@ def main():
     turb_flatplate_CC_Sarkar.test_vals = [-1.209772, 2.144482, 1.433487, 5.210979, -3.842471, 9.760448]
     test_list.append(turb_flatplate_CC_Sarkar)
 
+    # Flat plate, generalized k-omega (GEKO) model
+    turb_flatplate_geko           = TestCase('turb_flatplate_geko')
+    turb_flatplate_geko.cfg_dir   = "rans/flatplate"
+    turb_flatplate_geko.cfg_file  = "turb_GEKO_flatplate.cfg"
+    turb_flatplate_geko.test_iter = 20
+    turb_flatplate_geko.test_vals = [-5.371280, -2.405087, -2.970599, 0.114803, -2.258454, 5.901316, 0.002893]
+    test_list.append(turb_flatplate_geko)
+
     # FLAT PLATE, ROUGHNESS BC KNOPP SST
     turb_flatplate_sst_roughBCKnopp = TestCase('turb_sst_flatplate_roughBCKnopp')
     turb_flatplate_sst_roughBCKnopp.cfg_dir = "rans/flatplate/roughness/bc_knopp"
@@ -981,6 +989,14 @@ def main():
     inc_turb_morse_swirl_jet.test_vals = [-10.569500, -8.370534, -9.323232, 12.000000, -4.041427, 71.328000]
     test_list.append(inc_turb_morse_swirl_jet)
 
+    # Swirling jet, GEKO with curvature correction
+    inc_turb_morse_swirl_jet_geko_curv           = TestCase('inc_turb_morse_swirl_jet_geko_curv')
+    inc_turb_morse_swirl_jet_geko_curv.cfg_dir   = "incomp_rans/morse_swirl_jet"
+    inc_turb_morse_swirl_jet_geko_curv.cfg_file  = "morse_geko_curv.cfg"
+    inc_turb_morse_swirl_jet_geko_curv.test_iter = 20
+    inc_turb_morse_swirl_jet_geko_curv.test_vals = [-7.707407, -6.020113, -6.799817, -3.030375, 12.000000, -4.098829, 182.550000]
+    test_list.append(inc_turb_morse_swirl_jet_geko_curv)
+
     # NACA0012, SST_SUST
     inc_turb_naca0012_sst_sust           = TestCase('inc_turb_naca0012_sst_sust')
     inc_turb_naca0012_sst_sust.cfg_dir   = "incomp_rans/naca0012"
@@ -988,6 +1004,14 @@ def main():
     inc_turb_naca0012_sst_sust.test_iter = 20
     inc_turb_naca0012_sst_sust.test_vals = [-7.169837, 0.332730, -0.000001, 0.312131]
     test_list.append(inc_turb_naca0012_sst_sust)
+
+    # Square duct, GEKO with corner correction
+    inc_turb_geko_corner_duct           = TestCase('inc_turb_geko_corner_duct')
+    inc_turb_geko_corner_duct.cfg_dir   = "incomp_rans/square_duct"
+    inc_turb_geko_corner_duct.cfg_file  = "turb_GEKO_corner_duct.cfg"
+    inc_turb_geko_corner_duct.test_iter = 20
+    inc_turb_geko_corner_duct.test_vals = [-7.662268, -5.302734, -7.220216, -6.324788, -3.815950, -0.934091, 10.000000]
+    test_list.append(inc_turb_geko_corner_duct)
 
     # Flat plate, pressure-based
     inc_flatplate_pb = TestCase('inc_flatplate_pb')

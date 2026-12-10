@@ -390,6 +390,24 @@ CAvgGrad_Flow::CAvgGrad_Flow(unsigned short val_nDim,
                              const CConfig* config)
     : CAvgGrad_Base(val_nDim, val_nVar, val_nDim+3, val_correct_grad, config) { }
 
+void CAvgGrad_Base::AddQuadraticStress(const CConfig* config) {
+  const bool qcr = config->GetSAParsedOptions().qcr2000;
+  const su2double cCorner = config->GetSSTParsedOptions().gekoCcorner;
+  if (!qcr && cCorner == 0.0) return;
+
+  const su2double total_viscosity = Mean_Laminar_Viscosity + Mean_Eddy_Viscosity;
+  const su2double turb_fraction = Mean_Eddy_Viscosity / fmax(total_viscosity, EPS);
+
+  if (qcr) {
+    AddQCR(nDim, &Mean_GradPrimVar[1], tau, turb_fraction);
+    return;
+  }
+
+  /*--- GEKO corner correction. rho k / mu_t equals omega wherever the 0.3 omega bound is active. ---*/
+  const su2double omega = Mean_PrimVar[nDim + 2] * Mean_turb_ke / fmax(Mean_Eddy_Viscosity, EPS);
+  AddQCR(nDim, &Mean_GradPrimVar[1], tau, turb_fraction, cCorner, 0.3 * omega);
+}
+
 CNumerics::ResidualType<> CAvgGrad_Flow::ComputeResidual(const CConfig* config) {
 
   implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
@@ -478,11 +496,7 @@ CNumerics::ResidualType<> CAvgGrad_Flow::ComputeResidual(const CConfig* config) 
 
   SetStressTensor(Mean_PrimVar, Mean_GradPrimVar, Mean_turb_ke,
                   Mean_Laminar_Viscosity, Mean_Eddy_Viscosity, config);
-  if (config->GetSAParsedOptions().qcr2000) {
-    const su2double total_viscosity = Mean_Laminar_Viscosity + Mean_Eddy_Viscosity;
-    const su2double turb_fraction = Mean_Eddy_Viscosity / fmax(total_viscosity, EPS);
-    AddQCR(nDim, &Mean_GradPrimVar[1], tau, turb_fraction);
-  }
+  AddQuadraticStress(config);
   if (Mean_TauWall > 0) AddTauWall(UnitNormal, Mean_TauWall);
 
   SetHeatFluxVector(Mean_GradPrimVar, Mean_Eddy_Viscosity, Mean_Thermal_Conductivity, Mean_Cp);
@@ -662,11 +676,7 @@ CNumerics::ResidualType<> CAvgGradInc_Flow::ComputeResidual(const CConfig* confi
 
   SetStressTensor(Mean_PrimVar, Mean_GradPrimVar, Mean_turb_ke,
                   Mean_Laminar_Viscosity, Mean_Eddy_Viscosity, config);
-  if (config->GetSAParsedOptions().qcr2000) {
-    const su2double total_viscosity = Mean_Laminar_Viscosity + Mean_Eddy_Viscosity;
-    const su2double turb_fraction = Mean_Eddy_Viscosity / fmax(total_viscosity, EPS);
-    AddQCR(nDim, &Mean_GradPrimVar[1], tau, turb_fraction);
-  }
+  AddQuadraticStress(config);
   if (Mean_TauWall > 0) AddTauWall(UnitNormal, Mean_TauWall);
 
   GetViscousIncProjFlux(Mean_GradPrimVar, Normal, Mean_Thermal_Conductivity);
@@ -996,11 +1006,7 @@ CNumerics::ResidualType<> CGeneralAvgGrad_Flow::ComputeResidual(const CConfig* c
 
   SetStressTensor(Mean_PrimVar, Mean_GradPrimVar, Mean_turb_ke,
                   Mean_Laminar_Viscosity, Mean_Eddy_Viscosity, config);
-  if (config->GetSAParsedOptions().qcr2000) {
-    const su2double total_viscosity = Mean_Laminar_Viscosity + Mean_Eddy_Viscosity;
-    const su2double turb_fraction = Mean_Eddy_Viscosity / fmax(total_viscosity, EPS);
-    AddQCR(nDim, &Mean_GradPrimVar[1], tau, turb_fraction);
-  }
+  AddQuadraticStress(config);
   if (Mean_TauWall > 0) AddTauWall(UnitNormal, Mean_TauWall);
 
   SetHeatFluxVector(Mean_GradPrimVar, Mean_Eddy_Viscosity, Mean_Thermal_Conductivity, Mean_Cp);

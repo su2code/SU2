@@ -1754,6 +1754,24 @@ public:
   inline virtual su2double GetCrossDiff(unsigned long iPoint) const { return 0.0; }
 
   /*!
+   * \brief Set the blending and calibration functions of the GEKO model.
+   */
+  inline virtual void SetGEKOFunctions(unsigned long iPoint, su2double val_viscosity, su2double val_dist,
+                                       su2double val_density, su2double val_strainMag, su2double val_vorticityMag) {}
+
+  /*!
+   * \brief Get a calibration function of the GEKO model.
+   * \param[in] iFunc - Index of the function, see GEKO::FUNCTION.
+   */
+  inline virtual su2double GetGEKOFunction(unsigned long iPoint, unsigned short iFunc) const { return 0.0; }
+
+  /*!
+   * \brief Set a calibration function of the GEKO model.
+   * \param[in] iFunc - Index of the function, see GEKO::FUNCTION.
+   */
+  inline virtual void SetGEKOFunction(unsigned long iPoint, unsigned short iFunc, su2double value) {}
+
+  /*!
    * \brief Get the value of the eddy viscosity.
    * \return the value of the eddy viscosity.
    */

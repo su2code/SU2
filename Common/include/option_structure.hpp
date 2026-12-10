@@ -1129,6 +1129,7 @@ enum class SST_OPTIONS {
   COMP_Wilcox, /*!< \brief Menter k-w SST model with Compressibility correction of Wilcox. */
   COMP_Sarkar, /*!< \brief Menter k-w SST model with Compressibility correction of Sarkar. */
   DLL,         /*!< \brief Menter k-w SST model with dimensionless lower limit clipping of turbulence variables. */
+  GEKO,        /*!< \brief Generalized k-w (GEKO) model of Menter and Matyushenko (2025). */
 };
 static const MapType<std::string, SST_OPTIONS> SST_Options_Map = {
   MakePair("NONE", SST_OPTIONS::NONE)
@@ -1144,6 +1145,7 @@ static const MapType<std::string, SST_OPTIONS> SST_Options_Map = {
   MakePair("COMPRESSIBILITY-WILCOX", SST_OPTIONS::COMP_Wilcox)
   MakePair("COMPRESSIBILITY-SARKAR", SST_OPTIONS::COMP_Sarkar)
   MakePair("DIMENSIONLESS_LIMIT", SST_OPTIONS::DLL)
+  MakePair("GEKO", SST_OPTIONS::GEKO)
 };
 
 /*!
@@ -1158,6 +1160,13 @@ struct SST_ParsedOptions {
   bool compWilcox = false;                    /*!< \brief Bool for compressibility correction of Wilcox. */
   bool compSarkar = false;                    /*!< \brief Bool for compressibility correction of Sarkar. */
   bool dll = false;                           /*!< \brief Bool dimensionless lower limit. */
+  bool geko = false;                          /*!< \brief Bool for the generalized k-w (GEKO) model. */
+  su2double gekoCsep = 1.75;                  /*!< \brief GEKO separation coefficient C_SEP. */
+  su2double gekoCnw = 0.5;                    /*!< \brief GEKO near-wall coefficient C_NW. */
+  su2double gekoCmix = 0.0;                   /*!< \brief GEKO free shear mixing coefficient C_MIX. */
+  su2double gekoCjet = 1.0;                   /*!< \brief GEKO jet coefficient C_JET. */
+  su2double gekoCcorner = 0.0;                /*!< \brief GEKO corner coefficient C_CORNER, 0 disables the corner term. */
+  su2double gekoCcurv = 0.0;                  /*!< \brief GEKO curvature coefficient C_CURV, 0 disables the correction. */
 };
 
 /*!
@@ -1196,6 +1205,7 @@ inline SST_ParsedOptions ParseSSTOptions(const SST_OPTIONS *SST_Options, unsigne
   const bool sst_compWilcox = IsPresent(SST_OPTIONS::COMP_Wilcox);
   const bool sst_compSarkar = IsPresent(SST_OPTIONS::COMP_Sarkar);
   const bool sst_dll = IsPresent(SST_OPTIONS::DLL);
+  const bool sst_geko = IsPresent(SST_OPTIONS::GEKO);
 
   if (sst_1994 && sst_2003) {
     SU2_MPI::Error("Two versions (1994 and 2003) selected for SST_OPTIONS. Please choose only one.", CURRENT_FUNCTION);
@@ -1228,6 +1238,16 @@ inline SST_ParsedOptions ParseSSTOptions(const SST_OPTIONS *SST_Options, unsigne
   SSTParsedOptions.compWilcox = sst_compWilcox;
   SSTParsedOptions.compSarkar = sst_compSarkar;
   SSTParsedOptions.dll = sst_dll;
+  SSTParsedOptions.geko = sst_geko;
+
+  if (sst_geko) {
+    if (sst_1994 || found_2003 || found_2003m) {
+      SU2_MPI::Error("SST_OPTIONS= GEKO is a model of its own, it cannot be combined with an SST version.", CURRENT_FUNCTION);
+    }
+    if (sst_v || sst_uq || sst_sust || sst_compWilcox || sst_compSarkar) {
+      SU2_MPI::Error("SST_OPTIONS= GEKO can only be combined with KATO-LAUNDER and DIMENSIONLESS_LIMIT.", CURRENT_FUNCTION);
+    }
+  }
 
   return SSTParsedOptions;
 }
