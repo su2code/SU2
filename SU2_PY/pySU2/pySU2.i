@@ -92,6 +92,27 @@ const unsigned int MESH_1 = 1; /*!< \brief Definition of the finest grid level. 
 const unsigned int ZONE_0 = 0; /*!< \brief Definition of the first grid domain. */
 const unsigned int ZONE_1 = 1; /*!< \brief Definition of the first grid domain. */
 
+// Check the indices of the matrix views in Python, a bad index raises IndexError instead of aborting all processes.
+%pythoncode %{
+def _CheckMatrixViewIndex(view, index):
+    if any(i >= n for i, n in zip(index, view.Shape())):
+        raise IndexError(f"index {tuple(index)} out of bounds for shape {tuple(view.Shape())}")
+%}
+%define PY_WRAPPER_CHECK_INDEX(VIEW)
+%pythonprepend VIEW::operator() %{
+    _CheckMatrixViewIndex(self, args)
+%}
+%pythonprepend VIEW::Get %{
+    _CheckMatrixViewIndex(self, args)
+%}
+%pythonprepend VIEW::Set %{
+    _CheckMatrixViewIndex(self, args[:-1])
+%}
+%enddef
+PY_WRAPPER_CHECK_INDEX(CPyWrapperMatrixView)
+PY_WRAPPER_CHECK_INDEX(CPyWrapperMarkerMatrixView)
+PY_WRAPPER_CHECK_INDEX(CPyWrapper3DMatrixView)
+
 %include "../../Common/include/containers/CPyWrapperMatrixView.hpp"
 %include "../../SU2_CFD/include/drivers/CDriverBase.hpp"
 %include "../../SU2_CFD/include/drivers/CDriver.hpp"
