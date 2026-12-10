@@ -66,8 +66,9 @@ struct CSAVariables {
  * \brief Class for integrating the source terms of the Spalart-Allmaras turbulence model equation.
  * The variables that are subject to change in each variation/correction have their own class.
  * \note Additional source terms (e.g. compressibility) are implemented as decorators.
+ * \tparam fiml - Scale the production by the FIML correction beta_fiml (SA_FIML).
  */
-template <class FlowIndices, class Omega, class ft2, class ModVort, class rFunc, class SourceTerms>
+template <class FlowIndices, class Omega, class ft2, class ModVort, class rFunc, class SourceTerms, bool fiml>
 class CSourceBase_TurbSA : public CNumerics {
  protected:
 
@@ -219,9 +220,11 @@ class CSourceBase_TurbSA : public CNumerics {
     AD::SetPreaccIn(PrimVar_Grad_i + idx.Velocity(), nDim, nDim);
     AD::SetPreaccIn(ScalarVar_Grad_i, nVar, nDim);
     AD::SetPreaccIn(stochSource, 3);
-    AD::SetPreaccIn(beta_fiml);
-    sa_production = 0.0;
-    sa_destruction = 0.0;
+    if constexpr (fiml) {
+      AD::SetPreaccIn(beta_fiml);
+      sa_production = 0.0;
+      sa_destruction = 0.0;
+    }
 
     /*--- Common auxiliary variables and constants of the model. ---*/
     CSAVariables var;
@@ -346,12 +349,12 @@ class CSourceBase_TurbSA : public CNumerics {
       if (config->GetSBSParam().StochasticBackscatter && config->GetSBSParam().stochSourceNu)
         AddStochSource(config, var, Production);
 
-      /*--- FIML: Apply beta_fiml correction to production term and its Jacobian. ---*/
-      if (config->GetKind_Turb_Model() == TURB_MODEL::SA_FIML) {
+      if constexpr (fiml) {
+        /*--- Scale the production and its Jacobian by beta_fiml. ---*/
         sa_production = Production;
         sa_destruction = Destruction;
         su2double production_unscaled = 0.0, d_production = 0.0;
-        SourceTerms::ComputeProduction(ScalarVar_i[0], var, production_unscaled, d_production);
+        SourceTerms::getProduction(ScalarVar_i[0], var, production_unscaled, d_production);
         Production *= beta_fiml;
         Jacobian_i[0][0] += (beta_fiml - 1.0) * d_production;
       }
@@ -372,7 +375,7 @@ class CSourceBase_TurbSA : public CNumerics {
     }
 
     AD::SetPreaccOut(Residual, 4);
-    AD::SetPreaccOut(sa_production, sa_destruction);
+    if constexpr (fiml) AD::SetPreaccOut(sa_production, sa_destruction);
     AD::EndPreacc();
 
     return ResidualType<>(Residual, Jacobian_i, nullptr);
@@ -560,6 +563,11 @@ struct Bsl {
     ComputeDestruction(nue, var, destruction, jacobian);
   }
 
+  /*! \brief Production term of get and its derivative. */
+  static void getProduction(const su2double& nue, const CSAVariables& var, su2double& production, su2double& jacobian) {
+    ComputeProduction(nue, var, production, jacobian);
+  }
+
   static void ComputeProduction(const su2double& nue, const CSAVariables& var, su2double& production,
                                 su2double& jacobian) {
     const su2double factor = var.intermittency * var.cb1;
@@ -589,12 +597,17 @@ struct Neg {
     }
   }
 
-  static void ComputeProduction(const su2double& nue, const CSAVariables& var, su2double& production,
-                                su2double& jacobian) {
+  /*! \brief Production term of get and its derivative. */
+  static void getProduction(const su2double& nue, const CSAVariables& var, su2double& production, su2double& jacobian) {
     if (nue > 0.0) {
       Bsl::ComputeProduction(nue, var, production, jacobian);
-      return;
+    } else {
+      ComputeProduction(nue, var, production, jacobian);
     }
+  }
+
+  static void ComputeProduction(const su2double& nue, const CSAVariables& var, su2double& production,
+                                su2double& jacobian) {
     const su2double dP_dnu = var.intermittency * var.cb1 * (1.0 - var.ct3) * var.Prod;
     production = dP_dnu * nue;
     jacobian += dP_dnu;
@@ -692,20 +705,20 @@ class CCompressibilityCorrection final : public ParentClass {
 
 template <class FlowIndices>
 struct BaselineSA {
-  template <class Ft2>
-  using type = CSourceBase_TurbSA<FlowIndices, Omega::Bsl, Ft2, ModVort::Bsl, r::Bsl, SourceTerms::Bsl>;
+  template <class Ft2, bool fiml>
+  using type = CSourceBase_TurbSA<FlowIndices, Omega::Bsl, Ft2, ModVort::Bsl, r::Bsl, SourceTerms::Bsl, fiml>;
 };
 
 template <class FlowIndices>
 struct NegativeSA {
-  template <class Ft2>
-  using type = CSourceBase_TurbSA<FlowIndices, Omega::Bsl, Ft2, ModVort::Neg, r::Bsl, SourceTerms::Neg>;
+  template <class Ft2, bool fiml>
+  using type = CSourceBase_TurbSA<FlowIndices, Omega::Bsl, Ft2, ModVort::Neg, r::Bsl, SourceTerms::Neg, fiml>;
 };
 
 template <class FlowIndices>
 struct EdwardsSA {
-  template <class Ft2>
-  using type = CSourceBase_TurbSA<FlowIndices, Omega::Edw, Ft2, ModVort::Edw, r::Edw, SourceTerms::Bsl>;
+  template <class Ft2, bool fiml>
+  using type = CSourceBase_TurbSA<FlowIndices, Omega::Edw, Ft2, ModVort::Edw, r::Edw, SourceTerms::Bsl, fiml>;
 };
 
 template <class BaseType, class... Ts>
@@ -717,12 +730,21 @@ CNumerics* AddCompressibilityCorrection(bool use_comp, Ts... args) {
   }
 }
 
-template <class BaseType, class... Ts>
-CNumerics* SAFactoryImpl(bool use_ft2, Ts... args) {
+template <class BaseType, bool fiml, class... Ts>
+CNumerics* SAFt2Impl(bool use_ft2, Ts... args) {
   if (use_ft2) {
-    return AddCompressibilityCorrection<typename BaseType::template type<ft2::Nonzero>>(args...);
+    return AddCompressibilityCorrection<typename BaseType::template type<ft2::Nonzero, fiml>>(args...);
   } else {
-    return AddCompressibilityCorrection<typename BaseType::template type<ft2::Zero>>(args...);
+    return AddCompressibilityCorrection<typename BaseType::template type<ft2::Zero, fiml>>(args...);
+  }
+}
+
+template <class BaseType, class... Ts>
+CNumerics* SAFactoryImpl(bool use_fiml, Ts... args) {
+  if (use_fiml) {
+    return SAFt2Impl<BaseType, true>(args...);
+  } else {
+    return SAFt2Impl<BaseType, false>(args...);
   }
 }
 
@@ -735,14 +757,15 @@ CNumerics* SAFactoryImpl(bool use_ft2, Ts... args) {
 template <class FlowIndices>
 CNumerics* SAFactory(unsigned short nDim, const CConfig* config) {
   const auto options = config->GetSAParsedOptions();
+  const bool fiml = config->GetKind_Turb_Model() == TURB_MODEL::SA_FIML;
 
   switch (options.version) {
     case SA_OPTIONS::NONE:
-      return detail::SAFactoryImpl<detail::BaselineSA<FlowIndices>>(options.ft2, options.comp, nDim, config);
+      return detail::SAFactoryImpl<detail::BaselineSA<FlowIndices>>(fiml, options.ft2, options.comp, nDim, config);
     case SA_OPTIONS::NEG:
-      return detail::SAFactoryImpl<detail::NegativeSA<FlowIndices>>(options.ft2, options.comp, nDim, config);
+      return detail::SAFactoryImpl<detail::NegativeSA<FlowIndices>>(fiml, options.ft2, options.comp, nDim, config);
     case SA_OPTIONS::EDW:
-      return detail::SAFactoryImpl<detail::EdwardsSA<FlowIndices>>(options.ft2, options.comp, nDim, config);
+      return detail::SAFactoryImpl<detail::EdwardsSA<FlowIndices>>(fiml, options.ft2, options.comp, nDim, config);
     default:
       break;
   }
