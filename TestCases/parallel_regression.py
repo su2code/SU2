@@ -2118,6 +2118,15 @@ def main():
     species_active_transport_temp_limits.test_vals_aarch64 = [-1.785041, -2.565628, 2.460433, -3.188111, 9.000000, -5.551493, 3.000000, -5.826106, 1.456438, 0.998134, 0.001475, 0.456829]
     test_list.append(species_active_transport_temp_limits)
 
+    # rectangle H2/air conduction, species conductivities with CONSTANT_PRANDTL
+    # test_vals are rms[h] and the heat flux through the hot wall (TOTAL_HEATFLUX), which has converged by iteration 20
+    species_h2_air_conduction = TestCase('species_h2_air_conduction')
+    species_h2_air_conduction.cfg_dir = "species_transport/h2_air_conduction"
+    species_h2_air_conduction.cfg_file = "h2_air_conduction.cfg"
+    species_h2_air_conduction.test_iter = 20
+    species_h2_air_conduction.test_vals = [-5.866102, -0.991990]
+    test_list.append(species_h2_air_conduction)
+
     # species transport, 3 species with multizone (2 fluid regions)
     species3_multizone_restart           = TestCase('species3_multizone_restart')
     species3_multizone_restart.cfg_dir   = "species_transport/multizone"
