@@ -77,7 +77,7 @@ void CheckNASAInc(CConfig* config, su2double T, su2double p_TD, su2double expect
   CHECK((rho_ref * fluid_model->GetDensity()) == Approx(expected_rho).epsilon(1e-6));
 
   /*--- Check consistency of reverse look-up (h -> T) ---*/
-  fluid_model->SetTDState_h(Enthalpy_nd);
+  fluid_model->SolveTDState_h(Enthalpy_nd, 0.0);
   CHECK(fluid_model->GetTemperature() == Approx(T_nd).margin(1e-4));
   CHECK(fluid_model->GetCp() == Approx(Cp_nd).epsilon(1e-4));
 

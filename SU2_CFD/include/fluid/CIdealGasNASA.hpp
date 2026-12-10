@@ -59,6 +59,16 @@ class CIdealGasNASA final : public CFluidModel{
    * \param[in] val_enthalpy - Enthalpy value at the point.
    */
   void SetTDState_h(su2double val_enthalpy, const su2double* val_scalars = nullptr);
+
+  /*!
+   * \brief Set the Dimensionless State using enthalpy, by Newton-Raphson iteration on temperature.
+   * \param[in] val_enthalpy - Enthalpy value at the point.
+   * \param[in] val_temperature_guess - Start of the iteration, <= 0 to start from the reference temperature.
+   * \param[in] val_scalars - Scalar mass fractions (not used).
+   * \return True if the iteration converged within the temperature range.
+   */
+  bool SolveTDState_h(su2double val_enthalpy, su2double val_temperature_guess,
+                      const su2double* val_scalars = nullptr) override;
   
  private:
   su2double Gas_Constant{0.0}; /*!< \brief Specific Gas Constant. */
