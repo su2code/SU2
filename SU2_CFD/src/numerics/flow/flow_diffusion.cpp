@@ -131,6 +131,7 @@ void CAvgGrad_Base::SetStressTensor(const su2double *val_primvar,
 
   if (sstParsedOptions.uq) {
     // laminar part
+    // the 2/3 rho k term is already in the perturbed Reynolds stress
     ComputeStressTensor(nDim, tau, val_gradprimvar+1, val_laminar_viscosity);
     // add turbulent part which was perturbed
     for (unsigned short iDim = 0 ; iDim < nDim; iDim++)
@@ -138,7 +139,7 @@ void CAvgGrad_Base::SetStressTensor(const su2double *val_primvar,
         tau[iDim][jDim] += (-Density) * MeanPerturbedRSM[iDim][jDim];
   } else {
     const su2double total_viscosity = val_laminar_viscosity + val_eddy_viscosity;
-    // turb_ke is not considered in the stress tensor, see #797
+    // turb_ke is added by AddTkeStress when tkeInStress is set, see #797
     ComputeStressTensor(nDim, tau, val_gradprimvar+1, total_viscosity, Density, su2double(0.0));
   }
 
@@ -196,6 +197,13 @@ void CAvgGrad_Base::AddTauWall(const su2double *UnitNormal,
   for (auto iDim = 0u; iDim < nDim; iDim++)
     for (auto jDim = 0u; jDim < nDim; jDim++)
       tau[iDim][jDim] *= Scale;
+}
+
+void CAvgGrad_Base::AddTkeStress(const su2double density, const su2double turb_ke) {
+
+  const su2double kTerm = 2.0/3.0 * density * turb_ke;
+  for (auto iDim = 0u; iDim < nDim; iDim++)
+    tau[iDim][iDim] -= kTerm;
 }
 
 void CAvgGrad_Base::SetTauJacobian(const su2double *val_Mean_PrimVar,
@@ -382,6 +390,20 @@ void CAvgGrad_Base::GetViscousProjJacs(const su2double *val_Mean_PrimVar,
 
   }
 
+  /*--- Density part of the -2/3 rho k stress, with k held fixed. The stress uses the mean density, so i and j
+   get the same entries (the velocity part of the energy term is in the "factor" terms above). ---*/
+  if (sstParsedOptions.tkeInStress) {
+    const su2double dkTerm = -val_dS * Mean_turb_ke / 3.0;
+    su2double projVel = 0.0;
+    for (unsigned short iDim = 0; iDim < nDim; iDim++) {
+      val_Proj_Jac_Tensor_i[iDim+1][0] += dkTerm * UnitNormal[iDim];
+      val_Proj_Jac_Tensor_j[iDim+1][0] += dkTerm * UnitNormal[iDim];
+      projVel += val_Mean_PrimVar[iDim+1] * UnitNormal[iDim];
+    }
+    val_Proj_Jac_Tensor_i[nDim+1][0] += dkTerm * projVel;
+    val_Proj_Jac_Tensor_j[nDim+1][0] += dkTerm * projVel;
+  }
+
 }
 
 CAvgGrad_Flow::CAvgGrad_Flow(unsigned short val_nDim,
@@ -484,6 +506,7 @@ CNumerics::ResidualType<> CAvgGrad_Flow::ComputeResidual(const CConfig* config) 
     AddQCR(nDim, &Mean_GradPrimVar[1], tau, turb_fraction);
   }
   if (Mean_TauWall > 0) AddTauWall(UnitNormal, Mean_TauWall);
+  if (sstParsedOptions.tkeInStress) AddTkeStress(Mean_PrimVar[nDim+2], Mean_turb_ke);
 
   SetHeatFluxVector(Mean_GradPrimVar, Mean_Eddy_Viscosity, Mean_Thermal_Conductivity, Mean_Cp);
 
@@ -539,7 +562,7 @@ void CAvgGrad_Flow::SetHeatFluxJacobian(const su2double *val_Mean_PrimVar,
 
   /*--- R times partial derivatives of temp. ---*/
 
-  const su2double R_dTdu0 = -Pressure/(Density*Density) + 0.5*sqvel*phi;
+  const su2double R_dTdu0 = -Pressure/(Density*Density) + (0.5*sqvel - Mean_turb_ke)*phi;  // k (SST) held fixed
   const su2double R_dTdu1 = -phi*val_Mean_PrimVar[1];
   const su2double R_dTdu2 = -phi*val_Mean_PrimVar[2];
 
@@ -668,6 +691,7 @@ CNumerics::ResidualType<> CAvgGradInc_Flow::ComputeResidual(const CConfig* confi
     AddQCR(nDim, &Mean_GradPrimVar[1], tau, turb_fraction);
   }
   if (Mean_TauWall > 0) AddTauWall(UnitNormal, Mean_TauWall);
+  if (sstParsedOptions.tkeInStress) AddTkeStress(Mean_PrimVar[nDim+2], Mean_turb_ke);
 
   GetViscousIncProjFlux(Mean_GradPrimVar, Normal, Mean_Thermal_Conductivity);
 
@@ -1002,6 +1026,7 @@ CNumerics::ResidualType<> CGeneralAvgGrad_Flow::ComputeResidual(const CConfig* c
     AddQCR(nDim, &Mean_GradPrimVar[1], tau, turb_fraction);
   }
   if (Mean_TauWall > 0) AddTauWall(UnitNormal, Mean_TauWall);
+  if (sstParsedOptions.tkeInStress) AddTkeStress(Mean_PrimVar[nDim+2], Mean_turb_ke);
 
   SetHeatFluxVector(Mean_GradPrimVar, Mean_Eddy_Viscosity, Mean_Thermal_Conductivity, Mean_Cp);
 
