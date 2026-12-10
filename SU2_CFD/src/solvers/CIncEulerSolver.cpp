@@ -323,12 +323,16 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
     Pressure_Thermodynamic = config->GetPressure_Thermodynamic();
   }
 
-  /*--- Dimensional polynomial viscosity coefficients, set before the fluid model is built because the
-   mixture model (CFluidScalar) evaluates its viscosity when it is constructed. ---*/
+  /*--- Dimensional polynomial coefficients for viscosity and conductivity, set before the fluid model is built
+   because the mixture model (CFluidScalar) evaluates its transport properties when it is constructed. ---*/
 
   for (unsigned short iSpecies = 0; iSpecies < config->GetnMu_PolyCoeffSets(); iSpecies++)
     for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++)
       config->SetMu_PolyCoeffND(config->GetMu_PolyCoeff(iVar, iSpecies), iVar, iSpecies);
+
+  for (unsigned short iSpecies = 0; iSpecies < config->GetnKt_PolyCoeffSets(); iSpecies++)
+    for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++)
+      config->SetKt_PolyCoeffND(config->GetKt_PolyCoeff(iVar, iSpecies), iVar, iSpecies);
 
   CFluidModel* auxFluidModel = nullptr;
 

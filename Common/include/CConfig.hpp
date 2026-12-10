@@ -933,8 +933,6 @@ private:
   su2double Schmidt_Number_Turbulent; /*!< \brief Turbulent Schmidt number for mass diffusion.  */
   su2double *Constant_Lewis_Number;   /*!< \brief Different Lewis number for mass diffusion.  */
   array<su2double, N_POLY_COEFFS> CpPolyCoefficientsND{{0.0}};  /*!< \brief Definition of the non-dimensional temperature polynomial coefficients for specific heat Cp. */
-  vector<su2double> MuPolyCoefficientsND;  /*!< \brief Non-dimensional temperature polynomial coefficients for viscosity, N_POLY_COEFFS per species. */
-  vector<su2double> KtPolyCoefficientsND;  /*!< \brief Non-dimensional temperature polynomial coefficients for thermal conductivity, N_POLY_COEFFS per species. */
   su2double TurbIntensityAndViscRatioFreeStream[2]; /*!< \brief Freestream turbulent intensity and viscosity ratio for turbulence and transition models. */
   su2double Energy_FreeStream,     /*!< \brief Free-stream total energy of the fluid.  */
   ModVel_FreeStream,               /*!< \brief Magnitude of the free-stream velocity of the fluid.  */
@@ -1162,10 +1160,19 @@ private:
   su2double MonitorOutletPressure;      /*!< \brief Monitor outlet pressure if Ramp outlet pressure is activated. */
   su2double MonitorOutletMassFlow;  /*!< \brief Monitor outlet mass flow rate if ramp outlet mass flow rate is activated. */
   array<su2double, N_POLY_COEFFS> cp_polycoeffs{{0.0}};  /*!< \brief Array for specific heat polynomial coefficients. */
-  su2double *mu_polycoeffs = nullptr;  /*!< \brief Viscosity polynomial coefficients, N_POLY_COEFFS per species. */
-  su2double *kt_polycoeffs = nullptr;  /*!< \brief Thermal conductivity polynomial coefficients, N_POLY_COEFFS per species. */
-  unsigned short nMu_PolyCoeffs = 0;   /*!< \brief Number of entries of MU_POLYCOEFFS. */
-  unsigned short nKt_PolyCoeffs = 0;   /*!< \brief Number of entries of KT_POLYCOEFFS. */
+
+  /*!
+   * \brief Temperature polynomial coefficients of a transport property: one set of N_POLY_COEFFS
+   *        for a single fluid, or one set per species (in the order of the species) for FLUID_MIXTURE.
+   */
+  struct CPolyCoeffs {
+    vector<su2double> dim;     /*!< \brief Dimensional coefficients, as given in the config file. */
+    vector<su2double> nondim;  /*!< \brief Non-dimensional coefficients. */
+
+    unsigned short GetnSets() const { return dim.size() / N_POLY_COEFFS; }
+  };
+  CPolyCoeffs MuPolyCoeffs;  /*!< \brief Viscosity polynomial coefficients. */
+  CPolyCoeffs KtPolyCoeffs;  /*!< \brief Thermal conductivity polynomial coefficients. */
   bool Body_Force;                      /*!< \brief Flag to know if a body force is included in the formulation. */
 
   struct CMUSCLRampParam {
@@ -1418,6 +1425,8 @@ private:
   void addULongArrayOption(const string& name, int size, bool allow_fewer, unsigned long* option_field);
 
   void addDoubleListOption(const string& name, unsigned short & size, su2double * & option_field);
+
+  void addDoubleVectorOption(const string& name, vector<su2double>& option_field);
 
   void addShortListOption(const string& name, unsigned short & size, short * & option_field);
 
@@ -4382,7 +4391,7 @@ public:
    * \brief Get the number of sets of temperature polynomial coefficients for viscosity
    *        (one, or one per species of a FLUID_MIXTURE).
    */
-  unsigned short GetnMu_PolyCoeffSets(void) const { return nMu_PolyCoeffs / N_POLY_COEFFS; }
+  unsigned short GetnMu_PolyCoeffSets(void) const { return MuPolyCoeffs.GetnSets(); }
 
   /*!
    * \brief Get the temperature polynomial coefficient for viscosity.
@@ -4391,7 +4400,7 @@ public:
    * \return Temperature polynomial coefficient for viscosity.
    */
   su2double GetMu_PolyCoeff(unsigned short val_index, unsigned short iSpecies = 0) const {
-    return mu_polycoeffs[iSpecies * N_POLY_COEFFS + val_index];
+    return MuPolyCoeffs.dim[iSpecies * N_POLY_COEFFS + val_index];
   }
 
   /*!
@@ -4401,7 +4410,7 @@ public:
    * \return Non-dimensional temperature polynomial coefficient for viscosity.
    */
   su2double GetMu_PolyCoeffND(unsigned short val_index, unsigned short iSpecies = 0) const {
-    return MuPolyCoefficientsND[iSpecies * N_POLY_COEFFS + val_index];
+    return MuPolyCoeffs.nondim[iSpecies * N_POLY_COEFFS + val_index];
   }
 
   /*!
@@ -4410,14 +4419,14 @@ public:
    * \return Non-dimensional temperature polynomial coefficients for viscosity.
    */
   const su2double* GetMu_PolyCoeffsND(unsigned short iSpecies = 0) const {
-    return MuPolyCoefficientsND.data() + iSpecies * N_POLY_COEFFS;
+    return MuPolyCoeffs.nondim.data() + iSpecies * N_POLY_COEFFS;
   }
 
   /*!
    * \brief Get the number of sets of temperature polynomial coefficients for thermal conductivity
    *        (one, or one per species of a FLUID_MIXTURE).
    */
-  unsigned short GetnKt_PolyCoeffSets(void) const { return nKt_PolyCoeffs / N_POLY_COEFFS; }
+  unsigned short GetnKt_PolyCoeffSets(void) const { return KtPolyCoeffs.GetnSets(); }
 
   /*!
    * \brief Get the temperature polynomial coefficient for thermal conductivity.
@@ -4426,7 +4435,7 @@ public:
    * \return Temperature polynomial coefficient for thermal conductivity.
    */
   su2double GetKt_PolyCoeff(unsigned short val_index, unsigned short iSpecies = 0) const {
-    return kt_polycoeffs[iSpecies * N_POLY_COEFFS + val_index];
+    return KtPolyCoeffs.dim[iSpecies * N_POLY_COEFFS + val_index];
   }
 
   /*!
@@ -4436,7 +4445,7 @@ public:
    * \return Non-dimensional temperature polynomial coefficient for thermal conductivity.
    */
   su2double GetKt_PolyCoeffND(unsigned short val_index, unsigned short iSpecies = 0) const {
-    return KtPolyCoefficientsND[iSpecies * N_POLY_COEFFS + val_index];
+    return KtPolyCoeffs.nondim[iSpecies * N_POLY_COEFFS + val_index];
   }
 
   /*!
@@ -4445,7 +4454,7 @@ public:
    * \return Non-dimensional temperature polynomial coefficients for thermal conductivity.
    */
   const su2double* GetKt_PolyCoeffsND(unsigned short iSpecies = 0) const {
-    return KtPolyCoefficientsND.data() + iSpecies * N_POLY_COEFFS;
+    return KtPolyCoeffs.nondim.data() + iSpecies * N_POLY_COEFFS;
   }
 
   /*!
@@ -4462,7 +4471,7 @@ public:
    * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    */
   void SetMu_PolyCoeffND(su2double val_coeff, unsigned short val_index, unsigned short iSpecies = 0) {
-    MuPolyCoefficientsND[iSpecies * N_POLY_COEFFS + val_index] = val_coeff;
+    MuPolyCoeffs.nondim[iSpecies * N_POLY_COEFFS + val_index] = val_coeff;
   }
 
   /*!
@@ -4472,7 +4481,7 @@ public:
    * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    */
   void SetKt_PolyCoeffND(su2double val_coeff, unsigned short val_index, unsigned short iSpecies = 0) {
-    KtPolyCoefficientsND[iSpecies * N_POLY_COEFFS + val_index] = val_coeff;
+    KtPolyCoeffs.nondim[iSpecies * N_POLY_COEFFS + val_index] = val_coeff;
   }
 
   /*!

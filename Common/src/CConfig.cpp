@@ -388,6 +388,13 @@ void CConfig::addDoubleListOption(const string& name, unsigned short & size, su2
   option_map.insert(pair<string, COptionBase *>(name, val));
 }
 
+void CConfig::addDoubleVectorOption(const string& name, vector<su2double>& option_field) {
+  assert(option_map.find(name) == option_map.end());
+  all_options.insert(pair<string, bool>(name, true));
+  COptionBase* val = new COptionDoubleVector(name, option_field);
+  option_map.insert(pair<string, COptionBase *>(name, val));
+}
+
 void CConfig::addShortListOption(const string& name, unsigned short & size, short * & option_field) {
   assert(option_map.find(name) == option_map.end());
   all_options.insert(pair<string, bool>(name, true));
@@ -1430,10 +1437,10 @@ void CConfig::SetConfig_Options() {
   addDoubleArrayOption("CP_POLYCOEFFS", N_POLY_COEFFS, false, cp_polycoeffs.data());
   /* DESCRIPTION: Definition of the temperature polynomial coefficients for viscosity,
    * N_POLY_COEFFS values, or N_POLY_COEFFS per species for FLUID_MIXTURE. */
-  addDoubleListOption("MU_POLYCOEFFS", nMu_PolyCoeffs, mu_polycoeffs);
+  addDoubleVectorOption("MU_POLYCOEFFS", MuPolyCoeffs.dim);
   /* DESCRIPTION: Definition of the temperature polynomial coefficients for thermal conductivity,
    * N_POLY_COEFFS values, or N_POLY_COEFFS per species for FLUID_MIXTURE. */
-  addDoubleListOption("KT_POLYCOEFFS", nKt_PolyCoeffs, kt_polycoeffs);
+  addDoubleVectorOption("KT_POLYCOEFFS", KtPolyCoeffs.dim);
 
   /*!\brief REYNOLDS_NUMBER \n DESCRIPTION: Reynolds number (non-dimensional, based on the free-stream values). Needed for viscous solvers. For incompressible solvers the Reynolds length will always be 1.0 \n DEFAULT: 0.0 \ingroup Config */
   addDoubleOption("REYNOLDS_NUMBER", Reynolds, 0.0);
@@ -4494,26 +4501,18 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   SetDefaultIfEmpty(Prandtl_Turb, nPrandtl_Turb, Prandtl_Turb_Default);
   SetDefaultIfEmpty(Constant_Lewis_Number, nConstant_Lewis_Number, Lewis_Number_Default);
 
-  /*--- The polynomial coefficients default to one set of zeros. ---*/
-  auto SetPolyCoeffsDefault = [](su2double*& array, unsigned short& size) {
-    if (array == nullptr) {
-      array = new su2double[N_POLY_COEFFS]();
-      size = N_POLY_COEFFS;
+  /*--- Without MU_POLYCOEFFS or KT_POLYCOEFFS the polynomial is one set of zeros. A single fluid takes one set of
+   * N_POLY_COEFFS coefficients, the size for FLUID_MIXTURE is checked with the other mixture inputs below. ---*/
+  auto SetPolyCoeffs = [&](const string& name, CPolyCoeffs& coeffs) {
+    if (coeffs.dim.empty()) coeffs.dim.assign(N_POLY_COEFFS, 0.0);
+    if ((Kind_FluidModel != FLUID_MIXTURE) && (coeffs.dim.size() != N_POLY_COEFFS)) {
+      SU2_MPI::Error(name + ": wrong number of arguments: " + to_string(N_POLY_COEFFS) + " expected, " +
+                     to_string(coeffs.dim.size()) + " found", CURRENT_FUNCTION);
     }
+    coeffs.nondim.assign(coeffs.dim.size(), 0.0);
   };
-  SetPolyCoeffsDefault(mu_polycoeffs, nMu_PolyCoeffs);
-  SetPolyCoeffsDefault(kt_polycoeffs, nKt_PolyCoeffs);
-  /*--- One set of coefficients, or one per species for FLUID_MIXTURE (checked against the species below). ---*/
-  auto CheckPolyCoeffsSize = [&](const string& name, unsigned short size) {
-    const bool valid = (Kind_FluidModel == FLUID_MIXTURE) ? (size % N_POLY_COEFFS == 0) : (size == N_POLY_COEFFS);
-    if (!valid)
-      SU2_MPI::Error(name + ": " + to_string(N_POLY_COEFFS) + " values expected (" + to_string(N_POLY_COEFFS) +
-                     " per species with FLUID_MIXTURE), " + to_string(size) + " found.", CURRENT_FUNCTION);
-  };
-  CheckPolyCoeffsSize("MU_POLYCOEFFS", nMu_PolyCoeffs);
-  CheckPolyCoeffsSize("KT_POLYCOEFFS", nKt_PolyCoeffs);
-  MuPolyCoefficientsND.assign(nMu_PolyCoeffs, 0.0);
-  KtPolyCoefficientsND.assign(nKt_PolyCoeffs, 0.0);
+  SetPolyCoeffs("MU_POLYCOEFFS", MuPolyCoeffs);
+  SetPolyCoeffs("KT_POLYCOEFFS", KtPolyCoeffs);
 
   Variable_Density = ((Kind_DensityModel == INC_DENSITYMODEL::VARIABLE) || (Kind_DensityModel == INC_DENSITYMODEL::FLAMELET));
 
@@ -4573,7 +4572,7 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
           }
           break;
         case VISCOSITYMODEL::POLYNOMIAL:
-          if (nMu_PolyCoeffs != N_POLY_COEFFS * (nSpecies_Init + 1)) {
+          if (MuPolyCoeffs.dim.size() != N_POLY_COEFFS * (nSpecies_Init + 1ul)) {
             SU2_MPI::Error(
                 "The use of FLUID_MIXTURE requires the number of entries for MU_POLYCOEFFS\n"
                 "to be " + to_string(N_POLY_COEFFS) + " times the number of entries of SPECIES_INIT + 1\n"
@@ -4628,7 +4627,7 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
           }
           break;
         case CONDUCTIVITYMODEL::POLYNOMIAL:
-          if (nKt_PolyCoeffs != N_POLY_COEFFS * (nSpecies_Init + 1)) {
+          if (KtPolyCoeffs.dim.size() != N_POLY_COEFFS * (nSpecies_Init + 1ul)) {
             SU2_MPI::Error(
                 "The use of FLUID_MIXTURE requires the number of entries for KT_POLYCOEFFS\n"
                 "to be " + to_string(N_POLY_COEFFS) + " times the number of entries of SPECIES_INIT + 1\n"
@@ -5845,21 +5844,26 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   }
 
   if (((Kind_Solver == MAIN_SOLVER::INC_EULER || Kind_Solver == MAIN_SOLVER::INC_NAVIER_STOKES || Kind_Solver == MAIN_SOLVER::INC_RANS)) && (Kind_ViscosityModel == VISCOSITYMODEL::POLYNOMIAL)) {
-    su2double sum = 0.0;
-    for (unsigned short iVar = 0; iVar < N_POLY_COEFFS; iVar++) {
-      sum += GetMu_PolyCoeff(iVar);
+    for (unsigned short iSpecies = 0; iSpecies < GetnMu_PolyCoeffSets(); iSpecies++) {
+      su2double sum = 0.0;
+      for (unsigned short iVar = 0; iVar < N_POLY_COEFFS; iVar++) {
+        sum += GetMu_PolyCoeff(iVar, iSpecies);
+      }
+      if (sum == 0.0)
+        SU2_MPI::Error(string("MU_POLYCOEFFS not set for viscosity model POLYNOMIAL_VISCOSITY. \n"), CURRENT_FUNCTION);
     }
-    if ((N_POLY_COEFFS < 1) || (sum == 0.0))
-      SU2_MPI::Error(string("MU_POLYCOEFFS not set for viscosity model POLYNOMIAL_VISCOSITY. \n"), CURRENT_FUNCTION);
   }
 
   if ((Kind_Solver == MAIN_SOLVER::INC_EULER || Kind_Solver == MAIN_SOLVER::INC_NAVIER_STOKES || Kind_Solver == MAIN_SOLVER::INC_RANS) && (Kind_ConductivityModel == CONDUCTIVITYMODEL::POLYNOMIAL)) {
-    su2double sum = 0.0;
-    for (unsigned short iVar = 0; iVar < N_POLY_COEFFS; iVar++) {
-      sum += GetKt_PolyCoeff(iVar);
+    for (unsigned short iSpecies = 0; iSpecies < GetnKt_PolyCoeffSets(); iSpecies++) {
+      su2double sum = 0.0;
+      for (unsigned short iVar = 0; iVar < N_POLY_COEFFS; iVar++) {
+        sum += GetKt_PolyCoeff(iVar, iSpecies);
+      }
+      if (sum == 0.0)
+        SU2_MPI::Error(string("KT_POLYCOEFFS not set for conductivity model POLYNOMIAL_CONDUCTIVITY. \n"),
+                       CURRENT_FUNCTION);
     }
-    if ((N_POLY_COEFFS < 1) || (sum == 0.0))
-      SU2_MPI::Error(string("KT_POLYCOEFFS not set for conductivity model POLYNOMIAL_CONDUCTIVITY. \n"), CURRENT_FUNCTION);
   }
 
   /*--- Incompressible solver currently limited to SI units. ---*/
