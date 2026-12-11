@@ -941,7 +941,7 @@ void Finalize();
  *  (they use a lot of functions that are only defined for doubles).
  *   The MSVC STL needs the same overloads when su2double is an AD type. ---*/
 
-#if defined(__APPLE__) || (defined(_MSC_VER) && (defined(CODI_REVERSE_TYPE) || defined(CODI_FORWARD_TYPE)))
+#if (defined(__APPLE__) || defined(_MSC_VER)) && (defined(CODI_REVERSE_TYPE) || defined(CODI_FORWARD_TYPE))
 
 namespace std {
 

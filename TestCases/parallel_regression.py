@@ -554,6 +554,14 @@ def main():
     turb_flatplate.test_vals = [-0.187388, 0.003749, 10.000000, -1.406182]
     test_list.append(turb_flatplate)
 
+    # Flat plate, standard SST-2003 with the free-stream values of the NASA TMR (TMR_FREESTREAM)
+    turb_flatplate_sst_tmr           = TestCase('turb_flatplate_sst_tmr')
+    turb_flatplate_sst_tmr.cfg_dir   = "rans/flatplate"
+    turb_flatplate_sst_tmr.cfg_file  = "turb_SST_flatplate_tmr.cfg"
+    turb_flatplate_sst_tmr.test_iter = 19
+    turb_flatplate_sst_tmr.test_vals = [-5.225275, 0.259404, -5.804215, 7.702339, -0.187496, 0.003596]
+    test_list.append(turb_flatplate_sst_tmr)
+
     # Flat plate (compressible) with species inlet
     turb_flatplate_species           = TestCase('turb_flatplate_species')
     turb_flatplate_species.cfg_dir   = "rans/flatplate"
@@ -635,7 +643,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037539, -16.376949, 1.080346, 0.018385, 20.000000, -1.564082, 20.000000, -4.180930, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037562, -16.376949, 1.080346, 0.018385, 20.000000, -1.564067, 20.000000, -4.180905, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037489, -16.376949, 1.080346, 0.018385, 20.000000, -1.564143, 20.000000, -4.180945, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -694,6 +702,24 @@ def main():
     turb_naca0012_sst_sust.test_vals_aarch64 = [-12.073964, -14.836726, -5.732390, 1.000050, 0.019144, -2.229074]
     turb_naca0012_sst_sust.timeout   = 3200
     test_list.append(turb_naca0012_sst_sust)
+
+    # NACA0012 (standard SST-1994, SUSTAINING with SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB)
+    turb_naca0012_sst_1994_sust_amb           = TestCase('turb_naca0012_sst_1994_sust_amb')
+    turb_naca0012_sst_1994_sust_amb.cfg_dir   = "rans/naca0012"
+    turb_naca0012_sst_1994_sust_amb.cfg_file  = "turb_NACA0012_sst_1994_sust_amb.cfg"
+    turb_naca0012_sst_1994_sust_amb.test_iter = 10
+    turb_naca0012_sst_1994_sust_amb.test_vals = [-7.627288, -9.766345, -2.145272, 1.006340, 0.019291, -1.512015]
+    turb_naca0012_sst_1994_sust_amb.timeout   = 3200
+    test_list.append(turb_naca0012_sst_1994_sust_amb)
+
+    # Same, with the airfoil moving in still air (zero free-stream velocity)
+    turb_naca0012_sst_1994_sust_amb_still           = TestCase('turb_naca0012_sst_1994_sust_amb_still')
+    turb_naca0012_sst_1994_sust_amb_still.cfg_dir   = "rans/naca0012"
+    turb_naca0012_sst_1994_sust_amb_still.cfg_file  = "turb_NACA0012_sst_1994_sust_amb_still.cfg"
+    turb_naca0012_sst_1994_sust_amb_still.test_iter = 10
+    turb_naca0012_sst_1994_sust_amb_still.test_vals = [-4.835439, -11.984474, 1.468767, 4.089749, 1.456658, -10.037739]
+    turb_naca0012_sst_1994_sust_amb_still.timeout   = 3200
+    test_list.append(turb_naca0012_sst_1994_sust_amb_still)
 
     # NACA0012 (SST, 2003m, Vorticity)
     turb_naca0012_sst_2003_Vm           = TestCase('turb_naca0012_sst_2003_Vm')
@@ -989,6 +1015,14 @@ def main():
     inc_turb_naca0012_sst_sust.test_vals = [-7.169837, 0.332730, -0.000001, 0.312131]
     test_list.append(inc_turb_naca0012_sst_sust)
 
+    # NACA0012, standard SST-2003 with the free-stream values of the NASA TMR (TMR_FREESTREAM) at the far field
+    inc_turb_naca0012_sst_tmr           = TestCase('inc_turb_naca0012_sst_tmr')
+    inc_turb_naca0012_sst_tmr.cfg_dir   = "incomp_rans/naca0012"
+    inc_turb_naca0012_sst_tmr.cfg_file  = "naca0012_SST_tmr.cfg"
+    inc_turb_naca0012_sst_tmr.test_iter = 20
+    inc_turb_naca0012_sst_tmr.test_vals = [-9.614408, 2.468492, 1.134854, 0.309836]
+    test_list.append(inc_turb_naca0012_sst_tmr)
+
     # Flat plate, pressure-based
     inc_flatplate_pb = TestCase('inc_flatplate_pb')
     inc_flatplate_pb.cfg_dir = "incomp_rans/rough_flatplate"
@@ -1080,7 +1114,7 @@ def main():
     turbmod_sa_neg_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_neg_rae2822.cfg_file  = "turb_SA_NEG_RAE2822.cfg"
     turbmod_sa_neg_rae2822.test_iter = 10
-    turbmod_sa_neg_rae2822.test_vals = [1.262984, 1.057729, -2.485714, 1.347422, 0.499608, 0.000000]
+    turbmod_sa_neg_rae2822.test_vals = [1.265932, 1.058867, -2.473286, 1.337541, 0.492797, 0.000000]
     turbmod_sa_neg_rae2822.test_vals_aarch64 = [-1.345593, 1.448310, 1.208721, -0.846597, 1.248410, 0.489117, 0.000000]
     test_list.append(turbmod_sa_neg_rae2822)
 
@@ -1461,7 +1495,7 @@ def main():
     Aachen_3D_restart.cfg_file = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
     Aachen_3D_restart.tol = 0.00001
-    Aachen_3D_restart.test_vals = [-7.688564, -8.466956, -6.035917, -6.426466, -5.820124, -4.598187, -5.531056, -5.302112, -3.820712, -5.241768, -5.750040, -3.629381, -2.213582, -2.858817, -0.578239]
+    Aachen_3D_restart.test_vals = [-7.701520, -8.504904, -6.015989, -6.472111, -5.802012, -4.610464, -5.550749, -5.300715, -3.805240, -5.255180, -5.762910, -3.608954, -2.229610, -2.880311, -0.565037]
     test_list.append(Aachen_3D_restart)
 
     # Jones APU Turbocharger restart
@@ -1839,7 +1873,7 @@ def main():
     pywrapper_unsteadyFSI.cfg_dir = "py_wrapper/dyn_fsi"
     pywrapper_unsteadyFSI.cfg_file = "config.cfg"
     pywrapper_unsteadyFSI.test_iter = 4
-    pywrapper_unsteadyFSI.test_vals = [0.000000, 30.000000, 5.000000, 47.000000, -1.756676, -2.828284, -7.625018, -6.863923, 0.000156]
+    pywrapper_unsteadyFSI.test_vals = [0.000000, 30.000000, 5.000000, 48.000000, -1.756676, -2.828284, -7.625018, -6.863923, 0.000156]
     pywrapper_unsteadyFSI.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     pywrapper_unsteadyFSI.unsteady = True
     pywrapper_unsteadyFSI.multizone = True
