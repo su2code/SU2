@@ -283,9 +283,12 @@ void computeGradientsLeastSquares(CSolver* solver,
         if (geometry.HasPeriodicPairIntersections())
           weight *= geometry.GetPeriodicEdgeWeight(iEdge);
 
-        forEachLeastSquaresNormalEntry<nDim>([&](size_t iDim, size_t jDim, size_t row, size_t col) {
-          Rmatrix(iPoint,iDim,jDim) += dist_ij[row]*dist_ij[col]*weight;
-        });
+        for (size_t iDim = 0; iDim < nDim; ++iDim)
+          for (size_t jDim = iDim; jDim < nDim; ++jDim)
+            Rmatrix(iPoint,iDim,jDim) += dist_ij[iDim]*dist_ij[jDim]*weight;
+
+        if (nDim == 3)
+          Rmatrix(iPoint,2,1) += dist_ij[0]*dist_ij[nDim-1]*weight;
 
         /*--- Entries of c:= transpose(A)*b ---*/
 

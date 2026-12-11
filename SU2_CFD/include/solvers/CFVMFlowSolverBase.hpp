@@ -797,6 +797,7 @@ class CFVMFlowSolverBase : public CSolver {
     /*--- We can access memory more efficiently if there are no periodic boundaries. ---*/
 
     const bool isPeriodic = (config->GetnMarker_Periodic() > 0);
+    const bool periodicWeights = geometry->HasPeriodicPairIntersections();
 
     /*--- Loop domain points. ---*/
 
@@ -828,10 +829,15 @@ class CFVMFlowSolverBase : public CSolver {
           iPoint_UndLapl[iPoint] = fmax(iPoint_UndLapl[iPoint], fabs(sensVar_j - sensVar_i) / fmin(sensVar_j, sensVar_i));
         } else {
           /*--- Jameson dissipation sensor, add variable difference and variable sum. ---*/
-          const auto weight = geometry->HasPeriodicPairIntersections() ?
-                                  geometry->GetPeriodicEdgeWeight(iEdge) : 1.0;
-          iPoint_UndLapl[iPoint] += weight * (sensVar_j - sensVar_i);
-          jPoint_UndLapl[iPoint] += weight * (sensVar_j + sensVar_i);
+          su2double diff = sensVar_j - sensVar_i, sum = sensVar_j + sensVar_i;
+          if (periodicWeights) {
+            /*--- Edges shared by intersecting periodic pairs are counted more than once. ---*/
+            const su2double weight = geometry->GetPeriodicEdgeWeight(iEdge);
+            diff *= weight;
+            sum *= weight;
+          }
+          iPoint_UndLapl[iPoint] += diff;
+          jPoint_UndLapl[iPoint] += sum;
         }
       }
 
