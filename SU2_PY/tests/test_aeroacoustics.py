@@ -126,30 +126,35 @@ class AeroacousticsTests(unittest.TestCase):
                 writer.writerow(["Cur_Time", "mic"])
                 writer.writerows(zip(time, pressure))
 
-            summary = AEROACOUSTICS.analyze(
-                SimpleNamespace(
-                    input=history,
-                    pressure=["mic"],
-                    sample_rate=None,
-                    time="Cur_Time",
-                    pressure_scale=1.0,
-                    reference_pressure=20.0e-6,
-                    skip_samples=64,
-                    segment_length=63,
-                    overlap=0.5,
-                    window="hann",
-                    detrend="mean",
-                    output=output,
-                    summary=summary_file,
-                )
-            )
+            for length in (63, 64):
+                with self.subTest(segment_length=length):
+                    summary = AEROACOUSTICS.analyze(
+                        SimpleNamespace(
+                            input=history,
+                            pressure=["mic"],
+                            sample_rate=None,
+                            time="Cur_Time",
+                            pressure_scale=1.0,
+                            reference_pressure=20.0e-6,
+                            skip_samples=64,
+                            segment_length=length,
+                            overlap=0.5,
+                            window="hann",
+                            detrend="mean",
+                            output=output,
+                            summary=summary_file,
+                        )
+                    )
 
-            self.assertTrue(output.is_file())
-            self.assertTrue(summary_file.is_file())
-            self.assertEqual(summary["samples"], 192)
-            self.assertEqual(summary["frequency_resolution_hz"], 128.0 / 63)
-            self.assertEqual(summary["nyquist_frequency_hz"], 64.0)
-            self.assertEqual(summary["signals"]["mic"]["dominant_frequency_hz"], 8 * (128.0 / 63))
+                    self.assertTrue(output.is_file())
+                    self.assertTrue(summary_file.is_file())
+                    self.assertEqual(summary["samples"], 192)
+                    self.assertEqual(summary["frequency_resolution_hz"], 128.0 / length)
+                    self.assertEqual(summary["nyquist_frequency_hz"], 64.0)
+                    self.assertEqual(
+                        summary["signals"]["mic"]["dominant_frequency_hz"],
+                        8 * (128.0 / length),
+                    )
 
 
 if __name__ == "__main__":
