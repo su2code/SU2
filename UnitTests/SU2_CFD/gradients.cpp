@@ -166,9 +166,7 @@ TEST_CASE("Intersecting periodic stencils", "[Periodic][Gradients]") {
   const auto scheme = GENERATE(0u, 1u, 2u);
   const bool msw = scheme == 1, incompressible = scheme == 2;
   UnitQuadTestCase field;
-  const auto start = field.config_options.find("MARKER_HEATFLUX=");
-  const auto end = field.config_options.find("VISCOSITY_MODEL=");
-  field.config_options.replace(start, end - start, nPairs == 2 ? "MARKER_CUSTOM= (z_plus,z_minus)\n" : "");
+  field.SetBoundaryMarkers(nPairs == 2 ? "MARKER_CUSTOM= (z_plus,z_minus)" : "");
   std::string periodic = "MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,0, 1,0,0, y_minus,y_plus, 0,0,0, 0,0,0, 0,1,0";
   if (nPairs == 3) periodic += ", z_minus,z_plus, 0,0,0, 0,0,0, 0,0,1";
   field.AddOption(periodic + ")");
@@ -340,11 +338,8 @@ TEST_CASE("2D periodic linear gradient", "[Periodic][Gradients]") {
 TEST_CASE("Zone-local periodic pair intersections", "[Periodic][Geometry]") {
   const bool absentPair = GENERATE(false, true);
   UnitQuadTestCase field;
-  const auto start = field.config_options.find("MARKER_HEATFLUX=");
-  const auto end = field.config_options.find("VISCOSITY_MODEL=");
-  field.config_options.replace(
-      start, end - start,
-      absentPair ? "MARKER_CUSTOM= (y_minus,y_plus,z_plus,z_minus)\n" : "MARKER_CUSTOM= (z_plus,z_minus)\n");
+  field.SetBoundaryMarkers(absentPair ? "MARKER_CUSTOM= (y_minus,y_plus,z_plus,z_minus)"
+                                      : "MARKER_CUSTOM= (z_plus,z_minus)");
   field.AddOption(absentPair ? "MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,0, 1,0,0, "
                                "other_minus,other_plus, 0,0,0, 0,0,0, 0,1,0)"
                              : "MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,0, 1,0,0, "
@@ -367,9 +362,7 @@ TEST_CASE("Zone-local periodic pair intersections", "[Periodic][Geometry]") {
 
 TEST_CASE("Invalid rotational intersection", "[.PeriodicInvalid]") {
   UnitQuadTestCase field;
-  const auto start = field.config_options.find("MARKER_HEATFLUX=");
-  const auto end = field.config_options.find("VISCOSITY_MODEL=");
-  field.config_options.replace(start, end - start, "MARKER_CUSTOM= (z_plus,z_minus)\n");
+  field.SetBoundaryMarkers("MARKER_CUSTOM= (z_plus,z_minus)");
   field.AddOption(
       "MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,90, 1,0,0, "
       "y_minus,y_plus, 0,0,0, 0,0,0, 0,1,0)");
@@ -394,9 +387,7 @@ TEST_CASE("Principal periodic rotation angle", "[Periodic][Geometry]") {
 
 TEST_CASE("Periodic edge weight cache rebuild", "[Periodic][Geometry]") {
   UnitQuadTestCase field;
-  const auto start = field.config_options.find("MARKER_HEATFLUX=");
-  const auto end = field.config_options.find("VISCOSITY_MODEL=");
-  field.config_options.replace(start, end - start, "MARKER_CUSTOM= (y_minus,y_plus,z_plus,z_minus)\n");
+  field.SetBoundaryMarkers("MARKER_CUSTOM= (y_minus,y_plus,z_plus,z_minus)");
   field.AddOption("MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,0, 1,0,0)");
   field.InitConfig();
   field.InitGeometry(true);
@@ -440,10 +431,7 @@ TEST_CASE("Periodic edge weight cache rebuild", "[Periodic][Geometry]") {
 
 TEST_CASE("Coarse periodic boundary flags", "[Periodic]") {
   UnitQuadTestCase field;
-  const auto start = field.config_options.find("MARKER_HEATFLUX=");
-  const auto end = field.config_options.find("VISCOSITY_MODEL=");
-  field.config_options.replace(start, end - start,
-                               "MARKER_HEATFLUX= (y_minus,0,y_plus,0)\nMARKER_CUSTOM= (z_plus,z_minus)\n");
+  field.SetBoundaryMarkers("MARKER_HEATFLUX= (y_minus,0,y_plus,0)\nMARKER_CUSTOM= (z_plus,z_minus)");
   field.AddOption("MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,0, 1,0,0)");
   field.AddOption("MGLEVEL= 1");
   field.InitConfig();
@@ -475,9 +463,7 @@ TEST_CASE("Coarse periodic boundary flags", "[Periodic]") {
 
 TEST_CASE("One-cell periodic stencil", "[Periodic][Gradients]") {
   UnitQuadTestCase field;
-  const auto start = field.config_options.find("MARKER_HEATFLUX=");
-  const auto end = field.config_options.find("VISCOSITY_MODEL=");
-  field.config_options.replace(start, end - start, "MARKER_CUSTOM= (y_minus,y_plus,z_plus,z_minus)\n");
+  field.SetBoundaryMarkers("MARKER_CUSTOM= (y_minus,y_plus,z_plus,z_minus)");
   field.AddOption("MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,0, 1,0,0)");
   field.SetOption("MESH_BOX_SIZE= 2,5,5");
   field.AddOption("NUM_METHOD_GRAD= WEIGHTED_LEAST_SQUARES");
