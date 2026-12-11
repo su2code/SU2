@@ -2848,10 +2848,10 @@ void CSurfaceMovement::SetHicksHenne(CGeometry* boundary, CConfig* config, unsig
   su2double xk = config->GetParamDV(iDV, 1);
   const su2double t2 = 3.0;
 
-  if (config->GetParamDV(iDV, 0) == NO) {
+  if (config->GetParamDV(iDV, 0) == static_cast<int>(NO)) {
     upper = false;
   }
-  if (config->GetParamDV(iDV, 0) == YES) {
+  if (config->GetParamDV(iDV, 0) == static_cast<int>(YES)) {
     upper = true;
   }
 
@@ -3092,10 +3092,10 @@ void CSurfaceMovement::SetCST(CGeometry* boundary, CConfig* config, unsigned sho
     std::cout << "Warning: Kulfan number should be less than provided maximum." << std::endl;
   }
 
-  if (config->GetParamDV(iDV, 0) == NO) {
+  if (config->GetParamDV(iDV, 0) == static_cast<int>(NO)) {
     upper = false;
   }
-  if (config->GetParamDV(iDV, 0) == YES) {
+  if (config->GetParamDV(iDV, 0) == static_cast<int>(YES)) {
     upper = true;
   }
 
