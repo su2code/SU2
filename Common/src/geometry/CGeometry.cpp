@@ -1152,6 +1152,37 @@ void CGeometry::MatchPeriodic(const CConfig* config, unsigned short val_periodic
   delete[] Buffer_Recv_Marker;
 }
 
+namespace {
+/*! \return Number of copies of the domain around the rotation axis of a periodic marker (N = 360 deg / angle). */
+int NumberOfAxisCopies(const CConfig& config, unsigned short nDim, unsigned short iMarker) {
+  /*--- Tolerance, in radians, to accept the rotation angle as an integer fraction of 360 degrees. ---*/
+  constexpr passivedouble angleTol = 1e-4;
+
+  const auto markerTag = config.GetMarker_All_TagBound(iMarker);
+  const su2double* angles = config.GetPeriodicRotAngles(markerTag);
+
+  /*--- Above 180 deg the rotation matrix equals a smaller rotation in the other direction, which hides the
+   size of the sector. A sector that closes around the axis spans 360 deg / N, i.e. at most 180 deg. ---*/
+  for (auto iDim = 0u; iDim < 3; iDim++) {
+    if (fabs(angles[iDim]) > PI_NUMBER + angleTol) {
+      SU2_MPI::Error("Periodic points on the rotation axis require rotation angles of at most 180 degrees (marker " +
+                         markerTag + ").",
+                     CURRENT_FUNCTION);
+    }
+  }
+
+  const passivedouble angle = SU2_TYPE::GetValue(GeometryToolbox::RotationAngle(nDim, angles));
+  const int nCopy = (angle > angleTol) ? static_cast<int>(2 * PI_NUMBER / angle + 0.5) : 0;
+
+  if (fabs(nCopy * angle - 2 * PI_NUMBER) > angleTol) {
+    SU2_MPI::Error(
+        "Periodic points on the rotation axis require an angle that divides 360 degrees (marker " + markerTag + ").",
+        CURRENT_FUNCTION);
+  }
+  return nCopy;
+}
+}  // namespace
+
 void CGeometry::PreprocessPeriodicGeometry(const CConfig& config) {
   const auto nPairs = config.GetnMarker_Periodic() / 2;
   if (nPairs == 0) {
@@ -1199,15 +1230,7 @@ void CGeometry::PreprocessPeriodicGeometry(const CConfig& config) {
         /*--- An edge along the rotation axis is shared by all N sectors,
          * rather than by two copies of each of the two periodic faces. ---*/
         if (config.GetMarker_All_PerBound(iMarker) > config.GetnMarker_Periodic() / 2) continue;
-        const auto* angles = config.GetPeriodicRotAngles(tag);
-        const auto angle = SU2_TYPE::GetValue(GeometryToolbox::RotationAngle(nDim, angles));
-        constexpr passivedouble angleTol = 1e-4;
-        const auto nCopy = angle > angleTol ? static_cast<int>(2 * PI_NUMBER / angle + 0.5) : 0;
-        if (fabs(nCopy * angle - 2 * PI_NUMBER) > angleTol)
-          SU2_MPI::Error(
-              "Periodic points on the rotation axis require an angle that divides 360 degrees (marker " + tag + ").",
-              CURRENT_FUNCTION);
-        weight *= 1.0 / nCopy;
+        weight *= 1.0 / NumberOfAxisCopies(config, nDim, iMarker);
       } else {
         weight *= 0.5;
       }
@@ -1265,44 +1288,6 @@ void CGeometry::PreprocessPeriodicComms(CGeometry* geometry, CConfig* config) {
   const unsigned long nMarker_All = config->GetnMarker_All();
   PeriodicAxisPoints = false;
 
-  /*--- Number of copies of the domain around the rotation axis of a periodic marker (N). ---*/
-
-  auto nCopiesAroundAxis = [&](unsigned short jMarker) {
-    /*--- Tolerance, in radians, to accept the rotation angle as an integer fraction of 360 degrees. ---*/
-    constexpr passivedouble angleTol = 1e-4;
-
-    /*--- The trace of a rotation matrix is 1 + 2 cos(angle). ---*/
-    const auto markerTag = config->GetMarker_All_TagBound(jMarker);
-    const su2double* angles = config->GetPeriodicRotAngles(markerTag);
-
-    /*--- Above 180 deg the rotation matrix equals a smaller rotation in the other direction, which hides the
-     size of the sector. A sector that closes around the axis spans 360 deg / N, i.e. at most 180 deg. ---*/
-    for (auto iDim = 0u; iDim < 3; iDim++) {
-      if (fabs(angles[iDim]) > PI_NUMBER + angleTol) {
-        SU2_MPI::Error("Periodic points on the rotation axis require rotation angles of at most 180 degrees (marker " +
-                           markerTag + ").",
-                       CURRENT_FUNCTION);
-      }
-    }
-
-    su2double rotMatrix[MAXNDIM][MAXNDIM];
-    GeometryToolbox::RotationMatrix(angles[0], angles[1], angles[2], rotMatrix);
-    su2double cosAngle = 0.5 * (rotMatrix[0][0] + rotMatrix[1][1] + rotMatrix[2][2] - 1.0);
-    if (nDim == 2) cosAngle = cos(angles[2]);
-    cosAngle = min(cosAngle, 1.0);
-    cosAngle = max(cosAngle, -1.0);
-    const su2double angle = acos(cosAngle);
-
-    const int nCopy = (angle > angleTol) ? SU2_TYPE::Int(2 * PI_NUMBER / angle + 0.5) : 0;
-
-    if (fabs(nCopy * angle - 2 * PI_NUMBER) > angleTol) {
-      SU2_MPI::Error(
-          "Periodic points on the rotation axis require an angle that divides 360 degrees (marker " + markerTag + ").",
-          CURRENT_FUNCTION);
-    }
-    return nCopy;
-  };
-
   /*--- Number of sends of a vertex (1 for the points that are not on a rotation axis),
    and whether it is on a rotation axis. ---*/
 
@@ -1314,7 +1299,7 @@ void CGeometry::PreprocessPeriodicComms(CGeometry* geometry, CConfig* config) {
     if (config->GetMarker_All_PerBound(jMarker) > config->GetnMarker_Periodic() / 2) return 0;
 
     PeriodicAxisPoints = true;
-    return nCopiesAroundAxis(jMarker) - 1;
+    return NumberOfAxisCopies(*config, nDim, jMarker) - 1;
   };
   bool onAxis = false;
 
