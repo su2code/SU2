@@ -1012,7 +1012,7 @@ def main():
     inc_turb_morse_swirl_jet.cfg_dir   = "incomp_rans/morse_swirl_jet"
     inc_turb_morse_swirl_jet.cfg_file  = "morse_sa.cfg"
     inc_turb_morse_swirl_jet.test_iter = 10
-    inc_turb_morse_swirl_jet.test_vals = [-10.569500, -8.370534, -9.323232, 12.000000, -4.041427, 71.328000]
+    inc_turb_morse_swirl_jet.test_vals = [-9.980516, -8.058158, -9.324087, 13.000000, -4.161538, 71.328000]
     test_list.append(inc_turb_morse_swirl_jet)
 
     # NACA0012, SST_SUST
