@@ -453,14 +453,6 @@ TEST_CASE("Coarse periodic boundary flags", "[Periodic]") {
   coarse.SetVertex(field.geometry.get(), field.config.get());
   unsigned long periodic = 0, missing = 0;
   for (auto marker = 0u; marker < coarse.GetnMarker(); ++marker) {
-    if (field.config->GetMarker_All_KindBC(marker) == HEAT_FLUX) {
-      for (auto v = 0ul; v < coarse.GetnVertex(marker); ++v) {
-        const auto i = coarse.vertex[marker][v]->GetNode();
-        CHECK(coarse.nodes->GetPhysicalBoundary(i));
-        CHECK(coarse.nodes->GetSolidBoundary(i));
-        CHECK(coarse.nodes->GetViscousBoundary(i));
-      }
-    }
     if (field.config->GetMarker_All_KindBC(marker) != PERIODIC_BOUNDARY) continue;
     for (auto vertex = 0ul; vertex < coarse.GetnVertex(marker); ++vertex) {
       ++periodic;

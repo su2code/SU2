@@ -1159,12 +1159,6 @@ void CMultiGridGeometry::SetVertex(const CGeometry* fine_grid, const CConfig* co
         nodes->SetBoundary(iCoarsePoint, nMarker);
         nodes->SetPeriodicBoundary(iCoarsePoint, nodes->GetPeriodicBoundary(iCoarsePoint) ||
                                                      fine_grid->nodes->GetPeriodicBoundary(iFinePoint));
-        nodes->SetPhysicalBoundary(iCoarsePoint, nodes->GetPhysicalBoundary(iCoarsePoint) ||
-                                                     fine_grid->nodes->GetPhysicalBoundary(iFinePoint));
-        nodes->SetSolidBoundary(
-            iCoarsePoint, nodes->GetSolidBoundary(iCoarsePoint) || fine_grid->nodes->GetSolidBoundary(iFinePoint));
-        nodes->SetViscousBoundary(
-            iCoarsePoint, nodes->GetViscousBoundary(iCoarsePoint) || fine_grid->nodes->GetViscousBoundary(iFinePoint));
       }
     }
 
