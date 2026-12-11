@@ -982,7 +982,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
               buf_offset += static_cast<unsigned long>(nDim) * nDim;
               for (auto iField = 0u; iField < ICOUNT; ++iField)
                 Rotate(zeros, gradient[iPoint][iField], rotBlock[iField]);
-              if (rotate_periodic) {
+              if (rotate_periodic && !auxiliary) {
                 for (auto iCoordinate = 0u; iCoordinate < nDim; ++iCoordinate) {
                   su2double velocity[3] = {}, rotatedVelocity[3] = {};
                   for (auto jDim = 0u; jDim < nDim; ++jDim) velocity[jDim] = rotBlock[1+jDim][iCoordinate];
