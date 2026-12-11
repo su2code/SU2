@@ -1257,6 +1257,67 @@ void CGeometry::PreprocessPeriodicComms(CGeometry* geometry, CConfig* config) {
   using PointMarkerSet = std::unordered_set<PointMarkerPair, decltype(pairHash)>;
   std::vector<PointMarkerSet> Points_Send_All(size, PointMarkerSet(0, pairHash));
 
+  /*--- Points on a rotation axis are their own periodic match. The other copies of their control
+   volume are obtained by applying the rotation 1, 2, ... N-1 times (N = 360 deg / angle), instead
+   of once in each direction. Therefore, the vertex on the first marker of the pair sends N-1 times
+   to itself, and the vertex on the second marker does not send. ---*/
+
+  const unsigned long nMarker_All = config->GetnMarker_All();
+  PeriodicAxisPoints = false;
+
+  /*--- Number of copies of the domain around the rotation axis of a periodic marker (N). ---*/
+
+  auto nCopiesAroundAxis = [&](unsigned short jMarker) {
+    /*--- Tolerance, in radians, to accept the rotation angle as an integer fraction of 360 degrees. ---*/
+    constexpr passivedouble angleTol = 1e-4;
+
+    /*--- The trace of a rotation matrix is 1 + 2 cos(angle). ---*/
+    const auto markerTag = config->GetMarker_All_TagBound(jMarker);
+    const su2double* angles = config->GetPeriodicRotAngles(markerTag);
+
+    /*--- Above 180 deg the rotation matrix equals a smaller rotation in the other direction, which hides the
+     size of the sector. A sector that closes around the axis spans 360 deg / N, i.e. at most 180 deg. ---*/
+    for (auto iDim = 0u; iDim < 3; iDim++) {
+      if (fabs(angles[iDim]) > PI_NUMBER + angleTol) {
+        SU2_MPI::Error("Periodic points on the rotation axis require rotation angles of at most 180 degrees (marker " +
+                           markerTag + ").",
+                       CURRENT_FUNCTION);
+      }
+    }
+
+    su2double rotMatrix[MAXNDIM][MAXNDIM];
+    GeometryToolbox::RotationMatrix(angles[0], angles[1], angles[2], rotMatrix);
+    su2double cosAngle = 0.5 * (rotMatrix[0][0] + rotMatrix[1][1] + rotMatrix[2][2] - 1.0);
+    if (nDim == 2) cosAngle = cos(angles[2]);
+    cosAngle = min(cosAngle, 1.0);
+    cosAngle = max(cosAngle, -1.0);
+    const su2double angle = acos(cosAngle);
+
+    const int nCopy = (angle > angleTol) ? SU2_TYPE::Int(2 * PI_NUMBER / angle + 0.5) : 0;
+
+    if (fabs(nCopy * angle - 2 * PI_NUMBER) > angleTol) {
+      SU2_MPI::Error(
+          "Periodic points on the rotation axis require an angle that divides 360 degrees (marker " + markerTag + ").",
+          CURRENT_FUNCTION);
+    }
+    return nCopy;
+  };
+
+  /*--- Number of sends of a vertex (1 for the points that are not on a rotation axis),
+   and whether it is on a rotation axis. ---*/
+
+  auto nSendOfVertex = [&](unsigned short jMarker, unsigned long jVertex, bool& onAxis) -> unsigned long {
+    const auto* vert = geometry->vertex[jMarker][jVertex];
+    onAxis = (static_cast<int>(vert->GetDonorProcessor()) == rank) &&
+             (static_cast<unsigned long>(vert->GetDonorPoint()) == vert->GetNode());
+    if (!onAxis) return 1;
+    if (config->GetMarker_All_PerBound(jMarker) > config->GetnMarker_Periodic() / 2) return 0;
+
+    PeriodicAxisPoints = true;
+    return nCopiesAroundAxis(jMarker) - 1;
+  };
+  bool onAxis = false;
+
   /*--- Loop through all of our periodic markers and track
    our sends with each rank. ---*/
 
@@ -1276,8 +1337,11 @@ void CGeometry::PreprocessPeriodicComms(CGeometry* geometry, CConfig* config) {
 
           iRank = static_cast<int>(geometry->vertex[iMarker][iVertex]->GetDonorProcessor());
 
-          /*--- Store the (point, marker) pair in the set for the destination rank. ---*/
-          Points_Send_All[iRank].insert(std::make_pair(iPoint, static_cast<unsigned long>(iMarker)));
+          /*--- Store the (point, marker) pair in the set for the destination rank,
+           once for each time the vertex sends (see above). ---*/
+          const auto nCopy = nSendOfVertex(iMarker, iVertex, onAxis);
+          for (auto iCopy = 0ul; iCopy < nCopy; iCopy++)
+            Points_Send_All[iRank].insert(std::make_pair(iPoint, iMarker + iCopy * nMarker_All));
         }
       }
     }
@@ -1368,6 +1432,9 @@ void CGeometry::PreprocessPeriodicComms(CGeometry* geometry, CConfig* config) {
   Local_Marker_PeriodicRecv = new unsigned long[nPoint_PeriodicRecv[nPeriodicRecv]];
   for (iRecv = 0; iRecv < nPoint_PeriodicRecv[nPeriodicRecv]; iRecv++) Local_Marker_PeriodicRecv[iRecv] = 0;
 
+  Local_Copy_PeriodicSend.assign(nPoint_PeriodicSend[nPeriodicSend], 0);
+  Local_Copy_PeriodicRecv.assign(nPoint_PeriodicRecv[nPeriodicRecv], 0);
+
   /*--- We allocate the buffers for communicating values in a later step
    once we know the maximum packet size that we need to communicate. This
    memory is deallocated and reallocated automatically in the case that
@@ -1385,11 +1452,12 @@ void CGeometry::PreprocessPeriodicComms(CGeometry* geometry, CConfig* config) {
     req_PeriodicRecv = new SU2_MPI::Request[nPeriodicRecv];
   }
 
-  /*--- Allocate arrays for sending the periodic point index and marker
-   index to the recv rank so that it can store the local values. Therefore,
-   the recv rank can quickly loop through the buffers to unpack the data. ---*/
+  /*--- Allocate arrays for sending the periodic point index, the marker index,
+   and the copy index (for points on a rotation axis) to the recv rank so that
+   it can store the local values. Therefore, the recv rank can quickly loop
+   through the buffers to unpack the data. ---*/
 
-  unsigned short nPackets = 2;
+  const unsigned short nPackets = 3;
   auto* idSend = new unsigned long[nPoint_PeriodicSend[nPeriodicSend] * nPackets];
   for (iSend = 0; iSend < nPoint_PeriodicSend[nPeriodicSend] * nPackets; iSend++) idSend[iSend] = 0;
 
@@ -1426,17 +1494,24 @@ void CGeometry::PreprocessPeriodicComms(CGeometry* geometry, CConfig* config) {
             if (iRank == destRank) {
               /*--- Check if we have already added this (point, marker) pair
                for this destination rank. Use the result if insert(), which is
-               a pair whose second element is success. ---*/
-              const auto pointMarkerPair = std::make_pair(iPoint, static_cast<unsigned long>(iMarker));
-              const auto insertResult = Points_Send_All[destRank].insert(pointMarkerPair);
-              if (insertResult.second) {
-                Local_Point_PeriodicSend[ii] = iPoint;
-                Local_Marker_PeriodicSend[ii] = static_cast<unsigned long>(iMarker);
-                jj = ii * nPackets;
-                idSend[jj] = geometry->vertex[iMarker][iVertex]->GetDonorPoint();
-                jj++;
-                idSend[jj] = static_cast<unsigned long>(iPeriodic);
-                ii++;
+               a pair whose second element is success. Points on a rotation
+               axis send more than once (see above). ---*/
+              const auto nCopy = nSendOfVertex(iMarker, iVertex, onAxis);
+              for (auto iCopy = 0ul; iCopy < nCopy; iCopy++) {
+                const auto pointMarkerPair = std::make_pair(iPoint, iMarker + iCopy * nMarker_All);
+                const auto insertResult = Points_Send_All[destRank].insert(pointMarkerPair);
+                if (insertResult.second) {
+                  Local_Point_PeriodicSend[ii] = iPoint;
+                  Local_Marker_PeriodicSend[ii] = static_cast<unsigned long>(iMarker);
+                  Local_Copy_PeriodicSend[ii] = onAxis ? iCopy + 1 : 0;
+                  jj = ii * nPackets;
+                  idSend[jj] = geometry->vertex[iMarker][iVertex]->GetDonorPoint();
+                  jj++;
+                  idSend[jj] = static_cast<unsigned long>(iPeriodic);
+                  jj++;
+                  idSend[jj] = Local_Copy_PeriodicSend[ii];
+                  ii++;
+                }
               }
             }
           }
@@ -1545,10 +1620,83 @@ void CGeometry::PreprocessPeriodicComms(CGeometry* geometry, CConfig* config) {
     ii++;
     Local_Marker_PeriodicRecv[iRecv] = idRecv[ii];
     ii++;
+    Local_Copy_PeriodicRecv[iRecv] = idRecv[ii];
+    ii++;
   }
 
   delete[] idSend;
   delete[] idRecv;
+  ComputeModifiedSymmetryNormals(config);
+}
+
+void CGeometry::SumPeriodicGeometry(const CConfig* config, su2activematrix& values, int vectorIndex) {
+  if (!nPeriodicSend && !nPeriodicRecv) return;
+  const auto count = values.cols();
+  AllocatePeriodicComms(count);
+  for (auto iPair = 1u; iPair <= config->GetnMarker_Periodic() / 2; ++iPair) {
+    PostPeriodicRecvs(this, config, COMM_TYPE::DOUBLE, count);
+    for (auto iMessage = 0; iMessage < nPeriodicSend; ++iMessage) {
+      for (auto iSend = nPoint_PeriodicSend[iMessage]; iSend < nPoint_PeriodicSend[iMessage + 1]; ++iSend) {
+        const auto iPoint = Local_Point_PeriodicSend[iSend];
+        auto* buffer = bufD_PeriodicSend + count * iSend;
+        for (auto iVar = 0u; iVar < count; ++iVar) buffer[iVar] = values(iPoint, iVar);
+        if (vectorIndex >= 0) {
+          const auto* angles =
+              config->GetPeriodicRotAngles(config->GetMarker_All_TagBound(Local_Marker_PeriodicSend[iSend]));
+          su2double rotation[3][3], vector[3] = {};
+          GeometryToolbox::RotationMatrix(angles[0], angles[1], angles[2], rotation);
+          /*--- Axis points contribute the rotated normal of each additional copy. ---*/
+          const auto nCopies = max(1ul, Local_Copy_PeriodicSend[iSend]);
+          for (auto iCopy = 0ul; iCopy < nCopies; ++iCopy) {
+            std::copy(buffer + vectorIndex, buffer + vectorIndex + nDim, vector);
+            for (auto iDim = 0u; iDim < nDim; ++iDim) {
+              buffer[vectorIndex + iDim] = 0;
+              for (auto jDim = 0u; jDim < nDim; ++jDim)
+                buffer[vectorIndex + iDim] += rotation[iDim][jDim] * vector[jDim];
+            }
+          }
+        }
+      }
+#ifdef HAVE_MPI
+      PostPeriodicSends(this, config, COMM_TYPE::DOUBLE, count, iMessage);
+#else
+      const auto message = PeriodicRecv2Neighbor[rank];
+      const auto start = count * nPoint_PeriodicSend[iMessage];
+      const auto end = count * nPoint_PeriodicSend[iMessage + 1];
+      std::copy(bufD_PeriodicSend + start, bufD_PeriodicSend + end,
+                bufD_PeriodicRecv + count * nPoint_PeriodicRecv[message]);
+#endif
+    }
+    for (auto iMessage = 0; iMessage < nPeriodicRecv; ++iMessage) {
+      auto message = iMessage;
+#ifdef HAVE_MPI
+      SU2_MPI::Status status;
+      int index;
+      SU2_MPI::Waitany(nPeriodicRecv, req_PeriodicRecv, &index, &status);
+      message = PeriodicRecv2Neighbor[status.MPI_SOURCE];
+#endif
+      for (auto iRecv = nPoint_PeriodicRecv[message]; iRecv < nPoint_PeriodicRecv[message + 1]; ++iRecv) {
+        const auto periodic = Local_Marker_PeriodicRecv[iRecv];
+        if (periodic != iPair && periodic != iPair + config->GetnMarker_Periodic() / 2) continue;
+        const auto iPoint = Local_Point_PeriodicRecv[iRecv];
+        for (auto iVar = 0u; iVar < count; ++iVar) values(iPoint, iVar) += bufD_PeriodicRecv[count * iRecv + iVar];
+      }
+    }
+    SU2_MPI::Waitall(nPeriodicSend, req_PeriodicSend, MPI_STATUS_IGNORE);
+  }
+}
+
+void CGeometry::UpdatePeriodicVolumes(const CConfig* config) {
+  if (!config->GetnMarker_Periodic() || (!nPeriodicSend && !nPeriodicRecv)) return;
+  AllocatePeriodicComms(1);
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+    su2activematrix volumes(nPoint, 1);
+    for (auto iPoint = 0ul; iPoint < nPoint; ++iPoint) volumes(iPoint, 0) = nodes->GetVolume(iPoint);
+    SumPeriodicGeometry(config, volumes, -1);
+    for (auto iPoint = 0ul; iPoint < nPointDomain; ++iPoint)
+      nodes->SetPeriodicVolume(iPoint, volumes(iPoint, 0) - nodes->GetVolume(iPoint));
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
 }
 
 void CGeometry::AllocatePeriodicComms(unsigned short countPerPeriodicPoint) {
@@ -2778,6 +2926,7 @@ void CGeometry::UpdateGeometry(CGeometry** geometry_container, CConfig* config) 
   geometry_container[MESH_0]->SetControlVolume(config, UPDATE);
   geometry_container[MESH_0]->SetBoundControlVolume(config, UPDATE);
   geometry_container[MESH_0]->SetMaxLength(config);
+  geometry_container[MESH_0]->UpdatePeriodicVolumes(config);
 
   for (unsigned short iMesh = 1; iMesh <= config->GetnMGLevels(); iMesh++) {
     /*--- Update the control volume structures ---*/
@@ -2785,6 +2934,7 @@ void CGeometry::UpdateGeometry(CGeometry** geometry_container, CConfig* config) 
     geometry_container[iMesh]->SetControlVolume(geometry_container[iMesh - 1], UPDATE);
     geometry_container[iMesh]->SetBoundControlVolume(geometry_container[iMesh - 1], config, UPDATE);
     geometry_container[iMesh]->SetCoord(geometry_container[iMesh - 1]);
+    geometry_container[iMesh]->UpdatePeriodicVolumes(config);
   }
 
   /*--- Compute the global surface areas for all markers. ---*/
@@ -2921,6 +3071,46 @@ void CGeometry::ComputeModifiedSymmetryNormals(const CConfig* config) {
     }
   }
 
+  std::vector<std::unordered_map<unsigned long, std::array<su2double, MAXNDIM>>> periodicNormals(nMarker);
+  std::vector<bool> periodicPoints(nPoint, false);
+  if (nPeriodicRecv)
+    for (auto i = 0; i < nPoint_PeriodicRecv[nPeriodicRecv]; ++i) periodicPoints[Local_Point_PeriodicRecv[i]] = true;
+
+  /*--- A slip wall meeting a periodic face needs the normal of the complete
+   * wall patch. Keep markers separate to preserve distinct corner constraints. ---*/
+  if (config->GetnMarker_Periodic() && (nPeriodicSend || nPeriodicRecv)) {
+    for (auto iCfgMarker = 0u; iCfgMarker < config->GetnMarker_CfgFile(); ++iCfgMarker) {
+      const auto tag = config->GetMarker_CfgFile_TagBound(iCfgMarker);
+      const auto kind = config->GetMarker_CfgFile_KindBC(tag);
+      if (kind != SYMMETRY_PLANE && kind != EULER_WALL) continue;
+      su2activematrix normals(nPoint, nDim);
+      normals = su2double(0);
+      for (const auto iMarker : symMarkers) {
+        if (config->GetMarker_All_TagBound(iMarker) != tag) continue;
+        for (auto iVertex = 0ul; iVertex < nVertex[iMarker]; ++iVertex) {
+          const auto iPoint = vertex[iMarker][iVertex]->GetNode();
+          for (auto iDim = 0u; iDim < nDim; ++iDim) normals(iPoint, iDim) = vertex[iMarker][iVertex]->GetNormal(iDim);
+        }
+      }
+      SumPeriodicGeometry(config, normals, 0);
+      for (const auto iMarker : symMarkers) {
+        if (config->GetMarker_All_TagBound(iMarker) != tag) continue;
+        for (auto iVertex = 0ul; iVertex < nVertex[iMarker]; ++iVertex) {
+          const auto iPoint = vertex[iMarker][iVertex]->GetNode();
+          if (!periodicPoints[iPoint]) continue;
+          const auto area = GeometryToolbox::Norm(nDim, normals[iPoint]);
+          if (area <= MIN_AREA) continue;
+          auto& normal = symmetryNormals[iMarker][iVertex];
+          auto& areaNormal = periodicNormals[iMarker][iVertex];
+          for (auto iDim = 0u; iDim < nDim; ++iDim) {
+            areaNormal[iDim] = normals(iPoint, iDim);
+            normal[iDim] = areaNormal[iDim] / area;
+          }
+        }
+      }
+    }
+  }
+
   /*--- Merge the normals of curved markers to be independent of how surfaces are divided. ---*/
 
   std::unordered_map<unsigned long, std::array<su2double, MAXNDIM>> mergedNormals;
@@ -2937,7 +3127,11 @@ void CGeometry::ComputeModifiedSymmetryNormals(const CConfig* config) {
       if (count < 2) continue;
 
       std::array<su2double, MAXNDIM> normal = {};
-      vertex[iMarker][iVertex]->GetNormal(normal.data());
+      const auto corrected = periodicNormals[iMarker].find(iVertex);
+      if (corrected != periodicNormals[iMarker].end())
+        normal = corrected->second;
+      else
+        vertex[iMarker][iVertex]->GetNormal(normal.data());
 
       auto result = mergedNormals.emplace(iPoint, normal);
       const auto inserted = result.second;
@@ -4586,12 +4780,80 @@ su2double NearestNeighborDistance(CGeometry* geometry, const CConfig* config, co
   const su2double Vol = geometry->nodes->GetVolume(iPoint) + geometry->nodes->GetPeriodicVolume(iPoint);
   return 2 * Vol / GeometryToolbox::Norm(3, Normal);
 }
+/*! \brief Average the vertex normals of a wall element and normalize the result.
+ *  With active = false the vertex normals are read as passive values. */
+std::array<su2double, 3> WallElementNormal(const CGeometry* geometry, unsigned short iMarker, unsigned long iElem,
+                                           bool active) {
+  std::array<su2double, 3> normal = {};
+  const auto* element = geometry->bound[iMarker][iElem];
+  for (auto iNode = 0u; iNode < element->GetnNodes(); ++iNode) {
+    const auto iPoint = element->GetNode(iNode);
+    const auto iVertex = geometry->nodes->GetVertex(iPoint, iMarker);
+    for (auto iDim = 0u; iDim < geometry->GetnDim(); ++iDim) {
+      const su2double component = geometry->vertex[iMarker][iVertex]->GetNormal(iDim);
+      normal[iDim] += active ? component : su2double(SU2_TYPE::GetValue(component));
+    }
+  }
+  for (auto& component : normal) component /= element->GetnNodes();
+  const auto magnitude = GeometryToolbox::Norm(3, normal.data());
+  if (magnitude > 0.0)
+    for (auto& component : normal) component /= magnitude;
+  return normal;
+}
+
+/*! \brief Collect unit wall-element normals for each marker of one zone. */
+su2vector<su2matrix<su2double>> CollectWallNormals(const CGeometry* geometry, const CConfig* config, bool active) {
+  su2vector<su2matrix<su2double>> normals;
+  normals.resize(geometry->GetnMarker());
+  for (auto iMarker = 0u; iMarker < geometry->GetnMarker(); ++iMarker) {
+    if (!config->GetViscous_Wall(iMarker)) {
+      normals[iMarker].resize(1, 3) = su2double(0.0);
+      continue;
+    }
+    normals[iMarker].resize(geometry->GetnElem_Bound(iMarker), 3);
+    for (auto iElem = 0ul; iElem < geometry->GetnElem_Bound(iMarker); ++iElem) {
+      const auto normal = WallElementNormal(geometry, iMarker, iElem, active);
+      for (auto iDim = 0u; iDim < 3; ++iDim) normals[iMarker](iElem, iDim) = normal[iDim];
+    }
+  }
+  return normals;
+}
+
+/*! \brief Adapt one marker's normal matrix to the recursive NdFlattener interface. */
+auto WallNormalMatrix(const su2matrix<su2double>& normals) {
+  return make_pair(normals.rows(), [&normals](auto iElem) {
+    return make_pair(normals.cols(), [&normals, iElem](auto iDim) { return normals(iElem, iDim); });
+  });
+}
+
+/*! \brief Adapt a zone's marker normals without copying the matrices. */
+auto WallNormalMarkers(const su2vector<su2matrix<su2double>>& normals) {
+  return make_pair(normals.size(), [&normals](auto iMarker) { return WallNormalMatrix(normals[iMarker]); });
+}
+
+/*--- Whether any equation system of a zone uses the WALL_DISTANCE slope limiter. ---*/
+bool UsesWallDistanceLimiter(const CConfig* config) {
+  constexpr auto wall = LIMITER::WALL_DISTANCE;
+  const bool turb = config->GetKind_Turb_Model() != TURB_MODEL::NONE;
+  const bool species = config->GetKind_Species_Model() != SPECIES_MODEL::NONE;
+  const bool heat = config->GetWeakly_Coupled_Heat() || config->GetKind_Solver() == MAIN_SOLVER::HEAT_EQUATION ||
+                    config->GetKind_Solver() == MAIN_SOLVER::DISC_ADJ_HEAT;
+  const bool adjoint = config->GetContinuous_Adjoint();
+  const bool flowLimiter = config->GetKind_SlopeLimit_Flow() == wall;
+  const bool turbLimiter = turb && config->GetKind_SlopeLimit_Turb() == wall;
+  const bool speciesLimiter = species && config->GetKind_SlopeLimit_Species() == wall;
+  const bool heatLimiter = heat && config->GetKind_SlopeLimit_Heat() == wall;
+  const bool adjFlowLimiter = adjoint && config->GetKind_SlopeLimit_AdjFlow() == wall;
+  const bool adjTurbLimiter = adjoint && turb && config->GetKind_SlopeLimit_AdjTurb() == wall;
+  return flowLimiter || turbLimiter || speciesLimiter || heatLimiter || adjFlowLimiter || adjTurbLimiter;
+}
 }  // namespace
 
 void CGeometry::ComputeWallDistance(const CConfig* const* config_container, CGeometry**** geometry_container,
                                     const int record_zone) {
   int nZone = config_container[ZONE_0]->GetnZone();
   bool allEmpty = true;
+  bool limiterNeedsWalls = false;
   vector<bool> wallDistanceNeeded(nZone, false);
 
   for (int iInst = 0; iInst < config_container[ZONE_0]->GetnTimeInstances(); iInst++) {
@@ -4603,6 +4865,12 @@ void CGeometry::ComputeWallDistance(const CConfig* const* config_container, CGeo
           kindSolver == MAIN_SOLVER::DISC_ADJ_RANS || kindSolver == MAIN_SOLVER::DISC_ADJ_INC_RANS ||
           kindSolver == MAIN_SOLVER::FEM_LES || kindSolver == MAIN_SOLVER::FEM_RANS) {
         wallDistanceNeeded[iZone] = true;
+      }
+
+      /*--- The WALL_DISTANCE slope limiter also needs it (without it, it limits to first order everywhere). ---*/
+      if (UsesWallDistanceLimiter(config_container[iZone])) {
+        wallDistanceNeeded[iZone] = true;
+        limiterNeedsWalls = true;
       }
 
       /*--- Set the wall distances in all zones to the numerical limit.
@@ -4627,11 +4895,17 @@ void CGeometry::ComputeWallDistance(const CConfig* const* config_container, CGeo
       }
     }
 
-    /*--- If there are no viscous walls in the entire domain, set distances to zero ---*/
+    /*--- Without viscous walls every point is far from a wall. The distance is large but finite,
+     * so that its square does not overflow, and the turbulence models take their free-shear limit. ---*/
     if (allEmpty) {
+      if (limiterNeedsWalls) {
+        SU2_MPI::Error("The WALL_DISTANCE slope limiter needs viscous walls (it limits to first order near them).",
+                       CURRENT_FUNCTION);
+      }
+      constexpr passivedouble noWallDistance = 1e15;
       for (int iZone = 0; iZone < nZone; iZone++) {
         CGeometry* geometry = geometry_container[iZone][iInst][MESH_0];
-        geometry->SetWallDistance(0.0);
+        geometry->SetWallDistance(noWallDistance);
       }
       continue;
     }
@@ -4653,6 +4927,33 @@ void CGeometry::ComputeWallDistance(const CConfig* const* config_container, CGeo
     for (int jZone = 0; jZone < nZone; jZone++) {
       if (wallDistanceNeeded[jZone] && config_container[jZone]->GetnRoughWall() > 0) {
         geometry_container[jZone][iInst][MESH_0]->nodes->SetWallRoughness(roughness_global);
+      }
+    }
+
+    /*--- IDDES needs the normal of the nearest wall, including walls on other ranks and zones. ---*/
+    bool needWallNormals = false;
+    for (int iZone = 0; iZone < nZone; ++iZone) {
+      const auto hybrid = config_container[iZone]->GetKind_HybridRANSLES();
+      needWallNormals = needWallNormals || hybrid == SST_IDDES || hybrid == SST_SIDDES;
+    }
+    if (needWallNormals) {
+      /*--- When recording for a specific zone, the normals of other zones are passive (all zones are still
+       *    gathered to keep the indexing) and only that zone is updated, to avoid cross-zone AD dependencies. ---*/
+      su2vector<su2vector<su2matrix<su2double>>> wallNormals;
+      wallNormals.resize(nZone);
+      for (int iZone = 0; iZone < nZone; ++iZone) {
+        const bool active = record_zone < 0 || iZone == record_zone;
+        wallNormals[iZone] =
+            CollectWallNormals(geometry_container[iZone][iInst][MESH_0], config_container[iZone], active);
+      }
+      auto normal_i = make_pair(nZone, [&wallNormals](auto iZone) { return WallNormalMarkers(wallNormals[iZone]); });
+      NdFlattener<4> localNormals(normal_i);
+      NdFlattener<5> globalNormals(Nd_MPI_Environment(), localNormals);
+      for (int iZone = 0; iZone < nZone; ++iZone) {
+        if (record_zone >= 0 && iZone != record_zone) continue;
+        const auto hybrid = config_container[iZone]->GetKind_HybridRANSLES();
+        if (hybrid == SST_IDDES || hybrid == SST_SIDDES)
+          geometry_container[iZone][iInst][MESH_0]->nodes->SetWallNormals(globalNormals);
       }
     }
 
