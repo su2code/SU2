@@ -2387,8 +2387,6 @@ void CEulerSolver::SetMax_Eigenvalue(CGeometry *geometry, const CConfig *config)
 void CEulerSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *config) {
   SU2_ZONE_SCOPED
 
-  const bool periodicWeights = geometry->HasPeriodicPairIntersections();
-
   /*--- Loop domain points. ---*/
 
   SU2_OMP_FOR_DYN(omp_chunk_size)
@@ -2412,19 +2410,18 @@ void CEulerSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *co
       /*--- If iPoint is boundary it only takes contributions from other boundary points. ---*/
       if (boundary_i && !boundary_j) continue;
 
-      /*--- Edges shared by intersecting periodic pairs are counted more than once. ---*/
-      const su2double weight = periodicWeights ? geometry->GetPeriodicEdgeWeight(iEdge) : 1.0;
-      auto weighted = [&](su2double delta) { return periodicWeights ? su2double(weight * delta) : delta; };
+      const auto weight = geometry->HasPeriodicPairIntersections() ?
+                              geometry->GetPeriodicEdgeWeight(iEdge) : 1.0;
 
       /*--- Add solution differences, with correction for compressible flows which use the enthalpy. ---*/
 
       for (unsigned short iVar = 0; iVar < nVar; iVar++)
-        nodes->AddUnd_Lapl(iPoint, iVar, weighted(nodes->GetSolution(jPoint,iVar)-nodes->GetSolution(iPoint,iVar)));
+        nodes->AddUnd_Lapl(iPoint, iVar, weight * (nodes->GetSolution(jPoint,iVar)-nodes->GetSolution(iPoint,iVar)));
 
       su2double Pressure_j = nodes->GetPressure(jPoint);
-      nodes->AddUnd_Lapl(iPoint, nVar-1, weighted(Pressure_j-Pressure_i));
+      nodes->AddUnd_Lapl(iPoint, nVar-1, weight * (Pressure_j-Pressure_i));
       if (nodes->GetUndivided_Laplacian().cols() > nVar)
-        nodes->AddUnd_Lapl(iPoint, nVar, weighted(nodes->GetRhoTke(jPoint) - nodes->GetRhoTke(iPoint)));
+        nodes->AddUnd_Lapl(iPoint, nVar, weight * (nodes->GetRhoTke(jPoint) - nodes->GetRhoTke(iPoint)));
     }
   }
   END_SU2_OMP_FOR
