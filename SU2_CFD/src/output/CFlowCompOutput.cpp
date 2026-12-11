@@ -850,11 +850,11 @@ void CFlowCompOutput::WriteTurboSpanwisePerformance(su2vector<std::shared_ptr<CT
     for (iDim = 0; iDim < geometry->GetnDim(); iDim++){
       file.width(30); file << BladePerf->GetOutletState().GetMach()[iDim];
     }
-    file.width(30); file << BladePerf->GetInletState().GetMachValue();
+    file.width(30); file << BladePerf->GetOutletState().GetMachValue();
     for (iDim = 0; iDim < geometry->GetnDim(); iDim++){
       file.width(30); file << BladePerf->GetOutletState().GetVelocity()[iDim]*config[ZONE_0]->GetVelocity_Ref();
     }
-    file.width(30); file << BladePerf->GetInletState().GetVelocityValue()*config[ZONE_0]->GetVelocity_Ref();
+    file.width(30); file << BladePerf->GetOutletState().GetVelocityValue()*config[ZONE_0]->GetVelocity_Ref();
     if(std::isnan(SU2_TYPE::GetValue(BladePerf->GetOutletState().GetAbsFlowAngle()))){
       file.width(30); file << "0.0000";
     }
