@@ -443,7 +443,7 @@ TEST_CASE("Periodic edge weight cache rebuild", "[Periodic][Geometry]") {
 
 TEST_CASE("Coarse periodic boundary flags", "[Periodic]") {
   UnitQuadTestCase field;
-  field.SetBoundaryMarkers("MARKER_HEATFLUX= (y_minus,0,y_plus,0)\nMARKER_CUSTOM= (z_plus,z_minus)");
+  field.SetBoundaryMarkers("MARKER_CUSTOM= (y_minus,y_plus,z_plus,z_minus)");
   field.AddOption("MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,0, 1,0,0)");
   field.AddOption("MGLEVEL= 1");
   field.InitConfig();
