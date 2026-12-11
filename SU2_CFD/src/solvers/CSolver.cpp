@@ -523,7 +523,6 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
   su2double *bufDSend = geometry->bufD_PeriodicSend;
 
-
   /*--- Handle the different types of gradient and limiter. ---*/
 
   auto& gradient = PeriodicCommHelpers::selectGradient(base_nodes, commType);
@@ -1291,7 +1290,6 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
   /*--- Set some local pointers to make access simpler. ---*/
 
   const su2double *bufDRecv = geometry->bufD_PeriodicRecv;
-
 
   /*--- Handle the different types of gradient and limiter. ---*/
 
@@ -2671,6 +2669,8 @@ void CSolver::SetHessian_GG(CGeometry *geometry, const CConfig *config, short id
 void CSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *config) {
   SU2_ZONE_SCOPED
 
+  const bool periodicWeights = geometry->HasPeriodicPairIntersections();
+
   /*--- Loop domain points. ---*/
 
   SU2_OMP_FOR_DYN(256)
@@ -2696,7 +2696,7 @@ void CSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *config)
 
       for (unsigned short iVar = 0; iVar < nVar; iVar++) {
         su2double delta = base_nodes->GetSolution(jPoint,iVar)-base_nodes->GetSolution(iPoint,iVar);
-        if (geometry->HasPeriodicPairIntersections()) delta *= geometry->GetPeriodicEdgeWeight(iEdge);
+        if (periodicWeights) delta *= geometry->GetPeriodicEdgeWeight(iEdge);
         base_nodes->AddUnd_Lapl(iPoint, iVar, delta);
       }
     }

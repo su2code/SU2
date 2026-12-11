@@ -13,6 +13,6 @@ result = subprocess.run(
 print(result.stdout)
 assert result.returncode != 0, "Rotational intersection was accepted"
 assert (
-    "Intersecting periodic pairs involving rotation are not supported yet."
+    "Intersecting periodic pairs are not supported yet in a zone with rotational periodicity."
     in result.stdout
-)
+), "Rotational intersection was rejected with an unexpected message"

@@ -152,9 +152,8 @@ CHeatSolver::CHeatSolver(CGeometry *geometry, CConfig *config, const CSolver* fl
     ghostNodes = make_unique<CHeatVariable>(Solution_Inf[0], maxMarkerVertices, nDim, nVar, config);
   }
 
-  /*--- Communicate and store volume and the number of neighbors for any dual CVs that lie on on periodic markers.
-   * With a flow solver on the same geometry this was already done by the flow solver, and the values are
-   * accumulated, so it must not be done twice. ---*/
+  /*--- Communicate and store volume and the number of neighbors for any dual CVs that lie on periodic markers,
+   * unless the flow solver already did it (the values are accumulated). ---*/
   if (!flow) {
     for (auto iPeriodic = 1u; iPeriodic <= config->GetnMarker_Periodic() / 2; iPeriodic++) {
       InitiatePeriodicComms(geometry, config, iPeriodic, PERIODIC_VOLUME);

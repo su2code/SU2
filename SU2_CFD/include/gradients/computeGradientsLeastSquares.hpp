@@ -231,7 +231,8 @@ void computeGradientsLeastSquares(CSolver* solver,
                      omp_get_max_threads(), OMP_MAX_CHUNK);
 #endif
 
-  const bool periodicWeights = geometry.HasPeriodicPairIntersections();
+  /*--- Shared edges are only scaled when periodic comms complete the stencil afterwards. ---*/
+  const bool periodicWeights = periodic && geometry.HasPeriodicPairIntersections();
 
   /*--- First loop over non-halo points of the grid. ---*/
 

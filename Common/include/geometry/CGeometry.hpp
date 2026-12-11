@@ -319,8 +319,8 @@ class CGeometry {
   PassiveRequest* reqP_P2PSend{nullptr}; /*!< \brief Data structure for point-to-point send requests. */
   PassiveRequest* reqP_P2PRecv{nullptr}; /*!< \brief Data structure for point-to-point recv requests. */
 
-  bool periodicPairIntersections{false};    /*!< Whether distinct periodic pairs intersect in this zone. */
-  vector<passivedouble> periodicEdgeWeight; /*!< Fraction of each edge stencil owned by this periodic copy. */
+  bool periodicPairIntersections{false};    /*!< \brief Whether distinct periodic pairs intersect in this zone. */
+  vector<passivedouble> periodicEdgeWeight; /*!< \brief Fraction of each edge stencil owned by this periodic copy. */
 
   /*--- Data structures for periodic communications. ---*/
 
