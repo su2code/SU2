@@ -797,6 +797,7 @@ class CFVMFlowSolverBase : public CSolver {
     /*--- We can access memory more efficiently if there are no periodic boundaries. ---*/
 
     const bool isPeriodic = (config->GetnMarker_Periodic() > 0);
+    const bool periodicWeights = geometry->HasPeriodicPairIntersections();
 
     /*--- Loop domain points. ---*/
 
@@ -811,9 +812,8 @@ class CFVMFlowSolverBase : public CSolver {
       jPoint_UndLapl[iPoint] = msw ? 1 : 0;
 
       /*--- Loop over the neighbors of point i. ---*/
-      for (auto iNeigh = 0u; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {
-        const auto jPoint = geometry->nodes->GetPoint(iPoint, iNeigh);
-        const auto iEdge = geometry->nodes->GetEdge(iPoint, iNeigh);
+      for (auto jPoint : geometry->nodes->GetPoints(iPoint))
+      {
         bool boundary_j = geometry->nodes->GetPhysicalBoundary(jPoint);
 
         /*--- If iPoint is boundary it only takes contributions from other boundary points. ---*/
@@ -828,10 +828,21 @@ class CFVMFlowSolverBase : public CSolver {
           iPoint_UndLapl[iPoint] = fmax(iPoint_UndLapl[iPoint], fabs(sensVar_j - sensVar_i) / fmin(sensVar_j, sensVar_i));
         } else {
           /*--- Jameson dissipation sensor, add variable difference and variable sum. ---*/
-          const auto weight = geometry->HasPeriodicPairIntersections() ?
-                                  geometry->GetPeriodicEdgeWeight(iEdge) : 1.0;
-          iPoint_UndLapl[iPoint] += weight * (sensVar_j - sensVar_i);
-          jPoint_UndLapl[iPoint] += weight * (sensVar_j + sensVar_i);
+          iPoint_UndLapl[iPoint] += sensVar_j - sensVar_i;
+          jPoint_UndLapl[iPoint] += sensVar_j + sensVar_i;
+        }
+      }
+
+      if (periodicWeights && !msw) {
+        /*--- Edges shared by intersecting periodic pairs were added once per pair, scale them back. ---*/
+        for (auto iNeigh = 0u; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {
+          const auto jPoint = geometry->nodes->GetPoint(iPoint, iNeigh);
+          const su2double correction = geometry->GetPeriodicEdgeWeight(geometry->nodes->GetEdge(iPoint, iNeigh)) - 1.0;
+          if (correction == 0.0 || (boundary_i && !geometry->nodes->GetPhysicalBoundary(jPoint))) continue;
+
+          const su2double sensVar_j = sensVar(*nodes, jPoint);
+          iPoint_UndLapl[iPoint] += correction * (sensVar_j - sensVar_i);
+          jPoint_UndLapl[iPoint] += correction * (sensVar_j + sensVar_i);
         }
       }
 

@@ -231,6 +231,8 @@ void computeGradientsLeastSquares(CSolver* solver,
                      omp_get_max_threads(), OMP_MAX_CHUNK);
 #endif
 
+  const bool periodicWeights = geometry.HasPeriodicPairIntersections();
+
   /*--- First loop over non-halo points of the grid. ---*/
 
   SU2_OMP_FOR_DYN(chunkSize)
@@ -257,9 +259,8 @@ void computeGradientsLeastSquares(CSolver* solver,
         Rmatrix(iPoint, iDim, jDim) = 0.0;
 
 
-    for (auto iNeigh = 0u; iNeigh < nodes->GetnPoint(iPoint); ++iNeigh) {
-      const auto jPoint = nodes->GetPoint(iPoint, iNeigh);
-      const auto iEdge = nodes->GetEdge(iPoint, iNeigh);
+    for (auto jPoint : nodes->GetPoints(iPoint))
+    {
       const auto coord_j = geometry.nodes->GetCoord(jPoint);
       AD::SetPreaccIn(coord_j, nDim);
 
@@ -280,12 +281,13 @@ void computeGradientsLeastSquares(CSolver* solver,
       if (weight > 0.0)
       {
         weight = 1.0 / weight;
-        if (geometry.HasPeriodicPairIntersections())
-          weight *= geometry.GetPeriodicEdgeWeight(iEdge);
 
-        forEachLeastSquaresNormalEntry<nDim>([&](size_t iDim, size_t jDim, size_t row, size_t col) {
-          Rmatrix(iPoint,iDim,jDim) += dist_ij[row]*dist_ij[col]*weight;
-        });
+        for (size_t iDim = 0; iDim < nDim; ++iDim)
+          for (size_t jDim = iDim; jDim < nDim; ++jDim)
+            Rmatrix(iPoint,iDim,jDim) += dist_ij[iDim]*dist_ij[jDim]*weight;
+
+        if (nDim == 3)
+          Rmatrix(iPoint,2,1) += dist_ij[0]*dist_ij[nDim-1]*weight;
 
         /*--- Entries of c:= transpose(A)*b ---*/
 
@@ -295,6 +297,33 @@ void computeGradientsLeastSquares(CSolver* solver,
 
           su2double delta_ij = weight * (field(jPoint,iVar) - field(iPoint,iVar));
 
+          for (size_t iDim = 0; iDim < nDim; ++iDim)
+            gradient(iPoint, iVar, iDim) += dist_ij[iDim] * delta_ij;
+        }
+      }
+    }
+
+    if (periodicWeights) {
+      /*--- Edges shared by intersecting periodic pairs were added once per pair, scale them back. ---*/
+      for (auto iNeigh = 0u; iNeigh < nodes->GetnPoint(iPoint); ++iNeigh) {
+        const su2double edgeWeight = geometry.GetPeriodicEdgeWeight(nodes->GetEdge(iPoint, iNeigh));
+        if (edgeWeight == 1.0) continue;
+
+        const auto jPoint = nodes->GetPoint(iPoint, iNeigh);
+        su2double dist_ij[nDim] = {0.0};
+        GeometryToolbox::Distance(nDim, nodes->GetCoord(jPoint), coord_i, dist_ij);
+
+        su2double weight = 1.0;
+        if (weighted) weight = GeometryToolbox::SquaredNorm(nDim, dist_ij);
+        if (weight <= 0.0) continue;
+        const su2double correction = (edgeWeight - 1.0) / weight;
+
+        forEachLeastSquaresNormalEntry<nDim>([&](size_t iDim, size_t jDim, size_t row, size_t col) {
+          Rmatrix(iPoint,iDim,jDim) += dist_ij[row]*dist_ij[col]*correction;
+        });
+
+        for (size_t iVar = varBegin; iVar < varEnd; ++iVar) {
+          const su2double delta_ij = correction * (field(jPoint,iVar) - field(iPoint,iVar));
           for (size_t iDim = 0; iDim < nDim; ++iDim)
             gradient(iPoint, iVar, iDim) += dist_ij[iDim] * delta_ij;
         }
