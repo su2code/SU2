@@ -192,6 +192,22 @@ void CFlowCompOutput::SetHistoryOutputFields(CConfig *config){
 
   AddAnalyzeSurfaceOutput(config);
 
+  /*--- Totals of the conserved variables over the zone (sum of U times the dual volume), and numerical fluxes
+   *    through the fluid (zone) interfaces as added to the residual: global conservation checks for sliding
+   *    meshes (flux(A) + flux(B) = 0 across an interface for a conservative coupling). Not in the defaults. ---*/
+  AddHistoryOutput("TOTAL_MASS", "Tot_Mass", ScreenOutputFormat::SCIENTIFIC, "CONSERVED_TOTALS", "Total mass in the zone", HistoryFieldType::COEFFICIENT);
+  AddHistoryOutput("TOTAL_MOMENTUM-X", "Tot_MomX", ScreenOutputFormat::SCIENTIFIC, "CONSERVED_TOTALS", "Total x-momentum in the zone", HistoryFieldType::COEFFICIENT);
+  AddHistoryOutput("TOTAL_MOMENTUM-Y", "Tot_MomY", ScreenOutputFormat::SCIENTIFIC, "CONSERVED_TOTALS", "Total y-momentum in the zone", HistoryFieldType::COEFFICIENT);
+  if (nDim == 3) AddHistoryOutput("TOTAL_MOMENTUM-Z", "Tot_MomZ", ScreenOutputFormat::SCIENTIFIC, "CONSERVED_TOTALS", "Total z-momentum in the zone", HistoryFieldType::COEFFICIENT);
+  AddHistoryOutput("TOTAL_ENERGY", "Tot_Energy", ScreenOutputFormat::SCIENTIFIC, "CONSERVED_TOTALS", "Total energy in the zone", HistoryFieldType::COEFFICIENT);
+
+  fluidInterfaceTags = GetFluidInterfaceTags(config);  // markers not present in this zone report 0
+  AddHistoryOutputPerSurface("INTERFACE_FLUX_MASS", "Flux_Mass", ScreenOutputFormat::SCIENTIFIC, "INTERFACE_FLUX", fluidInterfaceTags, HistoryFieldType::COEFFICIENT);
+  AddHistoryOutputPerSurface("INTERFACE_FLUX_MOMENTUM-X", "Flux_MomX", ScreenOutputFormat::SCIENTIFIC, "INTERFACE_FLUX", fluidInterfaceTags, HistoryFieldType::COEFFICIENT);
+  AddHistoryOutputPerSurface("INTERFACE_FLUX_MOMENTUM-Y", "Flux_MomY", ScreenOutputFormat::SCIENTIFIC, "INTERFACE_FLUX", fluidInterfaceTags, HistoryFieldType::COEFFICIENT);
+  if (nDim == 3) AddHistoryOutputPerSurface("INTERFACE_FLUX_MOMENTUM-Z", "Flux_MomZ", ScreenOutputFormat::SCIENTIFIC, "INTERFACE_FLUX", fluidInterfaceTags, HistoryFieldType::COEFFICIENT);
+  AddHistoryOutputPerSurface("INTERFACE_FLUX_ENERGY", "Flux_Energy", ScreenOutputFormat::SCIENTIFIC, "INTERFACE_FLUX", fluidInterfaceTags, HistoryFieldType::COEFFICIENT);
+
   AddAerodynamicCoefficients(config);
 
   if (config->GetViscous()) {
@@ -470,6 +486,39 @@ void CFlowCompOutput::LoadHistoryData(CConfig *config, CGeometry *geometry, CSol
   /*--- Set the analyse surface history values --- */
 
   SetAnalyzeSurface(solver, geometry, config, false);
+
+  /*--- Conserved totals over the zone and numerical fluxes through the fluid interfaces --- */
+
+  const unsigned short nVarFlow = flow_solver->GetnVar();
+  vector<su2double> totalsLocal(nVarFlow, 0.0), totals(nVarFlow, 0.0);
+  for (unsigned long iPoint = 0; iPoint < geometry->GetnPointDomain(); iPoint++) {
+    const su2double volume = geometry->nodes->GetVolume(iPoint);
+    for (unsigned short iVar = 0; iVar < nVarFlow; iVar++)
+      totalsLocal[iVar] += flow_solver->GetNodes()->GetSolution(iPoint, iVar) * volume;
+  }
+  SU2_MPI::Allreduce(totalsLocal.data(), totals.data(), nVarFlow, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
+  const vector<string> totalNames = nDim == 2
+      ? vector<string>{"TOTAL_MASS", "TOTAL_MOMENTUM-X", "TOTAL_MOMENTUM-Y", "TOTAL_ENERGY"}
+      : vector<string>{"TOTAL_MASS", "TOTAL_MOMENTUM-X", "TOTAL_MOMENTUM-Y", "TOTAL_MOMENTUM-Z", "TOTAL_ENERGY"};
+  for (unsigned short iVar = 0; iVar < nVarFlow; iVar++) SetHistoryOutputValue(totalNames[iVar], totals[iVar]);
+
+  if (!fluidInterfaceTags.empty()) {
+    const vector<string> fluxNames = nDim == 2
+        ? vector<string>{"INTERFACE_FLUX_MASS", "INTERFACE_FLUX_MOMENTUM-X", "INTERFACE_FLUX_MOMENTUM-Y", "INTERFACE_FLUX_ENERGY"}
+        : vector<string>{"INTERFACE_FLUX_MASS", "INTERFACE_FLUX_MOMENTUM-X", "INTERFACE_FLUX_MOMENTUM-Y",
+                         "INTERFACE_FLUX_MOMENTUM-Z", "INTERFACE_FLUX_ENERGY"};
+    const size_t nTags = fluidInterfaceTags.size();
+    vector<su2double> fluxLocal(nTags * nVarFlow, 0.0), flux(nTags * nVarFlow, 0.0);
+    for (size_t i = 0; i < nTags; i++)
+      for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); iMarker++)
+        if (config->GetMarker_All_TagBound(iMarker) == fluidInterfaceTags[i])
+          for (unsigned short iVar = 0; iVar < nVarFlow; iVar++)
+            fluxLocal[i * nVarFlow + iVar] = flow_solver->GetFluidInterfaceFlux(iMarker, iVar);
+    SU2_MPI::Allreduce(fluxLocal.data(), flux.data(), fluxLocal.size(), MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
+    for (size_t i = 0; i < nTags; i++)
+      for (unsigned short iVar = 0; iVar < nVarFlow; iVar++)
+        SetHistoryOutputPerSurfaceValue(fluxNames[iVar], flux[i * nVarFlow + iVar], i);
+  }
 
   /*--- Set aerodynamic coefficients --- */
 

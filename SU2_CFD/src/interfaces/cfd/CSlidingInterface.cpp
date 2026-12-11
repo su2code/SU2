@@ -121,22 +121,28 @@ void CSlidingInterface::GetDonor_Velocity_RotatingFrame(const CConfig *donor_con
 
 }
 
+void CSlidingInterface::RotateTarget_Velocity(const su2double R[][3], unsigned short nDim) {
+  const su2double zeros[3] = {0.0, 0.0, 0.0};
+  su2double vel[3] = {0.0, 0.0, 0.0}, rotVel[3] = {0.0, 0.0, 0.0};
+  for (unsigned short iDim = 0; iDim < nDim; iDim++) vel[iDim] = Target_Variable[iDim + 1];
+  GeometryToolbox::Rotate(R, zeros, vel, rotVel);
+  for (unsigned short iDim = 0; iDim < nDim; iDim++) Target_Variable[iDim + 1] = rotVel[iDim];
+}
+
 void CSlidingInterface::GetDonor_Variable(CSolver *donor_solution, CGeometry *donor_geometry,
                                           const CConfig *donor_config, unsigned long Marker_Donor,
                                           unsigned long Vertex_Donor, unsigned long Point_Donor) {
 
   const auto nDonorVar = donor_solution->GetnPrimVar();
-  /// TODO: Replace with approach compatible with any number of variables (e.g. encapsulate in a "solver info" object).
-  const bool turbulent = nDonorVar <= 2;
-  if (turbulent){
-    /*---  For turbulent solver retrieve solution variables and set then as the donor variables. ---*/
-    for (unsigned short iVar = 0; iVar < nDonorVar; iVar++) {
-      Donor_Variable[iVar] = donor_solution->GetNodes()->GetSolution(Point_Donor, iVar);
-    }
-  } else {
-    /*---  For flow solver retrieve primitive variables and set them as the donor variables. ---*/
+  if (flowPrimitives) {
+    /*--- Flow transfer: the primitive variables. ---*/
     for (unsigned short iVar = 0; iVar < nDonorVar; iVar++) {
       Donor_Variable[iVar] = donor_solution->GetNodes()->GetPrimitive(Point_Donor, iVar);
+    }
+  } else {
+    /*--- Turbulence and species transfers: the solution variables. ---*/
+    for (unsigned short iVar = 0; iVar < nDonorVar; iVar++) {
+      Donor_Variable[iVar] = donor_solution->GetNodes()->GetSolution(Point_Donor, iVar);
     }
   }
 }

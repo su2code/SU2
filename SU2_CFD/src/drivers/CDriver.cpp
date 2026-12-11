@@ -3047,7 +3047,7 @@ void CFluidDriver::TransferData(unsigned short donorZone, unsigned short targetZ
     interface_container[donorZone][targetZone]->BroadcastData(*interpolator_container[donorZone][targetZone].get(),
       solver_container[donorZone][INST_0][MESH_0][solIdx], solver_container[targetZone][INST_0][MESH_0][solIdx],
       geometry_container[donorZone][INST_0][MESH_0], geometry_container[targetZone][INST_0][MESH_0],
-      config_container[donorZone], config_container[targetZone]);
+      config_container[donorZone], config_container[targetZone], solIdx == FLOW_SOL);
   };
   BroadcastData(FLOW_SOL);
 

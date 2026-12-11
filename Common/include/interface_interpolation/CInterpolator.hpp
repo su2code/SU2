@@ -29,6 +29,7 @@
 #include "../../include/basic_types/datatype_structure.hpp"
 #include "../../include/containers/C2DContainer.hpp"
 #include "../../include/containers/container_decorators.hpp"
+#include <unordered_map>
 #include <vector>
 #include <algorithm>
 
@@ -73,11 +74,16 @@ class CInterpolator {
   su2vector<unsigned long> Buffer_Receive_LinkedNodes;
   /*! \brief Buffer to receive the rank that owns the vertex. */
   su2vector<unsigned long> Buffer_Receive_Proc;
+  /*! \brief 3D only: number of nodes (3 or 4) of each face (boundary element) of the reconstructed boundary. */
+  su2vector<unsigned long> Buffer_Receive_nFaceNodes;
+  /*! \brief 3D only: nodes of each face, as indices of the reconstructed vertices (4 slots per face, in the
+   * element's node order; the unused slot of a triangle holds nGlobalVertex). */
+  su2vector<unsigned long> Buffer_Receive_FaceNodes;
+  /*! \brief Index in the reconstructed vertices of each global point of the boundary. */
+  unordered_map<unsigned long, unsigned long> Buffer_Receive_VertexOfGlobalPoint;
 
-  unsigned long nGlobalVertex_Target, /*!< \brief Global number of vertex of the target boundary. */
-      nLocalVertex_Target,            /*!< \brief Number of vertex of the target boundary owned by the thread. */
-      nGlobalVertex_Donor,            /*!< \brief Global number of vertex of the donor boundary. */
-      nLocalVertex_Donor,             /*!< \brief Number of vertex of the donor boundary owned by the thread. */
+  unsigned long nLocalVertex_Target, /*!< \brief Number of vertex of the target boundary owned by the thread. */
+      nLocalVertex_Donor,            /*!< \brief Number of vertex of the donor boundary owned by the thread. */
       nGlobalVertex,     /*!< \brief Dummy variable to temporarily store the global number of vertex of a boundary. */
       nLocalLinkedNodes; /*!< \brief Dummy variable to temporarily store the number of vertex of a boundary. */
 
@@ -90,6 +96,10 @@ class CInterpolator {
     vector<int> processor;
     vector<unsigned long> globalPoint;
     vector<su2double> coefficient;
+    /*! \brief Optional (empty unless periodic images of the donor are used): per donor, 0 if its state is used as
+     *         is, otherwise 1 + index in periodicRotations of the rotation to apply to its vector quantities (the donor
+     *         was found in a rotated periodic image of the donor interface). Not resized by resize(). */
+    vector<unsigned short> rotation;
 
     unsigned long nDonor() const { return processor.size(); }
 
@@ -100,6 +110,11 @@ class CInterpolator {
     }
   };
   vector<vector<CDonorInfo>> targetVertices; /*! \brief Donor information per marker per vertex of the target. */
+  /*! \brief Rotation matrix of a periodic image of the donor interface. */
+  struct CPeriodicRotation {
+    su2double matrix[3][3];
+  };
+  vector<CPeriodicRotation> periodicRotations; /*!< \brief Rotations referenced by CDonorInfo::rotation. */
 
   struct CSpanDonorInfo {
     size_t donorSpan;       // Refers to donor span
@@ -164,6 +179,15 @@ class CInterpolator {
    * \param[in] val_marker - index of the marker
    */
   void ReconstructBoundary(unsigned long val_zone, int val_marker);
+
+  /*!
+   * \brief 3D part of ReconstructBoundary: gather the faces (boundary elements) of the marker on all ranks, each face
+   *        once, with its nodes as indices of the reconstructed vertices (Buffer_Receive_nFaceNodes, _FaceNodes).
+   * \param[in] geom - Geometry of the zone.
+   * \param[in] val_marker - Index of the marker (-1 if this rank has no part of it).
+   * \param[in] nElems - Number of boundary elements of the marker on this rank.
+   */
+  void ReconstructBoundaryFaces(const CGeometry* geom, int val_marker, unsigned long nElems);
 
   /*!
    * \brief Determine array sizes used to collect and send coordinate and global point information.
