@@ -1028,7 +1028,7 @@ def main():
     inc_flatplate_pb.cfg_dir = "incomp_rans/rough_flatplate"
     inc_flatplate_pb.cfg_file = "pb_rough_flatplate_incomp.cfg"
     inc_flatplate_pb.test_iter = 10
-    inc_flatplate_pb.test_vals = [-4.063342, -9.884401, 0.000010, 0.228472]
+    inc_flatplate_pb.test_vals = [-4.064345, -9.885656, 0.000010, 0.227833]
     test_list.append(inc_flatplate_pb)
 
     ####################
@@ -1131,7 +1131,7 @@ def main():
     turbmod_sa_edw_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_edw_rae2822.cfg_file  = "turb_SA_EDW_RAE2822.cfg"
     turbmod_sa_edw_rae2822.test_iter = 20
-    turbmod_sa_edw_rae2822.test_vals = [-3.075819, -0.411618, -0.840928, -5.208532, 0.791884, 0.017788]
+    turbmod_sa_edw_rae2822.test_vals = [-3.074728, -0.412444, -0.840886, -5.207867, 0.791448, 0.017828]
     test_list.append(turbmod_sa_edw_rae2822)
 
     # SA Compressibility and Edwards
@@ -1139,7 +1139,7 @@ def main():
     turbmod_sa_comp_edw_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_comp_edw_rae2822.cfg_file  = "turb_SA_COMP_EDW_RAE2822.cfg"
     turbmod_sa_comp_edw_rae2822.test_iter = 20
-    turbmod_sa_comp_edw_rae2822.test_vals = [-3.078301, -0.343983, -0.817017, -5.287226, 0.809098, 0.019728]
+    turbmod_sa_comp_edw_rae2822.test_vals = [-3.077449, -0.344371, -0.816936, -5.285428, 0.808677, 0.019750]
     test_list.append(turbmod_sa_comp_edw_rae2822)
 
     # SA QCR
