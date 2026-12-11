@@ -81,6 +81,13 @@ protected:
   void AddTauWall(const su2double *UnitNormal,
                   su2double TauWall);
 
+  /*!
+   * \brief Add the -2/3 rho k part of the Boussinesq stress to the stress tensor.
+   * \param[in] density - Density.
+   * \param[in] turb_ke - Turbulent kinetic energy.
+   */
+  void AddTkeStress(su2double density, su2double turb_ke);
+
   /**
    * \brief Calculate the Jacobian of the viscous + turbulent stress tensor
    *
