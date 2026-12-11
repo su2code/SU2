@@ -319,7 +319,7 @@ def analyze(args):
         }
 
     summary["frequency_resolution_hz"] = float(frequencies[1] - frequencies[0])
-    summary["nyquist_frequency_hz"] = float(frequencies[-1])
+    summary["nyquist_frequency_hz"] = sample_rate_hz / 2.0
     write_spectrum(args.output, frequencies, spectra)
     if args.summary:
         with open(args.summary, "w", encoding="utf-8") as summary_file:
