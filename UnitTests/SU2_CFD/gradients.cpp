@@ -160,14 +160,16 @@ TEST_CASE("LS", "[Gradients]") { testLeastSquares<LinearFunction>(false); }
 
 TEST_CASE("WLS", "[Gradients]") { testLeastSquares<LinearFunction>(true); }
 
-TEST_CASE("Intersecting periodic stencils", "[Periodic][Gradients]") {
-  const auto nPairs = GENERATE(2u, 3u);
+TEST_CASE("Periodic stencils", "[Periodic][Gradients]") {
+  const auto nPairs = GENERATE(1u, 2u, 3u);
   const bool diagonal = GENERATE(false, true);
   const auto scheme = GENERATE(0u, 1u, 2u);
   const bool msw = scheme == 1, incompressible = scheme == 2;
   UnitQuadTestCase field;
-  field.SetBoundaryMarkers(nPairs == 2 ? "MARKER_CUSTOM= (z_plus,z_minus)" : "");
-  std::string periodic = "MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,0, 1,0,0, y_minus,y_plus, 0,0,0, 0,0,0, 0,1,0";
+  const char* custom[] = {"MARKER_CUSTOM= (y_minus,y_plus,z_plus,z_minus)", "MARKER_CUSTOM= (z_plus,z_minus)", ""};
+  field.SetBoundaryMarkers(custom[nPairs - 1]);
+  std::string periodic = "MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,0, 1,0,0";
+  if (nPairs >= 2) periodic += ", y_minus,y_plus, 0,0,0, 0,0,0, 0,1,0";
   if (nPairs == 3) periodic += ", z_minus,z_plus, 0,0,0, 0,0,0, 0,0,1";
   field.AddOption(periodic + ")");
   field.AddOption(msw ? "CONV_NUM_METHOD_FLOW= MSW" : "CONV_NUM_METHOD_FLOW= JST");
@@ -180,8 +182,8 @@ TEST_CASE("Intersecting periodic stencils", "[Periodic][Gradients]") {
   field.InitConfig();
   field.InitGeometry(true);
   if (diagonal) {
-    /*--- A triangulated plane adds NE/SW edges. The SW donor at a periodic
-     * corner is reached through two successive pairs, rather than one. ---*/
+    /*--- A triangulated plane adds NE/SW edges: a second neighbor off each periodic face, and a SW donor
+     * at a periodic corner that is reached through two successive pairs. ---*/
     std::vector<std::vector<unsigned long>> neighbors(field.geometry->GetnPoint());
     for (auto i = 0ul; i < neighbors.size(); ++i) {
       for (auto j : field.geometry->nodes->GetPoints(i)) neighbors[i].push_back(j);
@@ -205,9 +207,11 @@ TEST_CASE("Intersecting periodic stencils", "[Periodic][Gradients]") {
   field.InitSolver();
   auto* solver = field.solver[FLOW_SOL];
   auto* nodes = solver->GetNodes();
+  /*--- Values below one make each MSW ratio |dp| / min(p) larger than |dp|. ---*/
   auto value = [](su2double x, su2double y, su2double z) {
-    return 10 + x * (1 - x) + 2 * y * (1 - y) + 3 * z * (1 - z);
+    return 0.05 + 0.1 * (x * (1 - x) + 2 * y * (1 - y) + 3 * z * (1 - z));
   };
+  const auto y0 = nPairs == 1 ? 0.5 : 0.0, z = nPairs == 3 ? 0.0 : 0.5;
   unsigned long target = field.geometry->GetnPoint();
   for (auto i = 0ul; i < field.geometry->GetnPoint(); ++i) {
     const auto* x = field.geometry->nodes->GetCoord(i);
@@ -217,10 +221,9 @@ TEST_CASE("Intersecting periodic stencils", "[Periodic][Gradients]") {
           i, v,
           v == 0 ? value(x[0], x[1], x[2])
                  : (v + 1 == solver->GetnVar() ? (incompressible ? 300.0 : value(x[0], x[1], x[2]) / 0.4) : 0));
-    if (field.geometry->nodes->GetDomain(i) && x[0] == 0 && x[1] == 0 && x[2] == (nPairs == 3 ? 0 : 0.5)) target = i;
+    if (field.geometry->nodes->GetDomain(i) && x[0] == 0 && x[1] == y0 && x[2] == z) target = i;
   }
-  const auto z = nPairs == 3 ? 0.0 : 0.5;
-  const auto center = value(0, 0, z);
+  const auto center = value(0, y0, z);
   /*--- Distance vectors from the target to its neighbors, the last two only with diagonal edges. ---*/
   const su2double offsets[][3] = {{0.25, 0, 0}, {-0.25, 0, 0}, {0, 0.25, 0},    {0, -0.25, 0},
                                   {0, 0, 0.25}, {0, 0, -0.25}, {0.25, 0.25, 0}, {-0.25, -0.25, 0}};
@@ -228,7 +231,7 @@ TEST_CASE("Intersecting periodic stencils", "[Periodic][Gradients]") {
   auto wrap = [](su2double c) -> su2double { return c < 0 ? c + 1 : c; };
   su2double numerator = 0, denominator = 0, maximum = 0;
   for (auto k = 0u; k < nStencil; ++k) {
-    const auto neighbor = value(wrap(offsets[k][0]), wrap(offsets[k][1]), wrap(z + offsets[k][2]));
+    const auto neighbor = value(wrap(offsets[k][0]), wrap(y0 + offsets[k][1]), wrap(z + offsets[k][2]));
     numerator += neighbor - center;
     denominator += neighbor + center;
     maximum = std::max(maximum, fabs(neighbor - center) / std::min(center, neighbor));
@@ -278,7 +281,7 @@ TEST_CASE("Intersecting periodic stencils", "[Periodic][Gradients]") {
     CHECK(matrix(target, 2, 1) == Approx(expected[0][2]).margin(1e-12));
     CHECK(gradient(target, 0, 0) == Approx(0).margin(1e-12));
     CHECK(gradient(target, 0, 1) == Approx(0).margin(1e-12));
-    CHECK(gradient(target, 0, 2) == Approx(nPairs == 3 ? 0 : 3 * (1 - 2 * z)).margin(1e-12));
+    CHECK(gradient(target, 0, 2) == Approx(nPairs == 3 ? 0 : 0.3 * (1 - 2 * z)).margin(1e-12));
   }
 }
 
