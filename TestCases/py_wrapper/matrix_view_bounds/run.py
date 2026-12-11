@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 
 ## \file run.py
-#  \brief Bounds checks of the Python wrapper matrix views.
+#  \brief Bounds checks of the Python wrapper matrix views and marker indices.
 #  \version 8.5.0 "Harrier"
 #
 # SU2 Project Website: https://su2code.github.io
@@ -38,37 +38,66 @@ def Views(driver):
           'MarkerSolution': driver.MarkerSolution(iSolver, iMarker),
           'Gradient': driver.Gradient(iSolver)}
 
+def InvalidCalls(driver):
+  """
+  Calls with a row, column or element index past the end of a view, each must raise IndexError.
+  The steady case does not allocate SolutionTimeN, so its view is empty, with shape (0, 0).
+  """
+  iSolver = driver.GetSolverIndices()['HEAT']
+  nPoint, nVar = driver.Solution(iSolver).Shape()
+  calls = {'SolutionTimeN(0)': lambda: driver.SolutionTimeN(iSolver)(0),
+           'SolutionTimeN(10**9)': lambda: driver.SolutionTimeN(iSolver)(10**9),
+           'SolutionTimeN.Set(0, [])': lambda: driver.SolutionTimeN(iSolver).Set(0, []),
+           'Solution.Set(nPoint, [])': lambda: driver.Solution(iSolver).Set(nPoint, []),
+           'Gradient(nPoint, 0)': lambda: driver.Gradient(iSolver)(nPoint, 0),
+           'Gradient(0, nVar)': lambda: driver.Gradient(iSolver)(0, nVar),
+           'Gradient.Set(nPoint, 0, [])': lambda: driver.Gradient(iSolver).Set(nPoint, 0, []),
+           'Gradient.Set(0, nVar, [])': lambda: driver.Gradient(iSolver).Set(0, nVar, [])}
+  # The first index past the end of each dimension of each view.
+  for name, view in Views(driver).items():
+    for iDim, size in enumerate(view.Shape()):
+      index = [0] * len(view.Shape())
+      index[iDim] = size
+      calls[f'{name}{tuple(index)}'] = lambda view=view, index=index: view(*index)
+      calls[f'{name}.Set{tuple(index)}'] = lambda view=view, index=index: view.Set(*index, 0.0)
+  return calls
+
 def main():
   """
-  Run the heat solver, then check that the views accept the last valid index and
-  stop with an error at the first index past the end, in every dimension.
-  Usage: run.py <cfg> [<view> <dimension>], the second form is the child process.
+  Run the heat solver, then check that the views accept the last valid index and raise
+  IndexError at an index past the end, in every dimension and in the row forms, also on an
+  empty view and with an empty list of values, and that a marker index that does not exist
+  stops with an error.
+  Usage: run.py <cfg> [marker], the second form is the child process.
   """
   cfg = sys.argv[1]
 
-  if len(sys.argv) == 4:
-    # Child process: access the view with the first index past the end of one dimension.
+  if len(sys.argv) == 3:
+    # Child process: a marker index equal to the number of markers.
     driver = pysu2.CSinglezoneDriver(cfg, 1, 0)
-    view = Views(driver)[sys.argv[2]]
-    iDim = int(sys.argv[3])
-    index = [0] * len(view.Shape())
-    index[iDim] = view.Shape()[iDim]
-    print(f'{sys.argv[2]}{tuple(index)} returned {view(*index)}')
+    iSolver = driver.GetSolverIndices()['HEAT']
+    print(f'MarkerSolution returned {driver.MarkerSolution(iSolver, driver.GetNumberMarkers()).Shape()}')
     return
 
-  # SU2_MPI::Error ends the process, so each access past the end runs in a child process,
-  # which must stop with the "out of bounds" error.
+  # SU2_MPI::Error ends the process, so the marker index is checked in a child process,
+  # which must stop with the "Marker index exceeds size" error.
   failed = []
-  for name, nDim in (('Solution', 2), ('MarkerSolution', 2), ('Gradient', 3)):
-    for iDim in range(nDim):
-      child = subprocess.run([sys.executable, __file__, cfg, name, str(iDim)],
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
-      if child.returncode == 0 or 'out of bounds' not in child.stdout:
-        returned = [line for line in child.stdout.splitlines() if ' returned ' in line]
-        failed.append(f'{name}, index past the end of dimension {iDim}: exit code {child.returncode}, '
-                      f'no out of bounds error. {" ".join(returned)}')
+  child = subprocess.run([sys.executable, __file__, cfg, 'marker'],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+  if child.returncode == 0 or 'Marker index exceeds size' not in child.stdout:
+    returned = [line for line in child.stdout.splitlines() if ' returned ' in line]
+    failed.append(f'MarkerSolution(nMarker): exit code {child.returncode}, '
+                  f'no Marker index exceeds size error. {" ".join(returned)}')
 
   driver = pysu2.CSinglezoneDriver(cfg, 1, 0)
+
+  for name, call in InvalidCalls(driver).items():
+    try:
+      returned = call()
+    except IndexError:
+      continue
+    failed.append(f'{name} returned {returned}, no IndexError')
+
   driver.StartSolver()
 
   # The last valid index of each view returns the value set through it.
@@ -78,6 +107,14 @@ def main():
     view.Set(*index, value)
     if view(*index) != value:
       failed.append(f'{name}{tuple(index)} returned {view(*index)} instead of {value}')
+
+  # The row form of the last valid row returns the values of its elements, and accepts them back.
+  for name, view in Views(driver).items():
+    index = [n - 1 for n in view.Shape()[:-1]]
+    values = [view(*index, k) for k in range(view.Shape()[-1])]
+    view.Set(*index, values)
+    if list(view(*index)) != values:
+      failed.append(f'{name}{tuple(index)} returned {view(*index)} instead of {tuple(values)}')
 
   driver.Finalize()
 
