@@ -679,6 +679,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
             nNeighbor = 0;
             for (auto iNeigh = 0u; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {
+              const auto jPoint = geometry->nodes->GetPoint(iPoint, iNeigh);
               const auto iEdge = geometry->nodes->GetEdge(iPoint, iNeigh);
 
               /*--- Check if this neighbor lies on the periodic face so
