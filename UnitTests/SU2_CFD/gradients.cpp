@@ -580,6 +580,39 @@ TEST_CASE("Periodic auxiliary gradients", "[Gradients][Periodic]") {
   CHECK(error < 1e-9);
 }
 
+TEST_CASE("Intersecting periodic auxiliary gradients", "[Gradients][Periodic]") {
+  UnitQuadTestCase field;
+  field.SetBoundaryMarkers("MARKER_CUSTOM= (z_plus,z_minus)");
+  field.AddOption("MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,0, 1,0,0, y_minus,y_plus, 0,0,0, 0,0,0, 0,1,0)");
+  field.AddOption("VORTICITY_CONFINEMENT= YES\nNUM_METHOD_GRAD= WEIGHTED_LEAST_SQUARES");
+  field.InitConfig();
+  field.InitGeometry(true);
+  for (auto pair = 1u; pair <= 2; ++pair) field.geometry->MatchPeriodic(field.config.get(), pair);
+  field.geometry->PreprocessPeriodicComms(field.geometry.get(), field.config.get());
+  REQUIRE(field.geometry->HasPeriodicPairIntersections());
+  field.InitSolver();
+  auto* solver = field.solver[FLOW_SOL];
+  auto* nodes = solver->GetNodes();
+  REQUIRE(nodes->GetnAuxVar() == 1);
+  for (auto i = 0ul; i < field.geometry->GetnPoint(); ++i) {
+    const auto* x = field.geometry->nodes->GetCoord(i);
+    nodes->SetAuxVar(i, 0, 2 + x[0] * (1 - x[0]) + 2 * x[1] * (1 - x[1]) + 3 * x[2]);
+  }
+  SU2_OMP_PARALLEL { solver->SetAuxVar_Gradient_LS(field.geometry.get(), field.config.get()); }
+  END_SU2_OMP_PARALLEL
+
+  /*--- On the uniform hexahedral grid the LS gradient is the central difference, exact for this quadratic field;
+   * on the periodic faces both neighbors have the same value, so the gradient is zero there. ---*/
+  auto slope = [](su2double c) -> su2double { return c == 0 || c == 1 ? 0.0 : 1 - 2 * c; };
+  su2double error = 0;
+  for (auto i = 0ul; i < field.geometry->GetnPointDomain(); ++i) {
+    const auto* x = field.geometry->nodes->GetCoord(i);
+    const su2double expected[] = {slope(x[0]), 2 * slope(x[1]), 3};
+    for (auto d = 0u; d < 3; ++d) error = std::max(error, fabs(nodes->GetAuxVarGradient(i, 0, d) - expected[d]));
+  }
+  CHECK(error < 1e-12);
+}
+
 TEST_CASE("Flamelet preferential diffusion auxiliary gradients", "[Gradients][Flamelet][Periodic]") {
   const bool periodic = GENERATE(false, true);
   const auto method = GENERATE(std::string("GREEN_GAUSS"), std::string("WEIGHTED_LEAST_SQUARES"));
