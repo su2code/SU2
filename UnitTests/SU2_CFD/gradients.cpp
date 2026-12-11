@@ -221,15 +221,14 @@ TEST_CASE("Intersecting periodic stencils", "[Periodic][Gradients]") {
   }
   const auto z = nPairs == 3 ? 0.0 : 0.5;
   const auto center = value(0, 0, z);
-  std::vector<su2double> stencil = {value(0.25, 0, z),     value(0.75, 0, z),
-                                    value(0, 0.25, z),     value(0, 0.75, z),
-                                    value(0, 0, z + 0.25), value(0, 0, nPairs == 3 ? 0.75 : z - 0.25)};
-  if (diagonal) {
-    stencil.push_back(value(0.25, 0.25, z));
-    stencil.push_back(value(0.75, 0.75, z));
-  }
+  /*--- Distance vectors from the target to its neighbors, the last two only with diagonal edges. ---*/
+  const su2double offsets[][3] = {{0.25, 0, 0}, {-0.25, 0, 0}, {0, 0.25, 0},    {0, -0.25, 0},
+                                  {0, 0, 0.25}, {0, 0, -0.25}, {0.25, 0.25, 0}, {-0.25, -0.25, 0}};
+  const auto nStencil = diagonal ? 8u : 6u;
+  auto wrap = [](su2double c) -> su2double { return c < 0 ? c + 1 : c; };
   su2double numerator = 0, denominator = 0, maximum = 0;
-  for (const auto neighbor : stencil) {
+  for (auto k = 0u; k < nStencil; ++k) {
+    const auto neighbor = value(wrap(offsets[k][0]), wrap(offsets[k][1]), wrap(z + offsets[k][2]));
     numerator += neighbor - center;
     denominator += neighbor + center;
     maximum = std::max(maximum, fabs(neighbor - center) / std::min(center, neighbor));
@@ -246,7 +245,7 @@ TEST_CASE("Intersecting periodic stencils", "[Periodic][Gradients]") {
   REQUIRE(globalTarget == 1);
   INFO("pairs " << nPairs << ", diagonal " << diagonal << ", MSW " << msw << ", incompressible " << incompressible);
   if (target < field.geometry->GetnPoint()) {
-    CHECK(field.geometry->nodes->GetnNeighbor(target) == stencil.size());
+    CHECK(field.geometry->nodes->GetnNeighbor(target) == nStencil);
     CHECK(nodes->GetSensor(target) ==
           Approx(msw ? maximum : (incompressible ? 0.0 : fabs(numerator) / denominator)).margin(1e-12));
     if (!msw) CHECK(nodes->GetUndivided_Laplacian(target, 0) == Approx(numerator).margin(1e-12));
@@ -267,6 +266,16 @@ TEST_CASE("Intersecting periodic stencils", "[Periodic][Gradients]") {
   }
   END_SU2_OMP_PARALLEL
   if (target < field.geometry->GetnPoint()) {
+    /*--- Weighted LS normal matrix by hand: the sum of d d^T / |d|^2 over the stencil, stored as the upper
+     * triangle with the xz term repeated in entry (2,1). ---*/
+    su2double expected[3][3] = {};
+    for (auto k = 0u; k < nStencil; ++k)
+      for (auto i = 0u; i < 3; ++i)
+        for (auto j = 0u; j < 3; ++j)
+          expected[i][j] += offsets[k][i] * offsets[k][j] / GeometryToolbox::SquaredNorm(3, offsets[k]);
+    for (auto i = 0u; i < 3; ++i)
+      for (auto j = i; j < 3; ++j) CHECK(matrix(target, i, j) == Approx(expected[i][j]).margin(1e-12));
+    CHECK(matrix(target, 2, 1) == Approx(expected[0][2]).margin(1e-12));
     CHECK(gradient(target, 0, 0) == Approx(0).margin(1e-12));
     CHECK(gradient(target, 0, 1) == Approx(0).margin(1e-12));
     CHECK(gradient(target, 0, 2) == Approx(nPairs == 3 ? 0 : 3 * (1 - 2 * z)).margin(1e-12));
