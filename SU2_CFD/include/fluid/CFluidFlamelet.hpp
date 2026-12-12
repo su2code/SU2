@@ -27,7 +27,7 @@
 
 #pragma once
 
-#include "../../Common/include/containers/CLookUpTable.hpp"
+#include "../../../Common/include/containers/CLookUpTable.hpp"
 #if defined(HAVE_MLPCPP)
 #define MLP_CUSTOM_TYPE su2double
 #include "../../../subprojects/MLPCpp/include/CLookUp_ANN.hpp"
@@ -78,6 +78,7 @@ class CFluidFlamelet final : public CFluidModel {
   MLPToolbox::CIOMap* iomap_PD;        /*!< \brief Input-output map for the preferential diffusion scalars. */
   MLPToolbox::CIOMap* iomap_Sources;   /*!< \brief Input-output map for species source terms. */
   MLPToolbox::CIOMap* iomap_LookUp;    /*!< \brief Input-output map for passive look-up terms. */
+  MLPToolbox::CIOMap* iomap_SourcesJacobian; /*!< \brief Map for source terms and the progress variable source Jacobian. */
   MLPToolbox::CIOMap* iomap_Current;
 #endif
 
@@ -92,6 +93,8 @@ class CFluidFlamelet final : public CFluidModel {
       val_vars_Sources,          /*!< \brief References to source terms. */
       val_vars_LookUp,           /*!< \brief References passive look-up terms. */
       val_vars_PD;               /*!< \brief References to preferential diffusion scalars. */
+
+  su2double source_pv_jac = 0.0; /*!< \brief Derivative of the progress variable source to the progress variable. */
 
   void PreprocessLookUp(CConfig* config);
 
@@ -134,6 +137,12 @@ class CFluidFlamelet final : public CFluidModel {
    */
   unsigned long EvaluateDataSet(const vector<su2double>& input_scalar, unsigned short lookup_type,
                                        vector<su2double>& output_refs);
+
+  /*!
+   * \brief Derivative of the progress variable source with respect to the progress variable.
+   * \note Set by EvaluateDataSet with SOURCES_JACOBIAN, zero where the source is not positive.
+   */
+  inline su2double GetChemicalSourceJacobian(int iVar) override { return (iVar == I_PROGVAR) ? source_pv_jac : 0.0; }
 
   /*!
    * \brief Check for out-of-bounds condition for data set interpolation.

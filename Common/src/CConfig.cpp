@@ -1208,6 +1208,13 @@ void CConfig::SetConfig_Options() {
   /*!\brief SST_OPTIONS \n DESCRIPTION: Specify SA turbulence model options/corrections. \n Options: see \link SA_Options_Map \endlink \n DEFAULT: NONE \ingroup Config*/
   addEnumListOption("SA_OPTIONS", nSA_Options, SA_Options, SA_Options_Map);
 
+  /*!\brief SST_DOMAIN_LENGTH \n DESCRIPTION: Domain length L of SST_OPTIONS= TMR_FREESTREAM, free-stream omega = 10 U / L (m). \ingroup Config*/
+  addDoubleOption("SST_DOMAIN_LENGTH", sstDomainLength, 1.0);
+  /*!\brief SST_SUST_TKE_AMB \n DESCRIPTION: Ambient and free-stream k of SST_OPTIONS= SUSTAINING (m^2/s^2). \ingroup Config*/
+  addDoubleOption("SST_SUST_TKE_AMB", sstSustTkeAmb, 0.0);
+  /*!\brief SST_SUST_OMEGA_AMB \n DESCRIPTION: Ambient and free-stream omega of SST_OPTIONS= SUSTAINING (1/s). \ingroup Config*/
+  addDoubleOption("SST_SUST_OMEGA_AMB", sstSustOmegaAmb, 0.0);
+
   /*!\brief KIND_INCOMP_SYSTEM \n DESCRIPTION: Incomp type \n OPTIONS: see \link Incomp_Map \endlink DEFAULT: NONE \ingroup Config*/
   addEnumOption("KIND_INCOMP_SYSTEM", Kind_Incomp_System, Incomp_Map, INCOMP_SYSTEM::DENSITY_BASED);
   /*!\brief KIND_PB_ITER \n  DESCRIPTION: Kind_PBIter \n OPTIONS: see \link PBIter_Map \endlink \ingroup Config*/
@@ -2925,19 +2932,6 @@ void CConfig::SetConfig_Options() {
   /* DESCRIPTION: Scattering coefficient */
   addDoubleOption("SCATTERING_COEFF", Scattering_Coeff, 0.0);
 
-  /* DESCRIPTION: Apply a volumetric heat source as a source term (NO, YES) in the form of an ellipsoid*/
-  addBoolOption("HEAT_SOURCE", HeatSource, false);
-  /* DESCRIPTION: Value of the volumetric heat source */
-  addDoubleOption("HEAT_SOURCE_VAL", ValHeatSource, 0.0);
-  /* DESCRIPTION: Rotation of the volumetric heat source respect to Z axis */
-  addDoubleOption("HEAT_SOURCE_ROTATION_Z", Heat_Source_Rot_Z, 0.0);
-  /* DESCRIPTION: Position of heat source center (Heat_Source_Center_X, Heat_Source_Center_Y, Heat_Source_Center_Z) */
-  hs_center[0] = 0.0; hs_center[1] = 0.0; hs_center[2] = 0.0;
-  addDoubleArrayOption("HEAT_SOURCE_CENTER", 3, false, hs_center);
-  /* DESCRIPTION: Vector of heat source radii (Heat_Source_Axes_A, Heat_Source_Axes_B, Heat_Source_Axes_C) */
-  hs_axes[0] = 1.0; hs_axes[1] = 1.0; hs_axes[2] = 1.0;
-  addDoubleArrayOption("HEAT_SOURCE_AXES", 3, false, hs_axes);
-
   /*!\brief MARKER_EMISSIVITY DESCRIPTION: Wall emissivity of the marker for radiation purposes \n
    * Format: ( marker, emissivity of the marker, ... ) \ingroup Config  */
   addStringDoubleListOption("MARKER_EMISSIVITY", nMarker_Emissivity, Marker_Emissivity, Wall_Emissivity);
@@ -3132,7 +3126,7 @@ void CConfig::SetConfig_Options() {
   /* DESCRIPTION: Window (weight) function for the cost-functional in the reverse sweep */
   addEnumOption("WINDOW_FUNCTION", Kind_WindowFct, Window_Map, WINDOW_FUNCTION::SQUARE);
 
-  /* DESCRIPTION: DES Constant */
+  /* DESCRIPTION: DES Constant of the SA hybrid models. The SST hybrid models blend their own constants with F1. */
   addDoubleOption("DES_CONST", Const_DES, 0.65);
 
   /* DESCRIPTION: SBS lengthscale coefficient */
@@ -3153,7 +3147,7 @@ void CConfig::SetConfig_Options() {
   /* DESCRIPTION: Specify if the Stochastic Backscatter Model must be activated */
   addBoolOption("STOCHASTIC_BACKSCATTER", SBSParam.StochasticBackscatter, false);
 
-  /* DESCRIPTION: Specify if the LES mode must be enforced */
+  /* DESCRIPTION: Specify if the LES mode must be enforced (SA hybrid models only) */
   addBoolOption("ENFORCE_LES", enforceLES, false);
 
   /* DESCRIPTION: Specify if the stochastic source term must be included in the turbulence model equation */
@@ -3174,7 +3168,7 @@ void CConfig::SetConfig_Options() {
   /* DESCRIPTION: Shielding function lower threshold for application of Stochastic Backscatter Model */
   addDoubleOption("SBS_FD_LOWER_THRESHOLD", SBSParam.stochFdThreshold, 0.9);
 
-  /* DESCRIPTION: Filter width for LES (if negative, it is computed based on the local cell size) */
+  /* DESCRIPTION: Filter width for LES (if negative, it is computed based on the local cell size, SA hybrid models only) */
   addDoubleOption("LES_FILTER_WIDTH", LES_FilterWidth, -1.0);
 
   /* DESCRIPTION: Roe with low dissipation for unsteady flows */
@@ -3450,6 +3444,8 @@ void CConfig::SetConfig_Parsing(istream& config_buffer){
             newString.append("INC_INLET_USENORMAL is deprecated. Use INLET_USE_NORMAL instead (compatible with all solvers).\n\n");
           else if (!option_name.compare("DATADRIVEN_INITIAL_ENERGY") || !option_name.compare("DATADRIVEN_INITIAL_DENSITY"))
             newString.append("DATADRIVEN_INITIAL_ENERGY and DATADRIVEN_INITIAL_DENSITY are deprecated, there are no replacements.\n\n");
+          else if (option_name.rfind("HEAT_SOURCE", 0) == 0)
+            newString.append("HEAT_SOURCE options were removed. Use PYTHON_CUSTOM_SOURCE to apply a volumetric heat source with the python wrapper, see TestCases/py_wrapper/custom_heat_source_steady.\n\n");
           else {
             /*--- Find the most likely candidate for the unrecognized option, based on the length
              of start and end character sequences shared by candidates and the option. ---*/
@@ -3919,6 +3915,25 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   /*--- Postprocess SST_OPTIONS into structure. ---*/
   if (Kind_Turb_Model == TURB_MODEL::SST) {
     sstParsedOptions = ParseSSTOptions(SST_Options, nSST_Options, rank);
+
+    /*--- Options that set the free-stream k and omega instead of the turbulence intensity and viscosity ratio. ---*/
+    if (sstSustTkeAmb < 0.0 || sstSustOmegaAmb < 0.0) {
+      SU2_MPI::Error("SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB must be positive (0 means not set).", CURRENT_FUNCTION);
+    }
+    if ((sstSustTkeAmb > 0.0) != (sstSustOmegaAmb > 0.0)) {
+      SU2_MPI::Error("Set both SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB, or neither.", CURRENT_FUNCTION);
+    }
+    sstSustAmbient = (sstSustTkeAmb > 0.0) && (sstSustOmegaAmb > 0.0);
+    if (sstSustAmbient && !sstParsedOptions.sust) {
+      SU2_MPI::Error("SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB need SST_OPTIONS= SUSTAINING.", CURRENT_FUNCTION);
+    }
+    if (sstParsedOptions.tmrFreeStream && !(sstDomainLength > 0.0)) {
+      SU2_MPI::Error("SST_DOMAIN_LENGTH must be positive with SST_OPTIONS= TMR_FREESTREAM.", CURRENT_FUNCTION);
+    }
+    if (sstParsedOptions.tmrFreeStream && sstSustAmbient) {
+      SU2_MPI::Error("SST_OPTIONS= TMR_FREESTREAM and SST_SUST_TKE_AMB, SST_SUST_OMEGA_AMB both set the free-stream\n"
+                     "k and omega. Use only one of them.", CURRENT_FUNCTION);
+    }
   } else if (Kind_Turb_Model == TURB_MODEL::SA) {
     saParsedOptions = ParseSAOptions(SA_Options, nSA_Options, rank);
   }
@@ -4236,6 +4251,59 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                    "TIME_STEPPING, DUAL_TIME_STEPPING-1ST_ORDER or DUAL_TIME_STEPPING-2ND_ORDER", CURRENT_FUNCTION);
   }
 
+  if (Kind_SU2 == SU2_COMPONENT::SU2_CFD && Kind_HybridRANSLES != NO_HYBRIDRANSLES && !Time_Domain) {
+    SU2_MPI::Error("Hybrid RANS/LES models (HYBRID_RANSLES) require an unsteady simulation, set TIME_DOMAIN= YES.",
+                   CURRENT_FUNCTION);
+  }
+
+  /*--- The SA_* hybrid models are built on the SA model and the SST_* ones on the SST model. ---*/
+  const bool hybridSA = Kind_HybridRANSLES == SA_DES || Kind_HybridRANSLES == SA_DDES ||
+                        Kind_HybridRANSLES == SA_ZDES || Kind_HybridRANSLES == SA_EDDES;
+  const bool hybridSST = IsHybridSST();
+  if ((hybridSA && Kind_Turb_Model != TURB_MODEL::SA) || (hybridSST && Kind_Turb_Model != TURB_MODEL::SST)) {
+    SU2_MPI::Error(string("The hybrid RANS/LES model (HYBRID_RANSLES) must match the turbulence model (KIND_TURB_MODEL): ") +
+                   "SA_* options require SA, SST_* options require SST.", CURRENT_FUNCTION);
+  }
+
+  /*--- The stochastic backscatter model adds the Langevin equations to the SA model (turbulence variables 1 to 3). ---*/
+  if (SBSParam.StochasticBackscatter && hybridSST) {
+    SU2_MPI::Error(string("The stochastic backscatter model (STOCHASTIC_BACKSCATTER= YES) is only available with the SA ") +
+                   "hybrid RANS/LES models (HYBRID_RANSLES= SA_DES, SA_DDES, SA_ZDES or SA_EDDES).", CURRENT_FUNCTION);
+  }
+
+  /*--- How the SST compressibility corrections should act in the LES region of the hybrid models is not validated yet
+   (e.g. Forsythe et al. 2002 keep them only in the RANS length scale). Stop rather than give unvalidated results. ---*/
+  if (hybridSST && (sstParsedOptions.compWilcox || sstParsedOptions.compSarkar)) {
+    SU2_MPI::Error(string("The SST compressibility corrections (COMPRESSIBILITY-WILCOX, COMPRESSIBILITY-SARKAR) are not ") +
+                   "supported yet with the SST hybrid RANS/LES models (HYBRID_RANSLES= SST_*).", CURRENT_FUNCTION);
+  }
+
+  /*--- The transition models were calibrated for RANS. With a hybrid model the intermittency also scales the
+   turbulence destruction in the LES region, which is not validated. ---*/
+  if (Kind_HybridRANSLES != NO_HYBRIDRANSLES && Kind_Trans_Model != TURB_TRANS_MODEL::NONE && rank == MASTER_NODE) {
+    cout << "WARNING: The transition model (KIND_TRANS_MODEL) is not validated with hybrid RANS/LES models\n"
+            "(HYBRID_RANSLES). The intermittency also scales the turbulence destruction in the LES region." << endl;
+  }
+
+  /*--- The SST hybrid models compute their length scale from the grid with the constant C_DES = 0.78 F1 + 0.61 (1 - F1)
+   (Gritskevich et al. 2012), they do not use these options of the SA hybrid models. ---*/
+  if (hybridSST) {
+    if (enforceLES) {
+      SU2_MPI::Error("ENFORCE_LES= YES is only available with the SA hybrid RANS/LES models (HYBRID_RANSLES= SA_*).",
+                     CURRENT_FUNCTION);
+    }
+    if (LES_FilterWidth > 0.0) {
+      SU2_MPI::Error(string("A user-specified LES_FILTER_WIDTH is only available with the SA hybrid RANS/LES models ") +
+                     "(HYBRID_RANSLES= SA_*). The SST hybrid models compute the filter width from the grid.", CURRENT_FUNCTION);
+    }
+    if (OptionIsSet("DES_CONST")) {
+      if (rank == MASTER_NODE) {
+        cout << "WARNING: DES_CONST is ignored by SST hybrid RANS/LES models, which use "
+                "C_DES = 0.78 F1 + 0.61 (1 - F1)." << endl;
+      }
+    }
+  }
+
   if (Time_Domain){
     Delta_UnstTime = Time_Step;
 
@@ -4338,12 +4406,6 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   }
 
   Radiation = (Kind_Radiation != RADIATION_MODEL::NONE);
-
-  /*--- The ellipsoidal HEAT_SOURCE is part of the radiation model. Without one, no solver applies it. ---*/
-  if (HeatSource && !Radiation) {
-    SU2_MPI::Error("HEAT_SOURCE= YES requires a RADIATION_MODEL. For other volumetric sources, use PYTHON_CUSTOM_SOURCE.",
-                   CURRENT_FUNCTION);
-  }
 
   /*--- Check for unsupported features. ---*/
 
@@ -5206,6 +5268,23 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       Kind_Solver == MAIN_SOLVER::NEMO_EULER ||
       Kind_Solver == MAIN_SOLVER::FEM_EULER)
     Kind_Turb_Model = TURB_MODEL::NONE;
+
+  /*--- SST has no engine or actuator-disk boundary conditions: the faces would get no turbulence flux at all.
+   Checked after the turbulence model of Euler zones is cleared (multizone). ---*/
+  if (Kind_Turb_Model == TURB_MODEL::SST &&
+      (nMarker_EngineInflow + nMarker_EngineExhaust + nMarker_ActDiskInlet + nMarker_ActDiskOutlet) > 0) {
+    SU2_MPI::Error("MARKER_ENGINE_INFLOW, MARKER_ENGINE_EXHAUST and MARKER_ACTDISK are not supported with the SST model.",
+                   CURRENT_FUNCTION);
+  }
+
+  /*--- JST_MAT and the low-Mach (Roe-Turkel) preconditioner recover rho*k from the total energy with the
+   ideal-gas equation of state (CEulerVariable::GetRhoTke). ---*/
+  if (Kind_Turb_Model == TURB_MODEL::SST && Kind_Regime == ENUM_REGIME::COMPRESSIBLE && !nemo &&
+      Kind_FluidModel != STANDARD_AIR && Kind_FluidModel != IDEAL_GAS &&
+      (Kind_Centered_Flow == CENTERED::JST_MAT || Kind_Upwind_Flow == UPWIND::TURKEL || Low_Mach_Precon)) {
+    SU2_MPI::Error("With the SST model, CONV_NUM_METHOD_FLOW= JST_MAT, TURKEL_PREC and LOW_MACH_PREC= YES\n"
+                   "require FLUID_MODEL= STANDARD_AIR or IDEAL_GAS.", CURRENT_FUNCTION);
+  }
 
   Kappa_2nd_Flow = jst_coeff[0];
   Kappa_4th_Flow = jst_coeff[1];
@@ -7021,22 +7100,23 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
                 cout << "\nperturbing the Reynold's Stress Matrix towards " << eig_val_comp << " component turbulence";
                 if (uq_permute) cout << " (permuting eigenvectors)";
                 break;
-              case SST_OPTIONS::COMP_Wilcox:
-                cout << " with compressibility correction of Wilcox";
-                break;
-              case SST_OPTIONS::COMP_Sarkar:
-                cout << " with compressibility correction of Sarkar";
-                break;
               default:
                 cout << " with no production modification";
                 break;
             }
+            if (sstParsedOptions.compWilcox) cout << ", with compressibility correction of Wilcox";
+            if (sstParsedOptions.compSarkar) cout << ", with compressibility correction of Sarkar";
 
             if (sstParsedOptions.dll){
               cout << "\nusing non dimensional lower limits relative to infinity values clipping by Coefficients:" ;
               cout << " C_w= " << OmegaFactor_LowerLimit << " and C_k= " <<KFactor_LowerLimit ;
             }
             else cout << "\nusing default hard coded lower limit clipping";
+
+            if (sstParsedOptions.tmrFreeStream)
+              cout << ",\nwith the NASA TMR free-stream k and omega (SST_DOMAIN_LENGTH= " << sstDomainLength << ")";
+            if (sstSustAmbient)
+              cout << ",\nwith free-stream and ambient k= " << sstSustTkeAmb << " and omega= " << sstSustOmegaAmb;
 
             cout << "." << endl;
             break;
@@ -7076,13 +7156,21 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
         cout << "Hybrid RANS/LES: ";
         switch (Kind_HybridRANSLES) {
           case NO_HYBRIDRANSLES: cout << "No Hybrid RANS/LES" << endl; break;
-          case SA_DES:   cout << "Detached Eddy Simulation (DES97) " << endl; break;
-          case SA_DDES:  cout << "Delayed Detached Eddy Simulation (DDES) with Standard SGS" << endl; break;
-          case SA_ZDES:  cout << "Delayed Detached Eddy Simulation (DDES) with Vorticity-based SGS" << endl; break;
-          case SA_EDDES: cout << "Delayed Detached Eddy Simulation (DDES) with Shear-layer Adapted SGS" << endl; break;
+          case SA_DES:         cout << "Detached Eddy Simulation (DES97) " << endl; break;
+          case SA_DDES:        cout << "Delayed Detached Eddy Simulation (DDES) with Standard SGS" << endl; break;
+          case SA_ZDES:        cout << "Delayed Detached Eddy Simulation (DDES) with Vorticity-based SGS" << endl; break;
+          case SA_EDDES:       cout << "Delayed Detached Eddy Simulation (DDES) with Shear-layer Adapted SGS" << endl; break;
+          case SST_DDES:       cout << "Delayed Detached Eddy Simulation (DDES)" << endl; break;
+          case SST_IDDES:      cout << "Improved Delayed Detached Eddy Simulation (IDDES)" << endl; break;
+          case SST_SIDDES:     cout << "Simplified Improved Delayed Detached Eddy Simulation (SIDDES)" << endl; break;
+          case SST_EDDES:      cout << "Delayed Detached Eddy Simulation (DDES) with Shear-layer Adapted SGS" << endl; break;
         }
         if (Kind_HybridRANSLES != NO_HYBRIDRANSLES) {
           if (LES_FilterWidth > 0.0) cout << "User-specified LES filter width: " << LES_FilterWidth << endl;
+          if (IsHybridSST())
+            cout << "DES constant blended with F1: C_DES = 0.78 F1 + 0.61 (1 - F1)." << endl;
+          else
+            cout << "DES constant: " << Const_DES << endl;
           cout << "Stochastic Backscatter: ";
           if (SBSParam.StochasticBackscatter) {
             cout << "ON" << endl;
@@ -10015,6 +10103,35 @@ const su2double* CConfig::GetInlet_TurbVal(const string& val_marker) const {
     return TurbIntensityAndViscRatioFreeStream;
   }
   return &NuFactor_FreeStream;
+}
+
+std::array<su2double, 2> CConfig::GetSSTFreeStreamTurbVars(su2double velMag, su2double density, su2double lamVisc,
+                                                           su2double viscRatio, bool nonDim) const {
+  su2double tke = sstSustTkeAmb, omega = sstSustOmegaAmb;
+
+  if (sstParsedOptions.tmrFreeStream) {
+    su2double length = sstDomainLength;
+    if (nonDim) length /= Length_Ref;
+    omega = 10 * velMag / length;
+    tke = omega * (lamVisc * viscRatio) / density;
+  } else if (nonDim) {
+    tke /= Velocity_Ref * Velocity_Ref;
+    omega /= Omega_Ref;
+  }
+  return {tke, omega};
+}
+
+void CConfig::SetSSTFreeStreamFromOptions(su2double velMag, su2double density, su2double lamVisc,
+                                          su2double velMagND, su2double densityND, su2double lamViscND) {
+  if (!GetSSTFreeStreamFromOptions()) return;
+
+  const su2double viscRatio = GetTurb2LamViscRatio_FreeStream();
+  const auto turbVars = GetSSTFreeStreamTurbVars(velMag, density, lamVisc, viscRatio, false);
+  const auto turbVarsND = GetSSTFreeStreamTurbVars(velMagND, densityND, lamViscND, viscRatio, true);
+  Tke_FreeStream = turbVars[0];
+  Omega_FreeStream = turbVars[1];
+  Tke_FreeStreamND = turbVarsND[0];
+  Omega_FreeStreamND = turbVarsND[1];
 }
 
 su2double CConfig::GetOutlet_Pressure(const string& val_marker) const {

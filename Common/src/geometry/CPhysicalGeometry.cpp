@@ -6769,6 +6769,9 @@ void CPhysicalGeometry::SetControlVolume(CConfig* config, unsigned short action)
        as possible, recomputing intermediate quantities as needed. ---*/
       AD::StartPreacc();
 
+      /*--- The domain volume is accumulated over all elements, it is an input and output of each region. ---*/
+      AD::SetPreaccIn(my_DomainVolume);
+
       /*--- Get pointers to the coordinates of all the element nodes ---*/
       array<const su2double*, N_POINTS_MAXIMUM> Coord;
 
@@ -6874,6 +6877,7 @@ void CPhysicalGeometry::SetControlVolume(CConfig* config, unsigned short action)
         }
       }
 #endif
+      AD::SetPreaccOut(my_DomainVolume);
       AD::EndPreacc();
     }
 
@@ -6984,6 +6988,8 @@ void CPhysicalGeometry::SetBoundControlVolume(const CConfig* config, unsigned sh
   }
   END_SU2_OMP_FOR
 
+  /*--- Allocate on the whole team before the master computes periodic slip normals. ---*/
+  if (nPeriodicSend || nPeriodicRecv) AllocatePeriodicComms(nDim);
   SU2_OMP_SAFE_GLOBAL_ACCESS(ComputeModifiedSymmetryNormals(config);)
 }
 
@@ -7946,9 +7952,9 @@ void CPhysicalGeometry::SetSensitivity(CConfig* config) {
   if (config->GetRead_Binary_Restart()) {
     filename = config->GetFilename(filename, ".dat", nTimeIter - 1);
 
-    char str_buf[CGNS_STRING_SIZE], fname[100];
+    char str_buf[CGNS_STRING_SIZE];
     unsigned short iVar;
-    strcpy(fname, filename.c_str());
+    const char* fname = filename.c_str();
     int nRestart_Vars = SU2_RESTART_HEADER_SIZE, nFields;
     int* Restart_Vars = new int[SU2_RESTART_HEADER_SIZE];
     passivedouble* Restart_Data = nullptr;
@@ -8298,8 +8304,7 @@ void CPhysicalGeometry::SetSensitivity(CConfig* config) {
 
     /*--- First, check that this is not a binary restart file. ---*/
 
-    char fname[100];
-    strcpy(fname, filename.c_str());
+    const char* fname = filename.c_str();
     int magic_number;
 
 #ifndef HAVE_MPI

@@ -410,6 +410,9 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
     /*--- Turbulence kinetic energy ---*/
 
     Tke_FreeStream  = 3.0/2.0*(ModVel_FreeStream*ModVel_FreeStream*config->GetTurbulenceIntensity_FreeStream()*config->GetTurbulenceIntensity_FreeStream());
+    if (config->GetSSTFreeStreamFromOptions())
+      Tke_FreeStream = config->GetSSTFreeStreamTurbVars(ModVel_FreeStream, Density_FreeStream, Viscosity_FreeStream,
+                                                        config->GetTurb2LamViscRatio_FreeStream(), false)[0];
 
   }
 
@@ -512,6 +515,12 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
 
   Omega_FreeStreamND = Density_FreeStreamND*Tke_FreeStreamND/max(Viscosity_FreeStreamND*config->GetTurb2LamViscRatio_FreeStream(), EPS);
   config->SetOmega_FreeStreamND(Omega_FreeStreamND);
+
+  /*--- Free-stream k and omega from SST_OPTIONS= TMR_FREESTREAM or SST_SUST_*_AMB, if set. ---*/
+
+  config->SetSSTFreeStreamFromOptions(ModVel_FreeStream, Density_FreeStream, Viscosity_FreeStream,
+                                      ModVel_FreeStreamND, Density_FreeStreamND, Viscosity_FreeStreamND);
+  Tke_FreeStreamND = config->GetTke_FreeStreamND();
 
   const su2double MassDiffusivityND = config->GetDiffusivity_Constant() / (Velocity_Ref * Length_Ref);
   config->SetDiffusivity_ConstantND(MassDiffusivityND);
@@ -1058,7 +1067,8 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
 
   /*--- InnerIter is not reset while recording the discrete adjoint tape. ---*/
   if (dual_time && (config->GetInnerIter() == 0 || AD::TapeActive())) {
-    RecomputeDensity_time_n(solver_container, config);
+    SU2_OMP_ATOMIC
+    ErrorCounter += RecomputeDensity_time_n(solver_container, config);
   }
 
   if ((iMesh == MESH_0) && (config->GetComm_Level() == COMM_FULL)) {
@@ -1188,11 +1198,13 @@ unsigned long CIncEulerSolver::SetPrimitive_Variables(CSolver **solver_container
   return nonPhysicalPoints;
 }
 
-void CIncEulerSolver::RecomputeDensity_time_n(CSolver **solver_container, const CConfig *config) {
+unsigned long CIncEulerSolver::RecomputeDensity_time_n(CSolver **solver_container, const CConfig *config) {
   SU2_ZONE_SCOPED
 
+  unsigned long nonPhysicalPoints = 0;
+
   /*--- Only variable-density (non-constant) cases allocate the density history. ---*/
-  if (config->GetKind_DensityModel() == INC_DENSITYMODEL::CONSTANT) return;
+  if (config->GetKind_DensityModel() == INC_DENSITYMODEL::CONSTANT) return nonPhysicalPoints;
 
   const bool second_order = (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND);
 
@@ -1201,27 +1213,34 @@ void CIncEulerSolver::RecomputeDensity_time_n(CSolver **solver_container, const 
 
   /*--- The species solver only exists on the fine grid; MG with scalar-dependent density is rejected in CConfig. ---*/
   const bool needs_scalars = (config->GetKind_Species_Model() != SPECIES_MODEL::NONE);
-  if (needs_scalars && speciesNodes == nullptr) return;
+  if (needs_scalars && speciesNodes == nullptr) return nonPhysicalPoints;
 
   SU2_OMP_FOR_STAT(omp_chunk_size)
   for (unsigned long iPoint = 0; iPoint < nPoint; iPoint++) {
 
-    /*--- Per-thread fluid model, mirroring the recipe in SetPrimitive_Variables. ---*/
+    /*--- Per-thread fluid model. ---*/
     CFluidModel* fluidModel = GetFluidModel();
+    const su2double temperatureGuess = nodes->GetTemperature(iPoint);
 
     const su2double* scalar_n = speciesNodes ? speciesNodes->GetSolution_time_n(iPoint) : nullptr;
     const su2double Enthalpy_n = nodes->GetSolution_time_n(iPoint, nDim + 1);
-    fluidModel->SetTDState_h(Enthalpy_n, scalar_n);
-    nodes->SetDensity_time_n(iPoint, fluidModel->GetDensity());
+    const bool converged_n = fluidModel->SolveTDState_h(Enthalpy_n, temperatureGuess, scalar_n);
+    nodes->SetDensity_time_n(iPoint, converged_n ? fluidModel->GetDensity() : nodes->GetDensity(iPoint));
+    bool converged = converged_n;
 
     if (second_order) {
       const su2double* scalar_n1 = speciesNodes ? speciesNodes->GetSolution_time_n1(iPoint) : nullptr;
       const su2double Enthalpy_n1 = nodes->GetSolution_time_n1(iPoint, nDim + 1);
-      fluidModel->SetTDState_h(Enthalpy_n1, scalar_n1);
-      nodes->SetDensity_time_n1(iPoint, fluidModel->GetDensity());
+      const bool converged_n1 = fluidModel->SolveTDState_h(Enthalpy_n1, temperatureGuess, scalar_n1);
+      nodes->SetDensity_time_n1(iPoint, converged_n1 ? fluidModel->GetDensity() : nodes->GetDensity(iPoint));
+      converged = converged && converged_n1;
     }
+
+    if (!converged) nonPhysicalPoints++;
   }
   END_SU2_OMP_FOR
+
+  return nonPhysicalPoints;
 }
 
 void CIncEulerSolver::SetTime_Step(CGeometry *geometry, CSolver **solver_container, CConfig *config,
@@ -1500,9 +1519,9 @@ void CIncEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_cont
       if (multicomponent) {
         const su2double* scalar_i = solver_container[SPECIES_SOL]->GetNodes()->GetSolution(iPoint);
         const su2double* scalar_j = solver_container[SPECIES_SOL]->GetNodes()->GetSolution(jPoint);
-        const bool failed_i = ComputeConsistentExtrapolation(GetFluidModel(), nDim, scalar_i, Primitive_i);
-        const bool failed_j = ComputeConsistentExtrapolation(GetFluidModel(), nDim, scalar_j, Primitive_j);
-        temperature_failed = failed_i || failed_j;
+        const bool consistent_i = ComputeConsistentExtrapolation(GetFluidModel(), nDim, scalar_i, Primitive_i);
+        const bool consistent_j = ComputeConsistentExtrapolation(GetFluidModel(), nDim, scalar_j, Primitive_j);
+        temperature_failed = !(consistent_i && consistent_j);
       }
 
       /*--- Check for non-physical solutions after reconstruction. If found,
@@ -1582,14 +1601,13 @@ bool CIncEulerSolver::ComputeConsistentExtrapolation(CFluidModel* fluidModel, un
                                                      const su2double* scalar, su2double* primitive) {
   SU2_ZONE_SCOPED
   const CIncEulerVariable::CIndices<unsigned short> prim_idx(nDim, 0);
-  const su2double enthalpy = primitive[prim_idx.Enthalpy()];
-  fluidModel->SetTemperatureGuess(primitive[prim_idx.Temperature()]);
-  fluidModel->SetTDState_h(enthalpy, scalar);
+  const bool converged = fluidModel->SolveTDState_h(primitive[prim_idx.Enthalpy()],
+                                                    primitive[prim_idx.Temperature()], scalar);
 
   primitive[prim_idx.Temperature()] = fluidModel->GetTemperature();
   primitive[prim_idx.Density()] = fluidModel->GetDensity();
 
-  return fluidModel->GetTemperatureIterationFailed();
+  return converged;
 }
 
 void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_container,
@@ -1606,7 +1624,6 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
   const bool boussinesq     = (config->GetKind_DensityModel() == INC_DENSITYMODEL::BOUSSINESQ);
   const bool viscous        = config->GetViscous();
   const bool radiation      = config->AddRadiation();
-  const bool vol_heat       = config->GetHeatSource();
   const bool turbulent      = (config->GetKind_Turb_Model() != TURB_MODEL::NONE);
   const bool energy         = config->GetEnergy_Equation();
   const bool streamwise_periodic             = (config->GetKind_Streamwise_Periodic() != ENUM_STREAMWISE_PERIODIC::NONE);
@@ -1889,19 +1906,6 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
       /*--- Implicit part ---*/
 
       if (implicit) Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
-
-      if (vol_heat) {
-
-        if(solver_container[RAD_SOL]->GetNodes()->GetVol_HeatSource(iPoint)) {
-
-          auto Volume = geometry->nodes->GetVolume(iPoint);
-
-          /*--- Subtract integrated source from the residual. ---*/
-          LinSysRes(iPoint, nDim+1) -= config->GetHeatSource_Val()*Volume;
-        }
-
-      }
-
     }
     END_SU2_OMP_FOR
 

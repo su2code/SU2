@@ -993,6 +993,13 @@ public:
   }
 
   /*!
+   * \brief Get the turbulent kinetic energy per unit volume, rho*k, contained in the total energy (SST).
+   * \param[in] iPoint - Point index.
+   * \return rho*k, zero for variables without k in the total energy.
+   */
+  inline virtual su2double GetRhoTke(unsigned long iPoint) const { return 0.0; }
+
+  /*!
    * \brief Get the undivided laplacian of the solution.
    * \param[in] iPoint - Point index.
    * \return Pointer to the undivided laplacian vector.
@@ -2308,7 +2315,7 @@ public:
 
   inline virtual su2double GetTau_Wall(unsigned long iPoint) const { return 0.0; }
 
-  inline virtual void SetVortex_Tilting(unsigned long iPoint, CMatrixView<const su2double> PrimGrad_Flow,
+  inline virtual void SetVortex_Tilting(unsigned long iPoint, CMatrixView<const su2double> VelGrad,
                                         const su2double* Vorticity, su2double LaminarViscosity) {}
 
   inline virtual su2double GetVortex_Tilting(unsigned long iPoint) const { return 0.0; }
@@ -2352,12 +2359,6 @@ public:
    * \param[in] val_RadSourceTerm - value of the radiative source term
    */
   inline virtual void SetRadiative_SourceTerm(unsigned long iPoint, unsigned long iVar, su2double val_RadSourceTerm) { }
-
-  /*!
-   * \brief Get whether a volumetric heat source is to be introduced in point iPoint
-   * \return Bool, determines if this point introduces volumetric heat
-   */
-  inline virtual bool GetVol_HeatSource(unsigned long iPoint) const { return false; }
 
   /*!
    * \brief Set the FSI force sensitivity at the node

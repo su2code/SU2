@@ -150,14 +150,15 @@ class OutletFluxProbe final : public CNumerics {
   }
 };
 
-// Physical boundary flux F(U_b).N - (v_grid.N) U_b of the Riemann outlets, whose EOS energy contains the SST k.
+// Physical boundary flux F(U_b).N - (v_grid.N) U_b of the Riemann outlets. The total energy contains the SST k,
+// which is not part of the EOS energy.
 inline void PhysicalOutletFlux(CFluidModel& gas, const CNumerics& numerics, unsigned short dim,
                                const su2double* boundary, const su2double* normal, const su2double* grid,
-                               su2double* flux) {
+                               su2double* flux, su2double turbulentK = 0) {
   su2double velocity[3];
   for (auto d = 0u; d < dim; ++d) velocity[d] = boundary[d + 1] / boundary[0];
   const su2double energy = boundary[dim + 1] / boundary[0];
-  gas.SetTDState_rhoe(boundary[0], energy - .5 * GeometryToolbox::SquaredNorm(dim, velocity));
+  gas.SetTDState_rhoe(boundary[0], energy - .5 * GeometryToolbox::SquaredNorm(dim, velocity) - turbulentK);
   const su2double pressure = gas.GetPressure(), enthalpy = energy + pressure / boundary[0];
   numerics.GetInviscidProjFlux(&boundary[0], velocity, &pressure, &enthalpy, normal, flux);
   const su2double gridFlux = grid ? GeometryToolbox::DotProduct(dim, grid, normal) : 0.0;
@@ -242,21 +243,22 @@ inline unsigned long CountOutletFallbacks(CSolver* solver, const CConfig* config
 template <class Scalar>
 void CheckRiemannOutletJacobian(const Scalar* block, CFluidModel& gas, const CNumerics& numerics, unsigned short dim,
                                 const su2double* state, const su2double* boundary, const su2double* unit,
-                                const su2double* normal, const su2double* grid) {
+                                const su2double* normal, const su2double* grid, su2double turbulentK = 0) {
   const su2double gridNormal = grid ? GeometryToolbox::DotProduct(dim, grid, unit) : 0.0;
-  gas.SetTDState_rhoe(
-      state[0], state[dim + 1] / state[0] - .5 * GeometryToolbox::SquaredNorm(dim, state + 1) / (state[0] * state[0]));
+  gas.SetTDState_rhoe(state[0], state[dim + 1] / state[0] -
+                                    .5 * GeometryToolbox::SquaredNorm(dim, state + 1) / (state[0] * state[0]) -
+                                    turbulentK);
   const double rho = SU2_TYPE::GetValue(state[0]), sound = SU2_TYPE::GetValue(gas.GetSoundSpeed());
   for (auto column = 0u; column < dim + 2u; ++column) {
     su2double plus[5], minus[5], fp[5], fm[5], increment[5];
-    OutgoingOutletIncrement(gas, dim, state, unit, gridNormal, 0, column, increment);
+    OutgoingOutletIncrement(gas, dim, state, unit, gridNormal, turbulentK, column, increment);
     const double delta = 2e-5 * fmax(fabs(SU2_TYPE::GetValue(state[column])), column == 0 ? rho : rho * sound);
     for (auto k = 0u; k < dim + 2u; ++k) {
       plus[k] = boundary[k] + delta * increment[k];
       minus[k] = boundary[k] - delta * increment[k];
     }
-    PhysicalOutletFlux(gas, numerics, dim, plus, normal, grid, fp);
-    PhysicalOutletFlux(gas, numerics, dim, minus, normal, grid, fm);
+    PhysicalOutletFlux(gas, numerics, dim, plus, normal, grid, fp, turbulentK);
+    PhysicalOutletFlux(gas, numerics, dim, minus, normal, grid, fm, turbulentK);
     for (auto row = 0u; row < dim + 2u; ++row)
       CHECK(block[row * (dim + 2) + column] ==
             Approx(SU2_TYPE::GetValue((fp[row] - fm[row]) / (2 * delta))).epsilon(5e-4).margin(2e-5));
