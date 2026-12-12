@@ -30,6 +30,7 @@
 
 #include "../../../Common/include/geometry/CGeometry.hpp"
 #include "../../include/solvers/CSolver.hpp"
+#include "../../include/solvers/CRadP1Solver.hpp"
 
 CFlowIncOutput::CFlowIncOutput(CConfig *config, unsigned short nDim) : CFlowOutput(config, nDim, false) {
 
@@ -211,8 +212,24 @@ void CFlowIncOutput::SetHistoryOutputFields(CConfig *config){
     AddHistoryOutput("AVG_TEMPERATURE", "Temp", ScreenOutputFormat::SCIENTIFIC, "HEAT", "Average temperature on all surfaces set with MARKER_MONITORING.", HistoryFieldType::COEFFICIENT);
   }
 
+  if (config->AddRadiation()) {
+    /// BEGIN_GROUP: HEAT_RAD, DESCRIPTION: Radiative heat flux on all markers with a radiative boundary condition.
+    AddHistoryOutput("TOTAL_HEATFLUX_RAD", "HF_Rad", ScreenOutputFormat::SCIENTIFIC, "HEAT_RAD", "Radiative heat flux into all markers with a radiative boundary condition, positive when absorbed.", HistoryFieldType::COEFFICIENT);
+    AddHistoryOutputPerSurface("HEATFLUX_RAD_ON_SURFACE", "HF_Rad", ScreenOutputFormat::SCIENTIFIC, "HEAT_RAD_SURF", GetRadiativeMarkers(config), HistoryFieldType::COEFFICIENT);
+    /// END_GROUP
+  }
+
   AddRotatingFrameCoefficients();
 
+}
+
+vector<string> CFlowIncOutput::GetRadiativeMarkers(const CConfig *config) {
+  vector<string> markers;
+  for (auto iMarker = 0u; iMarker < config->GetnMarker_CfgFile(); iMarker++) {
+    const auto tag = config->GetMarker_CfgFile_TagBound(iMarker);
+    if (CRadP1Solver::RadiativeBoundary(config->GetMarker_CfgFile_KindBC(tag))) markers.push_back(tag);
+  }
+  return markers;
 }
 
 void CFlowIncOutput::LoadHistoryData(CConfig *config, CGeometry *geometry, CSolver **solver) {
@@ -232,8 +249,15 @@ void CFlowIncOutput::LoadHistoryData(CConfig *config, CGeometry *geometry, CSolv
   SetHistoryOutputValue("RMS_VELOCITY-Y", log10(flow_solver->GetRes_RMS(2)));
   if (nDim == 3) SetHistoryOutputValue("RMS_VELOCITY-Z", log10(flow_solver->GetRes_RMS(3)));
 
-  if (config->AddRadiation())
+  if (config->AddRadiation()) {
     SetHistoryOutputValue("RMS_RAD_ENERGY", log10(rad_solver->GetRes_RMS(0)));
+    SetHistoryOutputValue("TOTAL_HEATFLUX_RAD", rad_solver->GetTotal_HeatFlux_Rad());
+    const auto markers = GetRadiativeMarkers(config);
+    for (auto iMarker = 0ul; iMarker < markers.size(); iMarker++) {
+      SetHistoryOutputPerSurfaceValue("HEATFLUX_RAD_ON_SURFACE",
+                                      rad_solver->GetMarker_HeatFlux_Rad(config->GetMarker_CfgFile_TagBound(markers[iMarker])), iMarker);
+    }
+  }
 
   if (pressure_based) {
     SetHistoryOutputValue("MAX_PRESSURE", log10(poisson_solver->GetRes_Max(0)));

@@ -2688,6 +2688,12 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
     }
     const bool catalytic = nemo && config->GetCatalytic_Wall(iMarker);
 
+    /*--- With a radiation model, walls also absorb the radiative heat flux of the Marshak condition.
+     *    The wall temperature is the one the radiation solver uses in its boundary conditions. ---*/
+    const bool radiative_wall = (RadSolver != nullptr) && (KindBC == BC_TYPE::ISOTHERMAL ||
+                                KindBC == BC_TYPE::HEAT_FLUX || KindBC == BC_TYPE::CHT_WALL_INTERFACE);
+    const su2double Emissivity = radiative_wall ? config->GetWall_Emissivity(Marker_Tag) : 0.0;
+
     /*--- Loop over the vertices to compute the forces (work-shared across threads, see
      *    Pressure_Forces for why the chunk size is computed and the barrier skipped). ---*/
 
@@ -2782,12 +2788,14 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
           thermal_conductivity = nodes->GetThermalConductivity(iPoint);
         }
 
+        /*--- Wall temperature seen by the radiation solver, the node temperature unless isothermal. ---*/
+        su2double Twall_local = nodes->GetTemperature(iPoint);
+
         if (KindBC == BC_TYPE::HEAT_FLUX) {
           HeatFlux[iMarker][iVertex] =
               py_custom ? -geometry->GetCustomBoundaryHeatFlux(iMarker, iVertex) : Wall_HeatFlux_Value;
         } else if (KindBC == BC_TYPE::ISOTHERMAL) {
-          const su2double Twall_local =
-              py_custom ? geometry->GetCustomBoundaryTemperature(iMarker, iVertex) / RefTemperature : Twall;
+          Twall_local = py_custom ? geometry->GetCustomBoundaryTemperature(iMarker, iVertex) / RefTemperature : Twall;
           const auto iPointNormal = geometry->vertex[iMarker][iVertex]->GetNormal_Neighbor();
           const su2double* Coord_Normal = geometry->nodes->GetCoord(iPointNormal);
           const su2double dist_ij = GeometryToolbox::NormalDistance(nDim, UnitNormal, Coord, Coord_Normal);
@@ -2797,6 +2805,10 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
           su2double dTdn = GeometryToolbox::DotProduct(nDim, Grad_Temp, UnitNormal);
           if (FlowRegime == ENUM_REGIME::INCOMPRESSIBLE && !energy) dTdn = 0.0;
           HeatFlux[iMarker][iVertex] = thermal_conductivity * dTdn * RefHeatFlux;
+        }
+
+        if (radiative_wall) {
+          HeatFlux[iMarker][iVertex] += RadSolver->GetWallHeatFlux_Rad(iPoint, Emissivity, Twall_local);
         }
       } else {
 

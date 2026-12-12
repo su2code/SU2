@@ -2415,6 +2415,34 @@ public:
   inline virtual su2double GetTotal_HeatFlux() const { return 0; }
 
   /*!
+   * \brief Get the radiative heat flux into a wall at a point, from the Marshak condition.
+   * \param[in] iPoint - Point on the wall.
+   * \param[in] emissivity - Emissivity of the wall.
+   * \param[in] Twall - Temperature of the wall.
+   * \return Heat flux, positive when the wall absorbs heat. Zero for solvers without radiation.
+   */
+  inline virtual su2double GetWallHeatFlux_Rad(unsigned long iPoint, su2double emissivity, su2double Twall) const {
+    return 0;
+  }
+
+  /*!
+   * \brief Get the radiation solver coupled to a flow solver.
+   * \return Pointer to the radiation solver, or nullptr when there is no radiation model.
+   */
+  inline virtual const CSolver* GetRadSolver() const { return nullptr; }
+
+  /*!
+   * \brief Get the integrated radiative heat flux into a marker.
+   * \param[in] iMarker_CfgFile - Index of the marker in the config file.
+   */
+  inline virtual su2double GetMarker_HeatFlux_Rad(unsigned short iMarker_CfgFile) const { return 0; }
+
+  /*!
+   * \brief Get the integrated radiative heat flux over all markers.
+   */
+  inline virtual su2double GetTotal_HeatFlux_Rad() const { return 0; }
+
+  /*!
    * \brief A virtual member.
    * \return Value of the heat load (integrated heat flux).
    */

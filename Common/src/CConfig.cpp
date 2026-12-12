@@ -1826,7 +1826,8 @@ void CConfig::SetConfig_Options() {
    * Format: ( isothermal marker, wall temperature (static), ... ) \ingroup Config  */
   addStringDoubleListOption("MARKER_ISOTHERMAL", nMarker_Isothermal, Marker_Isothermal, Isothermal_Temperature);
   /*!\brief MARKER_HEATFLUX  \n DESCRIPTION: Specified heat flux wall boundary marker(s)
-   Format: ( Heat flux marker, wall heat flux (static), ... ) \ingroup Config*/
+   Format: ( Heat flux marker, wall heat flux (static), ... ). With a RADIATION_MODEL this is the conductive
+   flux, and the radiative flux of the Marshak condition is added on top. \ingroup Config*/
   addStringDoubleListOption("MARKER_HEATFLUX", nMarker_HeatFlux, Marker_HeatFlux, Heat_Flux);
   /*!\brief INTEGRATED_HEATFLUX \n DESCRIPTION: Prescribe Heatflux in [W] instead of [W/m^2] \ingroup Config \default false */
   addBoolOption("INTEGRATED_HEATFLUX", Integrated_HeatFlux, false);
@@ -4406,6 +4407,19 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   }
 
   Radiation = (Kind_Radiation != RADIATION_MODEL::NONE);
+
+  if (Radiation && Kind_Regime != ENUM_REGIME::INCOMPRESSIBLE) {
+    SU2_MPI::Error("RADIATION_MODEL is only implemented for the incompressible solvers.", CURRENT_FUNCTION);
+  }
+  if (Radiation && Weakly_Coupled_Heat) {
+    SU2_MPI::Error("RADIATION_MODEL is not compatible with WEAKLY_COUPLED_HEAT_EQUATION, use INC_ENERGY_EQUATION instead.",
+                   CURRENT_FUNCTION);
+  }
+
+  /*--- The P1 model uses the dimensional Stefan-Boltzmann constant with the solver temperature. ---*/
+  if (Radiation && Ref_Inc_NonDim != DIMENSIONAL) {
+    SU2_MPI::Error("RADIATION_MODEL requires INC_NONDIM= DIMENSIONAL.", CURRENT_FUNCTION);
+  }
 
   /*--- Check for unsupported features. ---*/
 

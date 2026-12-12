@@ -87,4 +87,11 @@ public:
    */
   bool SetInitResiduals(const CConfig *config) override ;
 
+
+  /*!
+   * \brief Names of the markers of the config file with a radiative boundary condition.
+   * \param[in] config - Definition of the particular problem.
+   */
+  static vector<string> GetRadiativeMarkers(const CConfig *config);
+
 };

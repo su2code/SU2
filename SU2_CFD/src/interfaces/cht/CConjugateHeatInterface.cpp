@@ -68,6 +68,7 @@ void CConjugateHeatInterface::GetDonor_Variable(CSolver *donor_solution, CGeomet
   su2double thermal_conductivity = 0.0;
   su2double heat_flux_density = 0.0;
   su2double conductivity_over_dist = 0.0;
+  su2double Tnormal_shift = 0.0;
 
   const bool compressible_flow = (donor_config->GetKind_Regime() == ENUM_REGIME::COMPRESSIBLE);
   const bool incompressible_flow = (donor_config->GetKind_Regime() == ENUM_REGIME::INCOMPRESSIBLE) &&
@@ -133,6 +134,19 @@ void CConjugateHeatInterface::GetDonor_Variable(CSolver *donor_solution, CGeomet
     }
   }
 
+  /*--- With a radiation model, the fluid side wall also absorbs the radiative heat flux of the Marshak
+   *    condition. The heat that leaves the solid is the conductive flux minus this absorbed flux. For the
+   *    Robin coupling the same flux is folded into the temperature of the normal neighbour. ---*/
+  const CSolver* rad_solver = donor_solution->GetRadSolver();
+  if (rad_solver != nullptr) {
+    const su2double emissivity = donor_config->GetWall_Emissivity(donor_config->GetMarker_All_TagBound(Marker_Donor));
+    const su2double rad_flux_density = rad_solver->GetWallHeatFlux_Rad(Point_Donor, emissivity, Twall);
+    heat_flux_density -= rad_flux_density;
+    if (conductivity_over_dist > 0.0) {
+      Tnormal_shift = rad_flux_density * donor_config->GetHeat_Flux_Ref() / conductivity_over_dist;
+    }
+  }
+
   /*--- Set the conjugate heat variables that are transferred by default ---*/
 
   Donor_Variable[0] = Twall*donor_config->GetTemperature_Ref();
@@ -144,7 +158,7 @@ void CConjugateHeatInterface::GetDonor_Variable(CSolver *donor_solution, CGeomet
       (donor_config->GetKind_CHT_Coupling() == CHT_COUPLING::AVERAGED_TEMPERATURE_ROBIN_HEATFLUX)) {
 
     Donor_Variable[2] = conductivity_over_dist;
-    Donor_Variable[3] = Tnormal*donor_config->GetTemperature_Ref();
+    Donor_Variable[3] = Tnormal*donor_config->GetTemperature_Ref() + Tnormal_shift;
   }
 
 }
