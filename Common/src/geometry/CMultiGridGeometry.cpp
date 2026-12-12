@@ -1157,7 +1157,8 @@ void CMultiGridGeometry::SetVertex(const CGeometry* fine_grid, const CConfig* co
       auto iFinePoint = nodes->GetChildren_CV(iCoarsePoint, iChildren);
       if (fine_grid->nodes->GetBoundary(iFinePoint)) {
         nodes->SetBoundary(iCoarsePoint, nMarker);
-        break;
+        nodes->SetPeriodicBoundary(iCoarsePoint, nodes->GetPeriodicBoundary(iCoarsePoint) ||
+                                                     fine_grid->nodes->GetPeriodicBoundary(iFinePoint));
       }
     }
 
