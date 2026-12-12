@@ -1578,6 +1578,15 @@ def main():
     channel_3D.multizone = True
     test_list.append(channel_3D)
 
+    # Quadrilateral and triangular faces on a non-matching 3D sliding interface, rotating second zone
+    quad_interface           = TestCase('quad_interface')
+    quad_interface.cfg_dir   = "sliding_interface/quad_interface"
+    quad_interface.cfg_file  = "quad_interface_WA.cfg"
+    quad_interface.test_iter = 19
+    quad_interface.test_vals = [19.000000, -2.147477, -1.140054]
+    quad_interface.multizone = True
+    test_list.append(quad_interface)
+
     # Pipe
     pipe           = TestCase('pipe')
     pipe.cfg_dir   = "sliding_interface/pipe"

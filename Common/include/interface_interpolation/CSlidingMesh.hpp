@@ -52,20 +52,23 @@ class CSlidingMesh final : public CInterpolator {
   void SetTransferCoeff(CGeometry**** geometry, const CConfig* const* config) override;
 
  private:
+  friend struct CSlidingMeshTestAccess;
   /*!
    * \brief For 3-Dimensional grids, build the dual surface element
    * \param[in] map         - array containing the index of the boundary points connected to the node
    * \param[in] startIndex  - for each vertex specifies the corresponding index in the global
    *                          array containing the indexes of all its neighbouring vertexes
    * \param[in] nNeighbour  - for each vertex specifies the number of its neighbouring vertexes (on the boundary)
+   * \param[in] nEdge       - for each vertex, the number of its edge neighbours; its remaining neighbours are the
+   *                          opposite corners of its quadrilateral surface elements
    * \param[in] coord       - array containing the coordinates of all the boundary vertexes
    * \param[in] centralNode - label of the vertex around which the dual surface element is built
    * \param[out] element  - double array where element node coordinates will be stored
    * \return Number of points included in the element.
    */
   static int Build_3D_surface_element(const su2vector<unsigned long>& map, const su2vector<unsigned long>& startIndex,
-                                      const su2vector<unsigned long>& nNeighbor, const su2activematrix& coord,
-                                      unsigned long centralNode, su2double** element);
+                                      const su2vector<unsigned long>& nNeighbor, const su2vector<unsigned long>& nEdge,
+                                      const su2activematrix& coord, unsigned long centralNode, su2double** element);
 
   /*!
    * \brief For 2-Dimensional grids, compute intersection length of two segments projected along a given direction

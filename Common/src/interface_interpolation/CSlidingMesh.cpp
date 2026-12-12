@@ -76,6 +76,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
   unsigned long nEdges_target, nNode_target;
 
   su2vector<unsigned long> Target_nLinkedNodes;
+  su2vector<unsigned long> Target_nLinkedEdges;
   su2vector<unsigned long> Target_StartLinkedNodes;
   unsigned long* target_segment;
   su2vector<unsigned long> Target_LinkedNodes;
@@ -92,6 +93,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
   unsigned long nDonorPoints, iDonor;
   unsigned long *Donor_Vect, *tmp_Donor_Vect;
   su2vector<unsigned long> Donor_nLinkedNodes;
+  su2vector<unsigned long> Donor_nLinkedEdges;
   su2vector<unsigned long> Donor_StartLinkedNodes;
   su2vector<unsigned long> Donor_LinkedNodes;
   su2vector<unsigned long> Donor_Proc;
@@ -150,6 +152,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
     TargetPoint_Coord = Buffer_Receive_Coord;
     Target_GlobalPoint = Buffer_Receive_GlobalPoint;
     Target_nLinkedNodes = Buffer_Receive_nLinkedNodes;
+    Target_nLinkedEdges = Buffer_Receive_nLinkedEdges;
     Target_StartLinkedNodes = Buffer_Receive_StartLinkedNodes;
     Target_LinkedNodes = Buffer_Receive_LinkedNodes;
 
@@ -161,6 +164,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
     DonorPoint_Coord = Buffer_Receive_Coord;
     Donor_GlobalPoint = Buffer_Receive_GlobalPoint;
     Donor_nLinkedNodes = Buffer_Receive_nLinkedNodes;
+    Donor_nLinkedEdges = Buffer_Receive_nLinkedEdges;
     Donor_StartLinkedNodes = Buffer_Receive_StartLinkedNodes;
     Donor_LinkedNodes = Buffer_Receive_LinkedNodes;
     Donor_Proc = Buffer_Receive_Proc;
@@ -462,7 +466,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
         for (ii = 0; ii < nNode_target; ii++) target_element[ii] = new su2double[nDim];
 
         nNode_target = Build_3D_surface_element(Target_LinkedNodes, Target_StartLinkedNodes, Target_nLinkedNodes,
-                                                TargetPoint_Coord, target_iPoint, target_element);
+                                                Target_nLinkedEdges, TargetPoint_Coord, target_iPoint, target_element);
 
         /*--- Brute force to find the closest donor_node ---*/
 
@@ -493,7 +497,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
         for (ii = 0; ii < 2 * nEdges_donor + 2; ii++) donor_element[ii] = new su2double[nDim];
 
         nNode_donor = Build_3D_surface_element(Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes,
-                                               DonorPoint_Coord, donor_iPoint, donor_element);
+                                               Donor_nLinkedEdges, DonorPoint_Coord, donor_iPoint, donor_element);
 
         Area = 0;
         for (ii = 1; ii < nNode_target - 1; ii++) {
@@ -588,8 +592,9 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
                 donor_element = new su2double*[2 * nEdges_donor + 2];
                 for (ii = 0; ii < 2 * nEdges_donor + 2; ii++) donor_element[ii] = new su2double[nDim];
 
-                nNode_donor = Build_3D_surface_element(Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes,
-                                                       DonorPoint_Coord, donor_iPoint, donor_element);
+                nNode_donor =
+                    Build_3D_surface_element(Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes,
+                                             Donor_nLinkedEdges, DonorPoint_Coord, donor_iPoint, donor_element);
 
                 tmp_Area = 0;
                 for (ii = 1; ii < nNode_target - 1; ii++)
@@ -691,26 +696,40 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
 
 int CSlidingMesh::Build_3D_surface_element(const su2vector<unsigned long>& map,
                                            const su2vector<unsigned long>& startIndex,
-                                           const su2vector<unsigned long>& nNeighbor, su2activematrix const& coord,
+                                           const su2vector<unsigned long>& nNeighbor,
+                                           const su2vector<unsigned long>& nEdge, su2activematrix const& coord,
                                            unsigned long centralNode, su2double** element) {
   /*--- Given a node "centralNode", this routines reconstruct the vertex centered
    *    surface element around the node and store it into "element" ---*/
 
   constexpr unsigned short nDim = 3;
 
-  const unsigned long* OuterNodes;
-
   /* --- Store central node as element first point --- */
 
   for (unsigned short iDim = 0; iDim < nDim; iDim++) element[0][iDim] = coord(centralNode, iDim);
 
-  unsigned long nOuterNodes = nNeighbor[centralNode];
+  /*--- The linked nodes of a vertex are its edge neighbors (the outer nodes), followed by the opposite corners of its
+   *    quadrilateral surface elements (the diagonals). ---*/
+  const unsigned long nOuterNodes = nEdge[centralNode];
+  const unsigned long nDiagonals = nNeighbor[centralNode] - nOuterNodes;
 
-  OuterNodes = &map[startIndex[centralNode]];
+  const unsigned long* OuterNodes = &map[startIndex[centralNode]];
+  const unsigned long* Diagonals = OuterNodes + nOuterNodes;
 
-  // For each neighbor n of centralNode, store <=2 neighbors of centralNode that are neighbors of n.
+  auto IsEdgeNeighbor = [&](unsigned long iPoint, unsigned long jPoint) {
+    const unsigned long* ptr = &map[startIndex[iPoint]];
+    for (unsigned long jNode = 0; jNode < nEdge[iPoint]; jNode++)
+      if (ptr[jNode] == jPoint) return true;
+    return false;
+  };
+
+  // For each neighbor n of centralNode, store <=2 neighbors of centralNode that share a surface element with
+  // centralNode and n: through a triangle if they are edge neighbors of n, or through a quadrilateral if they are
+  // edge neighbors of the diagonal node of that quadrilateral (stored in OuterNodesDiagonal, -1 for a triangle).
   su2matrix<int> OuterNodesNeighbour(nOuterNodes, 2);
+  su2matrix<long> OuterNodesDiagonal(nOuterNodes, 2);
   OuterNodesNeighbour = -1;
+  OuterNodesDiagonal = -1;
   // Typically there are exactly 2 such neighbors, and all the neighbors of centralNode can be
   // arranged into a closed chain. However at 1D boundaries of 2D markers, the neighbors might
   // be an open chain, with the two ends having only 1 such neighbor.
@@ -722,11 +741,24 @@ int CSlidingMesh::Build_3D_surface_element(const su2vector<unsigned long>& map,
     const unsigned long iPoint = OuterNodes[iNode];
     const unsigned long* ptr = &map[startIndex[iPoint]];
 
-    for (unsigned long jNode = 0; jNode < nNeighbor[iPoint]; jNode++) {
+    for (unsigned long jNode = 0; jNode < nEdge[iPoint]; jNode++) {
       const unsigned long jPoint = ptr[jNode];
       for (unsigned long kNode = 0; kNode < nOuterNodes; kNode++) {
-        if (jPoint == OuterNodes[kNode] && jPoint != centralNode) {
+        if (jPoint == OuterNodes[kNode] && jPoint != centralNode && count < 2) {
           OuterNodesNeighbour(iNode, count) = static_cast<int>(kNode);
+          count++;
+          break;
+        }
+      }
+    }
+    for (unsigned long iDiag = 0; iDiag < nDiagonals; iDiag++) {
+      const unsigned long dPoint = Diagonals[iDiag];
+      if (!IsEdgeNeighbor(dPoint, iPoint)) continue;
+      for (unsigned long kNode = 0; kNode < nOuterNodes; kNode++) {
+        const unsigned long kPoint = OuterNodes[kNode];
+        if (kNode != iNode && count < 2 && IsEdgeNeighbor(dPoint, kPoint) && !IsEdgeNeighbor(iPoint, kPoint)) {
+          OuterNodesNeighbour(iNode, count) = static_cast<int>(kNode);
+          OuterNodesDiagonal(iNode, count) = static_cast<long>(dPoint);
           count++;
           break;
         }
@@ -740,6 +772,7 @@ int CSlidingMesh::Build_3D_surface_element(const su2vector<unsigned long>& map,
 
   int CurrentNode = StartNode;
   int NextNode = OuterNodesNeighbour(CurrentNode, 0);
+  long Diagonal = OuterNodesDiagonal(CurrentNode, 0);
   unsigned long iElementNode = 1;
 
   while (NextNode !=
@@ -750,18 +783,28 @@ int CSlidingMesh::Build_3D_surface_element(const su2vector<unsigned long>& map,
 
     iElementNode++;
 
-    for (unsigned short iDim = 0; iDim < nDim; iDim++)
-      element[iElementNode][iDim] =
-          (element[0][iDim] + coord[OuterNodes[CurrentNode]][iDim] + coord(OuterNodes[NextNode], iDim)) / 3.;
+    /*--- Centroid of the triangle or quadrilateral between the current and the next outer node. ---*/
+    if (Diagonal < 0) {
+      for (unsigned short iDim = 0; iDim < nDim; iDim++)
+        element[iElementNode][iDim] =
+            (element[0][iDim] + coord[OuterNodes[CurrentNode]][iDim] + coord(OuterNodes[NextNode], iDim)) / 3.;
+    } else {
+      for (unsigned short iDim = 0; iDim < nDim; iDim++)
+        element[iElementNode][iDim] = (element[0][iDim] + coord(OuterNodes[CurrentNode], iDim) + coord(Diagonal, iDim) +
+                                       coord(OuterNodes[NextNode], iDim)) /
+                                      4.;
+    }
     iElementNode++;
 
     // "Place the next domino piece in the correct orientation."
     if (OuterNodesNeighbour(NextNode, 0) == CurrentNode) {
       CurrentNode = NextNode;
-      NextNode = OuterNodesNeighbour(NextNode, 1);
+      NextNode = OuterNodesNeighbour(CurrentNode, 1);
+      Diagonal = OuterNodesDiagonal(CurrentNode, 1);
     } else {
       CurrentNode = NextNode;
-      NextNode = OuterNodesNeighbour(NextNode, 0);
+      NextNode = OuterNodesNeighbour(CurrentNode, 0);
+      Diagonal = OuterNodesDiagonal(CurrentNode, 0);
     }
 
     // We finished iterating through the chain if it is closed and we reached the beginning again.
