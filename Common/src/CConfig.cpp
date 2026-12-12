@@ -4874,6 +4874,10 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     }
   }
 
+  if (GetNEMOProblem() && GravityForce) {
+    SU2_MPI::Error("GRAVITY_FORCE is not available for NEMO problems.", CURRENT_FUNCTION);
+  }
+
   /*--- The second source object, for radiation, the energy correction of incompressible streamwise periodic flow
    (without periodic temperature) or vorticity confinement, is also built for only one of them. ---*/
 
