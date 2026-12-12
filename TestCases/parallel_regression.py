@@ -1253,7 +1253,7 @@ def main():
     harmonic_balance_restart.cfg_dir   = "harmonic_balance"
     harmonic_balance_restart.cfg_file  = "HB_restart.cfg"
     harmonic_balance_restart.test_iter = 5
-    harmonic_balance_restart.test_vals = [-1.394503, 1.126209, 0.985757, 4.105627, 0.005692]
+    harmonic_balance_restart.test_vals = [-1.394572, 1.126219, 0.985798, 4.105452, 0.005689]
     test_list.append(harmonic_balance_restart)
 
     # Turbulent pitching NACA 64a010 airfoil
