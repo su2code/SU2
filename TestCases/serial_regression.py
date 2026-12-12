@@ -1161,6 +1161,15 @@ def main():
     bars_SST_2D.multizone = True
     test_list.append(bars_SST_2D)
 
+    # Bars_SST_2D with LM transition (LM variables across the zone interface)
+    bars_LM_2D           = TestCase('bars_LM_2D')
+    bars_LM_2D.cfg_dir   = "sliding_interface/bars_SST_2D"
+    bars_LM_2D.cfg_file  = "bars_LM.cfg"
+    bars_LM_2D.test_iter = 13
+    bars_LM_2D.test_vals = [13.000000, -0.782334, -1.783715, -3.543130, -4.268254]
+    bars_LM_2D.multizone = True
+    test_list.append(bars_LM_2D)
+
     # Sliding mesh with incompressible flows (steady)
     slinc_steady           = TestCase('slinc_steady')
     slinc_steady.cfg_dir   = "sliding_interface/incompressible_steady"
