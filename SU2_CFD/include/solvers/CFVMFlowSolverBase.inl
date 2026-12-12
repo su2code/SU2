@@ -892,7 +892,8 @@ void CFVMFlowSolverBase<V, R>::SetCompressibleNonDimValues(CConfig *config, su2d
   const su2double Velocity_Ref     = sqrt(config->GetPressure_Ref()/config->GetDensity_Ref());
   const su2double Time_Ref         = Length_Ref/Velocity_Ref;
   const su2double Omega_Ref        = Velocity_Ref/Length_Ref;
-  const su2double Force_Ref        = config->GetDensity_Ref()*Velocity_Ref*Velocity_Ref*Length_Ref*Length_Ref;
+  /*--- Body forces (BODY_FORCE_VECTOR, gravity) are accelerations, as in the incompressible solver. ---*/
+  const su2double Force_Ref        = Velocity_Ref*Velocity_Ref/Length_Ref;
   const su2double Heat_Flux_Ref    = Density_Ref*Velocity_Ref*Velocity_Ref*Velocity_Ref;
   const su2double Gas_Constant_Ref = Velocity_Ref*Velocity_Ref/config->GetTemperature_Ref();
   const su2double Viscosity_Ref    = config->GetDensity_Ref()*Velocity_Ref*Length_Ref;
@@ -953,6 +954,11 @@ void CFVMFlowSolverBase<V, R>::SetCompressibleNonDimValues(CConfig *config, su2d
   const su2double Omega_FreeStreamND =
       Density_FreeStreamND*Tke_FreeStreamND/max(Viscosity_FreeStreamND*config->GetTurb2LamViscRatio_FreeStream(), EPS);
   config->SetOmega_FreeStreamND(Omega_FreeStreamND);
+
+  /*--- Free-stream k and omega from SST_OPTIONS= TMR_FREESTREAM or SST_SUST_*_AMB, if set. ---*/
+
+  config->SetSSTFreeStreamFromOptions(ModVel_FreeStream, Density_FreeStream, Viscosity_FreeStream,
+                                      ModVel_FreeStreamND, Density_FreeStreamND, Viscosity_FreeStreamND);
 }
 
 template <class V, ENUM_REGIME R>
