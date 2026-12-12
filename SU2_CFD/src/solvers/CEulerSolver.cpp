@@ -7870,10 +7870,10 @@ void CEulerSolver::BC_Supersonic_Inlet(CGeometry *geometry, CSolver **solver_con
                                        CNumerics *conv_numerics, CNumerics *visc_numerics,
                                        CConfig *config, unsigned short val_marker) {
   SU2_ZONE_SCOPED
-  const su2double Gas_Constant = config->GetGas_ConstantND();
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   const auto Marker_Tag = config->GetMarker_All_TagBound(val_marker);
   const bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
+  const bool ideal_gas = (config->GetKind_FluidModel() == STANDARD_AIR) || (config->GetKind_FluidModel() == IDEAL_GAS);
 
   /*--- Supersonic inlet flow: there are no outgoing characteristics,
    so all flow variables can be imposed at the inlet. ---*/
@@ -7893,14 +7893,18 @@ void CEulerSolver::BC_Supersonic_Inlet(CGeometry *geometry, CSolver **solver_con
       Velocity[iDim] = Inlet_FlowDir[val_marker][iVertex][iDim] / config->GetVelocity_Ref();
     }
 
-    /*--- Density at the inlet from the gas law. ---*/
+    /*--- Density and energy at the inlet from the fluid model, so that non-ideal gases are handled. ---*/
 
-    const su2double Density = Pressure / (Gas_Constant * Temperature);
-
-    /*--- Compute the energy from the specified state. ---*/
+    auto* fluidModel = GetFluidModel();
+    fluidModel->SetTDState_PT(Pressure, Temperature);
+    const su2double Density = fluidModel->GetDensity();
 
     const su2double Velocity2 = GeometryToolbox::SquaredNorm(int(MAXNDIM), Velocity);
-    const su2double Energy = Pressure / (Density * Gamma_Minus_One) + 0.5 * Velocity2;
+    const su2double Energy = fluidModel->GetStaticEnergy() + 0.5 * Velocity2;
+
+    /*--- Derivatives of the inlet state, needed by the schemes for non-ideal gases. ---*/
+
+    const su2double S_inlet[2] = {fluidModel->GetdPdrho_e(), fluidModel->GetdPde_rho()};
 
     /*--- SST: the total enthalpy contains k. The inlet state uses the k of the node. ---*/
 
@@ -7932,6 +7936,7 @@ void CEulerSolver::BC_Supersonic_Inlet(CGeometry *geometry, CSolver **solver_con
     conv_numerics->SetNormal(Normal);
     conv_numerics->SetPrimitive(V_domain, V_inlet);
     if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
+    if (!ideal_gas) conv_numerics->SetSecondary(nodes->GetSecondary(iPoint), S_inlet);
 
     if (dynamic_grid)
       conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint),

@@ -1018,6 +1018,14 @@ def main():
     edge_PPR.test_vals = [-12.051128, -5.877603, -0.000034, 0.000000]
     test_list.append(edge_PPR)
 
+    # Supersonic inlet with a non-ideal fluid
+    wedge_ss_inlet_PR           = TestCase('wedge_ss_inlet_PR')
+    wedge_ss_inlet_PR.cfg_dir   = "nicf/supersonic_inlet"
+    wedge_ss_inlet_PR.cfg_file  = "wedge_ss_inlet_PR.cfg"
+    wedge_ss_inlet_PR.test_iter = 20
+    wedge_ss_inlet_PR.test_vals = [0.545083, 6.672793, 1000000.000000, 1000000.000000, 61.838000, 61.838000]
+    test_list.append(wedge_ss_inlet_PR)
+
 
     ######################################
     ### Turbomachinery                 ###
