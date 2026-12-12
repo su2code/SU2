@@ -1551,6 +1551,7 @@ enum FLAMELET_LOOKUP_OPS {
   PREFDIF,  /*!< \brief Preferential diffusion scalars. */
   SOURCES,  /*!< \brief Scalar source terms (controlling variables, passive species).*/
   LOOKUP,   /*!< \brief Passive look-up variables specified in config. */
+  SOURCES_JACOBIAN,  /*!< \brief Scalar source terms and the derivative of the progress variable source. */
 };
 
 /*!
