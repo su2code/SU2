@@ -558,8 +558,8 @@ class CDriver : public CDriverBase {
   passivedouble GetDensityFreeStreamND() const;
 
   /*!
-   * \brief Get the reference Body force for nondimensionalization
-   * \return reference Body Force
+   * \brief Get the reference acceleration used to non-dimensionalize body forces and gravity.
+   * \return Reference acceleration (V_ref^2/L_ref).
    */
   passivedouble GetForceRef() const;
 

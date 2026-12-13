@@ -976,7 +976,7 @@ private:
   Energy_Ref,                 /*!< \brief Reference viscosity for non-dimensionalization. */
   Wall_Temperature,           /*!< \brief Temperature at an isotropic wall in Kelvin. */
   Omega_Ref,                  /*!< \brief Reference angular velocity for non-dimensionalization. */
-  Force_Ref,                  /*!< \brief Reference body force for non-dimensionalization. */
+  Force_Ref,                  /*!< \brief Reference acceleration for body forces and gravity (V_ref^2/L_ref). */
   Pressure_FreeStreamND,      /*!< \brief Farfield pressure value (external flow). */
   Pressure_ThermodynamicND,   /*!< \brief Farfield thermodynamic pressure value. */
   Temperature_FreeStreamND,   /*!< \brief Farfield temperature value (external flow). */
@@ -2019,8 +2019,8 @@ public:
   su2double GetOmega_Ref(void) const { return Omega_Ref; }
 
   /*!
-   * \brief Get the value of the reference force for non-dimensionalization.
-   * \return Reference force for non-dimensionalization.
+   * \brief Get the reference acceleration used to non-dimensionalize body forces and gravity.
+   * \return Reference acceleration (V_ref^2/L_ref).
    */
   su2double GetForce_Ref(void) const { return Force_Ref; }
 

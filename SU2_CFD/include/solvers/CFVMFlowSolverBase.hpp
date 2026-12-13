@@ -230,6 +230,18 @@ class CFVMFlowSolverBase : public CSolver {
   VariableType* nodes = nullptr;
 
   /*!
+   * \brief Dimensional hydrostatic pressure drop rho*g*z at a boundary point, using its local density.
+   * \note The specified boundary pressure is the value at z = 0, so it is only accurate for boundaries near z = 0.
+   * \return Pressure to subtract from a dimensional boundary pressure; zero without GRAVITY_FORCE.
+   */
+  inline su2double HydrostaticPressureDrop(const CGeometry* geometry, const CConfig* config,
+                                           unsigned long iPoint) const {
+    if (!config->GetGravityForce()) return 0.0;
+    return nodes->GetDensity(iPoint) * config->GetDensity_Ref() * STANDARD_GRAVITY *
+           geometry->nodes->GetCoord(iPoint, nDim - 1);
+  }
+
+  /*!
    * \brief Return nodes to allow CSolver::base_nodes to be set.
    */
   inline CVariable* GetBaseClassPointerToNodes() final { return nodes; }

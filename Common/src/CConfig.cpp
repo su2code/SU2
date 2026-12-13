@@ -1251,7 +1251,7 @@ void CConfig::SetConfig_Options() {
   addBoolOption("AXISYMMETRIC", Axisymmetric, false);
   /*\brief ENABLE_CUDA \n DESCRIPTION: GPU Acceleration \n DEFAULT: false \ingroup Config */
   addBoolOption("ENABLE_CUDA", Enable_Cuda, false);
-  /* DESCRIPTION: Add the gravity force */
+  /* DESCRIPTION: Gravity along the last coordinate; compressible boundary pressures are referenced to z = 0. */
   addBoolOption("GRAVITY_FORCE", GravityForce, false);
   /* DESCRIPTION: Add the Vorticity Confinement term*/
   addBoolOption("VORTICITY_CONFINEMENT", VorticityConfinement, false);
