@@ -2005,6 +2005,12 @@ void CEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_contain
 
     if (bounded_scalar) EdgeMassFluxes[iEdge] = conv_residual[0];
 
+    /*--- Momentum part of the convective flux (as added to iPoint), for the energy equation of moving walls. ---*/
+
+    if (StoreEdgeConvMomentumFluxes) {
+      for (auto iDim = 0u; iDim < nDim; iDim++) EdgeConvMomentumFluxes(iEdge, iDim) = conv_residual[iDim + 1];
+    }
+
     /*--- Set the final value of the Roe dissipation coefficient ---*/
 
     if ((kind_dissipation != NO_ROELOWDISS) && (MGLevel != MESH_0)) {
