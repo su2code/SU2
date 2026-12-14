@@ -1208,6 +1208,13 @@ void CConfig::SetConfig_Options() {
   /*!\brief SST_OPTIONS \n DESCRIPTION: Specify SA turbulence model options/corrections. \n Options: see \link SA_Options_Map \endlink \n DEFAULT: NONE \ingroup Config*/
   addEnumListOption("SA_OPTIONS", nSA_Options, SA_Options, SA_Options_Map);
 
+  /*!\brief SST_DOMAIN_LENGTH \n DESCRIPTION: Domain length L of SST_OPTIONS= TMR_FREESTREAM, free-stream omega = 10 U / L (m). \ingroup Config*/
+  addDoubleOption("SST_DOMAIN_LENGTH", sstDomainLength, 1.0);
+  /*!\brief SST_SUST_TKE_AMB \n DESCRIPTION: Ambient and free-stream k of SST_OPTIONS= SUSTAINING (m^2/s^2). \ingroup Config*/
+  addDoubleOption("SST_SUST_TKE_AMB", sstSustTkeAmb, 0.0);
+  /*!\brief SST_SUST_OMEGA_AMB \n DESCRIPTION: Ambient and free-stream omega of SST_OPTIONS= SUSTAINING (1/s). \ingroup Config*/
+  addDoubleOption("SST_SUST_OMEGA_AMB", sstSustOmegaAmb, 0.0);
+
   /*!\brief KIND_INCOMP_SYSTEM \n DESCRIPTION: Incomp type \n OPTIONS: see \link Incomp_Map \endlink DEFAULT: NONE \ingroup Config*/
   addEnumOption("KIND_INCOMP_SYSTEM", Kind_Incomp_System, Incomp_Map, INCOMP_SYSTEM::DENSITY_BASED);
   /*!\brief KIND_PB_ITER \n  DESCRIPTION: Kind_PBIter \n OPTIONS: see \link PBIter_Map \endlink \ingroup Config*/
@@ -3908,6 +3915,25 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   /*--- Postprocess SST_OPTIONS into structure. ---*/
   if (Kind_Turb_Model == TURB_MODEL::SST) {
     sstParsedOptions = ParseSSTOptions(SST_Options, nSST_Options, rank);
+
+    /*--- Options that set the free-stream k and omega instead of the turbulence intensity and viscosity ratio. ---*/
+    if (sstSustTkeAmb < 0.0 || sstSustOmegaAmb < 0.0) {
+      SU2_MPI::Error("SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB must be positive (0 means not set).", CURRENT_FUNCTION);
+    }
+    if ((sstSustTkeAmb > 0.0) != (sstSustOmegaAmb > 0.0)) {
+      SU2_MPI::Error("Set both SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB, or neither.", CURRENT_FUNCTION);
+    }
+    sstSustAmbient = (sstSustTkeAmb > 0.0) && (sstSustOmegaAmb > 0.0);
+    if (sstSustAmbient && !sstParsedOptions.sust) {
+      SU2_MPI::Error("SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB need SST_OPTIONS= SUSTAINING.", CURRENT_FUNCTION);
+    }
+    if (sstParsedOptions.tmrFreeStream && !(sstDomainLength > 0.0)) {
+      SU2_MPI::Error("SST_DOMAIN_LENGTH must be positive with SST_OPTIONS= TMR_FREESTREAM.", CURRENT_FUNCTION);
+    }
+    if (sstParsedOptions.tmrFreeStream && sstSustAmbient) {
+      SU2_MPI::Error("SST_OPTIONS= TMR_FREESTREAM and SST_SUST_TKE_AMB, SST_SUST_OMEGA_AMB both set the free-stream\n"
+                     "k and omega. Use only one of them.", CURRENT_FUNCTION);
+    }
   } else if (Kind_Turb_Model == TURB_MODEL::SA) {
     saParsedOptions = ParseSAOptions(SA_Options, nSA_Options, rank);
   }
@@ -7087,6 +7113,11 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
             }
             else cout << "\nusing default hard coded lower limit clipping";
 
+            if (sstParsedOptions.tmrFreeStream)
+              cout << ",\nwith the NASA TMR free-stream k and omega (SST_DOMAIN_LENGTH= " << sstDomainLength << ")";
+            if (sstSustAmbient)
+              cout << ",\nwith free-stream and ambient k= " << sstSustTkeAmb << " and omega= " << sstSustOmegaAmb;
+
             cout << "." << endl;
             break;
         }
@@ -10072,6 +10103,35 @@ const su2double* CConfig::GetInlet_TurbVal(const string& val_marker) const {
     return TurbIntensityAndViscRatioFreeStream;
   }
   return &NuFactor_FreeStream;
+}
+
+std::array<su2double, 2> CConfig::GetSSTFreeStreamTurbVars(su2double velMag, su2double density, su2double lamVisc,
+                                                           su2double viscRatio, bool nonDim) const {
+  su2double tke = sstSustTkeAmb, omega = sstSustOmegaAmb;
+
+  if (sstParsedOptions.tmrFreeStream) {
+    su2double length = sstDomainLength;
+    if (nonDim) length /= Length_Ref;
+    omega = 10 * velMag / length;
+    tke = omega * (lamVisc * viscRatio) / density;
+  } else if (nonDim) {
+    tke /= Velocity_Ref * Velocity_Ref;
+    omega /= Omega_Ref;
+  }
+  return {tke, omega};
+}
+
+void CConfig::SetSSTFreeStreamFromOptions(su2double velMag, su2double density, su2double lamVisc,
+                                          su2double velMagND, su2double densityND, su2double lamViscND) {
+  if (!GetSSTFreeStreamFromOptions()) return;
+
+  const su2double viscRatio = GetTurb2LamViscRatio_FreeStream();
+  const auto turbVars = GetSSTFreeStreamTurbVars(velMag, density, lamVisc, viscRatio, false);
+  const auto turbVarsND = GetSSTFreeStreamTurbVars(velMagND, densityND, lamViscND, viscRatio, true);
+  Tke_FreeStream = turbVars[0];
+  Omega_FreeStream = turbVars[1];
+  Tke_FreeStreamND = turbVarsND[0];
+  Omega_FreeStreamND = turbVarsND[1];
 }
 
 su2double CConfig::GetOutlet_Pressure(const string& val_marker) const {
