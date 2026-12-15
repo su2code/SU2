@@ -301,8 +301,11 @@ void CTurbSolver::ComputeUnderRelaxationFactorHelper(CSolver** solver_container,
       /* We impose a limit on the maximum percentage that the
       turbulence variables can change over a nonlinear iteration. */
       if (ratio > allowableRatio) {
-        localUnderRelaxation = min(allowableRatio / ratio, localUnderRelaxation);
-        if (LinSysSol(iPoint, iVar) < 0.0) limitedDecrease = true;
+        const su2double factor = allowableRatio / ratio;
+        if (factor < localUnderRelaxation) {
+          localUnderRelaxation = factor;
+          limitedDecrease = LinSysSol(iPoint, iVar) < 0.0;
+        }
       }
     }
 
