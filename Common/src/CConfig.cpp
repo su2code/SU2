@@ -4734,14 +4734,14 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       SU2_MPI::Error("The NEMO solver requires FLUID_MODEL= SU2_NONEQ or MUTATIONPP.", CURRENT_FUNCTION);
     }
 
-    /*--- The NEMO fluid models work with dimensional values, and the solver passes
-     its values to them without scaling. ---*/
+    /*--- NEMO fluid models take unscaled dimensional values. ---*/
     if (nemo && Ref_NonDim != DIMENSIONAL) {
       SU2_MPI::Error("The NEMO solver requires REF_DIMENSIONALIZATION= DIMENSIONAL.", CURRENT_FUNCTION);
     }
 
-    /*--- SU2TCLIB has no collision integrals for argon. ---*/
-    if (Kind_FluidModel == SU2_NONEQ && GasModel == "ARGON" && Kind_TransCoeffModel == TRANSCOEFFMODEL::GUPTAYOS) {
+    /*--- SU2TCLIB has no collision integrals for argon. Only viscous runs use them. ---*/
+    if (Kind_Solver == MAIN_SOLVER::NEMO_NAVIER_STOKES && Kind_FluidModel == SU2_NONEQ && GasModel == "ARGON" &&
+        Kind_TransCoeffModel == TRANSCOEFFMODEL::GUPTAYOS) {
       SU2_MPI::Error("The Gupta-Yos transport model is not available for GAS_MODEL= ARGON using SU2TCLIB.\n"
                      "Please use the WILKE or SUTHERLAND transport model instead.", CURRENT_FUNCTION);
     }
