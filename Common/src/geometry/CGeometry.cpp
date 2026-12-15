@@ -4749,12 +4749,14 @@ su2double NearestNeighborDistance(CGeometry* geometry, const CConfig* config, co
   return 2 * Vol / GeometryToolbox::Norm(3, Normal);
 }
 
+constexpr size_t VERTEX_CHUNK_SIZE = 32; /*!< \brief Chunk size for loops over the vertices of a marker. */
+
 /*! \brief Set the nearest-neighbor distance of all vertices of a grid. */
 void SetNearestNeighborDistances(CGeometry* geometry, const CConfig* config) {
   for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); ++iMarker) {
     const auto viscous = config->GetViscous_Wall(iMarker);
 
-    SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
+    SU2_OMP_FOR_STAT(VERTEX_CHUNK_SIZE)
     for (auto iVertex = 0u; iVertex < geometry->nVertex[iMarker]; iVertex++) {
       const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
       su2double dist = 0;
@@ -4795,7 +4797,7 @@ void RestrictWallDistance(const CGeometry* geo_fine, CGeometry* geo_coarse, cons
   for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); ++iMarker) {
     if (!config->GetViscous_Wall(iMarker)) continue;
 
-    SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
+    SU2_OMP_FOR_STAT(VERTEX_CHUNK_SIZE)
     for (auto iVertex = 0u; iVertex < geo_coarse->nVertex[iMarker]; iVertex++) {
       geo_coarse->nodes->SetWall_Distance(geo_coarse->vertex[iMarker][iVertex]->GetNode(), 0.0);
     }
