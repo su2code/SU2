@@ -957,6 +957,7 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
 
     if (sstParsedOptions.geko) {
       AD::SetPreaccIn(CDkw_i, FMix_i, FNw_i, FCurv_i);
+      if (axisymmetric) AD::SetPreaccIn(Coord_i[1]);
       if (dist_i > 1e-10) ResidualGEKO();
       AD::SetPreaccOut(Residual, nVar);
       AD::EndPreacc();
