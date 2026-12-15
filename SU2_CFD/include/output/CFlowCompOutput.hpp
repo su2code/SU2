@@ -39,6 +39,7 @@ class CVariable;
 class CFlowCompOutput final: public CFlowOutput {
 private:
   TURB_MODEL turb_model; //!< Kind of turbulence model
+  vector<string> fluidInterfaceTags; //!< Fluid-interface markers of the config file (fields INTERFACE_FLUX_*)
 
 public:
   /*!

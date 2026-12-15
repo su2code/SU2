@@ -663,6 +663,14 @@ protected:
   /*----------------------------- Protected member functions ----------------------------*/
 
   /*!
+   * \brief Fluid-interface markers declared in the config file (MARKER_FLUID_INTERFACE), in the order of the file.
+   *        The history fields are set up before the mesh is read, so a zone lists the interface markers of all zones.
+   * \param[in] config - Definition of the particular problem.
+   * \return Marker tags.
+   */
+  static vector<string> GetFluidInterfaceTags(const CConfig* config);
+
+  /*!
    * \brief Set the history file header
    * \param[in] config - Definition of the particular problem.
    */
