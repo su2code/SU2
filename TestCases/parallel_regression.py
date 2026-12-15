@@ -69,7 +69,7 @@ def main():
     cfd_flamelet_ch4.cfg_dir = "flamelet/01_laminar_premixed_ch4_flame_cfd"
     cfd_flamelet_ch4.cfg_file = "lam_prem_ch4_cfd.cfg"
     cfd_flamelet_ch4.test_iter = 10
-    cfd_flamelet_ch4.test_vals = [-10.539588, -12.650786, -5.649832, -13.470491, -17.249262, 94.854000]
+    cfd_flamelet_ch4.test_vals = [-10.539588, -12.650795, -5.649832, -13.470508, -17.249269, 94.854000]
     cfd_flamelet_ch4.new_output = True
     test_list.append(cfd_flamelet_ch4)
 
@@ -78,7 +78,7 @@ def main():
     cfd_flamelet_ch4_axi.cfg_dir = "flamelet/05_laminar_premixed_ch4_flame_cfd_axi"
     cfd_flamelet_ch4_axi.cfg_file = "lam_prem_ch4_cfd_axi.cfg"
     cfd_flamelet_ch4_axi.test_iter = 10
-    cfd_flamelet_ch4_axi.test_vals = [-9.774148, -11.256092, -10.017960, -11.850827, -4.916267, 72.669000]
+    cfd_flamelet_ch4_axi.test_vals = [-9.774149, -11.256095, -10.017959, -11.850546, -4.916270, 72.669000]
 
     cfd_flamelet_ch4_axi.new_output = True
     test_list.append(cfd_flamelet_ch4_axi)
@@ -88,7 +88,7 @@ def main():
     cfd_flamelet_ch4_partial_premix.cfg_dir = "flamelet/06_laminar_partial_premixed_ch4_flame_cfd"
     cfd_flamelet_ch4_partial_premix.cfg_file = "lam_partial_prem_ch4_cfd.cfg"
     cfd_flamelet_ch4_partial_premix.test_iter = 10
-    cfd_flamelet_ch4_partial_premix.test_vals = [-10.482722, -3.621055, -12.932224, -10.154391, 10.000000]
+    cfd_flamelet_ch4_partial_premix.test_vals = [-10.482684, -3.621055, -12.932224, -10.154389, 10.000000]
     cfd_flamelet_ch4_partial_premix.new_output = True
     test_list.append(cfd_flamelet_ch4_partial_premix)
 
@@ -97,7 +97,7 @@ def main():
     cfd_flamelet_h2.cfg_dir = "flamelet/07_laminar_premixed_h2_flame_cfd"
     cfd_flamelet_h2.cfg_file = "laminar_premixed_h2_flame_cfd.cfg"
     cfd_flamelet_h2.test_iter = 5
-    cfd_flamelet_h2.test_vals = [-8.036799, -8.329782, -1.805324, -8.959656]
+    cfd_flamelet_h2.test_vals = [-8.036810, -8.328814, -1.805276, -8.959649]
     test_list.append(cfd_flamelet_h2)
 
     # Flame ignition methods
@@ -105,7 +105,7 @@ def main():
     flame_init_methods.cfg_dir = "flamelet/08_flame_init_method"
     flame_init_methods.cfg_file ="flamelet_initialization.py"
     flame_init_methods.command = TestCase.Command("mpirun -np 2", "python", "flamelet_initialization.py")
-    flame_init_methods.test_vals=[1600, 1600]
+    flame_init_methods.test_vals=[1600, 1595.83]
     flame_init_methods.new_output = True
     test_list.append(flame_init_methods)
 
@@ -114,7 +114,7 @@ def main():
     cfd_flamelet_ch4_unsteady.cfg_dir = "flamelet/09_laminar_premixed_ch4_flame_unsteady"
     cfd_flamelet_ch4_unsteady.cfg_file = "lam_prem_ch4_unsteady.cfg"
     cfd_flamelet_ch4_unsteady.test_iter = 5
-    cfd_flamelet_ch4_unsteady.test_vals = [-8.856677, -8.095263, -9.153743, -9.321676]
+    cfd_flamelet_ch4_unsteady.test_vals = [-8.853384, -8.095207, -9.153687, -9.321693]
     cfd_flamelet_ch4_unsteady.test_vals_aarch64 = [-8.855500, -8.095195, -9.153704, -9.321686]
     test_list.append(cfd_flamelet_ch4_unsteady)
 
@@ -300,6 +300,14 @@ def main():
     wedge.test_vals = [-4.017584, 1.709444, -0.249527, 0.043953]
     test_list.append(wedge)
 
+    # Vertical channel with gravity, adiabatic warming of the air on the way down
+    gravity_column = TestCase('gravity_column')
+    gravity_column.cfg_dir = "euler/gravity_column"
+    gravity_column.cfg_file = "gravity_column.cfg"
+    gravity_column.test_iter = 60
+    gravity_column.test_vals = [-8.819275, -3.304998, 308.160000, 308.160000]
+    test_list.append(gravity_column)
+
     # ONERA M6 Wing
     oneram6           = TestCase('oneram6')
     oneram6.cfg_dir   = "euler/oneram6"
@@ -459,6 +467,14 @@ def main():
     poiseuille.test_vals = [-6.994786, 0.000197, 13.596249, 0]
     poiseuille.tol       = 0.001
     test_list.append(poiseuille)
+
+    # 2D Poiseuille flow, body force with freestream density 2 and non-dimensional reference values
+    poiseuille_nondim = TestCase('poiseuille_nondim')
+    poiseuille_nondim.cfg_dir = "navierstokes/poiseuille"
+    poiseuille_nondim.cfg_file = "lam_poiseuille_nondim.cfg"
+    poiseuille_nondim.test_iter = 1000
+    poiseuille_nondim.test_vals = [-7.453323, -7.254303, 3.528609]
+    test_list.append(poiseuille_nondim)
 
     # 2D Poiseuille flow (inlet profile file)
     poiseuille_profile           = TestCase('poiseuille_profile')
@@ -1314,6 +1330,14 @@ def main():
     harmonic_balance.test_vals = [-1.557067, 0.839847, 0.943959, 3.956421]
     test_list.append(harmonic_balance)
 
+    # Restart of the case above: each time instance must read its own file (solution_flow_<iInst>.dat)
+    harmonic_balance_restart           = TestCase('harmonic_balance_restart')
+    harmonic_balance_restart.cfg_dir   = "harmonic_balance"
+    harmonic_balance_restart.cfg_file  = "HB_restart.cfg"
+    harmonic_balance_restart.test_iter = 5
+    harmonic_balance_restart.test_vals = [-1.394572, 1.126219, 0.985798, 4.105452, 0.005689]
+    test_list.append(harmonic_balance_restart)
+
     # Turbulent pitching NACA 64a010 airfoil
     hb_rans_preconditioning           = TestCase('hb_rans_preconditioning')
     hb_rans_preconditioning.cfg_dir   = "harmonic_balance/hb_rans_preconditioning"
@@ -1495,7 +1519,7 @@ def main():
     Aachen_3D_restart.cfg_file = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
     Aachen_3D_restart.tol = 0.00001
-    Aachen_3D_restart.test_vals = [-7.688564, -8.466956, -6.035917, -6.426466, -5.820124, -4.598187, -5.531056, -5.302112, -3.820712, -5.241768, -5.750040, -3.629381, -2.213582, -2.858817, -0.578239]
+    Aachen_3D_restart.test_vals = [-7.701520, -8.504904, -6.015989, -6.472111, -5.802012, -4.610464, -5.550749, -5.300715, -3.805240, -5.255180, -5.762910, -3.608954, -2.229610, -2.880311, -0.565037]
     test_list.append(Aachen_3D_restart)
 
     # Jones APU Turbocharger restart
@@ -2215,7 +2239,7 @@ def main():
     cfd_flamelet_ch4_cht.cfg_dir = "flamelet/03_laminar_premixed_ch4_flame_cht_cfd"
     cfd_flamelet_ch4_cht.cfg_file = "lam_prem_ch4_cht_cfd_master.cfg"
     cfd_flamelet_ch4_cht.test_iter = 5
-    cfd_flamelet_ch4_cht.test_vals = [-7.223149, -6.338839, -8.334392, -10.410156, -3.171365, -10.884464, -12.615132, -6.614396]
+    cfd_flamelet_ch4_cht.test_vals = [-7.223149, -6.338839, -8.334392, -10.410206, -3.171365, -10.884554, -12.615132, -6.614396]
     cfd_flamelet_ch4_cht.timeout = 1600
     cfd_flamelet_ch4_cht.multizone = True
     test_list.append(cfd_flamelet_ch4_cht)
