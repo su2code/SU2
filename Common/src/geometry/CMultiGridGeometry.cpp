@@ -133,8 +133,8 @@ class CMultiGridGeometry::CCoarseRepair {
    *    a neighbouring three-node CV that can spare it, which turns staggered seams into rectangles. ---*/
   void SquareBends();
 
-  /*--- An interior CV losing more than half its surface to faces that cancel against one interior
-   *    neighbour merges into that neighbour. ---*/
+  /*--- An interior CV losing more than a quarter of its surface to faces that cancel against one
+   *    interior neighbour merges into that neighbour. ---*/
   void MergeTrapped();
 
   /*--- A group of halo points whose neighbors on this rank all lie in one coarse CV is enclosed by it.
@@ -465,15 +465,18 @@ void CMultiGridGeometry::CCoarseRepair::MergeTrapped() {
       }
     }
 
-    /*--- At most one neighbour can cancel more than half the surface. ---*/
+    auto best = NO_CV;
+    su2double mostCancelled = 0.25 * surface;
     for (const auto& face : faces) {
-      const su2double cancelled = face.second[3] - GeometryToolbox::Norm(nDim, face.second.data());
-      if (cancelled <= 0.5 * surface) continue;
       const auto jCoarsePoint = face.first;
-      if (mayJoin(jCoarsePoint) && (nChildren + nodes->GetnChildren_CV(jCoarsePoint) <= maxMergedSize))
-        MergeInto(iCoarsePoint, jCoarsePoint);
-      break;
+      if (!mayJoin(jCoarsePoint) || (nChildren + nodes->GetnChildren_CV(jCoarsePoint) > maxMergedSize)) continue;
+      const su2double cancelled = face.second[3] - GeometryToolbox::Norm(nDim, face.second.data());
+      if (cancelled > mostCancelled) {
+        mostCancelled = cancelled;
+        best = jCoarsePoint;
+      }
     }
+    if (best != NO_CV) MergeInto(iCoarsePoint, best);
   }
 }
 
