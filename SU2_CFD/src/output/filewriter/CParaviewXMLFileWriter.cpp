@@ -355,15 +355,11 @@ void CParaviewXMLFileWriter::WriteDataArray(const void* data, VTKDatatype type, 
 
   /*--- Only the master node writes the total size in bytes as unsigned long in front of the array data ---*/
 
-  if (!WriteMPIBinaryData(&totalByteSize, sizeof(size_t), MASTER_NODE)){
-    SU2_MPI::Error("Writing array size failed", CURRENT_FUNCTION);
-  }
+  WriteMPIBinaryData(&totalByteSize, sizeof(size_t), MASTER_NODE);
 
   /*--- Collectively write all the data ---*/
 
-  if (!WriteMPIBinaryDataAll(data, byteSize, totalByteSize, offset*typeSize)){
-    SU2_MPI::Error("Writing data array failed", CURRENT_FUNCTION);
-  }
+  WriteMPIBinaryDataAll(data, byteSize, totalByteSize, offset*typeSize);
 }
 
 void CParaviewXMLFileWriter::AddDataArray(VTKDatatype type, string name,

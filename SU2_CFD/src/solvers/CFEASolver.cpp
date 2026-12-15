@@ -2896,7 +2896,8 @@ void CFEASolver::Compute_OFRefGeom(CGeometry *geometry, const CConfig *config){
   }
   Total_OFRefGeom *= config->GetRefGeom_Penalty() / nPointsOF;
   Total_OFRefGeom += PenaltyValue;
-  Global_OFRefGeom += Total_OFRefGeom;
+  /*--- Passive accumulation, this sum over time steps persists across tape recordings. ---*/
+  Global_OFRefGeom += SU2_TYPE::GetValue(Total_OFRefGeom);
 
   /// TODO: Temporary output files for the direct mode.
 
@@ -2940,7 +2941,8 @@ void CFEASolver::Compute_OFRefNode(CGeometry *geometry, const CConfig *config){
 
   Total_OFRefNode = config->GetRefNode_Penalty() * Norm(int(MAXNVAR),dist_reduce) + PenaltyValue;
 
-  Global_OFRefNode += Total_OFRefNode;
+  /*--- Passive accumulation, this sum over time steps persists across tape recordings. ---*/
+  Global_OFRefNode += SU2_TYPE::GetValue(Total_OFRefNode);
 
   /// TODO: Temporary output files for the direct mode.
 

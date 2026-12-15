@@ -134,10 +134,10 @@ void TurboPressureOutlet(unsigned short dim, unsigned short kind, std::initializ
           OutwardNormal(*test.geometry, marker, oldVertex, dim, normal, unused);
           turbo->GetNormal(unit);
           if (ExpectedSteadyOutletState(*gas, dim, state, unit, GeometryToolbox::DotProduct(dim, grid, unit),
-                                        target(span), 0, kind == 0, 1.4, boundary))
+                                        target(span), turbulentK, kind == 0, 1.4, boundary))
             ++fallbacks;
           // The moving-grid transport term appears once, in the explicit and the implicit path.
-          PhysicalOutletFlux(*gas, numerics, dim, boundary, normal, moving ? grid : nullptr, flux);
+          PhysicalOutletFlux(*gas, numerics, dim, boundary, normal, moving ? grid : nullptr, flux, turbulentK);
           for (auto row = 0u; row < dim + 2u; ++row)
             CHECK(SU2_TYPE::GetValue(solver->LinSysRes(point, row)) ==
                   Approx(SU2_TYPE::GetValue(flux[row])).epsilon(1e-8).margin(1e-7));
@@ -147,7 +147,7 @@ void TurboPressureOutlet(unsigned short dim, unsigned short kind, std::initializ
             CHECK(SU2_TYPE::GetValue(primitive[dim + 1]) == Approx(target(span)).epsilon(1e-8));
           if (implicit)
             CheckRiemannOutletJacobian(solver->Jacobian.GetBlock(point, point), *gas, numerics, dim, state, boundary,
-                                       unit, normal, moving ? grid : nullptr);
+                                       unit, normal, moving ? grid : nullptr, turbulentK);
         }
       // Full backflow and an invalid pressure use the steady fallback states, which the monitor counts.
       CHECK((fallbacks > 0) == (mach <= -1 || ratio <= 0));
