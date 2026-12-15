@@ -883,6 +883,11 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
     AD::SetPreaccIn(V_i[idx.Velocity() + 1]);
     AD::SetPreaccIn(V_i[idx.SoundSpeed()]);
 
+    /*--- The hybrid RANS/LES length scale depends on the flow and turbulence solution, it must be a preaccumulation
+     input or its sensitivities are lost in the discrete adjoint. ---*/
+    const bool hybridRANSLES = config->GetKind_HybridRANSLES() != NO_HYBRIDRANSLES;
+    if (hybridRANSLES) AD::SetPreaccIn(hybridLengthScale);
+
     Density_i = V_i[idx.Density()];
     Laminar_Viscosity_i = V_i[idx.LaminarViscosity()];
     Eddy_Viscosity_i = V_i[idx.EddyViscosity()];
@@ -939,39 +944,48 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
           P_Base = sqrt(StrainMag_i*VorticityMag);
           break;
 
-        case SST_OPTIONS::COMP_Wilcox:
-          P_Base = StrainMag_i;
-          if (Mt >= 0.25) {
-            zetaFMt = 2.0 * (Mt * Mt - 0.25 * 0.25);
-          }
-          break;
-
-        case SST_OPTIONS::COMP_Sarkar:
-          P_Base = StrainMag_i;
-          if (Mt >= 0.25) {
-            zetaFMt = 0.5 * (Mt * Mt);
-          }
-          break;
-
         default:
           /*--- Base production term for SST-1994 and SST-2003 ---*/
           P_Base = StrainMag_i;
           break;
       }
 
+      /*--- Compressibility corrections, independent of the production modifier. ---*/
+      if (sstParsedOptions.compWilcox && Mt >= 0.25) {
+        zetaFMt = 2.0 * (Mt * Mt - 0.25 * 0.25);
+      }
+      if (sstParsedOptions.compSarkar && Mt >= 0.25) {
+        zetaFMt = 0.5 * (Mt * Mt);
+      }
+
       /*--- Production limiter. ---*/
       const su2double prod_limit = prod_lim_const * beta_star * Density_i * ScalarVar_i[1] * ScalarVar_i[0];
 
+      /*--- The standard versions use the exact production mu_t (S^2 - 2/3 div(u)^2) - 2/3 rho k div(u), with the
+       div(u)^2 term only for the default strain base (not for V, KL or UQ). ---*/
+      const bool fullStrainBase = sstParsedOptions.production != SST_OPTIONS::V &&
+                                  sstParsedOptions.production != SST_OPTIONS::KL &&
+                                  sstParsedOptions.production != SST_OPTIONS::UQ;
       su2double P = Eddy_Viscosity_i * pow(P_Base, 2);
+      if (!sstParsedOptions.modified) {
+        if (fullStrainBase) P -= Eddy_Viscosity_i * diverg * diverg * 2.0/3.0;
+        P -= Density_i * ScalarVar_i[0] * diverg * 2.0/3.0;
+      }
+
       su2double pk = max(0.0, min(P, prod_limit));
 
-      const auto& eddy_visc_var = sstParsedOptions.version == SST_OPTIONS::V1994 ? VorticityMag : StrainMag_i;
+      const su2double eddy_visc_var = sstParsedOptions.version == SST_OPTIONS::V1994 ? VorticityMag : StrainMag_i;
       const su2double zeta = max(ScalarVar_i[1], eddy_visc_var * F2_i / a1);
 
       /*--- Production limiter only for V2003, recompute for V1994. ---*/
       su2double pw;
       if (sstParsedOptions.version == SST_OPTIONS::V1994) {
         pw = alfa_blended * Density_i * pow(P_Base, 2);
+        /*--- Standard version: gamma/nu_t P, with rho k / mu_t = zeta. ---*/
+        if (!sstParsedOptions.modified) {
+          const su2double divTerm = fullStrainBase ? diverg : 0.0;
+          pw -= alfa_blended * Density_i * (divTerm + zeta) * diverg * 2.0/3.0;
+        }
       } else {
         pw = (alfa_blended * Density_i / Eddy_Viscosity_i) * pk;
       }
@@ -989,7 +1003,7 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
         pw = max(pw, sust_w);
       }
 
-      if (sstParsedOptions.production == SST_OPTIONS::COMP_Sarkar) {
+      if (sstParsedOptions.compSarkar) {
         const su2double Dilatation_Sarkar = -0.15 * pk * Mt + 0.2 * beta_star * (1.0 +zetaFMt) * Density_i * ScalarVar_i[1] * ScalarVar_i[0] * Mt * Mt;
         pk += Dilatation_Sarkar;
       }
@@ -997,7 +1011,10 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
       /*--- Dissipation ---*/
 
       su2double dk = beta_star * Density_i * ScalarVar_i[1] * ScalarVar_i[0] * (1.0 + zetaFMt);
-      su2double dw = beta_blended * Density_i * ScalarVar_i[1] * ScalarVar_i[1] * (1.0 - 0.09/beta_blended * zetaFMt);
+      if (hybridRANSLES)
+        dk = Density_i * ScalarVar_i[0] * sqrt(ScalarVar_i[0]) / hybridLengthScale;
+
+      su2double dw = beta_blended * Density_i * ScalarVar_i[1] * ScalarVar_i[1] * (1.0 - beta_star/beta_blended * zetaFMt);
 
       /*--- LM model coupling with production and dissipation term for k transport equation---*/
       if (config->GetKind_Trans_Model() == TURB_TRANS_MODEL::LM) {
@@ -1021,8 +1038,26 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
 
       Jacobian_i[0][0] = -beta_star * ScalarVar_i[1] * Volume * (1.0 + zetaFMt);
       Jacobian_i[0][1] = -beta_star * ScalarVar_i[0] * Volume * (1.0 + zetaFMt);
+      if (hybridRANSLES) {
+        /*--- Hybrid k destruction dk = rho k^(3/2) / l_hyb, with the length scale l_hyb frozen (it is computed in the
+         preprocessing and treated as a constant here): d(dk)/d(rho k) = 1.5 dk / (rho k) and it does not depend on omega.
+         The RANS form above would use the wrong derivative where l_hyb differs from l_RANS = sqrt(k) / (beta* omega). ---*/
+        Jacobian_i[0][0] = -1.5 * sqrt(ScalarVar_i[0]) / hybridLengthScale * Volume;
+        Jacobian_i[0][1] = 0.0;
+      }
+      /*--- Same LM scaling of dk as in the residual. ---*/
+      if (config->GetKind_Trans_Model() == TURB_TRANS_MODEL::LM) {
+        const su2double dk_factor = min(max(eff_intermittency, 0.1), 1.0);
+        Jacobian_i[0][0] *= dk_factor;
+        Jacobian_i[0][1] *= dk_factor;
+      }
+      /*--- Derivative of -2/3 rho k div(u), times the LM factor of pk, only where it adds to the diagonal. ---*/
+      if (!sstParsedOptions.modified) Jacobian_i[0][0] -= eff_intermittency * max(diverg, 0.0) * Volume*2.0/3.0;
       Jacobian_i[1][0] = 0.0;
-      Jacobian_i[1][1] = -2.0 * beta_blended * ScalarVar_i[1] * Volume * (1.0 - 0.09/beta_blended * zetaFMt);
+      Jacobian_i[1][1] = -2.0 * beta_blended * ScalarVar_i[1] * Volume * (1.0 - beta_star/beta_blended * zetaFMt);
+      /*--- Same for the -2/3 alpha rho zeta div(u) part of pw (rho k / mu_t = zeta), where zeta = omega. ---*/
+      if (!sstParsedOptions.modified && ScalarVar_i[1] >= eddy_visc_var * F2_i / a1)
+        Jacobian_i[1][1] -= alfa_blended * max(diverg, 0.0) * Volume*2.0/3.0;
 
       /*--- Contribution due to 2D axisymmetric formulation, after the implicit part since it
        * adds to the Jacobian (which the assignments above would otherwise overwrite). ---*/

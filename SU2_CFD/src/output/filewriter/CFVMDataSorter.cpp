@@ -98,6 +98,7 @@ void CFVMDataSorter::SetHaloPoints(CGeometry *geometry, CConfig *config){
 }
 
 void CFVMDataSorter::SortConnectivity(CConfig *config, CGeometry *geometry, bool val_sort) {
+  CheckIntCount(geometry->GetnElem());
 
   /*--- Sort connectivity for each type of element (excluding halos). Note
    In these routines, we sort the connectivity into a linear partitioning
@@ -241,10 +242,9 @@ void CFVMDataSorter::SortVolumetricConnectivity(CConfig *config,
   for (int ii = 0; ii < size; ii++) {
     if ((ii != rank) && (nElem_Send[ii+1] > 0)) nSends++;
     if ((ii != rank) && (nElem_Cum[ii+1] > 0)) nRecvs++;
-
-    nElem_Send[ii+1] += nElem_Send[ii];
-    nElem_Cum[ii+1] += nElem_Cum[ii];
   }
+  MakeCumulative(nElem_Send, NODES_PER_ELEMENT);
+  MakeCumulative(nElem_Cum, NODES_PER_ELEMENT);
 
   /*--- Allocate memory to hold the connectivity that we are
    sending. ---*/
