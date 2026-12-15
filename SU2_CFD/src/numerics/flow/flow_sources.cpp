@@ -185,6 +185,9 @@ void CSourceAxisymmetric_Flow::ResidualDiffusion(){
                                                  -v*yinv))
                                                  +total_conductivity_i*PrimVar_Grad_i[0][1])
                                                  -TWO3*(AuxVar_Grad_i[1][1]+AuxVar_Grad_i[2][0]));
+
+  /*--- Work of the -2/3 rho k part of the radial normal stress. ---*/
+  if (sstParsedOptions.tkeInStress) residual[3] += Volume*yinv*v*TWO3*U_i[0]*turb_ke_i;
 }
 
 
@@ -527,8 +530,9 @@ CNumerics::ResidualType<> CSourceGravity::ComputeResidual(const CConfig* config)
   for (iVar = 0; iVar < nVar; iVar++)
     residual[iVar] = 0.0;
 
-  /*--- Evaluate the source term  ---*/
+  /*--- Evaluate the source term: gravity in the last coordinate direction, and its work in the energy equation. ---*/
   residual[nDim] = Volume * U_i[0] * STANDARD_GRAVITY / Force_Ref;
+  residual[nDim+1] = Volume * U_i[nDim] * STANDARD_GRAVITY / Force_Ref;
 
   return ResidualType<>(residual, jacobian, nullptr);
 }

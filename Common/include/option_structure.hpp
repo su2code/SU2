@@ -1130,14 +1130,14 @@ enum class SST_OPTIONS {
   COMP_Sarkar, /*!< \brief Menter k-w SST model with Compressibility correction of Sarkar. */
   DLL,         /*!< \brief Menter k-w SST model with dimensionless lower limit clipping of turbulence variables. */
   GEKO,        /*!< \brief Generalized k-w (GEKO) model of Menter and Matyushenko (2025). */
+  TMR_FREESTREAM, /*!< \brief Free-stream omega = 10 U / SST_DOMAIN_LENGTH (NASA TMR). */
 };
 static const MapType<std::string, SST_OPTIONS> SST_Options_Map = {
   MakePair("NONE", SST_OPTIONS::NONE)
   MakePair("V1994m", SST_OPTIONS::V1994m)
   MakePair("V2003m", SST_OPTIONS::V2003m)
-  /// TODO: For now we do not support "unmodified" versions of SST.
-  //MakePair("V1994", SST_OPTIONS::V1994)
-  //MakePair("V2003", SST_OPTIONS::V2003)
+  MakePair("V1994", SST_OPTIONS::V1994)
+  MakePair("V2003", SST_OPTIONS::V2003)
   MakePair("SUSTAINING", SST_OPTIONS::SUST)
   MakePair("VORTICITY", SST_OPTIONS::V)
   MakePair("KATO-LAUNDER", SST_OPTIONS::KL)
@@ -1146,6 +1146,7 @@ static const MapType<std::string, SST_OPTIONS> SST_Options_Map = {
   MakePair("COMPRESSIBILITY-SARKAR", SST_OPTIONS::COMP_Sarkar)
   MakePair("DIMENSIONLESS_LIMIT", SST_OPTIONS::DLL)
   MakePair("GEKO", SST_OPTIONS::GEKO)
+  MakePair("TMR_FREESTREAM", SST_OPTIONS::TMR_FREESTREAM)
 };
 
 /*!
@@ -1167,6 +1168,8 @@ struct SST_ParsedOptions {
   su2double gekoCjet = 1.0;                   /*!< \brief GEKO jet coefficient C_JET. */
   su2double gekoCcorner = 0.0;                /*!< \brief GEKO corner coefficient C_CORNER, 0 disables the corner term. */
   su2double gekoCcurv = 0.0;                  /*!< \brief GEKO curvature coefficient C_CURV, 0 disables the correction. */
+  bool tmrFreeStream = false;                 /*!< \brief Bool for the free-stream k and omega of the NASA TMR. */
+  bool tkeInStress = false;                   /*!< \brief Bool for -2/3 rho k in the stress (standard, non-UQ). */
 };
 
 /*!
@@ -1206,6 +1209,7 @@ inline SST_ParsedOptions ParseSSTOptions(const SST_OPTIONS *SST_Options, unsigne
   const bool sst_compSarkar = IsPresent(SST_OPTIONS::COMP_Sarkar);
   const bool sst_dll = IsPresent(SST_OPTIONS::DLL);
   const bool sst_geko = IsPresent(SST_OPTIONS::GEKO);
+  const bool sst_tmrFreeStream = IsPresent(SST_OPTIONS::TMR_FREESTREAM);
 
   if (sst_1994 && sst_2003) {
     SU2_MPI::Error("Two versions (1994 and 2003) selected for SST_OPTIONS. Please choose only one.", CURRENT_FUNCTION);
@@ -1245,10 +1249,12 @@ inline SST_ParsedOptions ParseSSTOptions(const SST_OPTIONS *SST_Options, unsigne
       SU2_MPI::Error("SST_OPTIONS= GEKO is a model of its own, it cannot be combined with an SST version.", CURRENT_FUNCTION);
     }
     if (sst_v || sst_uq || sst_sust || sst_compWilcox || sst_compSarkar) {
-      SU2_MPI::Error("SST_OPTIONS= GEKO can only be combined with KATO-LAUNDER and DIMENSIONLESS_LIMIT.", CURRENT_FUNCTION);
+      SU2_MPI::Error("SST_OPTIONS= GEKO can only be combined with KATO-LAUNDER, DIMENSIONLESS_LIMIT and TMR_FREESTREAM.", CURRENT_FUNCTION);
     }
   }
 
+  SSTParsedOptions.tmrFreeStream = sst_tmrFreeStream;
+  SSTParsedOptions.tkeInStress = !sst_m && !sst_uq;
   return SSTParsedOptions;
 }
 
@@ -1566,6 +1572,7 @@ enum FLAMELET_LOOKUP_OPS {
   PREFDIF,  /*!< \brief Preferential diffusion scalars. */
   SOURCES,  /*!< \brief Scalar source terms (controlling variables, passive species).*/
   LOOKUP,   /*!< \brief Passive look-up variables specified in config. */
+  SOURCES_JACOBIAN,  /*!< \brief Scalar source terms and the derivative of the progress variable source. */
 };
 
 /*!
