@@ -378,24 +378,27 @@ if get_option('enable-cantera')
   # Cantera is built from source via its own SCons build, driven silently as part of
   # the normal SU2 build (custom_target below), rather than requiring a separate manual
   # build step or a prebuilt system/conda package. Building from source (instead of
-  # linking a prebuilt shared library) keeps the door open for a future AD-enabled
-  # Cantera build variant compiled against SU2's own scalar type.
+  # linking a prebuilt shared library) also allows the AD build variant below, compiled
+  # against SU2's own scalar type.
   cantera_source_dir = join_paths(meson.current_source_dir(), 'subprojects', 'cantera')
   cantera_prefix = join_paths(meson.current_build_dir(), 'cantera_install')
   cantera_build_script = join_paths(meson.current_source_dir(), 'meson_scripts', 'build_cantera.py')
 
-  cantera_build_command = [python, cantera_build_script,
-                           '--source', cantera_source_dir,
-                           '--prefix', cantera_prefix,
-                           '--stamp', '@OUTPUT@',
-                           '--eigen-inc-dir', join_paths(meson.current_source_dir(), 'externals', 'eigen')]
-  cantera_build_command += ['--jobs', get_option('cantera-build-jobs').to_string()]
+  cantera_build_options = ['--stamp', '@OUTPUT@',
+                           '--eigen-inc-dir', join_paths(meson.current_source_dir(), 'externals', 'eigen'),
+                           '--jobs', get_option('cantera-build-jobs').to_string()]
   if get_option('cantera-boost-inc-dir') != ''
-    cantera_build_command += ['--boost-inc-dir', get_option('cantera-boost-inc-dir')]
+    cantera_build_options += ['--boost-inc-dir', get_option('cantera-boost-inc-dir')]
+  endif
+  if get_option('cantera-scons') != ''
+    cantera_build_options += ['--scons', get_option('cantera-scons')]
   endif
   if get_option('cpu-arch') != ''
-    cantera_build_command += ['--cpu-arch', get_option('cpu-arch')]
+    cantera_build_options += ['--cpu-arch', get_option('cpu-arch')]
   endif
+  cantera_build_command = [python, cantera_build_script,
+                           '--source', cantera_source_dir,
+                           '--prefix', cantera_prefix] + cantera_build_options
 
   cantera_build = custom_target('build_cantera',
     output: 'cantera_build.stamp',
@@ -416,6 +419,41 @@ if get_option('enable-cantera')
     sources: [cantera_build],
   )
   su2_cpp_args +='-DHAVE_CANTERA'
+
+  if get_option('enable-autodiff')
+    # The discrete adjoint (SU2_CFD_AD) links an AD build of Cantera, from the Cantera_AD fork in
+    # subprojects/cantera_ad, so that the derivatives of the thermodynamic, transport and kinetic
+    # properties are part of the adjoint. Its floating point type (CanteraDouble) is
+    # codi::RealReverse, which must be su2double: SU2 and Cantera record onto the same global tape.
+    # That is the case for the default tape without OpenMP; other tapes would need a matching
+    # Cantera build. The forward mode (SU2_CFD_DIRECTDIFF) is still built without Cantera.
+    if omp
+      error('-Denable-cantera=true with -Denable-autodiff=true does not support -Dwith-omp=true: ' +
+            'the AD build of Cantera uses codi::RealReverse, the OpenMP build of SU2 a different CoDiPack type.')
+    endif
+    if get_option('codi-tape') != 'JacobianLinear'
+      error('-Denable-cantera=true with -Denable-autodiff=true requires -Dcodi-tape=JacobianLinear: ' +
+            'the AD build of Cantera uses codi::RealReverse.')
+    endif
+    cantera_ad_prefix = join_paths(meson.current_build_dir(), 'cantera_ad_install')
+    cantera_ad_build = custom_target('build_cantera_ad',
+      output: 'cantera_ad_build.stamp',
+      command: [python, cantera_build_script,
+                '--source', join_paths(meson.current_source_dir(), 'subprojects', 'cantera_ad'),
+                '--prefix', cantera_ad_prefix,
+                '--ad-mode', 'reverse',
+                '--codipack-include', join_paths(meson.current_source_dir(), 'externals', 'codi', 'include')]
+               + cantera_build_options,
+      build_always_stale: true,
+      console: true,
+    )
+    cantera_ad_dep = declare_dependency(
+      compile_args: ['-I' + join_paths(cantera_ad_prefix, 'include'),
+                     '-I' + cantera_ad_prefix + '_eigen_shim'],
+      link_args: ['-L' + join_paths(cantera_ad_prefix, 'lib'), '-lcantera'],
+      sources: [cantera_ad_build],
+    )
+  endif
 endif
 
 if get_option('enable-mlpcpp')
@@ -520,6 +558,11 @@ if get_option('enable-cantera')
           found automatically, but setting CANTERA_DATA explicitly avoids
           relying on that at runtime.
           '''.format(cantera_prefix))
+  if get_option('enable-autodiff')
+    message(''' The discrete adjoint (SU2_CFD_AD) is linked with the AD build of Cantera
+          installed in @0@.
+          '''.format(cantera_ad_prefix))
+  endif
 endif
 
 if get_option('enable-librom')

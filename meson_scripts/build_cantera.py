@@ -53,6 +53,12 @@ import sys
 # keep either compiled body for a shared symbol, mixing SIMD-width assumptions and
 # segfaulting. --cpu-arch keeps the two in sync (same fix already applied to CoolProp's
 # CMAKE_CXX_FLAGS in meson.build).
+#
+# The discrete adjoint (SU2_CFD_AD) links an AD build of Cantera instead (--ad-mode reverse,
+# from the Cantera_AD fork in subprojects/cantera_ad), whose floating point type is a CoDiPack
+# type. SU2 and Cantera then record onto one global tape, which requires both to be compiled
+# against the same CoDiPack headers (same ODR reasoning as for Eigen above):
+# --codipack-include points Cantera at SU2's own copy (externals/codi).
 CANTERA_SCONS_ARGS = [
     "layout=compact",
     "python_package=n",
@@ -69,10 +75,12 @@ CANTERA_SCONS_ARGS = [
     # Use Eigen instead of a detected system BLAS/LAPACK that SU2 does not link.
     "system_blas_lapack=n",
     "logging=warning",
-    # The generated CLib needs doxygen at build time; SU2 only uses the C++ API.
-    "clib_legacy=y",
     "debug=n",
 ]
+
+# The generated CLib needs doxygen at build time; SU2 only uses the C++ API.
+# AD builds do not build the CLib at all (and newer Cantera versions do not know this option).
+CANTERA_SCONS_ARGS_NO_AD = ["clib_legacy=y"]
 
 
 def main():
@@ -102,6 +110,22 @@ def main():
         help="Value of SU2's -march= target (cpu-arch option), kept in sync so Eigen template code Cantera and SU2 both instantiate is not ODR-mixed across incompatible vectorization ISAs",
     )
     parser.add_argument(
+        "--scons",
+        default="",
+        help="SCons executable (default: scons on the PATH)",
+    )
+    parser.add_argument(
+        "--ad-mode",
+        default="none",
+        choices=["none", "reverse", "forward"],
+        help="Build Cantera with CoDiPack types (requires an AD-capable Cantera source, e.g. subprojects/cantera_ad)",
+    )
+    parser.add_argument(
+        "--codipack-include",
+        default="",
+        help="CoDiPack include directory of SU2 (externals/codi/include), required with --ad-mode",
+    )
+    parser.add_argument(
         "--jobs",
         type=int,
         default=4,
@@ -109,18 +133,33 @@ def main():
     )
     args = parser.parse_args()
 
+    ad = args.ad_mode != "none"
     if not os.path.exists(os.path.join(args.source, "SConstruct")):
+        if ad:
+            sys.exit(
+                "AD Cantera sources not found in '{}'.\n"
+                "Run './preconfigure.py --with-cantera-ad' (or 'git submodule update --init subprojects/cantera_ad') "
+                "before configuring with -Denable-cantera=true and -Denable-autodiff=true.".format(
+                    args.source
+                )
+            )
         sys.exit(
             "Cantera sources not found in '{}'.\n"
             "Run './preconfigure.py --with-cantera' (or 'git submodule update --init subprojects/cantera') "
             "before configuring with -Denable-cantera=true.".format(args.source)
         )
+    if ad and not os.path.exists(os.path.join(args.codipack_include, "codi.hpp")):
+        sys.exit(
+            "--ad-mode {} needs --codipack-include pointing at SU2's CoDiPack headers, "
+            "'{}' has no codi.hpp.".format(args.ad_mode, args.codipack_include)
+        )
 
-    scons = shutil.which("scons")
+    scons = shutil.which(args.scons if args.scons else "scons")
     if scons is None:
         sys.exit(
-            "scons was not found on the PATH. Install it (e.g. 'pip install scons' or "
-            "'apt install scons') to build Cantera from source."
+            "scons was not found{}. Install it (e.g. 'pip install scons' or "
+            "'apt install scons') to build Cantera from source, or point -Dcantera-scons "
+            "at it.".format(" at '" + args.scons + "'" if args.scons else " on the PATH")
         )
 
     # Cantera's SCons script probes for Eigen by searching for "eigen3/Eigen/Dense" first,
@@ -139,6 +178,11 @@ def main():
     scons_command = (
         [scons, "build", "install", "prefix=" + args.prefix]
         + CANTERA_SCONS_ARGS
+        + (
+            ["ad_mode=" + args.ad_mode, "codipack_include=" + args.codipack_include]
+            if ad
+            else CANTERA_SCONS_ARGS_NO_AD
+        )
         + ["extra_inc_dirs=" + eigen_shim_dir]
         + ["-j{}".format(args.jobs if args.jobs > 0 else multiprocessing.cpu_count())]
     )
@@ -158,6 +202,13 @@ def main():
             "Cantera build failed (see output above). If SCons could not find Boost headers, "
             "set -Dcantera-boost-inc-dir=<path-to-boost-headers> and reconfigure, "
             "or install Boost development headers (e.g. the 'libboost-dev' package)."
+            + (
+                "\nThe AD build of Cantera (Cantera 4) needs SCons running on Python 3.12 or newer, "
+                "e.g. 'python3.12 -m venv <dir> && <dir>/bin/pip install scons', then reconfigure "
+                "with -Dcantera-scons=<dir>/bin/scons."
+                if ad
+                else ""
+            )
         )
 
     # With system_fmt=n the installed headers include "cantera/ext/...", which SCons leaves

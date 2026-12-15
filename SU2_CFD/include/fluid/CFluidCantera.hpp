@@ -43,6 +43,9 @@ class Solution;
 /*!
  * \class CFluidCantera
  * \brief Child class for defining reacting incompressible ideal gas mixture model.
+ * \note In the discrete adjoint build (SU2_CFD_AD) Cantera is the AD build of the Cantera_AD fork, whose floating
+ *       point type is su2double. The state is then passed to Cantera with its derivative information, and the
+ *       properties Cantera returns are recorded on SU2's tape. In the primal build su2double is double.
  * \author: T. Economon, Cristopher Morales Ubal
  */
 class CFluidCantera final : public CFluidModel {
@@ -67,13 +70,14 @@ class CFluidCantera final : public CFluidModel {
   std::vector<su2double> chemicalSourceTerm;   /*!< \brief Chemical source term of the transported species. */
   std::vector<su2double> chemicalSourceJacobian; /*!< \brief Diagonal sink Jacobian of the transported species. */
   std::vector<su2double> enthalpyFormation;    /*!< \brief Enthalpy of formation of the transported species. */
-  const std::vector<double> molarMasses;             /*!< \brief Molar masses of all mechanism species. */
-  std::vector<double> massFractions;           /*!< \brief Mass fractions of all mechanism species. */
-  std::vector<double> netProductionRates;      /*!< \brief Net production rates of all mechanism species. */
-  std::vector<double> destructionRates;        /*!< \brief Destruction rates of all mechanism species. */
-  mutable std::vector<double> massDiffusivity; /*!< \brief Mass diffusivity of all mechanism species. */
-  mutable std::vector<double> enthalpiesSpecies;   /*!< \brief Molar enthalpies of all mechanism species. */
-  mutable std::vector<double> specificHeatSpecies; /*!< \brief Molar heat capacities of all mechanism species. */
+  /*--- Arrays exchanged with Cantera, su2double is Cantera's floating point type in the AD build. ---*/
+  const std::vector<su2double> molarMasses;             /*!< \brief Molar masses of all mechanism species. */
+  std::vector<su2double> massFractions;           /*!< \brief Mass fractions of all mechanism species. */
+  std::vector<su2double> netProductionRates;      /*!< \brief Net production rates of all mechanism species. */
+  std::vector<su2double> destructionRates;        /*!< \brief Destruction rates of all mechanism species. */
+  mutable std::vector<su2double> massDiffusivity; /*!< \brief Mass diffusivity of all mechanism species. */
+  mutable std::vector<su2double> enthalpiesSpecies;   /*!< \brief Molar enthalpies of all mechanism species. */
+  mutable std::vector<su2double> specificHeatSpecies; /*!< \brief Molar heat capacities of all mechanism species. */
   mutable su2double laminarViscosity{0.0};         /*!< \brief Laminar viscosity at the current state. */
   mutable su2double laminarConductivity{0.0};      /*!< \brief Laminar thermal conductivity at the current state. */
   mutable bool transportValid{false};              /*!< \brief Viscosity and conductivity match the current state. */
@@ -93,7 +97,7 @@ class CFluidCantera final : public CFluidModel {
   /*!
    * \brief Set the thermodynamic state at the given temperature and the current composition.
    */
-  void SetThermoState(double val_temperature);
+  void SetThermoState(su2double val_temperature);
 
   /*!
    * \brief Evaluate viscosity and conductivity of the current state when they are out of date.

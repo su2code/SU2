@@ -225,23 +225,26 @@ if get_option('enable-normal')
                        link_args: profiling_args)
 endif
 
-# Cantera works on plain doubles and is not differentiated, so the AD/DD builds compile without it.
+# There is no forward mode build of Cantera, the DD build compiles without Cantera.
 cantera_off_args = ['-UHAVE_CANTERA']
 
 if get_option('enable-autodiff')
+  # With Cantera, the reverse mode (AD) build links the AD build of Cantera (cantera_ad_dep, see meson.build).
+  cantera_ad_deps = get_option('enable-cantera') ? [cantera_ad_dep] : []
   su2_cfd_lib_ad = static_library('SU2core_AD',
                                su2_cfd_src,
                                install : false,
-		               dependencies : [su2_deps, codi_dep, commonAD_dep],
-                               cpp_args: [default_warning_flags, su2_cpp_args, codi_rev_args, cantera_off_args])
+		               dependencies : [su2_deps, codi_dep, commonAD_dep] + cantera_ad_deps,
+                               cpp_args: [default_warning_flags, su2_cpp_args, codi_rev_args])
   su2_cfd_dep_ad = declare_dependency(link_with: su2_cfd_lib_ad,
+                                   dependencies: cantera_ad_deps,
                                    include_directories: su2_cfd_include)
   su2_cfd_ad = executable('SU2_CFD_AD',
                           'SU2_CFD.cpp',
                           install : true,
                           install_rpath : '$ORIGIN/../lib',
                           dependencies : [su2_cfd_dep_ad, su2_deps, codi_dep, commonAD_dep],
-                          cpp_args: ['-fPIC'] + [default_warning_flags, su2_cpp_args, codi_rev_args, cantera_off_args] + profiling_args,
+                          cpp_args: ['-fPIC'] + [default_warning_flags, su2_cpp_args, codi_rev_args] + profiling_args,
                           link_args: profiling_args)
 endif
 
