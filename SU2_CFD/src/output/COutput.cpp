@@ -1916,7 +1916,8 @@ void COutput::PostprocessHistoryData(CConfig *config){
     const HistoryOutputField &currentField = historyOutput_Map.at(fieldIdentifier);
     if (currentField.fieldType == HistoryFieldType::RESIDUAL){
       if ( SetInitResiduals(config) || (currentField.value > initialResiduals[fieldIdentifier]) ) {
-        initialResiduals[fieldIdentifier] = currentField.value;
+        /*--- Store the passive value, the initial residual persists across tape recordings. ---*/
+        initialResiduals[fieldIdentifier] = SU2_TYPE::GetValue(currentField.value);
       }
       SetHistoryOutputValue("REL_" + fieldIdentifier,
                             currentField.value - initialResiduals[fieldIdentifier]);
