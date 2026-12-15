@@ -472,8 +472,10 @@ public:
  *       pure scheme, non-zero values add the scalar JST dissipation (e.g. shock capturing).
  *       With KEEP_DUCROS = YES, first order Roe dissipation, 1/2 |A_roe| (U_j - U_i), is added on
  *       the edges where the Ducros sensor (Ducros et al., JCP 152, 1999)
- *       phi = (div u)^2 / ((div u)^2 + |curl u|^2 + eps), maximum of the two nodes, exceeds
+ *       phi = H(-div u) (div u)^2 / ((div u)^2 + |curl u|^2 + eps), maximum of the two nodes, exceeds
  *       KEEP_DUCROS_THRESHOLD (binary switch), as done with SLAU in Sec. 3.5 of the reference.
+ *       The sensor acts in compression only, and eps = (0.01 a / h)^2 (a speed of sound, h edge length)
+ *       keeps it off where div u and curl u are both negligible.
  *       Ideal gas only (internal energy p / (rho (gamma-1))).
  */
 template<class Decorator>
@@ -490,11 +492,18 @@ private:
   const passivedouble ducrosThreshold;
   const su2double entropyFix;
 
+  /*--- Fraction of the acoustic scale a/h below which div u and curl u are treated as noise. ---*/
+  static constexpr passivedouble ducrosEpsCoeff = 0.01;
+
   /*!
-   * \brief Ducros sensor at a node from the velocity gradient (primitive rows 1 to nDim).
+   * \brief Ducros sensor at a node from the velocity gradient (primitive rows 1 to nDim),
+   *        active in compression only (div u < 0).
+   * \param[in] eps - Regularization, (ducrosEpsCoeff a / h)^2 on the edge: phi -> 0 where both
+   *            div u and curl u are small, e.g. irrotational nearly incompressible regions, in which
+   *            the plain ratio is noise and makes the binary switch oscillate between iterations.
    */
   template<class IdxType>
-  FORCEINLINE Double ducrosSensor(const IdxType& iPoint, const CEulerVariable& solution) const {
+  FORCEINLINE Double ducrosSensor(const IdxType& iPoint, const Double& eps, const CEulerVariable& solution) const {
     const auto grad = gatherVariables<nDim,nDim>(iPoint, solution.GetGradient_Primitive(), 1);
 
     Double div = 0.0;
@@ -505,7 +514,8 @@ private:
       omega2 += pow(grad(2,1) - grad(1,2), 2) + pow(grad(0,2) - grad(2,0), 2);
     }
     const Double div2 = pow(div, 2);
-    return div2 / (div2 + omega2 + 1e-20);
+    const Double compression = div < 0.0;
+    return compression * div2 / (div2 + omega2 + eps);
   }
 
   /*!
@@ -522,10 +532,15 @@ private:
                                            const CPair<PrimVarType>& V,
                                            const Int& iPoint,
                                            const Int& jPoint,
+                                           const CGeometry& geometry,
                                            const CEulerVariable& solution,
                                            const VectorDbl<nDim>& unitNormal) const {
 
-    const Double phi = fmax(ducrosSensor(iPoint, solution), ducrosSensor(jPoint, solution));
+    /*--- Regularization from the acoustic scale of the edge, (c a / h)^2. ---*/
+    const auto vector_ij = distanceVector<nDim>(iPoint, jPoint, geometry.nodes->GetCoord());
+    const Double eps = pow(ducrosEpsCoeff * avgV.speedSound(), 2) / squaredNorm(vector_ij);
+
+    const Double phi = fmax(ducrosSensor(iPoint, eps, solution), ducrosSensor(jPoint, eps, solution));
     const Double active = phi > ducrosThreshold;
 
     /*--- Skip the (expensive) Roe matrix when the switch is off in all SIMD lanes. ---*/
@@ -666,7 +681,7 @@ public:
     }
     if (ducros) {
       addDucrosRoeDissipation(flux, jac_i, jac_j, implicit, area, projVel, avgV, V,
-                              iPoint, jPoint, solution, unitNormal);
+                              iPoint, jPoint, geometry, solution, unitNormal);
     }
   }
 };
