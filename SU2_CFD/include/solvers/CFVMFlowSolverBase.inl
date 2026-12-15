@@ -31,6 +31,7 @@
 #include "../limiters/computeLimiters.hpp"
 #include "../numerics_simd/CNumericsSIMD.hpp"
 #include "CFVMFlowSolverBase.hpp"
+#include "CRestartFields.hpp"
 
 template <class V, ENUM_REGIME R>
 void CFVMFlowSolverBase<V, R>::AeroCoeffsArray::allocate(int size) {
@@ -977,10 +978,6 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
 
     if (nVar_Restart == 0) nVar_Restart = nVar;
 
-    /*--- Skip coordinates ---*/
-
-    unsigned short skipVars = nDim;
-
     /*--- Read the restart data from either an ASCII or binary SU2 file. ---*/
     if (config->GetRead_Binary_Restart()) {
       restart_filename = config->GetFilename(restart_filename, ".dat", iter);
@@ -992,13 +989,26 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
 
     bool steady_restart = config->GetSteadyRestart();
     if (update_geo && dynamic_grid) {
-      auto notFound = fields.end();
-      if (find(fields.begin(), notFound, string("\"Grid_Velocity_x\"")) == notFound) {
+      if (FindRestartFieldIndex("Grid_Velocity_x") < 0) {
         if (rank == MASTER_NODE)
           cout << "\nWARNING: The restart file does not contain grid velocities, these will be set to zero.\n" << endl;
         steady_restart = true;
       }
     }
+
+    /*--- Resolve column indices by header name from the shared restart field table. ---*/
+    std::vector<std::string> flowHeaders;
+    if constexpr (R == ENUM_REGIME::INCOMPRESSIBLE) {
+      flowHeaders = RestartFields::GetHeaders(RestartFields::GetFlowIncFields(config, nDim));
+    } else if (config->GetNEMOProblem()) {
+      flowHeaders = RestartFields::GetHeaders(RestartFields::GetNEMOCompFields(config, nDim));
+    } else {
+      flowHeaders = RestartFields::GetHeaders(RestartFields::GetFlowCompFields(nDim));
+    }
+    const auto flowCols = GetRestartFieldIndices(flowHeaders);
+    const auto coordCols = GetRestartFieldIndices(RestartFields::GetCoordHeaders(nDim));
+    const auto gridVelCols = GetRestartFieldIndices(RestartFields::GetHeaders(RestartFields::GetGridVelocityFields(nDim)));
+    const auto nLoad = std::min<unsigned short>(nVar_Restart, static_cast<unsigned short>(flowCols.size()));
 
     /*--- Load data from the restart into correct containers. ---*/
 
@@ -1012,19 +1022,21 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
 
       if (iPoint_Local > -1) {
 
-        /*--- We need to store this point's data, so jump to the correct
-        offset in the buffer of data from the restart file and load it. ---*/
+        /*--- Look up each variable by its header column index in Restart_Data. ---*/
 
-        auto index = counter * Restart_Vars[1] + skipVars;
+        const auto rowOffset = counter * Restart_Vars[1];
 
         if (SolutionRestart == nullptr) {
-          for (auto iVar = 0u; iVar < nVar_Restart; iVar++)
-            nodes->SetSolution(iPoint_Local, iVar, Restart_Data[index+iVar]);
-        }
-        else {
+          for (auto iVar = 0u; iVar < nLoad; iVar++) {
+            const int col = flowCols[iVar];
+            if (col >= 0) nodes->SetSolution(iPoint_Local, iVar, Restart_Data[rowOffset + col]);
+          }
+        } else {
           /*--- Used as buffer, allows defaults for nVar > nVar_Restart. ---*/
-          for (auto iVar = 0u; iVar < nVar_Restart; iVar++)
-            SolutionRestart[iVar] = Restart_Data[index + iVar];
+          for (auto iVar = 0u; iVar < nLoad; iVar++) {
+            const int col = flowCols[iVar];
+            if (col >= 0) SolutionRestart[iVar] = Restart_Data[rowOffset + col];
+          }
           nodes->SetSolution(iPoint_Local, SolutionRestart);
         }
 
@@ -1032,25 +1044,13 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
         grid coordinates and grid velocities for each node. ---*/
 
         if (dynamic_grid && update_geo) {
-
-          /*--- Read in the next 2 or 3 variables which are the grid velocities ---*/
-          /*--- If we are restarting the solution from a previously computed static calculation (no grid movement) ---*/
-          /*--- the grid velocities are set to 0. This is useful for FSI computations ---*/
-
-          /*--- Rewind the index to retrieve the Coords. ---*/
-          index = counter * Restart_Vars[1];
-          const auto* Coord = &Restart_Data[index];
-
-          su2double GridVel[MAXNDIM] = {0.0};
-          if (!steady_restart) {
-            /*--- Move the index forward to get the grid velocities. ---*/
-            index += skipVars + nVar_Restart + config->GetnTurbVar();
-            for (auto iDim = 0u; iDim < nDim; iDim++) { GridVel[iDim] = Restart_Data[index+iDim]; }
-          }
-
           for (auto iDim = 0u; iDim < nDim; iDim++) {
-            geometry[MESH_0]->nodes->SetCoord(iPoint_Local, iDim, Coord[iDim]);
-            geometry[MESH_0]->nodes->SetGridVel(iPoint_Local, iDim, GridVel[iDim]);
+            if (coordCols[iDim] >= 0)
+              geometry[MESH_0]->nodes->SetCoord(iPoint_Local, iDim, Restart_Data[rowOffset + coordCols[iDim]]);
+            const su2double gv = (!steady_restart && gridVelCols[iDim] >= 0)
+                                     ? Restart_Data[rowOffset + gridVelCols[iDim]]
+                                     : su2double(0.0);
+            geometry[MESH_0]->nodes->SetGridVel(iPoint_Local, iDim, gv);
           }
         }
 
@@ -1058,12 +1058,9 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
         grid coordinates for each node (but not the grid velocities, as there are none). ---*/
 
         if (static_fsi && update_geo) {
-        /*--- Rewind the index to retrieve the Coords. ---*/
-          index = counter*Restart_Vars[1];
-          const auto* Coord = &Restart_Data[index];
-
           for (auto iDim = 0u; iDim < nDim; iDim++) {
-            geometry[MESH_0]->nodes->SetCoord(iPoint_Local, iDim, Coord[iDim]);
+            if (coordCols[iDim] >= 0)
+              geometry[MESH_0]->nodes->SetCoord(iPoint_Local, iDim, Restart_Data[rowOffset + coordCols[iDim]]);
           }
         }
 

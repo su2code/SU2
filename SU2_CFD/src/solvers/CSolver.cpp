@@ -4744,6 +4744,75 @@ void CSolver::BasicLoadRestart(CGeometry *geometry, const CConfig *config, const
   }
 }
 
+string CSolver::NormalizeRestartFieldName(const string& rawName) {
+  string name = rawName;
+  PrintingToolbox::trim(name);
+  if (name.size() >= 2 && name.front() == '"' && name.back() == '"') {
+    name = name.substr(1, name.size() - 2);
+    PrintingToolbox::trim(name);
+  }
+  return name;
+}
+
+int CSolver::FindRestartFieldIndex(const string& fieldName) const {
+  const string target = NormalizeRestartFieldName(fieldName);
+  /*--- fields[0] is PointID / Point_ID; Restart_Data columns start at fields[1]. ---*/
+  for (size_t i = 1; i < fields.size(); ++i) {
+    if (NormalizeRestartFieldName(fields[i]) == target) {
+      return static_cast<int>(i - 1);
+    }
+  }
+  return -1;
+}
+
+vector<int> CSolver::GetRestartFieldIndices(const vector<string>& fieldNames) const {
+  vector<int> indices;
+  indices.reserve(fieldNames.size());
+  for (const auto& name : fieldNames) {
+    indices.push_back(FindRestartFieldIndex(name));
+  }
+  return indices;
+}
+
+void CSolver::LoadRestartByFieldNames(CGeometry *geometry, const string& filename,
+                                      const vector<string>& fieldNames,
+                                      const vector<su2double>& defaultValues,
+                                      bool clearAfter) {
+  SU2_ZONE_SCOPED
+
+  const auto colIndices = GetRestartFieldIndices(fieldNames);
+  const auto nLoad = static_cast<unsigned short>(fieldNames.size());
+
+  unsigned long iPoint_Global_Local = 0;
+
+  for (auto iPoint_Global = 0ul; iPoint_Global < geometry->GetGlobal_nPointDomain(); ++iPoint_Global) {
+    const auto iPoint_Local = geometry->GetGlobal_to_Local_Point(iPoint_Global);
+    if (iPoint_Local > -1) {
+      const auto rowOffset = iPoint_Global_Local * Restart_Vars[1];
+      for (unsigned short iVar = 0; iVar < nLoad; ++iVar) {
+        const int col = colIndices[iVar];
+        if (col >= 0) {
+          base_nodes->SetSolution(iPoint_Local, iVar, Restart_Data[rowOffset + col]);
+        } else {
+          const su2double fallback = (iVar < defaultValues.size()) ? defaultValues[iVar] : su2double(0.0);
+          base_nodes->SetSolution(iPoint_Local, iVar, fallback);
+        }
+      }
+      ++iPoint_Global_Local;
+    }
+  }
+
+  if (clearAfter) {
+    Restart_Vars = decltype(Restart_Vars){};
+    Restart_Data = decltype(Restart_Data){};
+  }
+
+  if (iPoint_Global_Local != nPointDomain) {
+    SU2_MPI::Error(string("The solution file ") + filename + string(" doesn't match with the mesh file!\n") +
+                   string("It could be empty lines at the end of the file."), CURRENT_FUNCTION);
+  }
+}
+
 void CSolver::SavelibROM(CGeometry *geometry, CConfig *config, bool converged) {
   SU2_ZONE_SCOPED
 

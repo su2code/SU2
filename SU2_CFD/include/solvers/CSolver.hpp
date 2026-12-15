@@ -3574,6 +3574,37 @@ public:
                         unsigned long skipVars);
 
   /*!
+   * \brief Strip surrounding whitespace and double quotes from a restart header name.
+   */
+  static string NormalizeRestartFieldName(const string& rawName);
+
+  /*!
+   * \brief Find the 0-based column index in Restart_Data for a restart header name.
+   * \param[in] fieldName - Header name to look up (case-sensitive after normalization).
+   * \return Column offset in Restart_Data, or -1 if the header is not present.
+   */
+  int FindRestartFieldIndex(const string& fieldName) const;
+
+  /*!
+   * \brief Resolve a list of restart header names to 0-based Restart_Data column indices.
+   */
+  vector<int> GetRestartFieldIndices(const vector<string>& fieldNames) const;
+
+  /*!
+   * \brief Load solution variables from Restart_Data by header name rather than position.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] filename - Restart filename for error reporting.
+   * \param[in] fieldNames - Ordered header names matching the solver's solution slots.
+   * \param[in] defaultValues - Optional per-variable fallback values when a header is absent.
+   * \param[in] clearAfter - Clear Restart_Vars and Restart_Data after loading.
+   */
+  void LoadRestartByFieldNames(CGeometry *geometry,
+                               const string& filename,
+                               const vector<string>& fieldNames,
+                               const vector<su2double>& defaultValues = {},
+                               bool clearAfter = true);
+
+  /*!
    * \brief A virtual member.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] solver - Container vector with all of the solvers.

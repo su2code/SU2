@@ -27,6 +27,7 @@
 
 
 #include "../../include/output/CFlowIncOutput.hpp"
+#include "../../include/solvers/CRestartFields.hpp"
 
 #include "../../../Common/include/geometry/CGeometry.hpp"
 #include "../../include/solvers/CSolver.hpp"
@@ -325,26 +326,24 @@ void CFlowIncOutput::SetVolumeOutputFields(CConfig *config){
   AddCoordinates();
 
   // SOLUTION variables
-  AddVolumeOutput("PRESSURE",   "Pressure",   "SOLUTION", "Pressure");
-  AddVolumeOutput("VELOCITY-X", "Velocity_x", "SOLUTION", "x-component of the velocity vector");
-  AddVolumeOutput("VELOCITY-Y", "Velocity_y", "SOLUTION", "y-component of the velocity vector");
-  if (nDim == 3)
-    AddVolumeOutput("VELOCITY-Z", "Velocity_z", "SOLUTION", "z-component of the velocity vector");
-  if (weakly_coupled_heat) AddVolumeOutput("TEMPERATURE", "Temperature", "SOLUTION", "Temperature");
-  if (heat) AddVolumeOutput("ENTHALPY", "Enthalpy", "SOLUTION", "Enthalpy");
+  for (const auto& f : RestartFields::GetFlowIncFields(config, nDim)) {
+    AddVolumeOutput(f.key, f.header, "SOLUTION", f.description);
+  }
 
   SetVolumeOutputFieldsScalarSolution(config);
 
   // Radiation variables
-  if (config->AddRadiation())
-    AddVolumeOutput("P1-RAD", "Radiative_Energy(P1)", "SOLUTION", "Radiative Energy");
+  if (config->AddRadiation()) {
+    for (const auto& f : RestartFields::GetRadiationFields()) {
+      AddVolumeOutput(f.key, f.header, "SOLUTION", f.description);
+    }
+  }
 
   // Grid velocity
-  if (gridMovement){
-    AddVolumeOutput("GRID_VELOCITY-X", "Grid_Velocity_x", "GRID_VELOCITY", "x-component of the grid velocity vector");
-    AddVolumeOutput("GRID_VELOCITY-Y", "Grid_Velocity_y", "GRID_VELOCITY", "y-component of the grid velocity vector");
-    if (nDim == 3 )
-      AddVolumeOutput("GRID_VELOCITY-Z", "Grid_Velocity_z", "GRID_VELOCITY", "z-component of the grid velocity vector");
+  if (gridMovement) {
+    for (const auto& f : RestartFields::GetGridVelocityFields(nDim)) {
+      AddVolumeOutput(f.key, f.header, "GRID_VELOCITY", f.description);
+    }
   }
 
   // Primitive variables

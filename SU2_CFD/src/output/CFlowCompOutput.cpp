@@ -26,6 +26,7 @@
  */
 
 #include "../../include/output/CFlowCompOutput.hpp"
+#include "../../include/solvers/CRestartFields.hpp"
 
 #include "../../../Common/include/geometry/CGeometry.hpp"
 #include "../../include/solvers/CSolver.hpp"
@@ -216,22 +217,17 @@ void CFlowCompOutput::SetVolumeOutputFields(CConfig *config){
   AddCoordinates();
 
   // Solution variables
-  AddVolumeOutput("DENSITY",    "Density",    "SOLUTION", "Density");
-  AddVolumeOutput("MOMENTUM-X", "Momentum_x", "SOLUTION", "x-component of the momentum vector");
-  AddVolumeOutput("MOMENTUM-Y", "Momentum_y", "SOLUTION", "y-component of the momentum vector");
-
-  if (nDim == 3)
-    AddVolumeOutput("MOMENTUM-Z", "Momentum_z", "SOLUTION", "z-component of the momentum vector");
-  AddVolumeOutput("ENERGY",     "Energy",     "SOLUTION", "Energy");
+  for (const auto& f : RestartFields::GetFlowCompFields(nDim)) {
+    AddVolumeOutput(f.key, f.header, "SOLUTION", f.description);
+  }
 
   SetVolumeOutputFieldsScalarSolution(config);
 
   // Grid velocity
-  if (gridMovement){
-    AddVolumeOutput("GRID_VELOCITY-X", "Grid_Velocity_x", "GRID_VELOCITY", "x-component of the grid velocity vector");
-    AddVolumeOutput("GRID_VELOCITY-Y", "Grid_Velocity_y", "GRID_VELOCITY", "y-component of the grid velocity vector");
-    if (nDim == 3 )
-      AddVolumeOutput("GRID_VELOCITY-Z", "Grid_Velocity_z", "GRID_VELOCITY", "z-component of the grid velocity vector");
+  if (gridMovement) {
+    for (const auto& f : RestartFields::GetGridVelocityFields(nDim)) {
+      AddVolumeOutput(f.key, f.header, "GRID_VELOCITY", f.description);
+    }
   }
 
   // Primitive variables

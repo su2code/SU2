@@ -26,6 +26,7 @@
  */
 
 #include "../../include/output/CNEMOCompOutput.hpp"
+#include "../../include/solvers/CRestartFields.hpp"
 
 #include "../../../Common/include/geometry/CGeometry.hpp"
 #include "../../include/solvers/CSolver.hpp"
@@ -206,15 +207,9 @@ void CNEMOCompOutput::SetVolumeOutputFields(CConfig *config){
   AddCoordinates();
 
   // Solution variables
-  for (auto iSpecies = 0u; iSpecies < nSpecies; iSpecies++)
-    AddVolumeOutput("DENSITY_" + std::to_string(iSpecies),  "Density_" + std::to_string(iSpecies),  "SOLUTION", "Density_"  + std::to_string(iSpecies));
-
-  AddVolumeOutput("MOMENTUM-X", "Momentum_x", "SOLUTION", "x-component of the momentum vector");
-  AddVolumeOutput("MOMENTUM-Y", "Momentum_y", "SOLUTION", "y-component of the momentum vector");
-  if (nDim == 3)
-    AddVolumeOutput("MOMENTUM-Z", "Momentum_z", "SOLUTION", "z-component of the momentum vector");
-  AddVolumeOutput("ENERGY",       "Energy",     "SOLUTION", "Energy");
-  AddVolumeOutput("ENERGY_VE",    "Energy_ve",  "SOLUTION", "Energy_ve");
+  for (const auto& f : RestartFields::GetNEMOCompFields(config, nDim)) {
+    AddVolumeOutput(f.key, f.header, "SOLUTION", f.description);
+  }
 
   SetVolumeOutputFieldsScalarSolution(config);
 
@@ -223,11 +218,10 @@ void CNEMOCompOutput::SetVolumeOutputFields(CConfig *config){
     AddVolumeOutput("MASSFRAC_" + std::to_string(iSpecies),  "MassFrac_" + std::to_string(iSpecies),  "AUXILIARY", "MassFrac_" + std::to_string(iSpecies));
 
   // Grid velocity
-  if (gridMovement){
-    AddVolumeOutput("GRID_VELOCITY-X", "Grid_Velocity_x", "GRID_VELOCITY", "x-component of the grid velocity vector");
-    AddVolumeOutput("GRID_VELOCITY-Y", "Grid_Velocity_y", "GRID_VELOCITY", "y-component of the grid velocity vector");
-    if (nDim == 3 )
-      AddVolumeOutput("GRID_VELOCITY-Z", "Grid_Velocity_z", "GRID_VELOCITY", "z-component of the grid velocity vector");
+  if (gridMovement) {
+    for (const auto& f : RestartFields::GetGridVelocityFields(nDim)) {
+      AddVolumeOutput(f.key, f.header, "GRID_VELOCITY", f.description);
+    }
   }
 
   // Primitive variables

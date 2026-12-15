@@ -26,6 +26,7 @@
  */
 
 #include "../../include/solvers/CFEASolver.hpp"
+#include "../../include/solvers/CRestartFields.hpp"
 #include "../../include/variables/CFEABoundVariable.hpp"
 #include "../../include/numerics/elasticity/CFEAElasticity.hpp"
 #include "../../../Common/include/toolboxes/printing_toolbox.hpp"
@@ -3153,10 +3154,6 @@ void CFEASolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConfig *c
   const bool fluid_structure = config->GetFSI_Simulation();
   const bool discrete_adjoint = config->GetDiscrete_Adjoint();
 
-  /*--- Skip coordinates ---*/
-
-  const auto skipVars = geometry[MESH_0]->GetnDim();
-
   /*--- Read the restart data from either an ASCII or binary SU2 file. ---*/
 
   string filename = config->GetSolution_FileName();
@@ -3168,6 +3165,9 @@ void CFEASolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConfig *c
     filename = config->GetFilename(filename, ".csv", val_iter);
     Read_SU2_Restart_ASCII(geometry[MESH_0], config, filename);
   }
+
+  const auto feaCols = GetRestartFieldIndices(
+      RestartFields::GetHeaders(RestartFields::GetFEAFields(nDim, dynamic)));
 
   /*--- Load data from the restart into correct containers. ---*/
 
@@ -3181,21 +3181,18 @@ void CFEASolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConfig *c
     auto iPoint_Local = geometry[MESH_0]->GetGlobal_to_Local_Point(iPoint_Global);
 
     if (iPoint_Local >= 0) {
-
-      /*--- We need to store this point's data, so jump to the correct
-       offset in the buffer of data from the restart file and load it. ---*/
-
-      const auto index = counter*Restart_Vars[1] + skipVars;
-      const passivedouble* Sol = &Restart_Data[index];
+      const auto rowOffset = counter * Restart_Vars[1];
 
       for (unsigned short iVar = 0; iVar < nVar; iVar++) {
-        nodes->SetSolution(iPoint_Local, iVar, Sol[iVar]);
+        if (feaCols[iVar] >= 0) nodes->SetSolution(iPoint_Local, iVar, Restart_Data[rowOffset + feaCols[iVar]]);
         if (dynamic) {
-          nodes->SetSolution_Vel(iPoint_Local, iVar, Sol[iVar+nVar]);
-          nodes->SetSolution_Accel(iPoint_Local, iVar, Sol[iVar+2*nVar]);
+          if (feaCols[iVar + nVar] >= 0)
+            nodes->SetSolution_Vel(iPoint_Local, iVar, Restart_Data[rowOffset + feaCols[iVar + nVar]]);
+          if (feaCols[iVar + 2 * nVar] >= 0)
+            nodes->SetSolution_Accel(iPoint_Local, iVar, Restart_Data[rowOffset + feaCols[iVar + 2 * nVar]]);
         }
-        if (fluid_structure && discrete_adjoint){
-          nodes->SetSolution_Old(iPoint_Local, iVar, Sol[iVar]);
+        if (fluid_structure && discrete_adjoint && feaCols[iVar] >= 0) {
+          nodes->SetSolution_Old(iPoint_Local, iVar, Restart_Data[rowOffset + feaCols[iVar]]);
         }
       }
 
@@ -3204,6 +3201,9 @@ void CFEASolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConfig *c
     }
 
   }
+
+  Restart_Vars = decltype(Restart_Vars){};
+  Restart_Data = decltype(Restart_Data){};
 
   /*--- Detect a wrong solution file. ---*/
 

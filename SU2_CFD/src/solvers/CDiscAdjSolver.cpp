@@ -26,6 +26,7 @@
  */
 
 #include "../../include/solvers/CDiscAdjSolver.hpp"
+#include "../../include/solvers/CRestartFields.hpp"
 #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
 #include "../../../Common/include/parallelization/omp_structure.hpp"
 
@@ -676,28 +677,6 @@ void CDiscAdjSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConfi
   auto filename = config->GetSolution_AdjFileName();
   auto restart_filename = config->GetObjFunc_Extension(filename);
 
-  const bool rans = (config->GetKind_Turb_Model() != TURB_MODEL::NONE);
-
-  /*--- Skip coordinates ---*/
-  unsigned short skipVars = geometry[MESH_0]->GetnDim();
-
-  /*--- Skip flow adjoint variables ---*/
-  if (KindDirect_Solver == RUNTIME_TURB_SYS) {
-    skipVars += nDim + 2;
-  }
-
-  if (KindDirect_Solver == RUNTIME_SPECIES_SYS) {
-    // Skip the number of Flow Vars and Turb Vars to get to the adjoint species vars
-    skipVars += nDim + 2;
-    if (rans) skipVars += solver[MESH_0][TURB_SOL]->GetnVar();
-  }
-
-  /*--- Skip flow adjoint and turbulent variables ---*/
-  if (KindDirect_Solver == RUNTIME_RADIATION_SYS) {
-    skipVars += nDim + 2;
-    if (rans) skipVars += solver[MESH_0][TURB_SOL]->GetnVar();
-  }
-
   if (config->GetRead_Binary_Restart()) {
     restart_filename = config->GetFilename(restart_filename, ".dat", val_iter);
     Read_SU2_Restart_Binary(geometry[MESH_0], config, restart_filename);
@@ -706,7 +685,29 @@ void CDiscAdjSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConfi
     Read_SU2_Restart_ASCII(geometry[MESH_0], config, restart_filename);
   }
 
-  BasicLoadRestart(geometry[MESH_0], config, restart_filename, skipVars);
+  std::vector<RestartFields::FieldDef> adjFields;
+  switch (KindDirect_Solver) {
+    case RUNTIME_FLOW_SYS:
+      adjFields = (config->GetKind_Regime() == ENUM_REGIME::INCOMPRESSIBLE)
+                      ? RestartFields::GetAdjFlowIncFields(config, nDim)
+                      : RestartFields::GetAdjFlowCompFields(nDim);
+      break;
+    case RUNTIME_TURB_SYS:
+      adjFields = RestartFields::GetAdjTurbFields(config);
+      break;
+    case RUNTIME_SPECIES_SYS:
+      adjFields = RestartFields::GetAdjSpeciesFields(config);
+      break;
+    case RUNTIME_RADIATION_SYS:
+      adjFields = RestartFields::GetAdjRadiationFields();
+      break;
+    case RUNTIME_HEAT_SYS:
+      adjFields = RestartFields::GetAdjHeatFields();
+      break;
+    default:
+      break;
+  }
+  LoadRestartByFieldNames(geometry[MESH_0], restart_filename, RestartFields::GetHeaders(adjFields));
 
   /*--- Interpolate solution on coarse grids ---*/
 

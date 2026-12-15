@@ -27,6 +27,7 @@
 
 
 #include "../../include/output/CHeatOutput.hpp"
+#include "../../include/solvers/CRestartFields.hpp"
 #include "../../../Common/include/geometry/CGeometry.hpp"
 #include "../../include/solvers/CSolver.hpp"
 
@@ -129,7 +130,9 @@ void CHeatOutput::SetVolumeOutputFields(CConfig *config){
   AddCoordinates();
 
   // SOLUTION
-  AddVolumeOutput("TEMPERATURE", "Temperature", "SOLUTION", "Temperature");
+  for (const auto& f : RestartFields::GetHeatFields()) {
+    AddVolumeOutput(f.key, f.header, "SOLUTION", f.description);
+  }
 
   // Primitives
   AddVolumeOutput("HEAT_FLUX", "Heat_Flux", "PRIMITIVE", "Heatflux");

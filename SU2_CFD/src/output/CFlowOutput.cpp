@@ -31,6 +31,7 @@
 #include <iomanip>
 
 #include "../../include/output/CFlowOutput.hpp"
+#include "../../include/solvers/CRestartFields.hpp"
 
 #include "../../../Common/include/geometry/CGeometry.hpp"
 #include "../../../Common/include/adt/CADTPointsOnlyClass.hpp"
@@ -1356,58 +1357,22 @@ void CFlowOutput::LoadHistoryDataScalar(const CConfig* config, const CSolver* co
 void CFlowOutput::SetVolumeOutputFieldsScalarSolution(const CConfig* config){
   /*--- Only place outputs of the "SOLUTION" group here. ---*/
 
-  switch (TurbModelFamily(config->GetKind_Turb_Model())) {
-    case TURB_FAMILY::SA:
-      AddVolumeOutput("NU_TILDE", "Nu_Tilde", "SOLUTION", "Spalart-Allmaras variable");
-      if (config->GetSBSParam().StochasticBackscatter && config->GetSBSParam().SBS_Ctau > 0.0) {
-        AddVolumeOutput("STOCHVAR_X", "StochVar_x", "SOLUTION", "x-component of the stochastic vector potential");
-        AddVolumeOutput("STOCHVAR_Y", "StochVar_y", "SOLUTION", "y-component of the stochastic vector potential");
-        AddVolumeOutput("STOCHVAR_Z", "StochVar_z", "SOLUTION", "z-component of the stochastic vector potential");
-      }
-      break;
-
-    case TURB_FAMILY::KW:
-      AddVolumeOutput("TKE", "Turb_Kin_Energy", "SOLUTION", "Turbulent kinetic energy");
-      AddVolumeOutput("DISSIPATION", "Omega", "SOLUTION", "Rate of dissipation");
-      break;
-
-    case TURB_FAMILY::NONE:
-      break;
+  for (const auto& f : RestartFields::GetTurbFields(config)) {
+    AddVolumeOutput(f.key, f.header, "SOLUTION", f.description);
+  }
+  if (TurbModelFamily(config->GetKind_Turb_Model()) == TURB_FAMILY::SA &&
+      config->GetSBSParam().StochasticBackscatter && config->GetSBSParam().SBS_Ctau > 0.0) {
+    AddVolumeOutput("STOCHVAR_X", "StochVar_x", "SOLUTION", "x-component of the stochastic vector potential");
+    AddVolumeOutput("STOCHVAR_Y", "StochVar_y", "SOLUTION", "y-component of the stochastic vector potential");
+    AddVolumeOutput("STOCHVAR_Z", "StochVar_z", "SOLUTION", "z-component of the stochastic vector potential");
   }
 
-  switch (config->GetKind_Trans_Model()) {
-    case TURB_TRANS_MODEL::LM:
-      AddVolumeOutput("INTERMITTENCY", "LM_gamma", "SOLUTION", "LM intermittency");
-      AddVolumeOutput("RE_THETA_T", "LM_Re_t", "SOLUTION", "LM RE_THETA_T");
-      break;
-
-    case TURB_TRANS_MODEL::NONE:
-      break;
+  for (const auto& f : RestartFields::GetTransLMFields(config)) {
+    AddVolumeOutput(f.key, f.header, "SOLUTION", f.description);
   }
 
-  switch (config->GetKind_Species_Model()) {
-    case SPECIES_MODEL::SPECIES_TRANSPORT:
-      for (unsigned short iVar = 0; iVar < config->GetnSpecies(); iVar++) {
-        AddVolumeOutput("SPECIES_" + config->GetSpecies_Label(iVar), "Species_" + config->GetSpecies_Label(iVar), "SOLUTION",
-                        "Species_" + config->GetSpecies_Label(iVar) + " mass fraction");
-      }
-      break;
-    case SPECIES_MODEL::FLAMELET: {
-        const auto& flamelet_config_options = config->GetFlameletParsedOptions();
-        /*--- Controlling variables. ---*/
-        for (auto iCV=0u; iCV<flamelet_config_options.n_control_vars; iCV++) {
-          const auto& cv_name = flamelet_config_options.controlling_variable_names[iCV];
-          AddVolumeOutput(cv_name, cv_name, "SOLUTION", cv_name + " solution.");
-        }
-        /*--- auxiliary species ---*/
-        for (auto iReactant=0u; iReactant<flamelet_config_options.n_user_scalars; iReactant++) {
-          const auto& species_name = flamelet_config_options.user_scalar_names[iReactant];
-          AddVolumeOutput(species_name, species_name, "SOLUTION", species_name + "Mass fraction solution");
-        }
-      }
-      break;
-    case SPECIES_MODEL::NONE:
-      break;
+  for (const auto& f : RestartFields::GetSpeciesFields(config)) {
+    AddVolumeOutput(f.key, f.header, "SOLUTION", f.description);
   }
 }
 
