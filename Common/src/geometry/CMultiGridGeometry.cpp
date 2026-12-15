@@ -133,6 +133,10 @@ class CMultiGridGeometry::CCoarseRepair {
    *    a neighbouring three-node CV that can spare it, which turns staggered seams into rectangles. ---*/
   void SquareBends();
 
+  /*--- An interior CV losing more than half its surface to faces that cancel against one interior
+   *    neighbour merges into that neighbour. ---*/
+  void MergeTrapped();
+
   /*--- A group of halo points whose neighbors on this rank all lie in one coarse CV is enclosed by it.
    *    The rank owning the group then gets a coarse CV with one neighbor and cancelling face normals,
    *    so one member around the group moves to another CV. ---*/
@@ -427,6 +431,49 @@ void CMultiGridGeometry::CCoarseRepair::SquareBends() {
     }
 
     if (!changed) break;
+  }
+}
+
+void CMultiGridGeometry::CCoarseRepair::MergeTrapped() {
+  auto mayJoin = [&](unsigned long iCV) { return !mustStayAlone[iCV] && !cvOnBoundary[iCV]; };
+  const int maxMergedSize = maxAgglomSize + maxAgglomSize / 2;
+
+  /*--- Per neighbour, the summed normal of the shared fine faces and, last, their summed area. ---*/
+  map<unsigned long, std::array<su2double, 4>> faces;
+
+  for (auto iCoarsePoint = 0ul; iCoarsePoint < nCV; iCoarsePoint++) {
+    const int nChildren = nodes->GetnChildren_CV(iCoarsePoint);
+    if ((nChildren == 0) || !mayJoin(iCoarsePoint)) continue;
+
+    faces.clear();
+    su2double surface = 0.0;
+    for (auto iChildren = 0; iChildren < nChildren; iChildren++) {
+      const auto iFinePoint = nodes->GetChildren_CV(iCoarsePoint, iChildren);
+      for (auto iNeigh = 0u; iNeigh < fine->nodes->GetnPoint(iFinePoint); iNeigh++) {
+        const auto jCV = fine->nodes->GetParent_CV(fine->nodes->GetPoint(iFinePoint, iNeigh));
+        if (jCV == iCoarsePoint) continue;
+        const auto iEdge = fine->nodes->GetEdge(iFinePoint, iNeigh);
+        const auto* normal = fine->edges->GetNormal(iEdge);
+        const su2double area = GeometryToolbox::Norm(nDim, normal);
+        surface += area;
+        if (jCV >= nCV) continue;
+
+        const su2double sign = (fine->edges->GetNode(iEdge, 0) == iFinePoint) ? 1.0 : -1.0;
+        auto& face = faces[jCV];
+        for (auto iDim = 0u; iDim < nDim; iDim++) face[iDim] += sign * normal[iDim];
+        face[3] += area;
+      }
+    }
+
+    /*--- At most one neighbour can cancel more than half the surface. ---*/
+    for (const auto& face : faces) {
+      const su2double cancelled = face.second[3] - GeometryToolbox::Norm(nDim, face.second.data());
+      if (cancelled <= 0.5 * surface) continue;
+      const auto jCoarsePoint = face.first;
+      if (mayJoin(jCoarsePoint) && (nChildren + nodes->GetnChildren_CV(jCoarsePoint) <= maxMergedSize))
+        MergeInto(iCoarsePoint, jCoarsePoint);
+      break;
+    }
   }
 }
 
@@ -1086,6 +1133,7 @@ CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, un
     repair.MergeSingleChildren();
     repair.MergeSmallStacks();
     if (nDim == 2) repair.SquareBends();
+    repair.MergeTrapped();
     repair.FreeEnclosedHalos(Index_CoarseCV);
   }
 
