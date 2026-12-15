@@ -35,9 +35,44 @@
 #include <cantera/core.h>
 #include <cantera/kinetics/Reaction.h>
 
+#include <span>
+#include <type_traits>
+
+#if defined(CODI_REVERSE_TYPE) || defined(CODI_FORWARD_TYPE)
+/*--- The AD builds of SU2 link the AD build of Cantera (subprojects/cantera_ad), whose floating point type must be
+ *    su2double, such that the derivatives of the properties computed by Cantera are recorded on SU2's tape. ---*/
+#if !__has_include(<cantera/base/ct_typedefs.h>)
+#error "The AD build of SU2 with Cantera requires the AD build of Cantera (subprojects/cantera_ad)."
+#else
+static_assert(std::is_same_v<CanteraDouble, su2double>,
+              "The floating point type of the AD build of Cantera (CanteraDouble) must be su2double. "
+              "Cantera_AD uses codi::RealReverse, i.e. SU2 must use -Dcodi-tape=JacobianLinear without OpenMP.");
+#endif
+#endif
+
 using namespace Cantera;
 
 namespace {
+/*!
+ * \brief Passes an array of all mechanism species to Cantera. Cantera 3 takes pointers, Cantera 4 (which the AD build
+ *        of Cantera is based on) takes spans, this converts to either so that the calls below compile with both.
+ */
+template <class T>
+class SpeciesArray {
+  std::vector<T>& values;
+
+ public:
+  explicit SpeciesArray(std::vector<T>& v) : values(v) {}
+  operator T*() const { return values.data(); }
+  operator std::span<T>() const { return std::span<T>(values); }
+  operator std::span<const T>() const { return std::span<const T>(values); }
+};
+
+template <class T>
+SpeciesArray<T> Array(std::vector<T>& v) {
+  return SpeciesArray<T>(v);
+}
+
 std::shared_ptr<Solution> LoadSolution(const CConfig* config) {
   try {
     return newSolution(config->GetChemical_MechanismFile(), config->GetPhase_Name(), config->GetTransport_Model());
@@ -47,9 +82,9 @@ std::shared_ptr<Solution> LoadSolution(const CConfig* config) {
   }
 }
 
-std::vector<double> GetMolarMasses(Solution& solution) {
-  std::vector<double> molarMasses(solution.thermo()->nSpecies());
-  solution.thermo()->getMolecularWeights(molarMasses.data());
+std::vector<su2double> GetMolarMasses(Solution& solution) {
+  std::vector<su2double> molarMasses(solution.thermo()->nSpecies());
+  solution.thermo()->getMolecularWeights(Array(molarMasses));
   return molarMasses;
 }
 }  // namespace
@@ -79,8 +114,8 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
     enthalpiesSpecies.assign(nSpeciesMechanism, 0.0);
     specificHeatSpecies.assign(nSpeciesMechanism, 0.0);
     /*--- Moderate extrapolation of the thermodynamic polynomials is allowed beyond the range of the data. ---*/
-    minTemperature = 0.5 * thermo.minTemp();
-    maxTemperature = 2.0 * thermo.maxTemp();
+    minTemperature = 0.5 * SU2_TYPE::GetValue(thermo.minTemp());
+    maxTemperature = 2.0 * SU2_TYPE::GetValue(thermo.maxTemp());
 
     speciesIndices.resize(n_species_mixture);
     if (config->GetnCantera_SpeciesNames() == 0) {
@@ -128,8 +163,8 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
 }
 
 void CFluidCantera::SetEnthalpyFormation() {
-  sol->thermo()->setState_TP(STD_REF_TEMP, SU2_TYPE::GetValue(Pressure_Thermodynamic));
-  sol->thermo()->getEnthalpy_RT_ref(enthalpiesSpecies.data());
+  sol->thermo()->setState_TP(STD_REF_TEMP, Pressure_Thermodynamic);
+  sol->thermo()->getEnthalpy_RT_ref(Array(enthalpiesSpecies));
   for (size_t iVar = 0; iVar < n_species_mixture; iVar++) {
     const size_t k = speciesIndices[iVar];
     enthalpyFormation[iVar] = GasConstant * STD_REF_TEMP * enthalpiesSpecies[k] / molarMasses[k];
@@ -144,8 +179,11 @@ void CFluidCantera::ComputeChemicalSourceTerm() {
     return;
   }
   try {
-    sol->kinetics()->getNetProductionRates(netProductionRates.data());
-    sol->kinetics()->getDestructionRates(destructionRates.data());
+    sol->kinetics()->getNetProductionRates(Array(netProductionRates));
+    /*--- The destruction rates are only needed for the Jacobian, which is not differentiated. ---*/
+    const bool wasActive = AD::BeginPassive();
+    sol->kinetics()->getDestructionRates(Array(destructionRates));
+    AD::EndPassive(wasActive);
   } catch (const CanteraError& error) {
     SU2_MPI::Error(string("Cantera error in the kinetics evaluation: ") + error.what(), CURRENT_FUNCTION);
   }
@@ -155,14 +193,15 @@ void CFluidCantera::ComputeChemicalSourceTerm() {
     chemicalSourceTerm[iVar] = molarMasses[k] * netProductionRates[k];
     /*--- The destruction rate is taken proportional to the mass fraction; the derivative is w.r.t. rho*Y. ---*/
     chemicalSourceJacobian[iVar] =
-        -molarMasses[k] * destructionRates[k] / (Density * std::max(massFractions[k], 1e-10));
+        -SU2_TYPE::GetValue(molarMasses[k]) * SU2_TYPE::GetValue(destructionRates[k]) /
+        (SU2_TYPE::GetValue(Density) * std::max(SU2_TYPE::GetValue(massFractions[k]), 1e-10));
     Heat_Release -= enthalpyFormation[iVar] * chemicalSourceTerm[iVar];
   }
 }
 
 void CFluidCantera::GetEnthalpyDiffusivity(su2double* enthalpy_diffusions) const {
   UpdateDiffusivity();
-  sol->thermo()->getEnthalpy_RT_ref(enthalpiesSpecies.data());
+  sol->thermo()->getEnthalpy_RT_ref(Array(enthalpiesSpecies));
   const su2double RT = GasConstant * Temperature;
   const size_t last = speciesIndices[n_species_mixture - 1];
   /*--- With the correction velocity every species enthalpy is taken relative to the mixture enthalpy. ---*/
@@ -178,7 +217,7 @@ void CFluidCantera::GetEnthalpyDiffusivity(su2double* enthalpy_diffusions) const
 
 void CFluidCantera::GetGradEnthalpyDiffusivity(su2double* grad_enthalpy_diffusions) const {
   UpdateDiffusivity();
-  sol->thermo()->getCp_R_ref(specificHeatSpecies.data());
+  sol->thermo()->getCp_R_ref(Array(specificHeatSpecies));
   const size_t last = speciesIndices[n_species_mixture - 1];
   const su2double cp_ref = Correction_Velocity ? Cp : su2double(0.0);
   const su2double cp_last = GasConstant * specificHeatSpecies[last] / molarMasses[last] - cp_ref;
@@ -191,19 +230,18 @@ void CFluidCantera::GetGradEnthalpyDiffusivity(su2double* grad_enthalpy_diffusio
 }
 
 void CFluidCantera::SetMassFractions(const su2double* val_scalars) {
-  double scalarsSum = 0.0;
+  su2double scalarsSum = 0.0;
   std::fill(massFractions.begin(), massFractions.end(), 0.0);
   for (size_t iScalar = 0; iScalar < n_species_mixture - 1; iScalar++) {
-    const double value = SU2_TYPE::GetValue(val_scalars[iScalar]);
-    massFractions[speciesIndices[iScalar]] = value;
-    scalarsSum += value;
+    massFractions[speciesIndices[iScalar]] = val_scalars[iScalar];
+    scalarsSum += val_scalars[iScalar];
   }
   massFractions[speciesIndices[n_species_mixture - 1]] = 1.0 - scalarsSum;
 }
 
-void CFluidCantera::SetThermoState(double val_temperature) {
+void CFluidCantera::SetThermoState(su2double val_temperature) {
   auto& thermo = *sol->thermo();
-  thermo.setState_TP(val_temperature, SU2_TYPE::GetValue(Pressure_Thermodynamic));
+  thermo.setState_TP(val_temperature, Pressure_Thermodynamic);
   Temperature = val_temperature;
   Density = thermo.density();
   Enthalpy = thermo.enthalpy_mass();
@@ -227,7 +265,7 @@ void CFluidCantera::UpdateTransport() const {
 void CFluidCantera::UpdateDiffusivity() const {
   if (diffusivityValid) return;
   try {
-    sol->transport()->getMixDiffCoeffsMass(massDiffusivity.data());
+    sol->transport()->getMixDiffCoeffsMass(Array(massDiffusivity));
   } catch (const CanteraError& error) {
     SU2_MPI::Error(string("Cantera error in the diffusivity evaluation: ") + error.what(), CURRENT_FUNCTION);
   }
@@ -237,62 +275,77 @@ void CFluidCantera::UpdateDiffusivity() const {
 void CFluidCantera::SetTDState_T(const su2double val_temperature, const su2double* val_scalars) {
   SetMassFractions(val_scalars);
   try {
-    sol->thermo()->setMassFractions(massFractions.data());
-    SetThermoState(SU2_TYPE::GetValue(val_temperature));
+    sol->thermo()->setMassFractions(Array(massFractions));
+    SetThermoState(val_temperature);
   } catch (const CanteraError& error) {
     SU2_MPI::Error(string("Cantera error in SetTDState_T: ") + error.what(), CURRENT_FUNCTION);
   }
-  temperatureIterationFailed = false;
 }
 
 void CFluidCantera::SetTDState_h(const su2double val_enthalpy, const su2double* val_scalars) {
-  /*--- Temperature tolerance in [K], high accuracy needed for restarts. ---*/
-  constexpr double tolerance = 1e-5;
-  constexpr int maxIterations = 20;
+  SolveTDState_h(val_enthalpy, 0.0, val_scalars);
+}
 
+bool CFluidCantera::SolveTDState_h(const su2double val_enthalpy, const su2double val_temperature_guess,
+                                   const su2double* val_scalars) {
   SetMassFractions(val_scalars);
   const double enthalpy = SU2_TYPE::GetValue(val_enthalpy);
-  double temperature = temperatureGuess;
-  temperatureGuess = 0.0;
+  double temperature = SU2_TYPE::GetValue(val_temperature_guess);
   bool converged = false;
 
+  auto& thermo = *sol->thermo();
+  const double pressure = SU2_TYPE::GetValue(Pressure_Thermodynamic);
+  auto enthalpyMass = [&]() { return SU2_TYPE::GetValue(thermo.enthalpy_mass()); };
+  auto cpMass = [&]() { return SU2_TYPE::GetValue(thermo.cp_mass()); };
+
+  /*--- The Newton iterations are not recorded (AD build), the derivatives of the converged temperature are
+   *    recorded below. ---*/
+  const bool wasActive = AD::BeginPassive();
   try {
-    sol->thermo()->setMassFractions(massFractions.data());
+    thermo.setMassFractions(Array(massFractions));
 
     /*--- Without a guess, start from a single Newton step at the reference temperature. ---*/
     if (!(temperature > 0.0)) {
-      sol->thermo()->setState_TP(STD_REF_TEMP, SU2_TYPE::GetValue(Pressure_Thermodynamic));
-      temperature = STD_REF_TEMP + (enthalpy - sol->thermo()->enthalpy_mass()) / sol->thermo()->cp_mass();
+      thermo.setState_TP(STD_REF_TEMP, pressure);
+      temperature = STD_REF_TEMP + (enthalpy - enthalpyMass()) / cpMass();
     }
     temperature = std::clamp(temperature, minTemperature, maxTemperature);
 
     /*--- Newton-Raphson on temperature, kept inside the temperature bounds. ---*/
-    for (int iter = 0; iter < maxIterations; iter++) {
-      sol->thermo()->setState_TP(temperature, SU2_TYPE::GetValue(Pressure_Thermodynamic));
-      const double delta = (enthalpy - sol->thermo()->enthalpy_mass()) / sol->thermo()->cp_mass();
-      if (!std::isfinite(delta)) break;
+    auto temperatureStep = [&](const double temp_iter) {
+      thermo.setState_TP(temp_iter, pressure);
+      return (enthalpy - enthalpyMass()) / cpMass();
+    };
+    converged = SolveTemperatureNewton(temperatureStep, minTemperature, maxTemperature, temperature);
+  } catch (const CanteraError& error) {
+    SU2_MPI::Error(string("Cantera error in SolveTDState_h: ") + error.what(), CURRENT_FUNCTION);
+  }
+  AD::EndPassive(wasActive);
 
-      const double next = std::clamp(temperature + delta, minTemperature, maxTemperature);
-      const bool inRange = (next == temperature + delta);
-      temperature = next;
-      if (!inRange) break;
-      if (std::abs(delta) <= tolerance) {
-        converged = true;
-        break;
+  try {
+    su2double activeTemperature = temperature;
+    if (wasActive) {
+      /*--- Set the composition again, now with its derivatives. One Newton step from the converged temperature
+       *    T* gives T = T* + (h - h(T*,Y)) / cp(T*,Y), whose derivatives dT/dh = 1/cp and dT/dY = -(dh/dY)/cp
+       *    are those of the exact inverse h(T,Y) = h. An unconverged temperature is not differentiated. ---*/
+      thermo.setMassFractions(Array(massFractions));
+      if (converged) {
+        thermo.setState_TP(temperature, Pressure_Thermodynamic);
+        activeTemperature += (val_enthalpy - thermo.enthalpy_mass()) / thermo.cp_mass();
       }
     }
-    SetThermoState(temperature);
+    SetThermoState(activeTemperature);
   } catch (const CanteraError& error) {
-    SU2_MPI::Error(string("Cantera error in SetTDState_h: ") + error.what(), CURRENT_FUNCTION);
+    SU2_MPI::Error(string("Cantera error in SolveTDState_h: ") + error.what(), CURRENT_FUNCTION);
   }
-  temperatureIterationFailed = !converged;
+  return converged;
 }
 
 #else
 CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* config) {
   SU2_MPI::Error(
       "FLUID_CANTERA requires SU2 to be compiled with Cantera (-Denable-cantera=true). "
-      "Automatic differentiation builds do not support Cantera.",
+      "The forward mode (direct differentiation) build does not support Cantera.",
       CURRENT_FUNCTION);
 }
 #endif

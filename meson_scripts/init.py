@@ -48,6 +48,7 @@ def init_submodules(
     own_mpp=True,
     own_cool=True,
     own_cantera=False,
+    own_cantera_ad=False,
     own_mel=True,
     own_fado=True,
     own_mlpcpp=True,
@@ -57,7 +58,7 @@ def init_submodules(
 
     # This information of the modules is used if projects was not cloned using git
     # The sha tag must be maintained manually to point to the correct commit
-    sha_version_codi = "a0725b2bfd172e741a07f96b041a5ddf88d441d7"
+    sha_version_codi = "c25d5c19d8207a1a732cfff0f79ac04cbeef01d8"
     github_repo_codi = "https://github.com/scicompkl/CoDiPack"
     sha_version_medi = "0cfaf96e7a31a5a8941b97f84198da03a8f8bd7a"
     github_repo_medi = "https://github.com/SciCompKL/MeDiPack"
@@ -73,6 +74,9 @@ def init_submodules(
     github_repo_coolprop = "https://github.com/CoolProp/CoolProp"
     sha_version_cantera = "f22643ecb91f7e8d1852197658efc5260d54d4a3"
     github_repo_cantera = "https://github.com/cantera/cantera"
+    # Cantera compiled with CoDiPack types, for the discrete adjoint (SU2_CFD_AD) with Cantera
+    sha_version_cantera_ad = "0743f421032be7fa00fa7dc34e2f5101aa400ad1"
+    github_repo_cantera_ad = "https://github.com/joshkellyjak/Cantera_AD"
     sha_version_mel = "46205ab019e5224559091375a6d71aabae6bc5b9"
     github_repo_mel = "https://github.com/pcarruscag/MEL"
     sha_version_fado = "ce7ee018e4e699af5028d69baa1939fea290e18a"
@@ -95,6 +99,7 @@ def init_submodules(
     mpp_name = "Mutationpp"
     coolprop_name = "CoolProp"
     cantera_name = "cantera"
+    cantera_ad_name = "Cantera_AD"
     mel_name = "MEL"
     fado_name = "FADO"
     mlpcpp_name = "MLPCpp"
@@ -112,6 +117,9 @@ def init_submodules(
     alt_name_mpp = cur_dir + os.path.sep + "subprojects" + os.path.sep + "Mutationpp"
     alt_name_coolprop = cur_dir + os.path.sep + "subprojects" + os.path.sep + "CoolProp"
     alt_name_cantera = cur_dir + os.path.sep + "subprojects" + os.path.sep + "cantera"
+    alt_name_cantera_ad = (
+        cur_dir + os.path.sep + "subprojects" + os.path.sep + "cantera_ad"
+    )
     alt_name_mlpcpp = cur_dir + os.path.sep + "subprojects" + os.path.sep + "MLPCpp"
 
     if method == "auto":
@@ -142,6 +150,8 @@ def init_submodules(
             submodule_status(alt_name_coolprop, sha_version_coolprop)
         if own_cantera:
             submodule_status(alt_name_cantera, sha_version_cantera)
+        if own_cantera_ad:
+            submodule_status(alt_name_cantera_ad, sha_version_cantera_ad)
         if own_mel:
             submodule_status(alt_name_mel, sha_version_mel)
         if own_fado:
@@ -186,6 +196,13 @@ def init_submodules(
                 alt_name_cantera,
                 github_repo_cantera,
                 sha_version_cantera,
+            )
+        if own_cantera_ad:
+            download_module(
+                cantera_ad_name,
+                alt_name_cantera_ad,
+                github_repo_cantera_ad,
+                sha_version_cantera_ad,
             )
         if own_mel:
             download_module(mel_name, alt_name_mel, github_repo_mel, sha_version_mel)
@@ -275,7 +292,7 @@ def submodule_status(path, sha_commit):
             print(original_path)
             os.chdir(original_path)
             print("CoolProp updated")
-        if "cantera" in path:
+        if os.path.basename(path) == "cantera":
             # update cantera
             original_path = os.getcwd()
             print("update cantera")
