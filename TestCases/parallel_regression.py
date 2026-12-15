@@ -570,6 +570,14 @@ def main():
     turb_flatplate.test_vals = [-0.187388, 0.003749, 10.000000, -1.406182]
     test_list.append(turb_flatplate)
 
+    # Flat plate with SA and the Full-MG startup
+    turb_sa_flatplate_fullmg = TestCase('turb_sa_flatplate_fullmg')
+    turb_sa_flatplate_fullmg.cfg_dir = "rans/flatplate"
+    turb_sa_flatplate_fullmg.cfg_file = "turb_SA_flatplate_fullmg.cfg"
+    turb_sa_flatplate_fullmg.test_iter = 25
+    turb_sa_flatplate_fullmg.test_vals = [-5.281827, -7.080322, -0.187623, 0.004487]
+    test_list.append(turb_sa_flatplate_fullmg)
+
     # Flat plate, standard SST-2003 with the free-stream values of the NASA TMR (TMR_FREESTREAM)
     turb_flatplate_sst_tmr           = TestCase('turb_flatplate_sst_tmr')
     turb_flatplate_sst_tmr.cfg_dir   = "rans/flatplate"
@@ -673,6 +681,14 @@ def main():
     turb_naca0012_sst.test_vals_aarch64 = [-12.075620, -15.246688, -5.861276, 1.070036, 0.015841, -1.991001, 0.000000]
     turb_naca0012_sst.timeout   = 3200
     test_list.append(turb_naca0012_sst)
+
+    # NACA0012 with SST and the Full-MG startup (curved wall)
+    turb_naca0012_sst_fullmg = TestCase('turb_naca0012_sst_fullmg')
+    turb_naca0012_sst_fullmg.cfg_dir = "rans/naca0012"
+    turb_naca0012_sst_fullmg.cfg_file = "turb_NACA0012_sst_fullmg.cfg"
+    turb_naca0012_sst_fullmg.test_iter = 25
+    turb_naca0012_sst_fullmg.test_vals = [-5.871438, 0.671145, 0.124010, 0.067183]
+    test_list.append(turb_naca0012_sst_fullmg)
 
     # NACA0012 (SST, MUSCL_TURB with edge limiting that remains active after LIMITER_ITER).
     turb_naca0012_sst_muscl_edge = TestCase('turb_naca0012_sst_muscl_edge')
