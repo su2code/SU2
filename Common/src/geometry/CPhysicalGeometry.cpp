@@ -6769,6 +6769,9 @@ void CPhysicalGeometry::SetControlVolume(CConfig* config, unsigned short action)
        as possible, recomputing intermediate quantities as needed. ---*/
       AD::StartPreacc();
 
+      /*--- The domain volume is accumulated over all elements, it is an input and output of each region. ---*/
+      AD::SetPreaccIn(my_DomainVolume);
+
       /*--- Get pointers to the coordinates of all the element nodes ---*/
       array<const su2double*, N_POINTS_MAXIMUM> Coord;
 
@@ -6874,6 +6877,7 @@ void CPhysicalGeometry::SetControlVolume(CConfig* config, unsigned short action)
         }
       }
 #endif
+      AD::SetPreaccOut(my_DomainVolume);
       AD::EndPreacc();
     }
 
