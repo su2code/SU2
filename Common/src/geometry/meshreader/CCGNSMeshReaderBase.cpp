@@ -536,6 +536,8 @@ void CCGNSMeshReaderBase::ReadCGNSBoundaryConditionNames(vector<string>& names, 
       }
     }
 
+    if (find(isTouched.begin(), isTouched.end(), true) == isTouched.end()) ignoredBocos += " " + string(bocoName);
+
     for (const int s : sorted) {
       if (!isTouched[s]) continue;
       if (!bocoNames[s].empty() && bocoNames[s] != markerName) severalNames[s] = true;
@@ -545,7 +547,8 @@ void CCGNSMeshReaderBase::ReadCGNSBoundaryConditionNames(vector<string>& names, 
   }
 
   if (!ignoredBocos.empty())
-    cout << "WARNING: these boundary conditions of the CGNS file are not given by elements and are ignored:"
+    cout << "WARNING: these boundary conditions of the CGNS file are ignored, they do not give elements of "
+            "boundary sections:"
          << ignoredBocos << "." << endl;
 
   /*--- A section cannot be split, so it only takes the name of its boundary conditions if they cover all its
