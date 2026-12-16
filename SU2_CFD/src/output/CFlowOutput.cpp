@@ -32,6 +32,7 @@
 #include <algorithm>
 
 #include "../../include/output/CFlowOutput.hpp"
+#include "../../include/output/filewriter/CParallelDataSorter.hpp"
 
 #include "../../../Common/include/geometry/CGeometry.hpp"
 #include "../../../Common/include/adt/CADTPointsOnlyClass.hpp"
