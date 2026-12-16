@@ -2260,7 +2260,7 @@ def main():
     cgns_reader_dg.cfg_dir = "cgns_reader"
     cgns_reader_dg.cfg_file = "channel_dg.cfg"
     cgns_reader_dg.test_iter = 9
-    cgns_reader_dg.test_vals = [0.0, 0.0, 0.0, 0.0]
+    cgns_reader_dg.test_vals = [-0.883688, 1.686973, -2.252181, 4.536561]
     test_list.append(cgns_reader_dg)
 
     ######################################
