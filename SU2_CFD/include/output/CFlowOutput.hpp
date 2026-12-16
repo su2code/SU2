@@ -34,6 +34,24 @@
 template <class>
 struct CPrimitiveIndices;
 
+/*!
+ * \brief Ratio used by MARKER_ANALYZE history outputs.
+ * \return numerator/denominator, or 0 if the denominator is zero or non-finite.
+ */
+inline su2double SafeAnalyzeSurfaceRatio(su2double numerator, su2double denominator) {
+  if (denominator == 0.0 || !std::isfinite(SU2_TYPE::GetValue(denominator))) return 0.0;
+  return numerator / denominator;
+}
+
+/*!
+ * \brief Momentum distortion (Banko et al.), or 0 if Vn^2 * Area is zero or non-finite.
+ */
+inline su2double AnalyzeSurfaceMomentumDistortion(su2double streamVelocity2, su2double normalVelocity, su2double area) {
+  const su2double denom = normalVelocity * normalVelocity * area;
+  if (denom == 0.0 || !std::isfinite(SU2_TYPE::GetValue(denom))) return 0.0;
+  return streamVelocity2 / denom - 1.0;
+}
+
 class CFlowOutput : public CFVMOutput{
 protected:
   unsigned long lastInnerIter;
