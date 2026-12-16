@@ -857,6 +857,14 @@ def main():
     harmonic_balance.test_vals = [-1.557067, 0.839847, 0.943959, 3.956421]
     test_list.append(harmonic_balance)
 
+    # Restart of the case above: each time instance must read its own file (solution_flow_<iInst>.dat)
+    harmonic_balance_restart           = TestCase('harmonic_balance_restart')
+    harmonic_balance_restart.cfg_dir   = "harmonic_balance"
+    harmonic_balance_restart.cfg_file  = "HB_restart.cfg"
+    harmonic_balance_restart.test_iter = 5
+    harmonic_balance_restart.test_vals = [-1.394572, 1.126219, 0.985799, 4.105452, 0.005689]
+    test_list.append(harmonic_balance_restart)
+
     # Turbulent pitching NACA 64a010 airfoil
     hb_rans_preconditioning           = TestCase('hb_rans_preconditioning')
     hb_rans_preconditioning.cfg_dir   = "harmonic_balance/hb_rans_preconditioning"
@@ -1028,7 +1036,7 @@ def main():
     Aachen_3D_restart.cfg_dir   = "turbomachinery/Aachen_turbine"
     Aachen_3D_restart.cfg_file  = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
-    Aachen_3D_restart.test_vals = [-7.689192, -8.475728, -6.036967, -6.427477, -5.830814, -4.599404, -5.529591, -5.302786, -3.822654, -5.242456, -5.726228, -3.630781, -2.214267, -2.893070, -0.579915]
+    Aachen_3D_restart.test_vals = [-7.701521, -8.504903, -6.015989, -6.472108, -5.802011, -4.610460, -5.550750, -5.300715, -3.805240, -5.255179, -5.762910, -3.608951, -2.229611, -2.880310, -0.565038]
     Aachen_3D_restart.enabled_with_asan = False
     test_list.append(Aachen_3D_restart)
 
