@@ -75,7 +75,7 @@ def init_submodules(
     sha_version_cantera = "f22643ecb91f7e8d1852197658efc5260d54d4a3"
     github_repo_cantera = "https://github.com/cantera/cantera"
     # Cantera compiled with CoDiPack types, for the discrete adjoint (SU2_CFD_AD) with Cantera
-    sha_version_cantera_ad = "0743f421032be7fa00fa7dc34e2f5101aa400ad1"
+    sha_version_cantera_ad = "6d677989bb127b4d8e71da65b0c620e73834abe8"
     github_repo_cantera_ad = "https://github.com/joshkellyjak/Cantera_AD"
     sha_version_mel = "46205ab019e5224559091375a6d71aabae6bc5b9"
     github_repo_mel = "https://github.com/pcarruscag/MEL"

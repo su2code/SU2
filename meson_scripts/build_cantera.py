@@ -159,7 +159,9 @@ def main():
         sys.exit(
             "scons was not found{}. Install it (e.g. 'pip install scons' or "
             "'apt install scons') to build Cantera from source, or point -Dcantera-scons "
-            "at it.".format(" at '" + args.scons + "'" if args.scons else " on the PATH")
+            "at it.".format(
+                " at '" + args.scons + "'" if args.scons else " on the PATH"
+            )
         )
 
     # Cantera's SCons script probes for Eigen by searching for "eigen3/Eigen/Dense" first,
