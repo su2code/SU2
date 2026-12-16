@@ -2342,27 +2342,31 @@ void CSolver::SetResidual_RMS(const CGeometry *geometry, const CConfig *config, 
     }
 
     Residual_RMS[iVar] = max(EPS*EPS, sqrt(rbuf_res[iVar]/Global_nPointDomain));
-
-    if (log10(GetRes_RMS(iVar)) > 20.0) {
-      SU2_MPI::Error("SU2 has diverged (Residual > 10^20 detected).", CURRENT_FUNCTION);
-    }
   }
 
   /*--- Set the Maximum residual in all the processors. ---*/
 
   if (config->GetComm_Level() == COMM_FULL) {
     SU2_MPI::Allreduce(Residual_Max.data(), rbuf_res.data(), nVar, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+    vector<bool> hasMaxRes(nVar, false);
     for (unsigned short iVar = 0; iVar < nVar; iVar++) {
-      if (Residual_Max[iVar] < rbuf_res[iVar]) {
+      hasMaxRes[iVar] = (Residual_Max[iVar] == rbuf_res[iVar]);
+      if (!hasMaxRes[iVar]) {
         Point_Max[iVar] = 0;
-        for (unsigned short iDim = 0; iDim < nDim; iDim++) {
-          Point_Max_Coord(iVar, iDim) = std::numeric_limits<su2double>::lowest();
-        }
       }
       Residual_Max[iVar] = rbuf_res[iVar];
     }
     vector<unsigned long> rbuf_point(nVar);
     SU2_MPI::Allreduce(Point_Max.data(), rbuf_point.data(), nVar, MPI_UNSIGNED_LONG, MPI_MAX, SU2_MPI::GetComm());
+    for (unsigned short iVar = 0; iVar < nVar; iVar++) {
+      /*--- Clear coordinates on every rank that does not own the winning global index
+       *    so tied residuals cannot mix coordinate components across ranks. ---*/
+      if (!(hasMaxRes[iVar] && Point_Max[iVar] == rbuf_point[iVar])) {
+        for (unsigned short iDim = 0; iDim < nDim; iDim++) {
+          Point_Max_Coord(iVar, iDim) = std::numeric_limits<su2double>::lowest();
+        }
+      }
+    }
     SU2_MPI::Allreduce(Point_Max_Coord.data(), rbuf_res.data(), nVar*nDim, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
     Point_Max = std::move(rbuf_point);
     for (unsigned short iVar = 0; iVar < nVar * nDim; iVar++) {
@@ -2375,6 +2379,20 @@ void CSolver::SetResidual_RMS(const CGeometry *geometry, const CConfig *config, 
    *    cannot become a nonfinite log10 in screen or history output. ---*/
 
   for (auto& residual : Residual_Max) residual = max(EPS*EPS, residual);
+
+  for (unsigned short iVar = 0; iVar < nVar; iVar++) {
+    if (log10(GetRes_RMS(iVar)) > 20.0) {
+      std::ostringstream msg;
+      msg << "SU2 has diverged (Residual > 10^20 detected in variable " << iVar
+          << " at point " << Point_Max[iVar] << ", coordinates (";
+      for (unsigned short iDim = 0; iDim < nDim; iDim++) {
+        if (iDim > 0) msg << ", ";
+        msg << Point_Max_Coord(iVar, iDim);
+      }
+      msg << ")).";
+      SU2_MPI::Error(msg.str(), CURRENT_FUNCTION);
+    }
+  }
 
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS

@@ -4627,6 +4627,7 @@ protected:
       for (auto& r : Residual_RMS) r = 0;
       for (auto& r : Residual_Max) r = 0;
       for (auto& p : Point_Max) p = 0;
+      Point_Max_Coord = su2double(0.0);
     }
     END_SU2_OMP_SAFE_GLOBAL_ACCESS
   }
@@ -4642,7 +4643,8 @@ protected:
                          su2double val_residual,
                          unsigned long val_point,
                          const su2double* val_coord) {
-    if (val_residual > Residual_Max[val_var]) {
+    if (val_residual > Residual_Max[val_var] ||
+        (val_residual == Residual_Max[val_var] && val_point > Point_Max[val_var])) {
       Residual_Max[val_var] = val_residual;
       Point_Max[val_var] = val_point;
       for (unsigned short iDim = 0; iDim < nDim; iDim++)
@@ -4661,7 +4663,8 @@ protected:
                              su2double val_residual,
                              unsigned long val_point,
                              const su2double* val_coord) {
-    if (val_residual > Residual_Max_BGS[val_var]) {
+    if (val_residual > Residual_Max_BGS[val_var] ||
+        (val_residual == Residual_Max_BGS[val_var] && val_point > Point_Max_BGS[val_var])) {
     Residual_Max_BGS[val_var] = val_residual;
     Point_Max_BGS[val_var] = val_point;
     for (unsigned short iDim = 0; iDim < nDim; iDim++)
