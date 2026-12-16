@@ -377,16 +377,88 @@ void CCGNSMeshReaderBase::ReadCGNSSectionMetadata() {
   }
 }
 
-void CCGNSMeshReaderBase::ReadCGNSBoundaryMarkerNames() {
-  /*--- Without a matching boundary condition a section is a marker of its own, named after the section. ---*/
+void CCGNSMeshReaderBase::SetCGNSMarkers() {
+  vector<string> names(nSections);
+  for (int s = 0; s < nSections; s++) names[s] = string(sectionNames[s].data());
 
-  sectionMarkerNames.resize(nSections);
-  for (int s = 0; s < nSections; s++) sectionMarkerNames[s] = string(sectionNames[s].data());
+  /*--- The master node reads the boundary conditions and sends the names to the other ranks. ---*/
 
-  /*--- Name given by the boundary conditions to each section, and number of its elements they cover. ---*/
+  vector<set<string> > bocos(nSections);
+
+  if (config->GetCGNS_MarkerNames() != CGNS_MARKER_NAMES::SECTION) {
+    vector<char> buffer(static_cast<size_t>(nSections) * CGNS_STRING_SIZE, '\0');
+    if (rank == MASTER_NODE) {
+      ReadCGNSBoundaryConditionNames(names, bocos);
+      for (int s = 0; s < nSections; s++) names[s].copy(&buffer[s * CGNS_STRING_SIZE], CGNS_STRING_SIZE - 1);
+    }
+    SU2_MPI::Bcast(buffer.data(), buffer.size(), MPI_CHAR, MASTER_NODE, SU2_MPI::GetComm());
+    for (int s = 0; s < nSections; s++) names[s] = string(&buffer[s * CGNS_STRING_SIZE]);
+  }
+
+  /*--- Sections with the same name form one marker. Remove any whitespaces from the names to avoid any issues. ---*/
+
+  markerNames.clear();
+  markerOfSection.assign(nSections, -1);
+
+  for (int s = 0; s < nSections; s++) {
+    if (isInterior[s]) continue;
+
+    auto& name = names[s];
+    name.erase(remove(name.begin(), name.end(), ' '), name.end());
+
+    const auto it = find(markerNames.begin(), markerNames.end(), name);
+    markerOfSection[s] = static_cast<int>(distance(markerNames.begin(), it));
+    if (it == markerNames.end()) markerNames.push_back(name);
+  }
+
+  numberOfMarkers = markerNames.size();
+
+  if (rank != MASTER_NODE) return;
+
+  /*--- Tell the user which sections form one marker, and warn if they come from different boundary conditions. ---*/
+
+  for (int iMarker = 0; iMarker < static_cast<int>(markerNames.size()); iMarker++) {
+    string sections, unnamedSections, bocoList;
+    set<string> markerBocos;
+    int nSectionsMarker = 0;
+
+    for (int s = 0; s < nSections; s++) {
+      if (markerOfSection[s] != iMarker) continue;
+      nSectionsMarker++;
+      sections += " " + string(sectionNames[s].data());
+      if (bocos[s].empty()) unnamedSections += " " + string(sectionNames[s].data());
+      markerBocos.insert(bocos[s].begin(), bocos[s].end());
+    }
+    for (const auto& boco : markerBocos) bocoList += " " + boco;
+
+    if (nSectionsMarker > 1)
+      cout << "Marker " << markerNames[iMarker] << " groups the sections" << sections << "." << endl;
+
+    if (markerBocos.size() > 1)
+      cout << "WARNING: marker " << markerNames[iMarker]
+           << " joins different boundary conditions of the CGNS file:" << bocoList << "." << endl;
+
+    if (!markerBocos.empty() && !unnamedSections.empty())
+      cout << "WARNING: marker " << markerNames[iMarker] << " joins the boundary conditions" << bocoList
+           << " with sections that have the same name but are not named by them:" << unnamedSections << "." << endl;
+  }
+}
+
+void CCGNSMeshReaderBase::ReadCGNSBoundaryConditionNames(vector<string>& names, vector<set<string> >& bocos) const {
+  /*--- Boundary sections sorted by their first element, to find the section of an element. ---*/
+
+  vector<int> sorted;
+  for (int s = 0; s < nSections; s++)
+    if (!isInterior[s]) sorted.push_back(s);
+  sort(sorted.begin(), sorted.end(), [&](int a, int b) { return sectionStart[a] < sectionStart[b]; });
+
+  /*--- Elements of each boundary section that belong to a boundary condition, each element counts once. ---*/
+
+  vector<vector<bool> > isCovered(nSections);
+  vector<cgsize_t> nCovered(nSections, 0);
+  for (const int s : sorted) isCovered[s].resize(sectionEnd[s] - sectionStart[s] + 1, false);
 
   vector<string> bocoNames(nSections);
-  vector<cgsize_t> nCovered(nSections, 0);
   vector<bool> severalNames(nSections, false);
 
   int nBocos = 0;
@@ -414,11 +486,11 @@ void CCGNSMeshReaderBase::ReadCGNSBoundaryMarkerNames() {
                              location == EdgeCenter || location == CellCenter);
     if (!byElements || (byRange && nPoints != 2)) continue;
 
-    /*--- The marker takes the name of the family of the boundary condition, if it has one. The family name can be
-     a path in the family tree of the file (CGNS 4), in which case only its last part is kept. ---*/
+    /*--- The family name can be a path in the family tree of the file (CGNS 4), only its last part is kept. ---*/
 
     string markerName = string(bocoName);
-    if (cg_goto(cgnsFileID, cgnsBase, "Zone_t", cgnsZone, "ZoneBC_t", 1, "BC_t", iBoco, "end") == CG_OK) {
+    if (config->GetCGNS_MarkerNames() == CGNS_MARKER_NAMES::FAMILY &&
+        cg_goto(cgnsFileID, cgnsBase, "Zone_t", cgnsZone, "ZoneBC_t", 1, "BC_t", iBoco, "end") == CG_OK) {
       char familyName[CG_MAX_GOTO_DEPTH * (CGNS_STRING_SIZE + 1) + 1] = {};
       if (cg_famname_read(familyName) == CG_OK) {
         markerName = string(familyName);
@@ -427,48 +499,51 @@ void CCGNSMeshReaderBase::ReadCGNSBoundaryMarkerNames() {
       }
     }
 
-    /*--- Count the elements of each boundary section that belong to this boundary condition. ---*/
+    /*--- Mark the elements of the boundary sections that belong to this boundary condition. ---*/
+
+    auto markElements = [&](int s, cgsize_t first, cgsize_t last) {
+      if (!bocoNames[s].empty() && bocoNames[s] != markerName) severalNames[s] = true;
+      bocoNames[s] = markerName;
+      bocos[s].insert(bocoName);
+      for (auto iElem = first - sectionStart[s]; iElem <= last - sectionStart[s]; iElem++) {
+        if (!isCovered[s][iElem]) nCovered[s]++;
+        isCovered[s][iElem] = true;
+      }
+    };
 
     vector<cgsize_t> points(nPoints);
     if (cg_boco_read(cgnsFileID, cgnsBase, cgnsZone, iBoco, points.data(), nullptr)) cg_error_exit();
 
-    vector<cgsize_t> nInSection(nSections, 0);
     if (byRange) {
-      for (int s = 0; s < nSections; s++)
-        if (!isInterior[s])
-          nInSection[s] = max<cgsize_t>(0, min(points[1], sectionEnd[s]) - max(points[0], sectionStart[s]) + 1);
+      for (const int s : sorted) {
+        const auto first = max(points[0], sectionStart[s]);
+        const auto last = min(points[1], sectionEnd[s]);
+        if (first <= last) markElements(s, first, last);
+      }
     } else {
       for (const auto point : points) {
-        for (int s = 0; s < nSections; s++) {
-          if (!isInterior[s] && point >= sectionStart[s] && point <= sectionEnd[s]) {
-            nInSection[s]++;
-            break;
-          }
-        }
+        auto it = upper_bound(sorted.begin(), sorted.end(), point,
+                              [&](cgsize_t value, int s) { return value < sectionStart[s]; });
+        if (it == sorted.begin()) continue;
+        const int s = *(--it);
+        if (point <= sectionEnd[s]) markElements(s, point, point);
       }
-    }
-
-    for (int s = 0; s < nSections; s++) {
-      if (nInSection[s] == 0) continue;
-      if (!bocoNames[s].empty() && bocoNames[s] != markerName) severalNames[s] = true;
-      bocoNames[s] = markerName;
-      nCovered[s] += nInSection[s];
     }
   }
 
-  /*--- A section takes the name of its boundary condition only if all its elements belong to boundary conditions
-   with that name. Otherwise it is kept as one marker named after the section, since a section cannot be split. ---*/
+  /*--- A section cannot be split, so it only takes the name of its boundary conditions if they cover all its
+   elements with one name. ---*/
 
-  for (int s = 0; s < nSections; s++) {
-    if (isInterior[s] || bocoNames[s].empty()) continue;
+  for (const int s : sorted) {
+    if (bocoNames[s].empty()) continue;
 
     if (severalNames[s] || nCovered[s] < sectionEnd[s] - sectionStart[s] + 1) {
-      if (rank == MASTER_NODE)
-        cout << "WARNING: the boundary conditions of the file do not cover all elements of the section "
-             << sectionMarkerNames[s] << " with one name, the section is a marker named after the section." << endl;
+      cout << "WARNING: the boundary conditions of the file do not cover all elements of the section " << names[s]
+           << " with one name, the marker is named after the section." << endl;
+      bocos[s].clear();
       continue;
     }
-    sectionMarkerNames[s] = bocoNames[s];
+    names[s] = bocoNames[s];
   }
 }
 

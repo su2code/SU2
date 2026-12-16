@@ -48,7 +48,7 @@ CCGNSMeshReaderFVM::CCGNSMeshReaderFVM(const CConfig* val_config, unsigned short
    section together), the master node reads the boundary section.
    Otherwise, all ranks read and communicate the interior sections. ---*/
   ReadCGNSSectionMetadata();
-  ReadCGNSBoundaryMarkerNames();
+  SetCGNSMarkers();
   for (int s = 0; s < nSections; s++) {
     if (isInterior[s]) {
       ReadCGNSVolumeSection(s);
@@ -618,41 +618,6 @@ void CCGNSMeshReaderFVM::ReformatCGNSVolumeConnectivity() {
 }
 
 void CCGNSMeshReaderFVM::ReformatCGNSSurfaceConnectivity() {
-  /*--- Group the boundary sections by marker name, a marker can be split over several sections, for example one
-   with triangles and one with quadrilaterals. Remove any whitespaces from the names to avoid any issues. ---*/
-
-  markerNames.clear();
-  vector<int> markerOfSection(nSections, -1);
-
-  for (int s = 0; s < nSections; s++) {
-    if (isInterior[s]) continue;
-
-    string Marker_Tag = sectionMarkerNames[s];
-    Marker_Tag.erase(remove(Marker_Tag.begin(), Marker_Tag.end(), ' '), Marker_Tag.end());
-
-    const auto it = find(markerNames.begin(), markerNames.end(), Marker_Tag);
-    markerOfSection[s] = static_cast<int>(distance(markerNames.begin(), it));
-    if (it == markerNames.end()) markerNames.push_back(Marker_Tag);
-  }
-
-  numberOfMarkers = markerNames.size();
-
-  /*--- Tell the user which sections were merged into one marker. ---*/
-
-  if (rank == MASTER_NODE) {
-    for (int iMarker = 0; iMarker < static_cast<int>(markerNames.size()); iMarker++) {
-      vector<string> sections;
-      for (int s = 0; s < nSections; s++)
-        if (markerOfSection[s] == iMarker) sections.push_back(string(sectionNames[s].data()));
-
-      if (sections.size() > 1) {
-        cout << "Marker " << markerNames[iMarker] << " groups the sections";
-        for (const auto& section : sections) cout << " " << section;
-        cout << "." << endl;
-      }
-    }
-  }
-
   /*--- Prepare the class data for the connectivity. The master node alone stores it. ---*/
 
   surfaceElementConnectivity.clear();
@@ -660,12 +625,18 @@ void CCGNSMeshReaderFVM::ReformatCGNSSurfaceConnectivity() {
 
   if (rank != MASTER_NODE) return;
 
+  vector<unsigned long> connSize(numberOfMarkers, 0);
+  for (int s = 0; s < nSections; s++)
+    if (!isInterior[s]) connSize[markerOfSection[s]] += connElems[s].size();
+
+  for (unsigned long iMarker = 0; iMarker < numberOfMarkers; iMarker++)
+    surfaceElementConnectivity[iMarker].reserve(connSize[iMarker]);
+
   for (int s = 0; s < nSections; s++) {
     if (isInterior[s]) continue;
 
     auto& markerConnectivity = surfaceElementConnectivity[markerOfSection[s]];
-    for (unsigned long iNode = 0; iNode < nElems[s] * SU2_CONN_SIZE; iNode++)
-      markerConnectivity.push_back(static_cast<unsigned long>(connElems[s][iNode]));
+    markerConnectivity.insert(markerConnectivity.end(), connElems[s].begin(), connElems[s].end());
 
     vector<cgsize_t>().swap(connElems[s]);
   }

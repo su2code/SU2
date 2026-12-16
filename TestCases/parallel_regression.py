@@ -2238,6 +2238,23 @@ def main():
     cgns_reader_sections.test_vals = [-4.344863, -1.284117, -3.081432, 0.924734]
     test_list.append(cgns_reader_sections)
 
+    # Same case with the default marker names, one marker per section. Same results as cgns_reader_sections.
+    cgns_reader_section_names = TestCase('cgns_reader_section_names')
+    cgns_reader_section_names.cfg_dir = "cgns_reader"
+    cgns_reader_section_names.cfg_file = "channel_section_names.cfg"
+    cgns_reader_section_names.test_iter = 9
+    cgns_reader_section_names.test_vals = [-4.344863, -1.284117, -3.081432, 0.924734]
+    test_list.append(cgns_reader_section_names)
+
+    # Same case with boundary conditions given by lists, partly covered sections and conflicting names.
+    # Same results as cgns_reader_sections.
+    cgns_reader_lists = TestCase('cgns_reader_lists')
+    cgns_reader_lists.cfg_dir = "cgns_reader"
+    cgns_reader_lists.cfg_file = "channel_lists.cfg"
+    cgns_reader_lists.test_iter = 9
+    cgns_reader_lists.test_vals = [-4.344863, -1.284117, -3.081432, 0.924734]
+    test_list.append(cgns_reader_lists)
+
     ######################################
     ### RUN CHT TEST WITH FILEDIFF     ###
     ######################################

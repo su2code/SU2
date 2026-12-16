@@ -32,6 +32,8 @@
 #include "cgnslib.h"
 #endif
 
+#include <set>
+
 #include "CMeshReaderBase.hpp"
 
 /*!
@@ -60,8 +62,9 @@ class CCGNSMeshReaderBase : public CMeshReaderBase {
   vector<vector<char> > sectionNames;  /*!< \brief Vector for storing the names of each boundary section (marker). */
   vector<cgsize_t> sectionStart;       /*!< \brief First element index of each CGNS section. */
   vector<cgsize_t> sectionEnd;         /*!< \brief Last element index of each CGNS section. */
-  vector<string> sectionMarkerNames;   /*!< \brief Marker name of each boundary section, several sections can share
-                                          one name, e.g. one with triangles and one with quadrilaterals. */
+  vector<int> markerOfSection;         /*!< \brief Marker index of each boundary section, -1 for interior sections.
+                                          Several sections can belong to one marker, e.g. one with triangles and one
+                                          with quadrilaterals. */
 
   /*!
    * \brief Open the CGNS file and checks for errors.
@@ -91,12 +94,19 @@ class CCGNSMeshReaderBase : public CMeshReaderBase {
   void ReadCGNSSectionMetadata();
 
   /*!
-   * \brief Assign a marker name to each boundary section. The name of a section covered by a boundary condition of
-   * the zone (ZoneBC) is the family name of that boundary condition, or its name if it has no family. Sections that
-   * are not covered by any boundary condition keep the name of the section, which is the only option for files
-   * written without a ZoneBC node.
+   * \brief Set the names of the markers and the marker of each boundary section, sections with the same name form one
+   * marker. The option CGNS_MARKER_NAMES selects the source of the names. A section that is not fully covered by
+   * boundary conditions with one name is named after the section.
    */
-  void ReadCGNSBoundaryMarkerNames();
+  void SetCGNSMarkers();
+
+  /*!
+   * \brief Get the names that the boundary conditions of the zone (ZoneBC) give to the boundary sections. Only called
+   * by the master node. \param[in,out] names - Name of each section, changed for the sections that the boundary
+   * conditions name. \param[out] bocos - Names of the boundary conditions that name each section, empty if the section
+   * keeps its name.
+   */
+  void ReadCGNSBoundaryConditionNames(vector<string>& names, vector<set<string> >& bocos) const;
 
   /*!
    * \brief Get the VTK type and string name for a CGNS element type.
