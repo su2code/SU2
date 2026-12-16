@@ -32,6 +32,17 @@
 
 #include "../../../include/output/filewriter/CFileWriter.hpp"
 
+#ifdef HAVE_MPI
+namespace {
+void CheckMPIWrite(int error, MPI_Status& status, MPI_Datatype datatype, int expectedCount) {
+  if (error != MPI_SUCCESS) SU2_MPI::Error("MPI output write failed", CURRENT_FUNCTION);
+  int written = 0;
+  if (MPI_Get_count(&status, datatype, &written) != MPI_SUCCESS || written != expectedCount)
+    SU2_MPI::Error("MPI output write failed or was incomplete", CURRENT_FUNCTION);
+}
+}  // namespace
+#endif
+
 CFileWriter::CFileWriter(CParallelDataSorter *valDataSorter, string valFileExt):
   fileExt(std::move(valFileExt)),
   dataSorter(valDataSorter){
@@ -57,159 +68,94 @@ CFileWriter::CFileWriter(string valFileExt):
 
 CFileWriter::~CFileWriter()= default;
 
-bool CFileWriter::WriteMPIBinaryDataAll(const void *data, unsigned long sizeInBytes,
+void CFileWriter::UpdateBandwidth(passivedouble elapsed) {
+  passivedouble maximum = 0;
+  SelectMPIWrapper<passivedouble>::W::Allreduce(&elapsed, &maximum, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+  usedTime = maximum;
+  bandwidth = maximum > 0 ? SU2_TYPE::GetValue(fileSize) / (1.0e6 * maximum) : 0.0;
+}
+
+void CFileWriter::WriteMPIBinaryDataAll(const void *data, unsigned long sizeInBytes,
                                         unsigned long totalSizeInBytes, unsigned long offsetInBytes){
 
 #ifdef HAVE_MPI
-
-  startTime = SU2_MPI::Wtime();
 
   /*--- Prepare to write the actual data. MPI counts are int, so the local data
    (which can exceed INT_MAX bytes) is described as a number of fixed-size blocks
    plus a remainder, combined in a single datatype that is written with count 1. ---*/
 
-  constexpr unsigned long blockBytes = 1ul << 20;
-  int blockLengths[2] = {static_cast<int>(sizeInBytes / blockBytes), static_cast<int>(sizeInBytes % blockBytes)};
-  MPI_Aint displacements[2] = {0, static_cast<MPI_Aint>(sizeInBytes - sizeInBytes % blockBytes)};
+  const int count = sizeInBytes > 0;
+  MPI_Datatype datatype = MPI_BYTE;
+  if (count != 0) {
+    constexpr unsigned long blockBytes = 1ul << 20;
+    CParallelDataSorter::CheckIntCount(sizeInBytes / blockBytes);
+    int blockLengths[2] = {static_cast<int>(sizeInBytes / blockBytes), static_cast<int>(sizeInBytes % blockBytes)};
+    MPI_Aint displacements[2] = {0, static_cast<MPI_Aint>(sizeInBytes - sizeInBytes % blockBytes)};
 
-  MPI_Datatype blocktype, datatype;
-  MPI_Type_contiguous(static_cast<int>(blockBytes), MPI_BYTE, &blocktype);
-  MPI_Datatype types[2] = {blocktype, MPI_BYTE};
-  MPI_Type_create_struct(2, blockLengths, displacements, types, &datatype);
-  MPI_Type_commit(&datatype);
+    MPI_Datatype blocktype;
+    MPI_Type_contiguous(static_cast<int>(blockBytes), MPI_BYTE, &blocktype);
+    MPI_Datatype types[2] = {blocktype, MPI_BYTE};
+    MPI_Type_create_struct(2, blockLengths, displacements, types, &datatype);
+    MPI_Type_commit(&datatype);
+    MPI_Type_free(&blocktype);
+  }
 
   /*--- Set the view for the MPI file write, i.e., describe the
  location in the file that this rank "sees" for writing its
  piece of the file. The data is contiguous so a byte view is enough. ---*/
 
-  MPI_File_set_view(fhw, disp + offsetInBytes, MPI_BYTE, MPI_BYTE,
-                    (char*)"native", MPI_INFO_NULL);
+  if (MPI_File_set_view(fhw, disp + offsetInBytes, MPI_BYTE, MPI_BYTE,
+                        (char*)"native", MPI_INFO_NULL) != MPI_SUCCESS)
+    SU2_MPI::Error("Setting MPI output view failed", CURRENT_FUNCTION);
 
-  /*--- Collective call for all ranks to write simultaneously. ---*/
+  /*--- ROMIO can hang if a rank writes one instance of a zero-size datatype. ---*/
 
-  int ierr = MPI_File_write_all(fhw, data, 1, datatype, MPI_STATUS_IGNORE);
-
-  MPI_Type_free(&datatype);
-  MPI_Type_free(&blocktype);
+  MPI_Status status{};
+  const int ierr = MPI_File_write_all(fhw, data, count, datatype, &status);
+  CheckMPIWrite(ierr, status, datatype, count);
+  if (count != 0) MPI_Type_free(&datatype);
 
   disp      += totalSizeInBytes;
   fileSize  += sizeInBytes;
-
-  stopTime = SU2_MPI::Wtime();
-
-  usedTime += stopTime - startTime;
-
-  return (ierr == MPI_SUCCESS);
 #else
-
-  startTime = SU2_MPI::Wtime();
-
-  unsigned long bytesWritten;
-
-  /*--- Write binary data ---*/
-
-  bytesWritten = fwrite(data, sizeof(char), sizeInBytes, fhw);
-  fileSize += bytesWritten;
-
-  stopTime = SU2_MPI::Wtime();
-
-  usedTime += stopTime - startTime;
-
-  return (bytesWritten == sizeInBytes);
+  WriteMPIBinaryData(data, sizeInBytes, MASTER_NODE);
 #endif
 
 }
 
-bool CFileWriter::WriteMPIBinaryData(const void *data, unsigned long sizeInBytes, unsigned short processor){
+void CFileWriter::WriteMPIBinaryData(const void *data, unsigned long sizeInBytes, unsigned short processor){
 
 #ifdef HAVE_MPI
 
-  startTime = SU2_MPI::Wtime();
-
-  int ierr = MPI_SUCCESS;
+  CParallelDataSorter::CheckIntCount(sizeInBytes);
 
   /*--- Reset the file view. ---*/
 
-  MPI_File_set_view(fhw, 0, MPI_BYTE, MPI_BYTE,
-                    (char*)"native", MPI_INFO_NULL);
+  if (MPI_File_set_view(fhw, 0, MPI_BYTE, MPI_BYTE, (char*)"native", MPI_INFO_NULL) != MPI_SUCCESS)
+    SU2_MPI::Error("Setting MPI output view failed", CURRENT_FUNCTION);
 
-  if (rank == processor)
-    ierr = MPI_File_write_at(fhw, disp, data, int(sizeInBytes), MPI_BYTE, MPI_STATUS_IGNORE);
-
-  disp     += sizeInBytes;
-  fileSize += sizeInBytes;
-
-  stopTime = SU2_MPI::Wtime();
-
-  usedTime += stopTime - startTime;
-
-  return (ierr == MPI_SUCCESS);
+  if (rank == processor) {
+    MPI_Status status{};
+    const auto count = static_cast<int>(sizeInBytes);
+    const int ierr = MPI_File_write_at(fhw, disp, data, count, MPI_BYTE, &status);
+    CheckMPIWrite(ierr, status, MPI_BYTE, count);
+    fileSize += sizeInBytes;
+  }
+  disp += sizeInBytes;
 #else
-
-  startTime = SU2_MPI::Wtime();
-
-  unsigned long bytesWritten = sizeInBytes;
-
-  /*--- Write the total size in bytes at the beginning of the binary data blob ---*/
-
-  bytesWritten = fwrite(data, sizeof(char), sizeInBytes, fhw);
-
-  stopTime = SU2_MPI::Wtime();
-
-  usedTime += stopTime - startTime;
-
-  return (bytesWritten == sizeInBytes);
-
+  const auto bytesWritten = fwrite(data, 1, sizeInBytes, fhw);
+  if (bytesWritten != sizeInBytes) SU2_MPI::Error("Output write failed", CURRENT_FUNCTION);
+  fileSize += bytesWritten;
 #endif
 
 }
 
-bool CFileWriter::WriteMPIString(const string &str, unsigned short processor){
-
-#ifdef HAVE_MPI
-
-  startTime = SU2_MPI::Wtime();
-
-  int ierr = MPI_SUCCESS;
-
-  /*--- Reset the file view. ---*/
-
-  MPI_File_set_view(fhw, 0, MPI_BYTE, MPI_BYTE,
-                    (char*)"native", MPI_INFO_NULL);
-
-  if (SU2_MPI::GetRank() == processor)
-    ierr = MPI_File_write_at(fhw, disp, str.c_str(), str.size(),
-                      MPI_CHAR, MPI_STATUS_IGNORE);
-
-  disp += str.size()*sizeof(char);
-  fileSize += sizeof(char)*str.size();
-
-  stopTime = SU2_MPI::Wtime();
-
-  usedTime += stopTime - startTime;
-
-  return (ierr == MPI_SUCCESS);
-
-#else
-
-  startTime = SU2_MPI::Wtime();
-
-  unsigned long bytesWritten;
-  bytesWritten = fwrite(str.c_str(), sizeof(char), str.size(), fhw);
-
-  fileSize += bytesWritten;
-
-  stopTime = SU2_MPI::Wtime();
-
-  usedTime += stopTime - startTime;
-
-  return (bytesWritten == str.size()*sizeof(char));
-
-#endif
-
+void CFileWriter::WriteMPIString(const string &str, unsigned short processor){
+  WriteMPIBinaryData(str.data(), str.size(), processor);
 }
 
 bool CFileWriter::OpenMPIFile(string val_filename, bool append){
+  fileStartTime = SU2_MPI::Wtime();
 
   /*--- We append the pre-defined suffix (extension) to the filename (prefix) ---*/
   val_filename.append(fileExt);
@@ -229,7 +175,8 @@ bool CFileWriter::OpenMPIFile(string val_filename, bool append){
       SU2_MPI::Error(string("Unable to open file ") + val_filename, CURRENT_FUNCTION);
     }
     MPI_Offset fileEnd;
-    MPI_File_get_size(fhw, &fileEnd);
+    if (MPI_File_get_size(fhw, &fileEnd) != MPI_SUCCESS)
+      SU2_MPI::Error("Reading MPI output size failed", CURRENT_FUNCTION);
     disp = fileEnd;
 
     fileSize = 0.0;
@@ -286,37 +233,43 @@ std::pair<unsigned long, unsigned long> CFileWriter::GetRankOffset(unsigned long
                         std::accumulate(counts.begin(), counts.end(), 0ul));
 }
 
-bool CFileWriter::WriteMPIStringAll(const string &str){
+void CFileWriter::WriteMPIStringAll(const string &str){
 
   /*--- Each rank writes its own text at the position that follows the text of the ranks before it. ---*/
 
   const unsigned long sizeInBytes = str.size();
   const auto offsetAndTotal = GetRankOffset(sizeInBytes);
 
-  return WriteMPIBinaryDataAll(str.data(), sizeInBytes, offsetAndTotal.second, offsetAndTotal.first);
+  WriteMPIBinaryDataAll(str.data(), sizeInBytes, offsetAndTotal.second, offsetAndTotal.first);
 }
 
-bool CFileWriter::CloseMPIFile(){
+void CFileWriter::CloseMPIFile(){
 
 #ifdef HAVE_MPI
+  /*--- Check that the file ends where the writes ended. Sync, all-reduce, sync: this makes the writes of all
+   ranks visible before the size is read. ---*/
+  MPI_Offset expectedEnd = 0, actualEnd = 0;
+  if (MPI_File_sync(fhw) != MPI_SUCCESS ||
+      MPI_Allreduce(&disp, &expectedEnd, 1, MPI_OFFSET, MPI_MAX, SU2_MPI::GetComm()) != MPI_SUCCESS ||
+      MPI_File_sync(fhw) != MPI_SUCCESS)
+    SU2_MPI::Error("Synchronizing MPI output failed", CURRENT_FUNCTION);
+  if (MPI_File_get_size(fhw, &actualEnd) != MPI_SUCCESS || actualEnd != expectedEnd)
+    SU2_MPI::Error("MPI output file is incomplete", CURRENT_FUNCTION);
+
   /*--- All ranks close the file after writing. ---*/
 
-  MPI_File_close(&fhw);
+  if (MPI_File_close(&fhw) != MPI_SUCCESS)
+    SU2_MPI::Error("Closing MPI output failed", CURRENT_FUNCTION);
 #else
-  fclose(fhw);
+  if (fclose(fhw) != 0) SU2_MPI::Error("Closing output failed", CURRENT_FUNCTION);
 #endif
 
-  /*--- Communicate the total file size for the restart ---*/
-
-  su2double my_fileSize = fileSize;
-  SU2_MPI::Allreduce(&my_fileSize, &fileSize, 1,
-                     MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
-
-  /*--- Compute and store the bandwidth ---*/
-
-  bandwidth = fileSize/(1.0e6)/usedTime;
-
-  return true;
+  const passivedouble elapsed = SU2_MPI::Wtime() - fileStartTime;
+  passivedouble localBytes = SU2_TYPE::GetValue(fileSize), totalBytes = 0;
+  SelectMPIWrapper<passivedouble>::W::Allreduce(&localBytes, &totalBytes, 1, MPI_DOUBLE, MPI_SUM,
+                                             SU2_MPI::GetComm());
+  fileSize = totalBytes;
+  UpdateBandwidth(elapsed);
 }
 
 string CFileWriter::UnquotedFieldName(string name) {

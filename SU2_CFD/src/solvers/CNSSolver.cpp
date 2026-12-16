@@ -53,7 +53,6 @@ CNSSolver::CNSSolver(CGeometry *geometry, CConfig *config, unsigned short iMesh)
 
   Viscosity_Inf   = config->GetViscosity_FreeStreamND();
   Prandtl_Turb    = config->GetPrandtl_Turb();
-  Tke_Inf         = config->GetTke_FreeStreamND();
 
   /*--- Initialize the seed values for forward mode differentiation. ---*/
 
