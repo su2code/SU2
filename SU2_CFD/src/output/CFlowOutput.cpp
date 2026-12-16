@@ -29,12 +29,14 @@
 #include <string>
 #include <sstream>
 #include <iomanip>
+#include <algorithm>
 
 #include "../../include/output/CFlowOutput.hpp"
 
 #include "../../../Common/include/geometry/CGeometry.hpp"
 #include "../../../Common/include/adt/CADTPointsOnlyClass.hpp"
 #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
+#include "../../../Common/include/toolboxes/restart_average_toolbox.hpp"
 #include "../../include/solvers/CSolver.hpp"
 #include "../../include/variables/CPrimitiveIndices.hpp"
 #include "../../include/fluid/CCoolProp.hpp"
@@ -2546,6 +2548,91 @@ void CFlowOutput::WriteAdditionalFiles(CConfig *config, CGeometry *geometry, CSo
     WriteForcesBreakdown(config, solver_container[FLOW_SOL]);
   }
 
+}
+
+vector<string> CFlowOutput::GetRequestedAvgFieldNames(const CConfig *config) const {
+
+  /*--- Same matching as VOLUME_OUTPUT, restricted to the active fields (valid offset). ---*/
+  vector<string> fieldNames;
+  for (const auto& name : volumeOutput_List) {
+    const auto& field = volumeOutput_Map.at(name);
+    if (field.offset == -1) continue;
+    for (unsigned short iField = 0; iField < config->GetnRestartAvgFields(); iField++) {
+      const string& requestedField = config->GetRestartAvgFields_Field(iField);
+      if (requestedField == field.outputGroup || requestedField == name) {
+        fieldNames.push_back(name);
+        break;
+      }
+    }
+  }
+  return fieldNames;
+}
+
+void CFlowOutput::WriteAveragedFields(CConfig *config, CGeometry *geometry) {
+
+  if (!config->GetWrt_Restart_Averages()) return;
+
+  const vector<string> fieldNames = GetRequestedAvgFieldNames(config);
+  if (fieldNames.empty()) return;
+
+  vector<short> offsets;
+  offsets.reserve(fieldNames.size());
+  for (const auto& name : fieldNames) offsets.push_back(volumeOutput_Map.at(name).offset);
+
+  const string filename = config->GetFilename(config->GetRestart_FileName() + "_average", ".dat", curTimeIter);
+
+  if (rank == MASTER_NODE) {
+    /*--- Truncate to the column width, to keep the table aligned. ---*/
+    const auto width = static_cast<size_t>(fileWritingTable->GetColumnWidth(1));
+    (*fileWritingTable) << "SU2 binary average restart" << (filename.size() > width ? filename.substr(0, width) : filename);
+  }
+
+  RestartAverageToolbox::WriteMeanFields(filename, geometry, geometry->GetnPointDomain(), fieldNames,
+      curAbsTimeIter + priorAvgSamples + 1,
+      [&](unsigned long iPoint, su2double* row) {
+        for (size_t iVar = 0; iVar < offsets.size(); iVar++)
+          row[iVar] = volumeDataSorter->GetUnsortedData(iPoint, static_cast<unsigned short>(offsets[iVar]));
+      });
+}
+
+void CFlowOutput::RestoreAveragedFields(CConfig *config, CGeometry *geometry) {
+
+  const string filename = config->GetFilename(config->GetSolution_FileName() + "_average", ".dat",
+                                              config->GetRestart_Iter_Average());
+  unsigned long nSamples = 0;
+  vector<string> fileFieldNames;
+
+  const bool found = RestartAverageToolbox::ReadMeanFields(filename, geometry, nSamples,
+      [&](unsigned long iPoint, const string& fieldName, su2double value) {
+        /*--- The sorter only holds owned points, skip halos. ---*/
+        if (iPoint >= geometry->GetnPointDomain()) return;
+        const auto it = volumeOutput_Map.find(fieldName);
+        if (it == volumeOutput_Map.end() || it->second.offset == -1) return;
+        volumeDataSorter->SetUnsortedData(iPoint, static_cast<unsigned short>(it->second.offset), value);
+      }, &fileFieldNames);
+
+  if (!found) {
+    if (rank == MASTER_NODE) {
+      cout << "Warning: RESTART_AVERAGE= YES but the time-averaged fields file " << filename
+           << " was not found (check RESTART_ITER_AVERAGE): the running averages start from zero." << endl;
+    }
+    return;
+  }
+
+  priorAvgSamples = nSamples;
+  if (rank == MASTER_NODE) {
+    cout << "Restored time-averaged fields from " << filename << " (" << nSamples << " prior samples)." << endl;
+  }
+
+  /*--- A missing field restarts from zero but shares the file's sample count, i.e. it is under-weighted. ---*/
+  for (const auto& expectedField : GetRequestedAvgFieldNames(config)) {
+    const bool present = std::find(fileFieldNames.begin(), fileFieldNames.end(), expectedField) != fileFieldNames.end();
+    if (!present && rank == MASTER_NODE) {
+      cout << "Warning: averaged field " << expectedField << " (RESTART_AVG_FIELDS) not found in " << filename
+           << ". Its running average restarts from zero but is weighted as if it had " << nSamples
+           << " prior samples." << endl;
+    }
+  }
 }
 
 void CFlowOutput::WriteMetaData(const CConfig *config){

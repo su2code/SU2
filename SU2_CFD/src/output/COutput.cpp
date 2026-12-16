@@ -871,11 +871,19 @@ bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** sol
                               unsigned long iter, bool force_writing) {
 
   bool isFileWrite = false, dataIsLoaded = false;
+  /*--- True on genuine output iterations, not on the extra DT_STEPPING_2ND N-1 restart write. ---*/
+  bool isPrimaryOutputIter = false;
   const auto nVolumeFiles = config->GetnVolumeOutputFiles();
   const auto* VolumeFiles = config->GetVolumeOutputFiles();
 
   /*--- Check if the data sorters are allocated, if not, allocate them. --- */
   AllocateDataSorters(config, geometry);
+
+  /*--- Restore the averaged fields (RESTART_AVERAGE) once, before the first data load. ---*/
+  if (!averagedFieldsRestoreAttempted) {
+    averagedFieldsRestoreAttempted = true;
+    if (config->GetRestart_Average()) RestoreAveragedFields(config, geometry);
+  }
 
   for (unsigned short iFile = 0; iFile < nVolumeFiles; iFile++) {
 
@@ -889,6 +897,9 @@ bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** sol
       dataIsLoaded = true;
     }
     if (!write_file) continue;
+
+    /*--- Base-class check, bypassing the derived DT_STEPPING_2ND N-1 relaxation. ---*/
+    if (COutput::WriteVolumeOutput(config, iter, force_writing || cauchyTimeConverged, iFile)) isPrimaryOutputIter = true;
 
     /*--- Partition and sort the data --- */
 
@@ -912,6 +923,9 @@ bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** sol
 
     isFileWrite = true;
   }
+
+  /*--- Write the averages restart file once per call, on genuine output iterations. ---*/
+  if (isFileWrite && isPrimaryOutputIter) WriteAveragedFields(config, geometry);
 
   if (rank == MASTER_NODE && isFileWrite) {
     fileWritingTable->PrintFooter();
@@ -1645,6 +1659,17 @@ void COutput::PreprocessVolumeOutput(CConfig *config){
      }
   }
 
+  /*--- Force-add the RESTART_AVG_FIELDS, so that they are averaged, written and restored. ---*/
+  if (config->GetWrt_Restart_Averages() || config->GetRestart_Average()) {
+    for (unsigned short iField = 0; iField < config->GetnRestartAvgFields(); iField++) {
+      const string& name = config->GetRestartAvgFields_Field(iField);
+      if (std::find(requestedVolumeFields.begin(), requestedVolumeFields.end(), name) == requestedVolumeFields.end()) {
+        requestedVolumeFields.emplace_back(name);
+        nRequestedVolumeFields++;
+      }
+    }
+  }
+
   std::vector<bool> FoundField(nRequestedVolumeFields, false);
   vector<string> FieldsToRemove;
 
@@ -1727,6 +1752,10 @@ void COutput::LoadDataIntoSorter(CConfig* config, CGeometry* geometry, CSolver**
   unsigned short iMarker = 0;
   unsigned long iPoint = 0, jPoint = 0;
   unsigned long iVertex = 0;
+
+  /*--- Cache the running-average method, used by SetAvgVolumeOutputValue. ---*/
+  timeAvgMethod = config->GetKind_TimeAvgMethod();
+  timeAvgExpConst = config->GetTimeAvg_Exp_Const();
 
   /*--- Reset the offset cache and index --- */
   cachePosition = 0;
@@ -1865,7 +1894,13 @@ su2double COutput::GetVolumeOutputValue(const string& name, unsigned long iPoint
 
 void COutput::SetAvgVolumeOutputValue(const string& name, unsigned long iPoint, su2double value){
 
-  const su2double scaling = 1.0 / su2double(curAbsTimeIter + 1);
+  /*--- CUMULATIVE: weight 1/N. EXPONENTIAL: fixed weight, the very first sample initializes. ---*/
+  su2double scaling;
+  if (timeAvgMethod == TIME_AVG_METHOD::EXPONENTIAL && (curAbsTimeIter + priorAvgSamples) > 0) {
+    scaling = timeAvgExpConst;
+  } else {
+    scaling = 1.0 / su2double(curAbsTimeIter + priorAvgSamples + 1);
+  }
 
   if (buildFieldIndexCache) {
     /*--- Build up the offset cache to speed up subsequent

@@ -329,6 +329,27 @@ protected:
   void WriteAdditionalFiles(CConfig *config, CGeometry *geometry, CSolver **solver_container) override;
 
   /*!
+   * \brief Active volume output fields matching RESTART_AVG_FIELDS (by group or field name).
+   * \param[in] config - Definition of the particular problem per zone.
+   * \return Field names, in volumeOutput_List order.
+   */
+  vector<string> GetRequestedAvgFieldNames(const CConfig *config) const;
+
+  /*!
+   * \brief Write the averaged volume output fields and the number of samples to a companion file.
+   * \param[in] config - Definition of the particular problem per zone.
+   * \param[in] geometry - Geometrical definition of the problem.
+   */
+  void WriteAveragedFields(CConfig *config, CGeometry *geometry) override;
+
+  /*!
+   * \brief Restore the averaged volume output fields and the number of samples from a companion file.
+   * \param[in] config - Definition of the particular problem per zone.
+   * \param[in] geometry - Geometrical definition of the problem.
+   */
+  void RestoreAveragedFields(CConfig *config, CGeometry *geometry) override;
+
+  /*!
    * \brief Determines if the the volume output should be written.
    * \param[in] config - Definition of the particular problem.
    * \param[in] Iter - Current iteration index.
