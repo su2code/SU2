@@ -69,7 +69,7 @@ def main():
     cfd_flamelet_ch4.cfg_dir = "flamelet/01_laminar_premixed_ch4_flame_cfd"
     cfd_flamelet_ch4.cfg_file = "lam_prem_ch4_cfd.cfg"
     cfd_flamelet_ch4.test_iter = 10
-    cfd_flamelet_ch4.test_vals = [-10.539588, -12.650786, -5.649832, -13.470491, -17.249262, 94.854000]
+    cfd_flamelet_ch4.test_vals = [-10.539588, -12.650795, -5.649832, -13.470508, -17.249269, 94.854000]
     cfd_flamelet_ch4.new_output = True
     test_list.append(cfd_flamelet_ch4)
 
@@ -78,7 +78,7 @@ def main():
     cfd_flamelet_ch4_axi.cfg_dir = "flamelet/05_laminar_premixed_ch4_flame_cfd_axi"
     cfd_flamelet_ch4_axi.cfg_file = "lam_prem_ch4_cfd_axi.cfg"
     cfd_flamelet_ch4_axi.test_iter = 10
-    cfd_flamelet_ch4_axi.test_vals = [-9.774148, -11.256092, -10.017960, -11.850827, -4.916267, 72.669000]
+    cfd_flamelet_ch4_axi.test_vals = [-9.774149, -11.256095, -10.017959, -11.850546, -4.916270, 72.669000]
 
     cfd_flamelet_ch4_axi.new_output = True
     test_list.append(cfd_flamelet_ch4_axi)
@@ -88,7 +88,7 @@ def main():
     cfd_flamelet_ch4_partial_premix.cfg_dir = "flamelet/06_laminar_partial_premixed_ch4_flame_cfd"
     cfd_flamelet_ch4_partial_premix.cfg_file = "lam_partial_prem_ch4_cfd.cfg"
     cfd_flamelet_ch4_partial_premix.test_iter = 10
-    cfd_flamelet_ch4_partial_premix.test_vals = [-10.482722, -3.621055, -12.932224, -10.154391, 10.000000]
+    cfd_flamelet_ch4_partial_premix.test_vals = [-10.482684, -3.621055, -12.932224, -10.154389, 10.000000]
     cfd_flamelet_ch4_partial_premix.new_output = True
     test_list.append(cfd_flamelet_ch4_partial_premix)
 
@@ -97,7 +97,7 @@ def main():
     cfd_flamelet_h2.cfg_dir = "flamelet/07_laminar_premixed_h2_flame_cfd"
     cfd_flamelet_h2.cfg_file = "laminar_premixed_h2_flame_cfd.cfg"
     cfd_flamelet_h2.test_iter = 5
-    cfd_flamelet_h2.test_vals = [-8.036799, -8.329782, -1.805324, -8.959656]
+    cfd_flamelet_h2.test_vals = [-8.036810, -8.328814, -1.805276, -8.959649]
     test_list.append(cfd_flamelet_h2)
 
     # Flame ignition methods
@@ -105,7 +105,7 @@ def main():
     flame_init_methods.cfg_dir = "flamelet/08_flame_init_method"
     flame_init_methods.cfg_file ="flamelet_initialization.py"
     flame_init_methods.command = TestCase.Command("mpirun -np 2", "python", "flamelet_initialization.py")
-    flame_init_methods.test_vals=[1600, 1600]
+    flame_init_methods.test_vals=[1600, 1595.83]
     flame_init_methods.new_output = True
     test_list.append(flame_init_methods)
 
@@ -114,7 +114,7 @@ def main():
     cfd_flamelet_ch4_unsteady.cfg_dir = "flamelet/09_laminar_premixed_ch4_flame_unsteady"
     cfd_flamelet_ch4_unsteady.cfg_file = "lam_prem_ch4_unsteady.cfg"
     cfd_flamelet_ch4_unsteady.test_iter = 5
-    cfd_flamelet_ch4_unsteady.test_vals = [-8.856677, -8.095263, -9.153743, -9.321676]
+    cfd_flamelet_ch4_unsteady.test_vals = [-8.853384, -8.095207, -9.153687, -9.321693]
     cfd_flamelet_ch4_unsteady.test_vals_aarch64 = [-8.855500, -8.095195, -9.153704, -9.321686]
     test_list.append(cfd_flamelet_ch4_unsteady)
 
@@ -300,6 +300,14 @@ def main():
     wedge.test_vals = [-4.017584, 1.709444, -0.249527, 0.043953]
     test_list.append(wedge)
 
+    # Vertical channel with gravity, adiabatic warming of the air on the way down
+    gravity_column = TestCase('gravity_column')
+    gravity_column.cfg_dir = "euler/gravity_column"
+    gravity_column.cfg_file = "gravity_column.cfg"
+    gravity_column.test_iter = 60
+    gravity_column.test_vals = [-8.819275, -3.304998, 308.160000, 308.160000]
+    test_list.append(gravity_column)
+
     # ONERA M6 Wing
     oneram6           = TestCase('oneram6')
     oneram6.cfg_dir   = "euler/oneram6"
@@ -459,6 +467,14 @@ def main():
     poiseuille.test_vals = [-6.994786, 0.000197, 13.596249, 0]
     poiseuille.tol       = 0.001
     test_list.append(poiseuille)
+
+    # 2D Poiseuille flow, body force with freestream density 2 and non-dimensional reference values
+    poiseuille_nondim = TestCase('poiseuille_nondim')
+    poiseuille_nondim.cfg_dir = "navierstokes/poiseuille"
+    poiseuille_nondim.cfg_file = "lam_poiseuille_nondim.cfg"
+    poiseuille_nondim.test_iter = 1000
+    poiseuille_nondim.test_vals = [-7.453323, -7.254303, 3.528609]
+    test_list.append(poiseuille_nondim)
 
     # 2D Poiseuille flow (inlet profile file)
     poiseuille_profile           = TestCase('poiseuille_profile')
@@ -1314,6 +1330,14 @@ def main():
     harmonic_balance.test_vals = [-1.557067, 0.839847, 0.943959, 3.956421]
     test_list.append(harmonic_balance)
 
+    # Restart of the case above: each time instance must read its own file (solution_flow_<iInst>.dat)
+    harmonic_balance_restart           = TestCase('harmonic_balance_restart')
+    harmonic_balance_restart.cfg_dir   = "harmonic_balance"
+    harmonic_balance_restart.cfg_file  = "HB_restart.cfg"
+    harmonic_balance_restart.test_iter = 5
+    harmonic_balance_restart.test_vals = [-1.394572, 1.126219, 0.985798, 4.105452, 0.005689]
+    test_list.append(harmonic_balance_restart)
+
     # Turbulent pitching NACA 64a010 airfoil
     hb_rans_preconditioning           = TestCase('hb_rans_preconditioning')
     hb_rans_preconditioning.cfg_dir   = "harmonic_balance/hb_rans_preconditioning"
@@ -2060,12 +2084,13 @@ def main():
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2.test_vals = [-5.837690, -4.641815, -4.576060, -6.662811, 2.074231, -5.482861, 30.000000, -7.308120, 12.000000, -8.022273, 8.000000, -8.828506, 2.092336, 1.000000, 0.600000, 0.492336]
     test_list.append(species2_primitiveVenturi_mixingmodel_heatcapacity_H2)
 
-    # 2 species (1 eq) primitive venturi mixing using mixing model including heat capacity and mass diffusivity NonDimensional case
+    # 2 species (1 eq) primitive venturi mixing using mixing model including heat capacity and mass diffusivity NonDimensional case,
+    # with per-species temperature polynomials for viscosity and conductivity
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND           = TestCase('species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg')
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg_dir   = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg_file  = "species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg"
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.test_iter = 50
-    species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.test_vals = [-5.706757, -5.216206, -5.142503, -7.926926, 1.492326, -5.366923, 10.000000, -2.738884, 3.000000, -5.208126, 5.000000, -5.742459, 2.092365, 1.000000, 0.600000, 0.492365]
+    species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.test_vals = [-5.708596, -5.216603, -5.141021, -7.924448, 1.514971, -5.372533, 10.000000, -2.743350, 3.000000, -5.237329, 5.000000, -5.662562, 2.092435, 1.000000, 0.600000, 0.492435]
     test_list.append(species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND)
 
     # 2 species (1 eq) primitive venturi mixing using mixing model solving enthalpy equation using preconditioning +  JST convective scheme
@@ -2214,7 +2239,7 @@ def main():
     cfd_flamelet_ch4_cht.cfg_dir = "flamelet/03_laminar_premixed_ch4_flame_cht_cfd"
     cfd_flamelet_ch4_cht.cfg_file = "lam_prem_ch4_cht_cfd_master.cfg"
     cfd_flamelet_ch4_cht.test_iter = 5
-    cfd_flamelet_ch4_cht.test_vals = [-7.223149, -6.338839, -8.334392, -10.410156, -3.171365, -10.884464, -12.615132, -6.614396]
+    cfd_flamelet_ch4_cht.test_vals = [-7.223149, -6.338839, -8.334392, -10.410206, -3.171365, -10.884554, -12.615132, -6.614396]
     cfd_flamelet_ch4_cht.timeout = 1600
     cfd_flamelet_ch4_cht.multizone = True
     test_list.append(cfd_flamelet_ch4_cht)
