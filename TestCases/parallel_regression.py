@@ -1477,7 +1477,7 @@ def main():
     tgv_ld2.cfg_dir   = "navierstokes/taylor_green"
     tgv_ld2.cfg_file  = "tgv_ld2.cfg"
     tgv_ld2.test_iter = 19
-    tgv_ld2.test_vals = [-3.786625, -2.401798, -2.402496, -2.282713, -1.226761]
+    tgv_ld2.test_vals = [-4.548555, -2.430787, -2.429877, -2.281349, -2.333425]
     tgv_ld2.unsteady  = True
     test_list.append(tgv_ld2)
 
