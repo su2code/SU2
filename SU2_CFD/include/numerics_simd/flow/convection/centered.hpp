@@ -341,23 +341,6 @@ private:
   const su2double kappa4;
   const su2double alpha;
 
-  /*!
-   * \brief 1 for edges with both nodes on a periodic boundary, where the extrapolation is
-   *        switched off (consistently with the incompressible implementation).
-   */
-  template<class T, size_t N>
-  FORCEINLINE static Double periodicEdge(const simd::Array<T,N>& iPoint, const simd::Array<T,N>& jPoint,
-                                         const CGeometry& geometry) {
-    Double mask;
-    for (size_t k=0; k<N; ++k) {
-      mask[k] = geometry.nodes->GetPeriodicBoundary(iPoint[k]) && geometry.nodes->GetPeriodicBoundary(jPoint[k]);
-    }
-    return mask;
-  }
-  FORCEINLINE static Double periodicEdge(unsigned long iPoint, unsigned long jPoint, const CGeometry& geometry) {
-    return geometry.nodes->GetPeriodicBoundary(iPoint) && geometry.nodes->GetPeriodicBoundary(jPoint);
-  }
-
 public:
   /*!
    * \brief Constructor, forward everything to base.
@@ -382,11 +365,11 @@ public:
                                           const CGeometry& geometry,
                                           const CEulerVariable& solution) const {
 
-    /*--- Distance vector, zeroed on periodic edges to switch off the extrapolation. ---*/
+    /*--- Distance vector scaled by the LD2 coefficient. Edges do not cross periodic boundaries
+     *    (the periodic points are duplicated), so the extrapolation applies on all edges. ---*/
 
     auto d_ij = distanceVector<nDim>(iPoint, jPoint, geometry.nodes->GetCoord());
-    const Double scale = alpha * (1 - periodicEdge(iPoint, jPoint, geometry));
-    for (size_t iDim = 0; iDim < nDim; ++iDim) d_ij(iDim) *= scale;
+    for (size_t iDim = 0; iDim < nDim; ++iDim) d_ij(iDim) *= alpha;
 
     /*--- Gradients of velocity and pressure (primitive rows 1 to nDim+1). ---*/
 
