@@ -330,10 +330,20 @@ catch2_dep = declare_dependency(include_directories: 'externals/catch2/')
 if get_option('enable-mpp')
   cmake = import('cmake')
   cmake_opts = cmake.subproject_options()
+  # Mutation++ and SU2 exchange heap-allocated Eigen objects, so both must be built with the
+  # same Eigen headers and the same instruction set. The include path is passed explicitly
+  # because meson drops CMake include directories that are in SU2 but outside the subproject.
+  # The flags are appended to the targets because Mutation++ overwrites CMAKE_CXX_FLAGS.
+  eigen_dir = join_paths(meson.project_source_root(), 'externals', 'eigen')
+  cmake_opts.append_compile_args('cpp', '-I' + eigen_dir)
+  if get_option('cpu-arch') != ''
+    cmake_opts.append_compile_args('cpp', '-march=' + get_option('cpu-arch'))
+  endif
   cmake_opts.set_override_option('warning_level', '0')
   cmake_opts.add_cmake_defines({
     'CMAKE_MAKE_PROGRAM': join_paths(meson.project_source_root(), 'ninja'),
-    'CMAKE_POSITION_INDEPENDENT_CODE': 'ON'
+    'CMAKE_POSITION_INDEPENDENT_CODE': 'ON',
+    'Eigen3_INCLUDE_DIR': eigen_dir
   })
   cmake_opts.set_install(get_option('install-mpp'))
   mpp_subproj = cmake.subproject('Mutationpp', options: cmake_opts)
