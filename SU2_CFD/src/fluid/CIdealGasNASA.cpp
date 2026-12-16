@@ -46,9 +46,9 @@ void CIdealGasNASA::SetCpModel(const CConfig* config, su2double val_Temperature_
 {
   const auto& cp_poly_options = config->GetCpPolynomialParsedOptions();
   for (int i = 0; i < cp_poly_options.n_coeffs; ++i) {
-      /*--- Note that we use cp = dh/dt here. Multiplying the cofficients
-      by non-dim. gas const. gives mass-specific Cp. ---*/
-      coeffs_[i] = config->GetCp_PolyCoeffND(i) * config->GetGas_ConstantND(); 
+      /*--- Note that we use cp = dh/dt here. Multiplying the coefficients
+      by the gas constant of this model gives mass-specific Cp. ---*/
+      coeffs_[i] = config->GetCp_PolyCoeffND(i) * Gas_Constant; 
   }
   /*--- Non-dim. temperatures ---*/
   Temperature_Min = cp_poly_options.temperature_limits[0] / val_Temperature_Ref;
@@ -62,9 +62,6 @@ void CIdealGasNASA::SetCpModel(const CConfig* config, su2double val_Temperature_
 void CIdealGasNASA::SetTDState_T(su2double t, const su2double *val_scalars)
 {
   /*--- The EoS only depends upon temperature. ---*/
-  if (t < Temperature_Min || t > Temperature_Max)
-    cout << "Warning: temperature outside valid range for NASA polynomial." << endl;
-
   Temperature = t;
   Density = Pressure / (Temperature * Gas_Constant);
 

@@ -58,7 +58,7 @@ class CIdealGasNASA final : public CFluidModel{
    * \brief Set the Dimensionless State using enthalpy.
    * \param[in] val_enthalpy - Enthalpy value at the point.
    */
-  void SetTDState_h(su2double val_enthalpy, const su2double* val_scalars = nullptr);
+  void SetTDState_h(su2double val_enthalpy, const su2double* val_scalars = nullptr) override;
 
   /*!
    * \brief Set the Dimensionless State using enthalpy, by Newton-Raphson iteration on temperature.

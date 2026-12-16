@@ -348,12 +348,12 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
         auxFluidModel = new CIdealGasNASA(config->GetGas_Constant(), Pressure_Thermodynamic, STD_REF_TEMP);
       else 
         auxFluidModel = new CIncIdealGasPolynomial<N_POLY_COEFFS>(config->GetGas_Constant(), Pressure_Thermodynamic, STD_REF_TEMP);
-      if (viscous) {
-        /*--- Variable Cp model via polynomial. ---*/
-        for (iVar = 0; iVar < cp_poly_options.n_coeffs; iVar++)
-          config->SetCp_PolyCoeffND(cp_coeffs[iVar], iVar);
-        auxFluidModel->SetCpModel(config, 1.0); // Reference temperature is 1.0 for dim.
-      }
+      
+      /*--- Variable Cp model via polynomial. ---*/
+      for (iVar = 0; iVar < cp_poly_options.n_coeffs; iVar++)
+        config->SetCp_PolyCoeffND(cp_coeffs[iVar], iVar);
+      auxFluidModel->SetCpModel(config, 1.0); // Reference temperature is 1.0 for dim.
+    
       break;
 
     case FLUID_MIXTURE:
@@ -563,33 +563,30 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
           fluidModel = new CIdealGasNASA(Gas_ConstantND, Pressure_ThermodynamicND, STD_REF_TEMP / config->GetTemperature_Ref());
         else
           fluidModel = new CIncIdealGasPolynomial<N_POLY_COEFFS>(Gas_ConstantND, Pressure_ThermodynamicND, STD_REF_TEMP / config->GetTemperature_Ref());
-        if (viscous) {
-          /*--- Variable Cp model via polynomial. ---*/
           
-          /*--- Non-dimensionalization of NASA model is different due to the enthalpy and entropy constants. ---*/
-          if(cp_poly_options.nasa_model)
-          {
-            /*--- Iterate from a1 to a7 and non-dim. ---*/
-            for(int iVar = 0; iVar < cp_poly_options.n_coeffs - 2; iVar++)
-              config->SetCp_PolyCoeffND(
-                cp_coeffs[iVar] * pow(Temperature_Ref, iVar - 2), 
-                iVar);
-            /*--- Non-dim. b1 (enthalpy) and b2 (entropy) ---*/
-            const su2double b1 = (cp_coeffs[7] + cp_coeffs[1] * log(Temperature_Ref)) / Temperature_Ref;
-            const su2double b2 = (cp_coeffs[8] + cp_coeffs[2] * log(Temperature_Ref));
+        /*--- Variable Cp model via polynomial. ---*/
+        
+        /*--- Non-dimensionalization of NASA model is different due to the enthalpy and entropy constants. ---*/
+        if(cp_poly_options.nasa_model) {
+          /*--- Iterate from a1 to a7 and non-dim. ---*/
+          for(int iVar = 0; iVar < cp_poly_options.n_coeffs - 2; iVar++)
+            config->SetCp_PolyCoeffND(
+              cp_coeffs[iVar] * pow(Temperature_Ref, iVar - 2), 
+              iVar);
+          /*--- Non-dim. b1 (enthalpy) and b2 (entropy) ---*/
+          const su2double b1 = (cp_coeffs[7] + cp_coeffs[1] * log(Temperature_Ref)) / Temperature_Ref;
+          const su2double b2 = (cp_coeffs[8] + cp_coeffs[2] * log(Temperature_Ref));
 
-            config->SetCp_PolyCoeffND(b1, 7); 
-            config->SetCp_PolyCoeffND(b2, 8); 
+          config->SetCp_PolyCoeffND(b1, 7); 
+          config->SetCp_PolyCoeffND(b2, 8); 
 
-            /*--- Non-dim. of temperature limits is done in SetCpModel by passing reference temperature---*/
-          }
-          else
-          {
-            for(iVar = 0; iVar < cp_poly_options.n_coeffs; iVar++)
-              config->SetCp_PolyCoeffND(cp_coeffs[iVar]*pow(Temperature_Ref, iVar)/Gas_Constant_Ref, iVar);
-          } 
-          fluidModel->SetCpModel(config, Temperature_Ref);
-        }
+          /*--- Non-dim. of temperature limits is done in SetCpModel by passing reference temperature---*/
+        } else {
+          for(iVar = 0; iVar < cp_poly_options.n_coeffs; iVar++)
+            config->SetCp_PolyCoeffND(cp_coeffs[iVar]*pow(Temperature_Ref, iVar)/Gas_Constant_Ref, iVar);
+        } 
+        fluidModel->SetCpModel(config, Temperature_Ref);
+        
         fluidModel->SetTDState_T(Temperature_FreeStreamND);
         break;
 
