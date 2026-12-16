@@ -102,9 +102,10 @@ class CCGNSMeshReaderBase : public CMeshReaderBase {
 
   /*!
    * \brief Get the names that the boundary conditions of the zone (ZoneBC) give to the boundary sections. Only called
-   * by the master node. \param[in,out] names - Name of each section, changed for the sections that the boundary
-   * conditions name. \param[out] bocos - Names of the boundary conditions that name each section, empty if the section
-   * keeps its name.
+   * by the master node.
+   *
+   * \param[in,out] names - Name of each section, changed for the sections that the boundary conditions name.
+   * \param[out] bocos - Names of the boundary conditions that name each section, empty if the section keeps its name.
    */
   void ReadCGNSBoundaryConditionNames(vector<string>& names, vector<set<string> >& bocos) const;
 

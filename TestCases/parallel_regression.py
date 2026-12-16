@@ -2255,6 +2255,14 @@ def main():
     cgns_reader_lists.test_vals = [-4.344863, -1.284117, -3.081432, 0.924734]
     test_list.append(cgns_reader_lists)
 
+    # CGNS mesh with grouped sections read by the FEM/DG reader, markers named after the boundary conditions.
+    cgns_reader_dg = TestCase('cgns_reader_dg')
+    cgns_reader_dg.cfg_dir = "cgns_reader"
+    cgns_reader_dg.cfg_file = "channel_dg.cfg"
+    cgns_reader_dg.test_iter = 9
+    cgns_reader_dg.test_vals = [0.0, 0.0, 0.0, 0.0]
+    test_list.append(cgns_reader_dg)
+
     ######################################
     ### RUN CHT TEST WITH FILEDIFF     ###
     ######################################

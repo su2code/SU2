@@ -463,6 +463,10 @@ void CCGNSMeshReaderBase::ReadCGNSBoundaryConditionNames(vector<string>& names, 
 
   int nBocos = 0;
   if (cg_nbocos(cgnsFileID, cgnsBase, cgnsZone, &nBocos)) cg_error_exit();
+  if (nBocos == 0)
+    cout << "WARNING: the CGNS file has no boundary conditions, the markers are named after the sections." << endl;
+
+  string ignoredBocos;
 
   for (int iBoco = 1; iBoco <= nBocos; iBoco++) {
     char bocoName[CGNS_STRING_SIZE];
@@ -484,7 +488,10 @@ void CCGNSMeshReaderBase::ReadCGNSBoundaryConditionNames(vector<string>& names, 
     const bool byRange = (pointSetType == PointRange || pointSetType == ElementRange);
     const bool byElements = (pointSetType == ElementRange || pointSetType == ElementList || location == FaceCenter ||
                              location == EdgeCenter || location == CellCenter);
-    if (!byElements || (byRange && nPoints != 2)) continue;
+    if (!byElements || (byRange && nPoints != 2)) {
+      ignoredBocos += " " + string(bocoName);
+      continue;
+    }
 
     /*--- The family name can be a path in the family tree of the file (CGNS 4), only its last part is kept. ---*/
 
@@ -501,10 +508,9 @@ void CCGNSMeshReaderBase::ReadCGNSBoundaryConditionNames(vector<string>& names, 
 
     /*--- Mark the elements of the boundary sections that belong to this boundary condition. ---*/
 
+    vector<bool> isTouched(nSections, false);
     auto markElements = [&](int s, cgsize_t first, cgsize_t last) {
-      if (!bocoNames[s].empty() && bocoNames[s] != markerName) severalNames[s] = true;
-      bocoNames[s] = markerName;
-      bocos[s].insert(bocoName);
+      isTouched[s] = true;
       for (auto iElem = first - sectionStart[s]; iElem <= last - sectionStart[s]; iElem++) {
         if (!isCovered[s][iElem]) nCovered[s]++;
         isCovered[s][iElem] = true;
@@ -529,7 +535,18 @@ void CCGNSMeshReaderBase::ReadCGNSBoundaryConditionNames(vector<string>& names, 
         if (point <= sectionEnd[s]) markElements(s, point, point);
       }
     }
+
+    for (const int s : sorted) {
+      if (!isTouched[s]) continue;
+      if (!bocoNames[s].empty() && bocoNames[s] != markerName) severalNames[s] = true;
+      bocoNames[s] = markerName;
+      bocos[s].insert(bocoName);
+    }
   }
+
+  if (!ignoredBocos.empty())
+    cout << "WARNING: these boundary conditions of the CGNS file are not given by elements and are ignored:"
+         << ignoredBocos << "." << endl;
 
   /*--- A section cannot be split, so it only takes the name of its boundary conditions if they cover all its
    elements with one name. ---*/
