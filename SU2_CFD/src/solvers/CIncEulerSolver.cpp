@@ -323,6 +323,17 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
     Pressure_Thermodynamic = config->GetPressure_Thermodynamic();
   }
 
+  /*--- Dimensional polynomial coefficients for viscosity and conductivity, set before the fluid model is built
+   because the mixture model (CFluidScalar) evaluates its transport properties when it is constructed. ---*/
+
+  for (unsigned short iSpecies = 0; iSpecies < config->GetnMu_PolyCoeffSets(); iSpecies++)
+    for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++)
+      config->SetMu_PolyCoeffND(config->GetMu_PolyCoeff(iVar, iSpecies), iVar, iSpecies);
+
+  for (unsigned short iSpecies = 0; iSpecies < config->GetnKt_PolyCoeffSets(); iSpecies++)
+    for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++)
+      config->SetKt_PolyCoeffND(config->GetKt_PolyCoeff(iVar, iSpecies), iVar, iSpecies);
+
   CFluidModel* auxFluidModel = nullptr;
 
   switch (config->GetKind_FluidModel()) {
@@ -390,9 +401,6 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
   }
 
   if (viscous) {
-
-    for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++)
-      config->SetMu_PolyCoeffND(config->GetMu_PolyCoeff(iVar), iVar);
 
     /*--- Use the fluid model to compute the dimensional viscosity/conductivity. ---*/
 
@@ -575,17 +583,19 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
 
     if (viscous) {
 
-      /*--- Viscosity model via polynomial. ---*/
+      /*--- Viscosity model via polynomial (one set of coefficients per species for FLUID_MIXTURE). ---*/
 
-      config->SetMu_PolyCoeffND(config->GetMu_PolyCoeff(0)/Viscosity_Ref, 0);
-      for (iVar = 1; iVar < config->GetnPolyCoeffs(); iVar++)
-        config->SetMu_PolyCoeffND(config->GetMu_PolyCoeff(iVar)*pow(Temperature_Ref,iVar)/Viscosity_Ref, iVar);
+      for (unsigned short iSpecies = 0; iSpecies < config->GetnMu_PolyCoeffSets(); iSpecies++)
+        for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++)
+          config->SetMu_PolyCoeffND(config->GetMu_PolyCoeff(iVar, iSpecies)*pow(Temperature_Ref,iVar)/Viscosity_Ref,
+                                    iVar, iSpecies);
 
-      /*--- Conductivity model via polynomial. ---*/
+      /*--- Conductivity model via polynomial (one set of coefficients per species for FLUID_MIXTURE). ---*/
 
-      config->SetKt_PolyCoeffND(config->GetKt_PolyCoeff(0)/Conductivity_Ref, 0);
-      for (iVar = 1; iVar < config->GetnPolyCoeffs(); iVar++)
-        config->SetKt_PolyCoeffND(config->GetKt_PolyCoeff(iVar)*pow(Temperature_Ref,iVar)/Conductivity_Ref, iVar);
+      for (unsigned short iSpecies = 0; iSpecies < config->GetnKt_PolyCoeffSets(); iSpecies++)
+        for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++)
+          config->SetKt_PolyCoeffND(config->GetKt_PolyCoeff(iVar, iSpecies)*pow(Temperature_Ref,iVar)/Conductivity_Ref,
+                                    iVar, iSpecies);
 
       /*--- Set up the transport property models. ---*/
 
@@ -757,11 +767,17 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
 
       case VISCOSITYMODEL::POLYNOMIAL:
         ModelTable << "POLYNOMIAL_VISCOSITY";
-        for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
-          stringstream ss;
-          ss << iVar;
-          if (config->GetMu_PolyCoeff(iVar) != 0.0)
-            NonDimTable << "Mu(T) Poly. Coeff. " + ss.str()  << config->GetMu_PolyCoeff(iVar) << config->GetMu_PolyCoeff(iVar)/config->GetMu_PolyCoeffND(iVar) << "-" << config->GetMu_PolyCoeffND(iVar);
+        for (unsigned short iSpecies = 0; iSpecies < config->GetnMu_PolyCoeffSets(); iSpecies++) {
+          for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+            /*--- With one set of coefficients per species (FLUID_MIXTURE) the label names the species. ---*/
+            const string label = (config->GetnMu_PolyCoeffSets() == 1)
+                                     ? "Mu(T) Poly. Coeff. " + to_string(iVar)
+                                     : "Mu(T) Coeff. " + to_string(iVar) + " sp. " + to_string(iSpecies);
+            if (config->GetMu_PolyCoeff(iVar, iSpecies) != 0.0)
+              NonDimTable << label << config->GetMu_PolyCoeff(iVar, iSpecies)
+                          << config->GetMu_PolyCoeff(iVar, iSpecies)/config->GetMu_PolyCoeffND(iVar, iSpecies) << "-"
+                          << config->GetMu_PolyCoeffND(iVar, iSpecies);
+          }
         }
         Unit.str("");
         NonDimTable.PrintFooter();
@@ -810,11 +826,17 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
 
       case CONDUCTIVITYMODEL::POLYNOMIAL:
         ModelTable << "POLYNOMIAL";
-        for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
-          stringstream ss;
-          ss << iVar;
-          if (config->GetKt_PolyCoeff(iVar) != 0.0)
-            NonDimTable << "Kt(T) Poly. Coeff. " + ss.str()  << config->GetKt_PolyCoeff(iVar) << config->GetKt_PolyCoeff(iVar)/config->GetKt_PolyCoeffND(iVar) << "-" << config->GetKt_PolyCoeffND(iVar);
+        for (unsigned short iSpecies = 0; iSpecies < config->GetnKt_PolyCoeffSets(); iSpecies++) {
+          for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+            /*--- With one set of coefficients per species (FLUID_MIXTURE) the label names the species. ---*/
+            const string label = (config->GetnKt_PolyCoeffSets() == 1)
+                                     ? "Kt(T) Poly. Coeff. " + to_string(iVar)
+                                     : "Kt(T) Coeff. " + to_string(iVar) + " sp. " + to_string(iSpecies);
+            if (config->GetKt_PolyCoeff(iVar, iSpecies) != 0.0)
+              NonDimTable << label << config->GetKt_PolyCoeff(iVar, iSpecies)
+                          << config->GetKt_PolyCoeff(iVar, iSpecies)/config->GetKt_PolyCoeffND(iVar, iSpecies) << "-"
+                          << config->GetKt_PolyCoeffND(iVar, iSpecies);
+          }
         }
         Unit.str("");
         NonDimTable.PrintFooter();
