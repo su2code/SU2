@@ -85,7 +85,8 @@ def read_plot(filename):
         line = plot_file.readline()
 
     if line.startswith("VARIABLES"):
-        line = plot_file.readline()
+        variables = line.partition("=")[2].strip()
+        line = plot_file.readline() if variables in ("", "\\") else variables
 
     line = line.split(",")
     Variables = [x.strip().strip('"') for x in line]
