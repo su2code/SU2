@@ -2092,6 +2092,9 @@ void CSolver::AdaptCFLNumber(CGeometry **geometry,
   /* Number of iterations considered to check for stagnation. */
   const auto Res_Count = min(100ul, config->GetnInner_Iter()-1);
 
+  /* Residual changes below this many orders of magnitude do not count as flip-flop. */
+  constexpr passivedouble flipFlopMinChange = 0.03;
+
   static bool reduceCFL, resetCFL, canIncrease;
 
   for (unsigned short iMesh = 0; iMesh <= config->GetnMGLevels(); iMesh++) {
@@ -2192,6 +2195,7 @@ void CSolver::AdaptCFLNumber(CGeometry **geometry,
         auto prev = NonLinRes_Series.front();
         for (const auto& val : NonLinRes_Series) {
           totalChange += val;
+          if (fabs(val) < flipFlopMinChange) continue;
           signChanges += (prev > 0) ^ (val > 0);
           prev = val;
         }
