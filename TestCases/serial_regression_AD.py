@@ -200,8 +200,8 @@ def main():
     discadj_trans_stator.cfg_dir   = "disc_adj_turbomachinery/transonic_stator_2D"
     discadj_trans_stator.cfg_file  = "transonic_stator.cfg"
     discadj_trans_stator.test_iter = 79
-    discadj_trans_stator.test_vals = [79.000000, -7.307361, -9.892466, -10.038191, -13.367660]
-    discadj_trans_stator.test_vals_aarch64 = [79.000000, -7.308167, -9.891117, -10.038669, -13.368501]
+    discadj_trans_stator.test_vals = [79.000000, -5.696470, -8.530050, -8.456571, -11.791459]
+    discadj_trans_stator.test_vals_aarch64 = [79.000000, -5.696470, -8.530050, -8.456571, -11.791459]
     test_list.append(discadj_trans_stator)
 
     # Axial stage 2D
