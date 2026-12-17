@@ -27,7 +27,9 @@
 
 #include "../../include/interface_interpolation/CInterpolator.hpp"
 
+#include <array>
 #include <set>
+#include <vector>
 
 #include "../../include/CConfig.hpp"
 #include "../../include/geometry/CGeometry.hpp"
@@ -187,8 +189,12 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
   su2vector<unsigned long> Buffer_Send_GlobalPoint(nVertex);
 
   /*--- Assign to each domain vertex on the marker, identified by local point ID,
-   * a set of surface-neighbor vertices on the marker, identified by global point ID. ---*/
+   * a set of surface-neighbor vertices on the marker, identified by global point ID.
+   * For each quadrilateral marker element of the vertex, its corners as seen from the vertex are kept as well
+   * (previous corner, opposite corner, next corner): the sliding mesh needs them to build the dual surface
+   * element exactly, the opposite corner not being an edge neighbor. ---*/
   unordered_map<unsigned long, set<unsigned long> > neighbors;
+  unordered_map<unsigned long, vector<array<unsigned long, 3> > > quadCorners;
 
   /*--- Define or initialize them. ---*/
   for (unsigned long iVertex = 0; iVertex < nVertex; iVertex++) {
@@ -199,6 +205,7 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
       for (unsigned long iDim = 0; iDim < nDim; iDim++)
         Buffer_Send_Coord(iLocalVertex, iDim) = geom->nodes->GetCoord(iPoint, iDim);
       neighbors.insert(pair<unsigned long, set<unsigned long> >(iPoint, set<unsigned long>()));
+      quadCorners.insert(pair<unsigned long, vector<array<unsigned long, 3> > >(iPoint, {}));
     }
   }
 
@@ -214,12 +221,20 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
           unsigned long jPoint_global = geom->nodes->GetGlobalIndex(jPoint);
           neighb.insert(jPoint_global);
         }
+        if (elem->GetVTK_Type() == QUADRILATERAL) {
+          /*--- Previous, opposite and next corner of the element, in the cyclic node order. ---*/
+          const array<unsigned long, 3> corners = {geom->nodes->GetGlobalIndex(elem->GetNode((iNode + 3) % 4)),
+                                                   geom->nodes->GetGlobalIndex(elem->GetNode((iNode + 2) % 4)),
+                                                   geom->nodes->GetGlobalIndex(elem->GetNode((iNode + 1) % 4))};
+          quadCorners.at(iPoint).push_back(corners);
+        }
       }
     }
   }
-
-  // numbers of surface-neighbors of all domain vertices on the marker
+  // numbers of linked nodes of all domain vertices: edge neighbors, followed by 3 per quadrilateral element
   su2vector<unsigned long> Buffer_Send_nLinkedNodes(nLocalVertex);
+  // numbers of edge neighbors among them
+  su2vector<unsigned long> Buffer_Send_nLinkedEdges(nLocalVertex);
   // cumsum of Buffer_Send_nLinkedNodes
   su2vector<unsigned long> Buffer_Send_StartLinkedNodes(nLocalVertex);
   unsigned long nLocalLinkedNodes = 0;
@@ -227,7 +242,8 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
     const auto iPoint = geom->vertex[val_marker][iVertex]->GetNode();
     if (geom->nodes->GetDomain(iPoint)) {
       const auto iLocalVertex = iVertex_to_iLocalVertex[iVertex];
-      Buffer_Send_nLinkedNodes[iLocalVertex] = neighbors.at(iPoint).size();
+      Buffer_Send_nLinkedEdges[iLocalVertex] = neighbors.at(iPoint).size();
+      Buffer_Send_nLinkedNodes[iLocalVertex] = neighbors.at(iPoint).size() + 3 * quadCorners.at(iPoint).size();
       Buffer_Send_StartLinkedNodes[iLocalVertex] = nLocalLinkedNodes;
       nLocalLinkedNodes += Buffer_Send_nLinkedNodes[iLocalVertex];
     }
@@ -241,6 +257,12 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
       for (unsigned long jPoint_global : neighbors.at(iPoint)) {
         Buffer_Send_LinkedNodes[index] = jPoint_global;
         index++;
+      }
+      for (const auto& corners : quadCorners.at(iPoint)) {
+        for (const auto jPoint_global : corners) {
+          Buffer_Send_LinkedNodes[index] = jPoint_global;
+          index++;
+        }
       }
     }
   }
@@ -260,6 +282,7 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
   Buffer_Receive_Proc.resize(nGlobalVertex);
 
   Buffer_Receive_nLinkedNodes.resize(nGlobalVertex);
+  Buffer_Receive_nLinkedEdges.resize(nGlobalVertex);
   Buffer_Receive_LinkedNodes.resize(nGlobalLinkedNodes);
   Buffer_Receive_StartLinkedNodes.resize(nGlobalVertex);
 
@@ -278,6 +301,7 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
       Buffer_Receive_GlobalPoint[iVertex] = Buffer_Send_GlobalPoint[iVertex];
       Buffer_Receive_Proc[iVertex] = MASTER_NODE;
       Buffer_Receive_nLinkedNodes[iVertex] = Buffer_Send_nLinkedNodes[iVertex];
+      Buffer_Receive_nLinkedEdges[iVertex] = Buffer_Send_nLinkedEdges[iVertex];
       Buffer_Receive_StartLinkedNodes[iVertex] = Buffer_Send_StartLinkedNodes[iVertex];
     }
 
@@ -302,6 +326,8 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
                     iRank, 1, SU2_MPI::GetComm(), MPI_STATUS_IGNORE);
       SU2_MPI::Recv(&Buffer_Receive_nLinkedNodes[received_nLocalVertex_sum], received_nLocalVertex, MPI_UNSIGNED_LONG,
                     iRank, 1, SU2_MPI::GetComm(), MPI_STATUS_IGNORE);
+      SU2_MPI::Recv(&Buffer_Receive_nLinkedEdges[received_nLocalVertex_sum], received_nLocalVertex, MPI_UNSIGNED_LONG,
+                    iRank, 1, SU2_MPI::GetComm(), MPI_STATUS_IGNORE);
       SU2_MPI::Recv(&Buffer_Receive_StartLinkedNodes[received_nLocalVertex_sum], received_nLocalVertex,
                     MPI_UNSIGNED_LONG, iRank, 1, SU2_MPI::GetComm(), MPI_STATUS_IGNORE);
 
@@ -322,6 +348,7 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
 
     SU2_MPI::Send(Buffer_Send_GlobalPoint.data(), nLocalVertex, MPI_UNSIGNED_LONG, 0, 1, SU2_MPI::GetComm());
     SU2_MPI::Send(Buffer_Send_nLinkedNodes.data(), nLocalVertex, MPI_UNSIGNED_LONG, 0, 1, SU2_MPI::GetComm());
+    SU2_MPI::Send(Buffer_Send_nLinkedEdges.data(), nLocalVertex, MPI_UNSIGNED_LONG, 0, 1, SU2_MPI::GetComm());
     SU2_MPI::Send(Buffer_Send_StartLinkedNodes.data(), nLocalVertex, MPI_UNSIGNED_LONG, 0, 1, SU2_MPI::GetComm());
   }
 #else
@@ -333,6 +360,7 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
     Buffer_Receive_GlobalPoint[iVertex] = Buffer_Send_GlobalPoint[iVertex];
     Buffer_Receive_Proc[iVertex] = MASTER_NODE;
     Buffer_Receive_nLinkedNodes[iVertex] = Buffer_Send_nLinkedNodes[iVertex];
+    Buffer_Receive_nLinkedEdges[iVertex] = Buffer_Send_nLinkedEdges[iVertex];
     Buffer_Receive_StartLinkedNodes[iVertex] = Buffer_Send_StartLinkedNodes[iVertex];
   }
 
@@ -346,23 +374,40 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
     for (unsigned long iVertex = 0; iVertex < nGlobalVertex; iVertex++) {
       unsigned long* uptr = &Buffer_Receive_LinkedNodes[Buffer_Receive_StartLinkedNodes[iVertex]];
 
-      for (unsigned long jLinkedNode = 0; jLinkedNode < Buffer_Receive_nLinkedNodes[iVertex]; jLinkedNode++) {
-        const auto jPoint = uptr[jLinkedNode];
-        bool found = false;  // Global point index has been found
+      auto ToVertexIndex = [&](unsigned long& jPoint) {
         for (unsigned long kVertex = 0; kVertex < nGlobalVertex; kVertex++) {
           if (Buffer_Receive_GlobalPoint[kVertex] == jPoint) {
-            uptr[jLinkedNode] = kVertex;
-            found = true;
-            break;
+            jPoint = kVertex;
+            return true;
           }
         }
+        return false;
+      };
+      auto Remove = [&](unsigned long jLinkedNode, unsigned long n) {
+        for (unsigned long kVertex = jLinkedNode; kVertex + n < Buffer_Receive_nLinkedNodes[iVertex]; kVertex++) {
+          uptr[kVertex] = uptr[kVertex + n];
+        }
+        Buffer_Receive_nLinkedNodes[iVertex] -= n;
+      };
 
-        if (!found) {  // remove from list
-          for (unsigned long kVertex = jLinkedNode; kVertex < Buffer_Receive_nLinkedNodes[iVertex] - 1; kVertex++) {
-            uptr[kVertex] = uptr[kVertex + 1];
-          }
-          Buffer_Receive_nLinkedNodes[iVertex]--;
+      /*--- Edge neighbors one by one, quadrilateral corners as a whole (the 3 corners of an element). ---*/
+      for (unsigned long jLinkedNode = 0; jLinkedNode < Buffer_Receive_nLinkedEdges[iVertex]; jLinkedNode++) {
+        if (!ToVertexIndex(uptr[jLinkedNode])) {  // remove from list
+          Remove(jLinkedNode, 1);
+          Buffer_Receive_nLinkedEdges[iVertex]--;
           jLinkedNode--;
+        }
+      }
+      unsigned long jLinkedNode = Buffer_Receive_nLinkedEdges[iVertex];
+      while (jLinkedNode < Buffer_Receive_nLinkedNodes[iVertex]) {
+        bool found = true;
+        for (unsigned long iCorner = 0; iCorner < 3; iCorner++) {
+          if (!ToVertexIndex(uptr[jLinkedNode + iCorner])) found = false;
+        }
+        if (found) {
+          jLinkedNode += 3;
+        } else {  // remove the element from the list
+          Remove(jLinkedNode, 3);
         }
       }
     }
@@ -373,6 +418,7 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
   SU2_MPI::Bcast(Buffer_Receive_Proc.data(), nGlobalVertex, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
 
   SU2_MPI::Bcast(Buffer_Receive_nLinkedNodes.data(), nGlobalVertex, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
+  SU2_MPI::Bcast(Buffer_Receive_nLinkedEdges.data(), nGlobalVertex, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
   SU2_MPI::Bcast(Buffer_Receive_StartLinkedNodes.data(), nGlobalVertex, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
   SU2_MPI::Bcast(Buffer_Receive_LinkedNodes.data(), nGlobalLinkedNodes, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
 }
