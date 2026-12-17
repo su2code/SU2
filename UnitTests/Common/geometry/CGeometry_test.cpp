@@ -263,3 +263,67 @@ TEST_CASE("Wall-normal edge spacing", "[Geometry]") {
   CHECK(GeometryToolbox::WallNormalEdgeLength(2, origin, skewEdge, normal) == Approx(0.5));
   CHECK(GeometryToolbox::WallNormalEdgeLength(3, skewEdge, origin, normal) == Approx(0.5));
 }
+
+TEST_CASE("Moving wall and deforming surface grid velocities", "[Geometry]") {
+  UnitQuadTestCase test;
+  test.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
+  test.SetOption("MESH_FORMAT= RECTANGLE");
+  test.SetOption("MARKER_HEATFLUX= (y_minus, 0.0, y_plus, 0.0)");
+  test.SetOption("MARKER_CUSTOM= (x_minus, x_plus)");
+  test.AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
+  test.AddOption("TIME_DOMAIN= YES");
+  test.AddOption("TIME_MARCHING= DUAL_TIME_STEPPING-1ST_ORDER");
+  test.AddOption("TIME_STEP= 0.5");
+  test.AddOption("TIME_ITER= 2");
+  test.AddOption("SURFACE_MOVEMENT= MOVING_WALL DEFORMING");
+  test.AddOption("MARKER_MOVING= (y_plus, y_minus)");
+  test.AddOption("SURFACE_TRANSLATION_RATE= 10.0 0.0 0.0  0.0 2.0 0.0");
+  test.InitConfig();
+  test.InitGeometry();
+  test.InitSolver();
+
+  auto* geom = test.geometry.get();
+  const auto* cfg = test.config.get();
+  geom->SetWallVelocity(cfg, false);
+
+  auto findMarker = [&](const std::string& tag) {
+    for (auto m = 0u; m < cfg->GetnMarker_All(); ++m) {
+      if (cfg->GetMarker_All_TagBound(m) == tag) return m;
+    }
+    return static_cast<unsigned int>(cfg->GetnMarker_All());
+  };
+  const auto upper = findMarker("y_plus");
+  const auto lower = findMarker("y_minus");
+  REQUIRE(upper < cfg->GetnMarker_All());
+  REQUIRE(lower < cfg->GetnMarker_All());
+
+  const su2double expectedVel = 10.0 / cfg->GetVelocity_Ref();
+  for (auto v = 0ul; v < geom->nVertex[upper]; ++v) {
+    const auto pt = geom->vertex[upper][v]->GetNode();
+    CHECK(geom->nodes->GetGridVel(pt)[0] == Approx(expectedVel));
+    CHECK(geom->nodes->GetGridVel(pt)[1] == Approx(0.0).margin(1e-12));
+  }
+  for (auto v = 0ul; v < geom->nVertex[lower]; ++v) {
+    const auto pt = geom->vertex[lower][v]->GetNode();
+    CHECK(geom->nodes->GetGridVel(pt)[0] == Approx(0.0).margin(1e-12));
+    CHECK(geom->nodes->GetGridVel(pt)[1] == Approx(0.0).margin(1e-12));
+  }
+
+  geom->nodes->SetCoord_n();
+  for (auto v = 0ul; v < geom->nVertex[lower]; ++v) {
+    const auto pt = geom->vertex[lower][v]->GetNode();
+    geom->nodes->SetCoord(pt, 1, geom->nodes->GetCoord(pt, 1) + 1.0);
+  }
+  geom->SetGridVelocity(cfg);
+
+  for (auto v = 0ul; v < geom->nVertex[upper]; ++v) {
+    const auto pt = geom->vertex[upper][v]->GetNode();
+    CHECK(geom->nodes->GetGridVel(pt)[0] == Approx(expectedVel));
+    CHECK(geom->nodes->GetGridVel(pt)[1] == Approx(0.0).margin(1e-12));
+  }
+  for (auto v = 0ul; v < geom->nVertex[lower]; ++v) {
+    const auto pt = geom->vertex[lower][v]->GetNode();
+    CHECK(geom->nodes->GetGridVel(pt)[1] == Approx(2.0));
+  }
+  delete test.solver[MESH_SOL];
+}

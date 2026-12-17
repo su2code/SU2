@@ -29,6 +29,8 @@
 #include <memory>
 #include "../../UnitQuadTestCase.hpp"
 #include "../../../SU2_CFD/include/numerics/flow/convection/hllc.hpp"
+#include "../../../SU2_CFD/include/numerics/elasticity/CFEALinearElasticity.hpp"
+#include "../../../SU2_CFD/include/solvers/CMeshSolver.hpp"
 #include "../../../SU2_CFD/include/fluid/CPengRobinson.hpp"
 
 TEST_CASE("Compressible wall projection commutes with a Galilean boost", "[HLLC-wall]") {
@@ -179,4 +181,70 @@ TEST_CASE("Compressible wall projection commutes with a Galilean boost", "[HLLC-
       }
     }
   }
+}
+
+TEST_CASE("Moving wall velocity is preserved during mesh deformation", "[MovingWall]") {
+  UnitQuadTestCase test;
+  test.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
+  test.SetOption("MESH_FORMAT= RECTANGLE");
+  test.SetOption("MARKER_HEATFLUX= (y_minus, 0.0, y_plus, 0.0)");
+  test.SetOption("MARKER_CUSTOM= (x_minus, x_plus)");
+  test.AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
+  test.AddOption("TIME_DOMAIN= YES");
+  test.AddOption("TIME_MARCHING= DUAL_TIME_STEPPING-1ST_ORDER");
+  test.AddOption("TIME_STEP= 0.5");
+  test.AddOption("TIME_ITER= 2");
+  test.AddOption("SURFACE_MOVEMENT= MOVING_WALL DEFORMING");
+  test.AddOption("MARKER_MOVING= (y_plus, y_minus)");
+  test.AddOption("SURFACE_TRANSLATION_RATE= 10.0 0.0 0.0  0.0 0.2 0.0");
+  test.AddOption("DEFORM_STIFFNESS_TYPE= WALL_DISTANCE");
+  test.InitConfig();
+  test.InitGeometry();
+  test.InitSolver();
+
+  auto* geom = test.geometry.get();
+  auto* cfg = test.config.get();
+  auto* meshSolver = static_cast<CMeshSolver*>(test.solver[MESH_SOL]);
+  REQUIRE(meshSolver != nullptr);
+
+  std::unique_ptr<CNumerics> meshElast(
+      new CFEAMeshElasticity(geom->GetnDim(), geom->GetnDim(), geom->GetnElem(), cfg));
+  std::vector<CNumerics*> meshNum(omp_get_max_threads(), meshElast.get());
+  CGeometry* meshes[] = {geom};
+
+  geom->SetWallVelocity(cfg, false);
+  cfg->SetTimeIter(1);
+  meshSolver->GetNodes()->Set_Solution_time_n();
+  meshSolver->SetMesh_Stiffness(meshNum.data(), cfg);
+  meshSolver->DeformMesh(meshes, meshNum.data(), cfg);
+
+  auto findMarker = [&](const std::string& tag) {
+    for (auto m = 0u; m < cfg->GetnMarker_All(); ++m) {
+      if (cfg->GetMarker_All_TagBound(m) == tag) return m;
+    }
+    return static_cast<unsigned int>(cfg->GetnMarker_All());
+  };
+  const auto upper = findMarker("y_plus");
+  const auto lower = findMarker("y_minus");
+  REQUIRE(upper < cfg->GetnMarker_All());
+  REQUIRE(lower < cfg->GetnMarker_All());
+
+  const su2double expectedUpperVel = 10.0 / cfg->GetVelocity_Ref();
+  const su2double expectedLowerVel = 0.2 / cfg->GetVelocity_Ref();
+  for (auto v = 0ul; v < geom->nVertex[upper]; ++v) {
+    const auto pt = geom->vertex[upper][v]->GetNode();
+    CHECK(geom->nodes->GetGridVel(pt)[0] == Approx(expectedUpperVel));
+    CHECK(geom->nodes->GetGridVel(pt)[1] == Approx(0.0).margin(1e-12));
+  }
+  auto interiorLowerCount = 0u;
+  for (auto v = 0ul; v < geom->nVertex[lower]; ++v) {
+    const auto pt = geom->vertex[lower][v]->GetNode();
+    const auto x = geom->nodes->GetCoord(pt)[0];
+    if (x > 0.0 && x < 1.0) {
+      ++interiorLowerCount;
+      CHECK(geom->nodes->GetGridVel(pt)[1] == Approx(expectedLowerVel).margin(1e-8));
+    }
+  }
+  REQUIRE(interiorLowerCount > 0);
+  delete meshSolver;
 }
