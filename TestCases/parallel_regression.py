@@ -2084,12 +2084,13 @@ def main():
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2.test_vals = [-5.837690, -4.641815, -4.576060, -6.662811, 2.074231, -5.482861, 30.000000, -7.308120, 12.000000, -8.022273, 8.000000, -8.828506, 2.092336, 1.000000, 0.600000, 0.492336]
     test_list.append(species2_primitiveVenturi_mixingmodel_heatcapacity_H2)
 
-    # 2 species (1 eq) primitive venturi mixing using mixing model including heat capacity and mass diffusivity NonDimensional case
+    # 2 species (1 eq) primitive venturi mixing using mixing model including heat capacity and mass diffusivity NonDimensional case,
+    # with per-species temperature polynomials for viscosity and conductivity
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND           = TestCase('species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg')
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg_dir   = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg_file  = "species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg"
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.test_iter = 50
-    species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.test_vals = [-5.706757, -5.216206, -5.142503, -7.926926, 1.492326, -5.366923, 10.000000, -2.738884, 3.000000, -5.208126, 5.000000, -5.742459, 2.092365, 1.000000, 0.600000, 0.492365]
+    species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.test_vals = [-5.708596, -5.216603, -5.141021, -7.924448, 1.514971, -5.372533, 10.000000, -2.743350, 3.000000, -5.237329, 5.000000, -5.662562, 2.092435, 1.000000, 0.600000, 0.492435]
     test_list.append(species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND)
 
     # 2 species (1 eq) primitive venturi mixing using mixing model solving enthalpy equation using preconditioning +  JST convective scheme
@@ -2237,6 +2238,39 @@ def main():
     cgns_mesh_readback_bend.test_iter = 2
     cgns_mesh_readback_bend.test_vals = [-3.256728, -2.769844, -3.007840, -3.567315, 4.318459]
     test_list.append(cgns_mesh_readback_bend)
+
+    # CGNS mesh whose boundaries are split in several sections, grouped into markers by the ZoneBC.
+    cgns_reader_sections = TestCase('cgns_reader_sections')
+    cgns_reader_sections.cfg_dir = "cgns_reader"
+    cgns_reader_sections.cfg_file = "channel_sections.cfg"
+    cgns_reader_sections.test_iter = 9
+    cgns_reader_sections.test_vals = [-4.344863, -1.284117, -3.081432, 0.924734]
+    test_list.append(cgns_reader_sections)
+
+    # Same case with the default marker names, one marker per section. Same results as cgns_reader_sections.
+    cgns_reader_section_names = TestCase('cgns_reader_section_names')
+    cgns_reader_section_names.cfg_dir = "cgns_reader"
+    cgns_reader_section_names.cfg_file = "channel_section_names.cfg"
+    cgns_reader_section_names.test_iter = 9
+    cgns_reader_section_names.test_vals = [-4.344863, -1.284117, -3.081432, 0.924734]
+    test_list.append(cgns_reader_section_names)
+
+    # Same case with boundary conditions given by lists, partly covered sections and conflicting names.
+    # Same results as cgns_reader_sections.
+    cgns_reader_lists = TestCase('cgns_reader_lists')
+    cgns_reader_lists.cfg_dir = "cgns_reader"
+    cgns_reader_lists.cfg_file = "channel_lists.cfg"
+    cgns_reader_lists.test_iter = 9
+    cgns_reader_lists.test_vals = [-4.344863, -1.284117, -3.081432, 0.924734]
+    test_list.append(cgns_reader_lists)
+
+    # CGNS mesh with grouped sections read by the FEM/DG reader, markers named after the boundary conditions.
+    cgns_reader_dg = TestCase('cgns_reader_dg')
+    cgns_reader_dg.cfg_dir = "cgns_reader"
+    cgns_reader_dg.cfg_file = "channel_dg.cfg"
+    cgns_reader_dg.test_iter = 9
+    cgns_reader_dg.test_vals = [-0.883688, 1.686973, -2.252181, 4.536561]
+    test_list.append(cgns_reader_dg)
 
     ######################################
     ### RUN CHT TEST WITH FILEDIFF     ###
