@@ -28,6 +28,7 @@
 #include "../../../include/output/filewriter/CParaviewFieldLayout.hpp"
 #include "../../../include/output/filewriter/CParaviewXMLFileWriter.hpp"
 #include "../../../../Common/include/toolboxes/printing_toolbox.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <type_traits>
@@ -143,11 +144,13 @@ void CParaviewXMLFileWriter::WriteData(string val_filename){
 
   WriteMPIString("<PointData>\n", MASTER_NODE);
 
-  const auto fields = GetParaviewFields(fieldNames, nDim);
-  for (const auto& field : fields)
-    AddDataArray(realType, field.name, field.components, myPoint * field.components,
-                 GlobalPoint * field.components);
+  /*--- Scalars, <X,Y,Z> vectors and symmetric tensors, after the point coordinates. ---*/
 
+  const auto fields = GetParaviewFields(fieldNames, nDim);
+  for (const auto& field : fields) {
+    const auto nComp = field.XMLComponents();
+    AddDataArray(realType, field.name, nComp, myPoint * nComp, GlobalPoint * nComp);
+  }
   WriteMPIString("</PointData>\n", MASTER_NODE);
   WriteMPIString("</Piece>\n", MASTER_NODE);
   WriteMPIString("</UnstructuredGrid>\n", MASTER_NODE);
@@ -235,15 +238,20 @@ void CParaviewXMLFileWriter::WriteData(string val_filename){
   /*--- Loop over all variables that have been registered in the output. ---*/
 
   for (const auto& field : fields) {
+    const auto nComp = field.XMLComponents();
+
+    /*--- Grow the buffer to hold tensor data; the other arrays pass their own (smaller) sizes. ---*/
+    if (dataBuffer.size() < myPoint * nComp) dataBuffer.resize(myPoint * nComp);
+
+    /*--- Missing components (z in 2D) are 0, tensors are reordered as VTK expects (xx, yy, zz, xy, yz, xz). ---*/
     for (auto iPoint = 0ul; iPoint < myPoint; iPoint++) {
-      for (unsigned short iDim = 0; iDim < field.components; iDim++) {
-        dataBuffer[iPoint * field.components + iDim] =
-            (nDim == 2 && field.components == NCOORDS && iDim == 2)
-                ? 0.0 : SU2_TYPE::GetValue(dataSorter->GetData(field.first + iDim, iPoint));
+      for (unsigned short iComp = 0; iComp < nComp; iComp++) {
+        const int iVar = field.XMLComponentField(iComp, nDim);
+        dataBuffer[iPoint * nComp + iComp] =
+            (iVar < 0) ? 0.0 : SU2_TYPE::GetValue(dataSorter->GetData(field.first + iVar, iPoint));
       }
     }
-    writeRealArray(myPoint * field.components, GlobalPoint * field.components,
-                   dataSorter->GetnPointCumulative(rank) * field.components);
+    writeRealArray(myPoint * nComp, GlobalPoint * nComp, dataSorter->GetnPointCumulative(rank) * nComp);
   }
 
   WriteMPIString("</AppendedData>\n", MASTER_NODE);
@@ -270,15 +278,11 @@ void CParaviewXMLFileWriter::WriteDataArray(const void* data, VTKDatatype type, 
 
   /*--- Only the master node writes the total size in bytes as unsigned long in front of the array data ---*/
 
-  if (!WriteMPIBinaryData(&totalByteSize, sizeof(size_t), MASTER_NODE)){
-    SU2_MPI::Error("Writing array size failed", CURRENT_FUNCTION);
-  }
+  WriteMPIBinaryData(&totalByteSize, sizeof(size_t), MASTER_NODE);
 
   /*--- Collectively write all the data ---*/
 
-  if (!WriteMPIBinaryDataAll(data, byteSize, totalByteSize, offset*typeSize)){
-    SU2_MPI::Error("Writing data array failed", CURRENT_FUNCTION);
-  }
+  WriteMPIBinaryDataAll(data, byteSize, totalByteSize, offset*typeSize);
 }
 
 void CParaviewXMLFileWriter::AddDataArray(VTKDatatype type, string name,

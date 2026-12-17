@@ -72,8 +72,9 @@ class CCGNSMeshReaderFEM final : public CCGNSMeshReaderBase {
    * \brief Reads the connectivity from a CGNS surface section and select the relevant faces.
    * \param[in]  val_section    - CGNS section index.
    * \param[in]  localFaces     - The faces of the locally stored volume elements.
-   * \param[out] nSurfElem      - Number of local surface elements stored for this surface section.
-   * \param[out] surfConn       - Vector to store the connectivity of the surface elements to be stored.
+   * \param[in,out] nSurfElem   - Number of local surface elements of the marker, increased by the ones of this section.
+   * \param[in,out] surfConn    - Connectivity of the surface elements of the marker, the ones of this section are
+   * added.
    */
   void ReadCGNSSurfaceSection(const int val_section, const vector<CFaceOfElement>& localFaces, unsigned long& nSurfElem,
                               vector<unsigned long>& surfConn);

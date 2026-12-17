@@ -1,6 +1,6 @@
 /*!
  * \file CParaviewFieldLayout.hpp
- * \brief Selection of the scalar and vector fields written by the Paraview file writers.
+ * \brief Scalar, vector and tensor fields written by the Paraview file writers.
  * \author A. Rausa
  * \version 8.6.0 "Harrier"
  *
@@ -27,42 +27,70 @@
 
 #pragma once
 
-#include <algorithm>
 #include <string>
 #include <vector>
 
+#include "CFileWriter.hpp"
+
 /*!
  * \struct CParaviewField
- * \brief A field as written by the Paraview writers: a scalar or a vector of 3 components.
+ * \brief A field as written by the Paraview writers: a scalar, a vector or a symmetric tensor.
  */
 struct CParaviewField {
-  std::size_t first;         /*!< \brief Index of the first output field of this field. */
-  unsigned short components; /*!< \brief 1 for a scalar, 3 for a vector (z is 0 in 2D). */
-  std::string name;          /*!< \brief Name without quotes, and without "_x" for a vector. */
+  using FieldKind = CFileWriter::FieldKind;
+
+  std::size_t first; /*!< \brief Index of the first output field of this field (the _x or _xx component). */
+  FieldKind kind;    /*!< \brief SCALAR, VECTOR or TENSOR (see CFileWriter::ClassifyFields). */
+  std::string name;  /*!< \brief Name without quotes, and without "_x" for a vector or "_xx" for a tensor. */
+
+  /*!
+   * \brief Number of components in the VTK XML formats (.vtu, .pvtu): 1 for a scalar, 3 for a vector (z is 0 in 2D),
+   *        6 for a symmetric tensor in the VTK order xx, yy, zz, xy, yz, xz.
+   */
+  unsigned short XMLComponents() const {
+    return kind == FieldKind::TENSOR ? 6 : (kind == FieldKind::VECTOR ? 3 : 1);
+  }
+
+  /*!
+   * \brief Output field written as a component of this field in the VTK XML formats.
+   * \param[in] iComp - Component, smaller than XMLComponents().
+   * \param[in] nDim - Number of dimensions.
+   * \returns Offset of the output field from first, or -1 if the component is 0 (z components in 2D).
+   * \note SU2 stores the tensor components as xx, xy, yy[, xz, yz, zz].
+   */
+  int XMLComponentField(unsigned short iComp, unsigned short nDim) const {
+    static constexpr int tensor3D[] = {0, 2, 5, 1, 4, 3};
+    static constexpr int tensor2D[] = {0, 2, -1, 1, -1, -1};
+    switch (kind) {
+      case FieldKind::VECTOR:
+        return iComp < nDim ? iComp : -1;
+      case FieldKind::TENSOR:
+        return nDim == 3 ? tensor3D[iComp] : tensor2D[iComp];
+      default:
+        return 0;
+    }
+  }
 };
 
 /*!
- * \brief Group the output fields into the scalars and vectors written by the Paraview writers.
- * \note The coordinates (the first nDim fields) are skipped. A field "A_x" followed by "A_y" (and "A_z" in 3D)
- *       is a vector "A". Any other field, also a vector component selected on its own, is a scalar.
+ * \brief Group the output fields into the scalars, vectors and symmetric tensors written by the Paraview writers.
+ * \note The coordinates (the first nDim fields) are skipped. The grouping is that of CFileWriter::ClassifyFields.
  * \param[in] fieldNames - Names of the output fields.
  * \param[in] nDim - Number of dimensions.
  * \returns The fields to write, in the order of the output fields.
  */
 inline std::vector<CParaviewField> GetParaviewFields(const std::vector<std::string>& fieldNames,
                                                      unsigned short nDim) {
-  auto names = fieldNames;
-  for (auto& name : names) name.erase(std::remove(name.begin(), name.end(), '"'), name.end());
+  using FieldKind = CFileWriter::FieldKind;
+  const auto kinds = CFileWriter::ClassifyFields(fieldNames, nDim, nDim);
 
   std::vector<CParaviewField> fields;
-  for (std::size_t i = nDim; i < names.size();) {
-    const auto& name = names[i];
-    const bool startsVector = name.size() > 2 && name.compare(name.size() - 2, 2, "_x") == 0;
-    const auto base = startsVector ? name.substr(0, name.size() - 2) : name;
-    const bool isVector = (nDim == 2 || nDim == 3) && startsVector && i + nDim <= names.size() &&
-                          names[i + 1] == base + "_y" && (nDim == 2 || names[i + 2] == base + "_z");
-    fields.push_back({i, static_cast<unsigned short>(isVector ? 3 : 1), isVector ? base : name});
-    i += isVector ? nDim : 1;
+  for (std::size_t i = nDim; i < fieldNames.size(); i++) {
+    if (kinds[i] == FieldKind::SKIP) continue;
+    auto name = CFileWriter::UnquotedFieldName(fieldNames[i]);
+    if (kinds[i] == FieldKind::VECTOR) name.erase(name.size() - 2);
+    if (kinds[i] == FieldKind::TENSOR) name.erase(name.size() - 3);
+    fields.push_back({i, kinds[i], name});
   }
   return fields;
 }

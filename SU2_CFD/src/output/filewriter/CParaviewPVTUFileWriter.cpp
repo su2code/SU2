@@ -119,7 +119,7 @@ void CParaviewPVTUFileWriter::WriteData(string val_filename) {
     SU2_MPI::Error("The Paraview parallel writer is only implemented for little endian machines.", CURRENT_FUNCTION);
   }
 
-  startTime = SU2_MPI::Wtime();
+  fileStartTime = SU2_MPI::Wtime();
 
   /*--- The pieces are written into a folder next to the .pvtu file, one file per rank. ---*/
 
@@ -165,15 +165,12 @@ void CParaviewPVTUFileWriter::WriteData(string val_filename) {
 
   /*--- Total size of the files and longest write time over the ranks. ---*/
 
-  stopTime = SU2_MPI::Wtime();
+  const passivedouble elapsed = SU2_MPI::Wtime() - fileStartTime;
   passivedouble localBytes = SU2_TYPE::GetValue(fileSize), totalBytes = 0;
-  passivedouble localTime = SU2_TYPE::GetValue(stopTime - startTime), maxTime = 0;
   SelectMPIWrapper<passivedouble>::W::Allreduce(&localBytes, &totalBytes, 1, MPI_DOUBLE, MPI_SUM,
                                                 SU2_MPI::GetComm());
-  SelectMPIWrapper<passivedouble>::W::Allreduce(&localTime, &maxTime, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
   fileSize = totalBytes;
-  usedTime = maxTime;
-  bandwidth = maxTime > 0 ? totalBytes / (1.0e6 * maxTime) : 0.0;
+  UpdateBandwidth(elapsed);
 }
 
 void CParaviewPVTUFileWriter::CollectExternalPoints(vector<unsigned long>& usedPoints,
@@ -309,15 +306,15 @@ bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const vecto
   offset += DataArraySize(types.size(), sizeof(uint8_t));
   header << "</Cells>\n";
 
-  /*--- The fields start after the coordinates, a field whose name ends in _x is written as a vector
-   together with the fields that follow it. ---*/
+  /*--- The fields start after the coordinates, they are written as scalars, vectors and symmetric tensors as in
+   the .vtu files of the XML writer. ---*/
 
   const auto fields = GetParaviewFields(fieldNames, nDim);
   header << "<PointData>\n";
   for (const auto& field : fields) {
     header << "<DataArray type=\"" << realType << "\" Name=\"" << field.name << "\" NumberOfComponents=\""
-           << field.components << "\" format=\"appended\" offset=\"" << offset << "\"/>\n";
-    offset += DataArraySize(nPointsPiece * field.components, realSize);
+           << field.XMLComponents() << "\" format=\"appended\" offset=\"" << offset << "\"/>\n";
+    offset += DataArraySize(nPointsPiece * field.XMLComponents(), realSize);
   }
   header << "</PointData>\n</Piece>\n</UnstructuredGrid>\n<AppendedData encoding=\"raw\">\n_";
 
@@ -332,14 +329,16 @@ bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const vecto
 
   vector<passivedouble> buffer;
 
-  auto writeField = [&](size_t iField, unsigned short nComponents) {
+  auto writeField = [&](const CParaviewField& field) {
+    const auto nComponents = field.XMLComponents();
     buffer.assign(nPointsPiece * nComponents, 0.0);
     for (unsigned short iComp = 0; iComp < nComponents; iComp++) {
-      if ((nDim == 2) && (nComponents == NCOORDS) && (iComp == 2)) continue;
-      const auto* field = pieceData.data();
-      if (nPointsPiece) field += (iField + iComp) * nPointsPiece;
+      const int iVar = field.XMLComponentField(iComp, nDim);
+      if (iVar < 0) continue;
+      const auto* values = pieceData.data();
+      if (nPointsPiece) values += (field.first + iVar) * nPointsPiece;
       for (unsigned long iPoint = 0; iPoint < nPointsPiece; iPoint++)
-        buffer[iPoint * nComponents + iComp] = field[iPoint];
+        buffer[iPoint * nComponents + iComp] = values[iPoint];
     }
     fileSize += doublePrecision ? WriteDataArray<double>(file, buffer) : WriteDataArray<float>(file, buffer);
   };
@@ -348,13 +347,14 @@ bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const vecto
     fileSize += connInt64 ? WriteDataArray<int64_t>(file, values) : WriteDataArray<int32_t>(file, values);
   };
 
-  writeField(0, NCOORDS);
+  /*--- The coordinates are the first fields, written as a vector (z is 0 in 2D). ---*/
+  writeField({0, CParaviewField::FieldKind::VECTOR, "Points"});
 
   writeConn(connectivity);
   writeConn(offsets);
   fileSize += WriteDataArray<uint8_t>(file, types);
 
-  for (const auto& field : fields) writeField(field.first, field.components);
+  for (const auto& field : fields) writeField(field);
 
   const string tail = "\n</AppendedData>\n</VTKFile>\n";
   fwrite(tail.data(), sizeof(char), tail.size(), file);
@@ -388,7 +388,7 @@ bool CParaviewPVTUFileWriter::WriteIndexFile(const string& val_filename, const v
   file << "<PPointData>\n";
   for (const auto& field : GetParaviewFields(fieldNames, nDim)) {
     file << "<PDataArray type=\"" << realType << "\" Name=\"" << field.name << "\" NumberOfComponents=\""
-         << field.components << "\"/>\n";
+         << field.XMLComponents() << "\"/>\n";
   }
   file << "</PPointData>\n";
 

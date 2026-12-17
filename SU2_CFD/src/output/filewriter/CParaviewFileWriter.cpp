@@ -108,18 +108,33 @@ void CParaviewFileWriter::WriteData(string val_filename){
 
   for (const auto& field : GetParaviewFields(fieldNames, nDim)) {
     resetData();
-    if (field.components == 3) {
-      WriteMPIString("\nVECTORS " + field.name + " double\n", MASTER_NODE);
-      for (unsigned long iPoint = 0; iPoint < dataSorter->GetnPoints(); iPoint++) {
-        data << dataSorter->GetData(field.first, iPoint) << "\t"
-             << dataSorter->GetData(field.first + 1, iPoint) << "\t";
-        if (nDim == 3) data << dataSorter->GetData(field.first + 2, iPoint) << "\t";
-        else data << "0.0\t";
-      }
-    } else {
-      WriteMPIString("\nSCALARS " + field.name + " double 1\nLOOKUP_TABLE default\n", MASTER_NODE);
-      for (unsigned long iPoint = 0; iPoint < dataSorter->GetnPoints(); iPoint++)
-        data << dataSorter->GetData(field.first, iPoint) << "\t";
+    switch (field.kind) {
+      case FieldKind::TENSOR:
+        /*--- Tensors are written as full 3x3 matrices. ---*/
+        WriteMPIString("\nTENSORS " + field.name + " double\n", MASTER_NODE);
+        for (unsigned long iPoint = 0; iPoint < dataSorter->GetnPoints(); iPoint++) {
+          passivedouble tensor[3][3];
+          GetSymmetricTensor(field.first, iPoint, tensor);
+          for (const auto& row : tensor)
+            for (const auto value : row) data << value << "\t";
+        }
+        break;
+
+      case FieldKind::VECTOR:
+        WriteMPIString("\nVECTORS " + field.name + " double\n", MASTER_NODE);
+        for (unsigned long iPoint = 0; iPoint < dataSorter->GetnPoints(); iPoint++) {
+          data << dataSorter->GetData(field.first, iPoint) << "\t"
+               << dataSorter->GetData(field.first + 1, iPoint) << "\t";
+          if (nDim == 3) data << dataSorter->GetData(field.first + 2, iPoint) << "\t";
+          else data << "0.0\t";
+        }
+        break;
+
+      default:
+        WriteMPIString("\nSCALARS " + field.name + " double 1\nLOOKUP_TABLE default\n", MASTER_NODE);
+        for (unsigned long iPoint = 0; iPoint < dataSorter->GetnPoints(); iPoint++)
+          data << dataSorter->GetData(field.first, iPoint) << "\t";
+        break;
     }
     WriteMPIStringAll(data.str());
   }

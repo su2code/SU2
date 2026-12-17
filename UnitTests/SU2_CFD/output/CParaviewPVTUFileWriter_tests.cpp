@@ -109,34 +109,58 @@ std::vector<T> AsValues(const std::vector<char>& bytes) {
 }  // namespace
 
 TEST_CASE("Paraview field selection", "[Output]") {
-  const auto fields3D = GetParaviewFields({"x", "y", "z", "\"Density\"", "Momentum_x", "Momentum_y", "Momentum_z"}, 3);
-  REQUIRE(fields3D.size() == 2);
+  using FieldKind = CParaviewField::FieldKind;
+
+  const auto fields3D =
+      GetParaviewFields({"x", "y", "z", "\"Density\"", "Momentum_x", "Momentum_y", "Momentum_z", "Metric_xx",
+                         "Metric_xy", "Metric_yy", "Metric_xz", "Metric_yz", "Metric_zz"},
+                        3);
+  REQUIRE(fields3D.size() == 3);
   CHECK(fields3D[0].first == 3);
-  CHECK(fields3D[0].components == 1);
+  CHECK(fields3D[0].kind == FieldKind::SCALAR);
+  CHECK(fields3D[0].XMLComponents() == 1);
   CHECK(fields3D[0].name == "Density");
   CHECK(fields3D[1].first == 4);
-  CHECK(fields3D[1].components == 3);
+  CHECK(fields3D[1].kind == FieldKind::VECTOR);
+  CHECK(fields3D[1].XMLComponents() == 3);
   CHECK(fields3D[1].name == "Momentum");
+  CHECK(fields3D[2].first == 7);
+  CHECK(fields3D[2].kind == FieldKind::TENSOR);
+  CHECK(fields3D[2].XMLComponents() == 6);
+  CHECK(fields3D[2].name == "Metric");
 
-  const auto fields2D = GetParaviewFields({"x", "y", "Momentum_x", "Momentum_y", "Energy"}, 2);
-  REQUIRE(fields2D.size() == 2);
-  CHECK(fields2D[0].components == 3);
+  const auto fields2D =
+      GetParaviewFields({"x", "y", "Momentum_x", "Momentum_y", "Energy", "Metric_xx", "Metric_xy", "Metric_yy"}, 2);
+  REQUIRE(fields2D.size() == 3);
+  CHECK(fields2D[0].kind == FieldKind::VECTOR);
   CHECK(fields2D[0].name == "Momentum");
   CHECK(fields2D[1].first == 4);
   CHECK(fields2D[1].name == "Energy");
+  CHECK(fields2D[2].first == 5);
+  CHECK(fields2D[2].kind == FieldKind::TENSOR);
+  CHECK(fields2D[2].name == "Metric");
+
+  /*--- VTK order xx, yy, zz, xy, yz, xz of the stored xx, xy, yy; the z components are 0 (-1) in 2D. ---*/
+  const std::vector<int> tensor2D = {0, 2, -1, 1, -1, -1}, vector2D = {0, 1, -1};
+  for (unsigned short iComp = 0; iComp < 6; iComp++) CHECK(fields2D[2].XMLComponentField(iComp, 2) == tensor2D[iComp]);
+  for (unsigned short iComp = 0; iComp < 3; iComp++) CHECK(fields2D[0].XMLComponentField(iComp, 2) == vector2D[iComp]);
 
   /*--- Incomplete or unrelated components are scalars. ---*/
-  const auto partial = GetParaviewFields({"x", "y", "z", "Momentum_x", "Other_y", "Momentum_z", "Flux_x_extra"}, 3);
-  REQUIRE(partial.size() == 4);
-  for (const auto& field : partial) CHECK(field.components == 1);
+  const auto partial = GetParaviewFields(
+      {"x", "y", "z", "Momentum_x", "Other_y", "Momentum_z", "Flux_x_extra", "Metric_xx", "Metric_xy", "Metric_yy"}, 3);
+  REQUIRE(partial.size() == 7);
+  for (const auto& field : partial) CHECK(field.kind == FieldKind::SCALAR);
   CHECK(partial[0].name == "Momentum_x");
   CHECK(partial[3].name == "Flux_x_extra");
+  CHECK(partial[4].name == "Metric_xx");
 }
 
 TEST_CASE("Paraview parallel writer", "[Output]") {
   const int rank = SU2_MPI::GetRank();
   const std::string fileName = "pvtu_writer_test";
-  const std::vector<std::string> names = {"x", "y", "z", "Density", "Momentum_x", "Momentum_y", "Momentum_z"};
+  const std::vector<std::string> names = {"x",          "y",          "z",         "Density",   "Momentum_x",
+                                          "Momentum_y", "Momentum_z", "Metric_xx", "Metric_xy", "Metric_yy",
+                                          "Metric_xz",  "Metric_yz",  "Metric_zz"};
 
   CHexaDataSorter data(names);
   CParaviewPVTUFileWriter writer(&data, true);
@@ -149,12 +173,14 @@ TEST_CASE("Paraview parallel writer", "[Output]") {
   CHECK(index.find("<Piece Source=\"" + fileName + "/" + pieceName + "\"/>") != std::string::npos);
   CHECK(index.find("Name=\"Density\" NumberOfComponents=\"1\"") != std::string::npos);
   CHECK(index.find("Name=\"Momentum\" NumberOfComponents=\"3\"") != std::string::npos);
+  CHECK(index.find("Name=\"Metric\" NumberOfComponents=\"6\"") != std::string::npos);
 
   /*--- The piece has the 8 points and the hexahedron of this rank. ---*/
   std::string header;
   const auto arrays = ReadAppendedArrays(fileName + "/" + pieceName, header);
   CHECK(header.find("NumberOfPoints=\"8\" NumberOfCells=\"1\"") != std::string::npos);
-  REQUIRE(arrays.size() == 6);
+  CHECK(header.find("Name=\"Metric\" NumberOfComponents=\"6\"") != std::string::npos);
+  REQUIRE(arrays.size() == 7);
 
   const auto coords = AsValues<double>(arrays[0]);
   const auto connectivity = AsValues<int32_t>(arrays[1]);
@@ -162,11 +188,13 @@ TEST_CASE("Paraview parallel writer", "[Output]") {
   const auto types = AsValues<uint8_t>(arrays[3]);
   const auto density = AsValues<double>(arrays[4]);
   const auto momentum = AsValues<double>(arrays[5]);
+  const auto metric = AsValues<double>(arrays[6]);
 
   REQUIRE(coords.size() == 8 * 3);
   REQUIRE(connectivity.size() == 8);
   REQUIRE(density.size() == 8);
   REQUIRE(momentum.size() == 8 * 3);
+  REQUIRE(metric.size() == 8 * 6);
   CHECK(offsets == std::vector<int32_t>{8});
   CHECK(types == std::vector<uint8_t>{HEXAHEDRON});
 
@@ -177,6 +205,11 @@ TEST_CASE("Paraview parallel writer", "[Output]") {
       CHECK(momentum[3 * iPoint + iDim] == CHexaDataSorter::Value(rank, iPoint, 4 + iDim));
     }
     CHECK(density[iPoint] == CHexaDataSorter::Value(rank, iPoint, 3));
+
+    /*--- The tensor is written in the VTK order xx, yy, zz, xy, yz, xz, i.e. the fields 7, 9, 12, 8, 11, 10. ---*/
+    const std::vector<unsigned short> metricFields = {7, 9, 12, 8, 11, 10};
+    for (auto iComp = 0u; iComp < 6; iComp++)
+      CHECK(metric[6 * iPoint + iComp] == CHexaDataSorter::Value(rank, iPoint, metricFields[iComp]));
   }
 
   SU2_MPI::Barrier(SU2_MPI::GetComm());

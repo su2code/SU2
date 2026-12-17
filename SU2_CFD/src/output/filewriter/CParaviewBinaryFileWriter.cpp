@@ -96,7 +96,7 @@ void CParaviewBinaryFileWriter::WritePointArray(vector<float>& buffer, unsigned 
                         sizeInBytesPerPoint*dataSorter->GetnPointCumulative(rank));
 }
 
-void CParaviewBinaryFileWriter::WriteVectorArray(unsigned short firstVar) {
+void CParaviewBinaryFileWriter::WriteVectorArray(unsigned long firstVar) {
 
   /*--- There are always 3 components, the third one is 0 in 2D. ---*/
 
@@ -114,6 +114,21 @@ void CParaviewBinaryFileWriter::WriteVectorArray(unsigned short firstVar) {
     }
   }
   WritePointArray(buffer, NCOORDS);
+}
+
+void CParaviewBinaryFileWriter::WriteTensorArray(unsigned long firstVar) {
+
+  constexpr unsigned short NTENSOR = 9;
+  const unsigned long myPoint = dataSorter->GetnPoints();
+
+  vector<float> buffer(myPoint*NTENSOR);
+  for (auto iPoint = 0ul; iPoint < myPoint; iPoint++) {
+    passivedouble tensor[3][3];
+    GetSymmetricTensor(firstVar, iPoint, tensor);
+    for (unsigned short i = 0; i < 3; i++)
+      for (unsigned short j = 0; j < 3; j++) buffer[iPoint*NTENSOR + 3*i + j] = (float)tensor[i][j];
+  }
+  WritePointArray(buffer, NTENSOR);
 }
 
 void CParaviewBinaryFileWriter::WritePoints() {
@@ -227,15 +242,26 @@ void CParaviewBinaryFileWriter::WritePointData() {
   WriteMPIString("\nPOINT_DATA " + std::to_string(dataSorter->GetnPointsGlobal()) + "\n", MASTER_NODE);
 
   for (const auto& field : GetParaviewFields(fieldNames, dataSorter->GetnDim())) {
-    if (field.components == 3) {
-      WriteMPIString("\nVECTORS " + field.name + " float\n", MASTER_NODE);
-      WriteVectorArray(field.first);
-    } else {
-      WriteMPIString("\nSCALARS " + field.name + " float 1\nLOOKUP_TABLE default\n", MASTER_NODE);
-      vector<float> buffer(myPoint);
-      for (auto iPoint = 0ul; iPoint < myPoint; iPoint++)
-        buffer[iPoint] = static_cast<float>(dataSorter->GetData(field.first, iPoint));
-      WritePointArray(buffer, 1);
+    switch (field.kind) {
+      case FieldKind::TENSOR:
+        /*--- Tensors are written as full 3x3 matrices. ---*/
+        WriteMPIString("\nTENSORS " + field.name + " float\n", MASTER_NODE);
+        WriteTensorArray(field.first);
+        break;
+
+      case FieldKind::VECTOR:
+        WriteMPIString("\nVECTORS " + field.name + " float\n", MASTER_NODE);
+        WriteVectorArray(field.first);
+        break;
+
+      default: {
+        WriteMPIString("\nSCALARS " + field.name + " float 1\nLOOKUP_TABLE default\n", MASTER_NODE);
+        vector<float> buffer(myPoint);
+        for (auto iPoint = 0ul; iPoint < myPoint; iPoint++)
+          buffer[iPoint] = static_cast<float>(dataSorter->GetData(field.first, iPoint));
+        WritePointArray(buffer, 1);
+        break;
+      }
     }
   }
 }
