@@ -2398,6 +2398,8 @@ void CConfig::SetConfig_Options() {
   addEnumOption("ACTDISK_JUMP", ActDisk_Jump, Jump_Map, DIFFERENCE);
   /*!\brief MESH_FORMAT \n DESCRIPTION: Mesh input file format \n OPTIONS: see \link Input_Map \endlink \n DEFAULT: SU2 \ingroup Config*/
   addEnumOption("MESH_FORMAT", Mesh_FileFormat, Input_Map, ENUM_GRID::SU2);
+  /*!\brief CGNS_MARKER_NAMES \n DESCRIPTION: Source of the marker names of a CGNS mesh \n OPTIONS: see \link CGNS_Marker_Names_Map \endlink \n DEFAULT: SECTION \ingroup Config*/
+  addEnumOption("CGNS_MARKER_NAMES", CGNS_MarkerNames, CGNS_Marker_Names_Map, CGNS_MARKER_NAMES::SECTION);
   /* DESCRIPTION:  Mesh input file */
   addStringOption("MESH_FILENAME", Mesh_FileName, string("mesh"));
   /*!\brief MESH_OUT_FORMAT \n DESCRIPTION: Mesh output file format \n OPTIONS: see \link OutputMesh_Map \endlink \n DEFAULT: SU2 \ingroup Config*/
