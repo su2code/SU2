@@ -1044,7 +1044,9 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
 
   /*--- The wall heat flux of Friction_Forces includes the radiative heat flux. ---*/
 
-  if (iMesh == MESH_0 && config->AddRadiation()) RadSolver = solver_container[RAD_SOL];
+  if (iMesh == MESH_0 && config->AddRadiation()) {
+    SU2_OMP_SAFE_GLOBAL_ACCESS(RadSolver = solver_container[RAD_SOL];)
+  }
 
   const bool implicit   = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   const bool center     = (config->GetKind_ConvNumScheme_Flow() == SPACE_CENTERED);

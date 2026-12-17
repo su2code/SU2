@@ -4380,6 +4380,11 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                    CURRENT_FUNCTION);
   }
 
+  /*--- Radiation only acts in flow zones. A solid zone of a multiphysics case that inherits the
+   *    option from the master config ignores it, and the master config itself is not checked. ---*/
+  if (Kind_Radiation != RADIATION_MODEL::NONE && Kind_Regime == ENUM_REGIME::NO_FLOW) {
+    Kind_Radiation = RADIATION_MODEL::NONE;
+  }
   Radiation = (Kind_Radiation != RADIATION_MODEL::NONE);
 
   if (Radiation && Kind_Regime != ENUM_REGIME::INCOMPRESSIBLE) {
@@ -4393,6 +4398,18 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   /*--- The P1 model uses the dimensional Stefan-Boltzmann constant with the solver temperature. ---*/
   if (Radiation && Ref_Inc_NonDim != DIMENSIONAL) {
     SU2_MPI::Error("RADIATION_MODEL requires INC_NONDIM= DIMENSIONAL.", CURRENT_FUNCTION);
+  }
+
+  /*--- The P1 equation has no axisymmetric source term. ---*/
+  if (Radiation && Axisymmetric) {
+    SU2_MPI::Error("RADIATION_MODEL is not implemented for AXISYMMETRIC= YES.", CURRENT_FUNCTION);
+  }
+
+  /*--- The averaged temperature couplings set the fluid wall temperature from a conductive balance only. ---*/
+  if (Radiation && (Kind_CHT_Coupling == CHT_COUPLING::AVERAGED_TEMPERATURE_NEUMANN_HEATFLUX ||
+                    Kind_CHT_Coupling == CHT_COUPLING::AVERAGED_TEMPERATURE_ROBIN_HEATFLUX)) {
+    SU2_MPI::Error("RADIATION_MODEL requires CHT_COUPLING_METHOD= DIRECT_TEMPERATURE_ROBIN_HEATFLUX or "
+                   "DIRECT_TEMPERATURE_NEUMANN_HEATFLUX.", CURRENT_FUNCTION);
   }
 
   /*--- Check for unsupported features. ---*/

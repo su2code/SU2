@@ -68,7 +68,6 @@ void CConjugateHeatInterface::GetDonor_Variable(CSolver *donor_solution, CGeomet
   su2double thermal_conductivity = 0.0;
   su2double heat_flux_density = 0.0;
   su2double conductivity_over_dist = 0.0;
-  su2double Tnormal_shift = 0.0;
 
   const bool compressible_flow = (donor_config->GetKind_Regime() == ENUM_REGIME::COMPRESSIBLE);
   const bool incompressible_flow = (donor_config->GetKind_Regime() == ENUM_REGIME::INCOMPRESSIBLE) &&
@@ -135,15 +134,22 @@ void CConjugateHeatInterface::GetDonor_Variable(CSolver *donor_solution, CGeomet
   }
 
   /*--- With a radiation model, the fluid side wall also absorbs the radiative heat flux of the Marshak
-   *    condition. The heat that leaves the solid is the conductive flux minus this absorbed flux. For the
-   *    Robin coupling the same flux is folded into the temperature of the normal neighbour. ---*/
+   *    condition, q = Theta*(G - 4*sigma*Tw^4). The heat that leaves the solid is the conductive flux minus q.
+   *    For the Robin coupling, q is linearized in the wall temperature with h_rad = 16*Theta*sigma*Tw^3, so the
+   *    solid sees (k/d + h_rad)*(T - Tn') with Tn' = (k/d*Tn + q + h_rad*Tw)/(k/d + h_rad). ---*/
+  su2double Tnormal_dim = Tnormal*donor_config->GetTemperature_Ref();
   const CSolver* rad_solver = donor_solution->GetRadSolver();
   if (rad_solver != nullptr) {
-    const su2double emissivity = donor_config->GetWall_Emissivity(donor_config->GetMarker_All_TagBound(Marker_Donor));
-    const su2double rad_flux_density = rad_solver->GetWallHeatFlux_Rad(Point_Donor, emissivity, Twall);
+    const su2double rad_flux_density = rad_solver->GetBoundaryHeatFlux_Rad(
+        donor_geometry, donor_config, donor_solution->GetNodes(), Marker_Donor, Vertex_Donor);
     heat_flux_density -= rad_flux_density;
+
     if (conductivity_over_dist > 0.0) {
-      Tnormal_shift = rad_flux_density * donor_config->GetHeat_Flux_Ref() / conductivity_over_dist;
+      const su2double Twall_dim = Twall*donor_config->GetTemperature_Ref();
+      const su2double q_rad = rad_flux_density*donor_config->GetHeat_Flux_Ref();
+      const su2double h_rad = 16.0*rad_solver->GetBoundaryTheta_Rad(Marker_Donor)*STEFAN_BOLTZMANN*pow(Twall_dim, 3.0);
+      Tnormal_dim = (conductivity_over_dist*Tnormal_dim + q_rad + h_rad*Twall_dim)/(conductivity_over_dist + h_rad);
+      conductivity_over_dist += h_rad;
     }
   }
 
@@ -158,7 +164,7 @@ void CConjugateHeatInterface::GetDonor_Variable(CSolver *donor_solution, CGeomet
       (donor_config->GetKind_CHT_Coupling() == CHT_COUPLING::AVERAGED_TEMPERATURE_ROBIN_HEATFLUX)) {
 
     Donor_Variable[2] = conductivity_over_dist;
-    Donor_Variable[3] = Tnormal*donor_config->GetTemperature_Ref() + Tnormal_shift;
+    Donor_Variable[3] = Tnormal_dim;
   }
 
 }

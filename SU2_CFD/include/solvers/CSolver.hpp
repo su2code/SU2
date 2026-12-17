@@ -2415,13 +2415,39 @@ public:
   inline virtual su2double GetTotal_HeatFlux() const { return 0; }
 
   /*!
-   * \brief Get the radiative heat flux into a wall at a point, from the Marshak condition.
-   * \param[in] iPoint - Point on the wall.
-   * \param[in] emissivity - Emissivity of the wall.
-   * \param[in] Twall - Temperature of the wall.
-   * \return Heat flux, positive when the wall absorbs heat. Zero for solvers without radiation.
+   * \brief Get the boundary temperature that the radiation boundary conditions use at a vertex.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] flow_nodes - Variables of the flow solver.
+   * \param[in] iMarker - Marker index.
+   * \param[in] iVertex - Vertex index.
+   * \return Boundary temperature. Zero for solvers without radiation.
    */
-  inline virtual su2double GetWallHeatFlux_Rad(unsigned long iPoint, su2double emissivity, su2double Twall) const {
+  inline virtual su2double GetBoundaryTemperature_Rad(const CGeometry *geometry, const CConfig *config,
+                                                      const CVariable *flow_nodes, unsigned short iMarker,
+                                                      unsigned long iVertex) const {
+    return 0;
+  }
+
+  /*!
+   * \brief Get the factor Theta = eps/(2*(2-eps)) of the Marshak condition on a marker.
+   * \param[in] iMarker - Marker index.
+   * \return Theta. Zero for solvers without radiation.
+   */
+  inline virtual su2double GetBoundaryTheta_Rad(unsigned short iMarker) const { return 0; }
+
+  /*!
+   * \brief Get the radiative heat flux of the Marshak condition at a boundary vertex, Theta*(G - 4*sigma*T_b^4).
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] flow_nodes - Variables of the flow solver.
+   * \param[in] iMarker - Marker index.
+   * \param[in] iVertex - Vertex index.
+   * \return Heat flux, positive when the boundary absorbs heat. Zero for solvers without radiation.
+   */
+  inline virtual su2double GetBoundaryHeatFlux_Rad(const CGeometry *geometry, const CConfig *config,
+                                                   const CVariable *flow_nodes, unsigned short iMarker,
+                                                   unsigned long iVertex) const {
     return 0;
   }
 

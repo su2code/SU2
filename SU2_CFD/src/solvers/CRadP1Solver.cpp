@@ -105,6 +105,20 @@ CRadP1Solver::CRadP1Solver(CGeometry* geometry, CConfig *config) : CRadSolver(ge
 
   SetTemperature_Inf(Temperature_Inf);
 
+  /*--- Store the Marshak factor and the isothermal temperature of each marker. ---*/
+  Marker_Theta.assign(config->GetnMarker_All(), 0.0);
+  Marker_Twall.assign(config->GetnMarker_All(), 0.0);
+  for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); iMarker++) {
+    const auto kind_bc = config->GetMarker_All_KindBC(iMarker);
+    if (!RadiativeBoundary(kind_bc)) continue;
+    const string Marker_Tag = config->GetMarker_All_TagBound(iMarker);
+    const su2double Emissivity = config->GetWall_Emissivity(Marker_Tag);
+    Marker_Theta[iMarker] = Emissivity / (2.0 * (2.0 - Emissivity));
+    if (kind_bc == ISOTHERMAL) {
+      Marker_Twall[iMarker] = config->GetIsothermal_Temperature(Marker_Tag) / config->GetTemperature_Ref();
+    }
+  }
+
   /*--- Initialize the BGS residuals. ---*/
   if (multizone){
     Residual_BGS.resize(nVar,1.0);
@@ -194,35 +208,22 @@ void CRadP1Solver::Compute_Boundary_HeatFlux(const CGeometry *geometry, CSolver 
 
   /*--- The boundary temperature is the one used by the boundary conditions of this solver. ---*/
 
-  const su2double Tref = config->GetTemperature_Ref();
   const auto flow_nodes = solver_container[FLOW_SOL]->GetNodes();
 
   Marker_HF_Rad.assign(config->GetnMarker_CfgFile(), 0.0);
 
   for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); iMarker++) {
-    const auto kind_bc = config->GetMarker_All_KindBC(iMarker);
-    if (!RadiativeBoundary(kind_bc)) continue;
-
-    const string Marker_Tag = config->GetMarker_All_TagBound(iMarker);
-    const su2double Emissivity = config->GetWall_Emissivity(Marker_Tag);
-    const bool py_custom = config->GetMarker_All_PyCustom(iMarker);
+    if (!RadiativeBoundary(config->GetMarker_All_KindBC(iMarker))) continue;
 
     su2double Marker_HF = 0.0;
     for (unsigned long iVertex = 0; iVertex < geometry->nVertex[iMarker]; iVertex++) {
       const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
       if (!geometry->nodes->GetDomain(iPoint)) continue;
 
-      su2double Tb = flow_nodes->GetTemperature(iPoint);
-      if (kind_bc == ISOTHERMAL) {
-        Tb = py_custom ? geometry->GetCustomBoundaryTemperature(iMarker, iVertex) / Tref
-                       : config->GetIsothermal_Temperature(Marker_Tag) / Tref;
-      } else if (kind_bc == FAR_FIELD) {
-        Tb = Temperature_Inf;
-      }
       const su2double Area = GeometryToolbox::Norm(nDim, geometry->vertex[iMarker][iVertex]->GetNormal());
-      Marker_HF += GetWallHeatFlux_Rad(iPoint, Emissivity, Tb) * Area;
+      Marker_HF += GetBoundaryHeatFlux_Rad(geometry, config, flow_nodes, iMarker, iVertex) * Area;
     }
-    Marker_HF_Rad[config->GetMarker_CfgFile_TagBound(Marker_Tag)] = Marker_HF;
+    Marker_HF_Rad[config->GetMarker_CfgFile_TagBound(config->GetMarker_All_TagBound(iMarker))] = Marker_HF;
   }
 
   /*--- Sum the contributions of all ranks. ---*/
@@ -336,9 +337,7 @@ void CRadP1Solver::BC_Isothermal_Wall(CGeometry *geometry, CSolver **solver_cont
   /*--- Compute the constant for the wall theta ---*/
   Theta = Wall_Emissivity / (2.0*(2.0 - Wall_Emissivity));
 
-  /*--- Retrieve the specified wall temperature, or the one set from python per vertex. ---*/
-  const bool py_custom = config->GetMarker_All_PyCustom(val_marker);
-  Twall = config->GetIsothermal_Temperature(Marker_Tag)/config->GetTemperature_Ref();
+  const auto flow_nodes = solver_container[FLOW_SOL]->GetNodes();
 
   /*--- Loop over all of the vertices on this boundary marker ---*/
 
@@ -367,7 +366,8 @@ void CRadP1Solver::BC_Isothermal_Wall(CGeometry *geometry, CSolver **solver_cont
 
       /*--- Apply a weak boundary condition for the radiative transfer equation. ---*/
 
-      if (py_custom) Twall = geometry->GetCustomBoundaryTemperature(val_marker, iVertex)/config->GetTemperature_Ref();
+      /*--- Wall temperature from the config file, or the one set from python per vertex. ---*/
+      Twall = GetBoundaryTemperature_Rad(geometry, config, flow_nodes, val_marker, iVertex);
 
       /*--- Compute the blackbody intensity at the wall. ---*/
       Ib_w = 4.0*STEFAN_BOLTZMANN*pow(Twall,4.0);
@@ -517,7 +517,7 @@ void CRadP1Solver::BC_Marshak(CGeometry *geometry, CSolver **solver_container, C
       /*--- Apply a weak boundary condition for the radiative transfer equation. ---*/
 
       /*--- Retrieve temperature from the flow solver ---*/
-      Temperature = solver_container[FLOW_SOL]->GetNodes()->GetTemperature(iPoint);
+      Temperature = GetBoundaryTemperature_Rad(geometry, config, solver_container[FLOW_SOL]->GetNodes(), val_marker, iVertex);
 
       /*--- Compute the blackbody intensity at the wall. ---*/
       Ib_w = 4.0*STEFAN_BOLTZMANN*pow(Temperature,4.0);
