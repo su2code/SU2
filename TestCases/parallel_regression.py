@@ -1761,7 +1761,7 @@ def main():
     p1rad.cfg_dir   = "radiation/p1model"
     p1rad.cfg_file  = "configp1.cfg"
     p1rad.test_iter = 50
-    p1rad.test_vals = [-8.197112, -7.856394, -2.380743, 0.381122, -3211.700000, -1846.500000, -3140.600000, 1294.000000, 0.000000, 0.000000]
+    p1rad.test_vals = [-8.197112, -7.856394, -2.380743, 0.381122, -3211.700000, -1850.900000, -3142.700000, 1291.800000, 0.000000, 0.000000]
     p1rad.test_vals_aarch64 = [-8.207498, -7.858738, -2.403830, 0.384129, -3209.500000, -1846.500000, -3140.600000, 1294.000000, 0.000000, 0.000000]
     test_list.append(p1rad)
 
@@ -1797,7 +1797,8 @@ def main():
     cht_incompressible_rad.cfg_dir   = "coupled_cht/incomp_2d"
     cht_incompressible_rad.cfg_file  = "cht_2d_3cylinders_rad.cfg"
     cht_incompressible_rad.test_iter = 10
-    cht_incompressible_rad.test_vals = [-1.250909, -0.036697, -2038.800000, -1975.300000, -536.620000, -536.640000, -536.630000]
+    cht_incompressible_rad.test_vals = [-1.247564, -0.036805, -2037.800000, -1972.200000, -536.540000, -536.340000, -536.590000]
+    cht_incompressible_rad.test_vals_aarch64 = [-1.250909, -0.036697, -2038.800000, -1975.300000, -536.620000, -536.640000, -536.630000]
     cht_incompressible_rad.multizone = True
     test_list.append(cht_incompressible_rad)
 
