@@ -3704,7 +3704,7 @@ void CIncEulerSolver::SetFreeStream_Solution(const CConfig *config){
     for (unsigned short iDim = 0; iDim < nDim; iDim++){
       nodes->SetSolution(iPoint,iDim+1, Velocity_Inf[iDim]);
     }
-    nodes->SetSolution(iPoint,nDim+1, Temperature_Inf);
+    nodes->SetSolution(iPoint,nDim+1, Enthalpy_Inf);
   }
   END_SU2_OMP_FOR
 
