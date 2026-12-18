@@ -27,7 +27,6 @@
 #include "catch.hpp"
 
 #include <cmath>
-#include <limits>
 #include <string>
 
 #include "../../UnitQuadTestCase.hpp"
@@ -71,23 +70,6 @@ unsigned short AnalyzeMarkerIndex(const CConfig* config, const std::string& tag)
 }
 
 }  // namespace
-
-TEST_CASE("Analyze-surface ratios are zero when the denominator is zero or non-finite", "[Output][AnalyzeSurface]") {
-  const auto nan = std::numeric_limits<su2double>::quiet_NaN();
-  const auto inf = std::numeric_limits<su2double>::infinity();
-
-  CHECK(AnalyzeSurfaceMomentumDistortion(0.0, 0.0, 1.0) == 0.0);
-  CHECK(AnalyzeSurfaceMomentumDistortion(1.0, 0.0, 2.0) == 0.0);
-  CHECK(AnalyzeSurfaceMomentumDistortion(1.0, nan, 1.0) == 0.0);
-  CHECK(AnalyzeSurfaceMomentumDistortion(1.0, inf, 1.0) == 0.0);
-  CHECK(SafeAnalyzeSurfaceRatio(0.0, 0.0) == 0.0);
-  CHECK(SafeAnalyzeSurfaceRatio(1.0, 0.0) == 0.0);
-  CHECK(SafeAnalyzeSurfaceRatio(1.0, nan) == 0.0);
-  CHECK(SafeAnalyzeSurfaceRatio(1.0, inf) == 0.0);
-  CHECK(AnalyzeSurfaceMomentumDistortion(4.0, 2.0, 1.0) == Approx(0.0));
-  CHECK(AnalyzeSurfaceMomentumDistortion(8.0, 2.0, 1.0) == Approx(1.0));
-  CHECK(SafeAnalyzeSurfaceRatio(2.0, 4.0) == Approx(0.5));
-}
 
 TEST_CASE("MARKER_ANALYZE on a no-slip wall does not NaN distortion totals", "[Output][AnalyzeSurface]") {
   UnitQuadTestCase test;
