@@ -1141,7 +1141,6 @@ void CConfig::SetPointersNull() {
   ScreenOutput = nullptr;
   HistoryOutput = nullptr;
   VolumeOutput = nullptr;
-  RestartAvgFields = nullptr;
   VolumeOutputFiles = nullptr;
   VolumeOutputFrequencies = nullptr;
   ConvField = nullptr;
@@ -1293,8 +1292,6 @@ void CConfig::SetConfig_Options() {
   addBoolOption("READ_BINARY_RESTART", Read_Binary_Restart, true);
   /*!\brief WRT_RESTART_OVERWRITE \n DESCRIPTION: overwrite restart files or append iteration number. \n Options: YES, NO \ingroup Config */
   addBoolOption("WRT_RESTART_OVERWRITE", Wrt_Restart_Overwrite, true);
-  /*!\brief WRT_RESTART_AVERAGES \n DESCRIPTION: Write the running averages (RESTART_AVG_FIELDS) and their number of samples to a companion file of the restart. \n Options: NO, YES \ingroup Config */
-  addBoolOption("WRT_RESTART_AVERAGES", Wrt_Restart_Averages, false);
   /*!\brief RESTART_AVERAGE \n DESCRIPTION: Restore the running averages from the companion file on restart, so that they continue instead of restarting from zero (unsteady simulations only). \n Options: NO, YES \ingroup Config */
   addBoolOption("RESTART_AVERAGE", Restart_Average, false);
   /*!\brief WRT_SURFACE_OVERWRITE \n DESCRIPTION: overwrite visualisation files or append iteration number. \n Options: YES, NO \ingroup Config */
@@ -2868,8 +2865,6 @@ void CConfig::SetConfig_Options() {
   addUnsignedLongOption("ITER", nIter, 1000);
   /* DESCRIPTION: Restart iteration in the multizone problem. */
   addUnsignedLongOption("RESTART_ITER", Restart_Iter, 1);
-  /* DESCRIPTION: Iteration of the averages file read when RESTART_AVERAGE= YES, defaults to RESTART_ITER-1. */
-  addUnsignedLongOption("RESTART_ITER_AVERAGE", Restart_Iter_Average, 1);
   /* DESCRIPTION: Minimum error threshold for the linear solver for the implicit formulation */
   addDoubleOption("TIME_STEP", Time_Step, 0.0);
   /* DESCRIPTION: Total Physical Time for time-domain problems (s) */
@@ -3238,8 +3233,6 @@ void CConfig::SetConfig_Options() {
   addStringListOption("HISTORY_OUTPUT", nHistoryOutput, HistoryOutput);
   /* DESCRIPTION: Type of output printed to the volume solution file */
   addStringListOption("VOLUME_OUTPUT", nVolumeOutput, VolumeOutput);
-  /* DESCRIPTION: Averaged volume output fields or groups written by WRT_RESTART_AVERAGES (default: TIME_AVERAGE) */
-  addStringListOption("RESTART_AVG_FIELDS", nRestartAvgFields, RestartAvgFields);
   /* DESCRIPTION: Running-average method of the TIME_AVERAGE volume output fields */
   addEnumOption("TIME_AVG_METHOD", Kind_TimeAvgMethod, TimeAvgMethod_Map, TIME_AVG_METHOD::CUMULATIVE);
   /* DESCRIPTION: Weight of a new sample when TIME_AVG_METHOD= EXPONENTIAL, in (0, 1] */
@@ -4370,13 +4363,28 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     if (TimeMarching != TIME_MARCHING::HARMONIC_BALANCE) { TimeMarching = TIME_MARCHING::STEADY; }
   }
 
+  /*--- The averages file is requested in OUTPUT_FILES. ---*/
+  Wrt_Restart_Averages = false;
+  for (unsigned short iFile = 0; iFile < nVolumeOutputFiles; iFile++) {
+    if (VolumeOutputFiles[iFile] == OUTPUT_TYPE::RESTART_AVERAGES) Wrt_Restart_Averages = true;
+  }
+
   /*--- Running averages are only accumulated in unsteady simulations. ---*/
   if (!Time_Domain) {
-    Wrt_Restart_Averages = false;
+    if (Wrt_Restart_Averages) {
+      SU2_MPI::Error("OUTPUT_FILES: RESTART_AVERAGES is only available for unsteady simulations.", CURRENT_FUNCTION);
+    }
     Restart_Average = false;
   }
-  /*--- Averages are only restored on a restart. ---*/
-  if (!Restart) Restart_Average = false;
+  /*--- The averages file is written and read with the finite volume data structures. ---*/
+  if ((Wrt_Restart_Averages || Restart_Average) && GetFEMSolver()) {
+    SU2_MPI::Error("RESTART_AVERAGES and RESTART_AVERAGE are not available for the FEM solvers.", CURRENT_FUNCTION);
+  }
+
+  /*--- Averages are only restored together with the solution. ---*/
+  if (Restart_Average && !Restart) {
+    SU2_MPI::Error("RESTART_AVERAGE= YES requires RESTART_SOL= YES.", CURRENT_FUNCTION);
+  }
 
   if (Kind_TimeAvgMethod == TIME_AVG_METHOD::EXPONENTIAL && (TimeAvg_Exp_Const <= 0.0 || TimeAvg_Exp_Const > 1.0)) {
     SU2_MPI::Error("TIME_AVG_EXP_CONST must be in (0, 1] when TIME_AVG_METHOD= EXPONENTIAL.", CURRENT_FUNCTION);
@@ -4385,19 +4393,6 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   /*--- Restored running averages continue from the restart iteration. ---*/
   if (Restart_Average && StartWindowIteration > Restart_Iter) {
     SU2_MPI::Error("WINDOW_START_ITER cannot be larger than RESTART_ITER when RESTART_AVERAGE= YES.", CURRENT_FUNCTION);
-  }
-
-  /*--- On an unsteady restart the last solution read is RESTART_ITER-1, which is also the iteration
-        of the averages file written with it (see CFlowOutput::WriteAveragedFields). ---*/
-  if (!OptionIsSet("RESTART_ITER_AVERAGE")) {
-    Restart_Iter_Average = (Restart_Iter > 0) ? Restart_Iter - 1 : 0;
-  }
-
-  /*--- By default all the TIME_AVERAGE fields are written and restored. ---*/
-  if ((Wrt_Restart_Averages || Restart_Average) && nRestartAvgFields == 0) {
-    nRestartAvgFields = 1;
-    RestartAvgFields = new string[nRestartAvgFields];
-    RestartAvgFields[0] = "TIME_AVERAGE";
   }
 
   if (Time_Domain && !GetWrt_Restart_Overwrite()){

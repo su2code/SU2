@@ -751,7 +751,7 @@ private:
   Wrt_Restart_Compact,                /*!< \brief Write compact restart files with minimum nr. of variables. */
   Read_Binary_Restart,                /*!< \brief Read binary SU2 native restart files.*/
   Wrt_Restart_Overwrite,              /*!< \brief Overwrite restart files or append iteration number.*/
-  Wrt_Restart_Averages,               /*!< \brief Write the running averages to a companion file of the restart. */
+  Wrt_Restart_Averages,               /*!< \brief RESTART_AVERAGES is in OUTPUT_FILES. */
   Restart_Average,                    /*!< \brief Restore the running averages from the companion file on restart. */
   Wrt_Surface_Overwrite,              /*!< \brief Overwrite surface output files or append iteration number.*/
   Wrt_Volume_Overwrite,               /*!< \brief Overwrite volume output files or append iteration number.*/
@@ -1269,8 +1269,7 @@ private:
   nInnerIter,                    /*!< \brief Determines the number of inner iterations in each multizone block */
   nTimeIter,                     /*!< \brief Determines the number of time iterations in the multizone problem */
   nIter,                         /*!< \brief Determines the number of pseudo-time iterations in a single-zone problem */
-  Restart_Iter,                  /*!< \brief Determines the restart iteration in the multizone problem */
-  Restart_Iter_Average;          /*!< \brief Iteration of the averages file read on restart, defaults to RESTART_ITER-1 */
+  Restart_Iter;                  /*!< \brief Determines the restart iteration in the multizone problem */
   su2double Time_Step;           /*!< \brief Determines the time step for the multizone problem */
   su2double Max_Time;            /*!< \brief Determines the maximum time for the time-domain problems */
 
@@ -1290,8 +1289,6 @@ private:
   *HistoryOutput, *VolumeOutput;  /*!< \brief Kind of the output printed to the history file. */
   unsigned short nScreenOutput,   /*!< \brief Number of screen output variables (max: 6). */
   nHistoryOutput, nVolumeOutput;  /*!< \brief Number of variables printed to the history file. */
-  string *RestartAvgFields;           /*!< \brief Averaged volume output fields or groups written by WRT_RESTART_AVERAGES. */
-  unsigned short nRestartAvgFields;   /*!< \brief Number of entries of RESTART_AVG_FIELDS. */
   TIME_AVG_METHOD Kind_TimeAvgMethod; /*!< \brief Running-average method of the TIME_AVERAGE volume output fields. */
   su2double TimeAvg_Exp_Const;        /*!< \brief Weight of a new sample when Kind_TimeAvgMethod == EXPONENTIAL. */
   bool Multizone_Residual;        /*!< \brief Determines if memory should be allocated for the multizone residual. */
@@ -5863,7 +5860,7 @@ public:
   bool GetWrt_Restart_Overwrite(void) const { return Wrt_Restart_Overwrite; }
 
   /*!
-   * \brief Flag for writing the running averages to a companion file of the restart.
+   * \brief Flag for writing the running averages file (RESTART_AVERAGES in OUTPUT_FILES).
    */
   bool GetWrt_Restart_Averages(void) const { return Wrt_Restart_Averages; }
 
@@ -5871,16 +5868,6 @@ public:
    * \brief Flag for restoring the running averages from the companion file on restart (unsteady only).
    */
   bool GetRestart_Average(void) const { return Restart_Average; }
-
-  /*!
-   * \brief Get the number of entries of RESTART_AVG_FIELDS.
-   */
-  unsigned short GetnRestartAvgFields(void) const { return nRestartAvgFields; }
-
-  /*!
-   * \brief Get the entry iField of RESTART_AVG_FIELDS (a volume output field or group name).
-   */
-  const string& GetRestartAvgFields_Field(unsigned short iField) const { return RestartAvgFields[iField]; }
 
   /*!
    * \brief Get the running-average method of the TIME_AVERAGE volume output fields.
@@ -10081,11 +10068,6 @@ public:
    * \return Iteration for the restart of multizone problems
    */
   unsigned long GetRestart_Iter(void) const { return Restart_Iter; }
-
-  /*!
-   * \brief Get the iteration of the averages file read on restart (RESTART_ITER_AVERAGE).
-   */
-  unsigned long GetRestart_Iter_Average(void) const { return Restart_Iter_Average; }
 
   /*!
    * \brief Get the time step for multizone problems

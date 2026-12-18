@@ -255,6 +255,7 @@ protected:
 
   CParallelDataSorter* volumeDataSorter;        //!< Volume data sorter.
   CParallelDataSorter* volumeDataSorterCompact; //!< Volume data sorter for compact files.
+  CParallelDataSorter* volumeDataSorterAvg = nullptr; //!< Volume data sorter for the averages file (RESTART_AVERAGES).
   CParallelDataSorter* surfaceDataSorter;       //!< Surface data sorter.
 
   vector<string> volumeFieldNames;          //!< Vector containing the volume field names.
@@ -1096,11 +1097,12 @@ protected:
    * \brief Restore the running averages from the companion file of the restart (RESTART_AVERAGE).
    * \param[in] config - Definition of the particular problem per zone.
    * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] solver_container - The container holding all solution data, used to read the file.
    */
-  inline virtual void RestoreAveragedFields(CConfig *config, CGeometry* geometry){}
+  inline virtual void RestoreAveragedFields(CConfig *config, CGeometry* geometry, CSolver** solver_container){}
 
   /*!
-   * \brief Write the running averages to the companion file of the restart (WRT_RESTART_AVERAGES).
+   * \brief Write the running averages to the companion file of the restart (OUTPUT_FILES= RESTART_AVERAGES).
    * \param[in] config - Definition of the particular problem per zone.
    * \param[in] geometry - Geometrical definition of the problem.
    */

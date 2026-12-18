@@ -28,6 +28,7 @@
 
 #include "../../include/solvers/CSolver.hpp"
 
+#include <algorithm>
 #include <limits>
 
 #include "../../include/gradients/computeGradientsGreenGauss.hpp"
@@ -3620,6 +3621,39 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
       config->GetKind_SU2() != SU2_COMPONENT::SU2_SOL) {
     InterpolateRestartData(geometry, config);
   }
+}
+
+void CSolver::ReadSU2BinaryPointData(CGeometry *geometry, const CConfig *config, const string& val_filename,
+                                     vector<string>& fieldNames, su2passivematrix& data) {
+
+  /*--- Keep the field names of the solution restart, the reader overwrites them. ---*/
+  const auto solutionFields = fields;
+
+  Read_SU2_Restart_Binary(geometry, config, val_filename);
+
+  /*--- Skip Point_ID, the MPI reader wraps the names in quotes. ---*/
+  const unsigned long nFields = Restart_Vars[1];
+  fieldNames.clear();
+  for (size_t iField = 1; iField < fields.size(); iField++) {
+    string name = fields[iField];
+    name.erase(std::remove(name.begin(), name.end(), '"'), name.end());
+    fieldNames.push_back(name);
+  }
+
+  /*--- Same layout as in LoadRestart: the owned points in global index order. ---*/
+  data.resize(geometry->GetnPointDomain(), nFields);
+  unsigned long counter = 0;
+  for (auto iPoint_Global = 0ul; iPoint_Global < geometry->GetGlobal_nPointDomain(); iPoint_Global++) {
+    const auto iPoint = geometry->GetGlobal_to_Local_Point(iPoint_Global);
+    if (iPoint > -1) {
+      for (auto iVar = 0ul; iVar < nFields; iVar++) data(iPoint, iVar) = Restart_Data[counter * nFields + iVar];
+      counter++;
+    }
+  }
+
+  fields = solutionFields;
+  Restart_Vars = decltype(Restart_Vars){};
+  Restart_Data = decltype(Restart_Data){};
 }
 
 void CSolver::InterpolateRestartData(const CGeometry *geometry, const CConfig *config) {
