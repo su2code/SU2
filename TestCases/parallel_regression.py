@@ -1497,6 +1497,14 @@ def main():
     tgv_ld2.unsteady  = True
     test_list.append(tgv_ld2)
 
+    # Supersonic wedge, KEEP with Ducros-switched Roe dissipation (shock-capturing path)
+    wedge_keep           = TestCase('wedge_keep')
+    wedge_keep.cfg_dir   = "euler/wedge"
+    wedge_keep.cfg_file  = "inv_wedge_KEEP.cfg"
+    wedge_keep.test_iter = 20
+    wedge_keep.test_vals = [-1.146374, 4.562760, -0.206481, 0.036347]
+    test_list.append(wedge_keep)
+
     ######################################
     ### NICFD                          ###
     ######################################
