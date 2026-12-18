@@ -601,8 +601,10 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
       if (!config->GetWrt_Volume_Overwrite())
         filename_iter = config->GetFilename_Iter(fileName, curInnerIter, curOuterIter);
 
-      /*--- Load the connectivity without sorting it: each rank then writes the elements of its own
-       partition, which are next to each other, so its piece needs few points of other ranks. ---*/
+      /*--- Load the connectivity without sorting it: each rank writes the elements of its own partition.
+       A piece holds the points of these elements, so only the points on partition boundaries are written
+       in two or more pieces. The point data is split among the ranks by global index, so how much of it a
+       rank gets from other ranks depends on the mesh numbering. ---*/
 
       volumeDataSorter->SortConnectivity(config, geometry, false);
 

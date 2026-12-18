@@ -2367,22 +2367,19 @@ def main():
     test_list.append(ascii_mesh_writer)
 
     # Paraview parallel writer: the .pvtu files, and byte by byte the volume pieces (one uses points of the other rank).
-    pvtu_files = [("pvtu_writer", "flow.pvtu", "flow.pvtu.ref", False),
-                  ("pvtu_surface_writer", "surface_flow.pvtu", "surface_flow.pvtu.ref", False),
-                  ("pvtu_writer_piece0", "flow/flow_0.vtu", "flow_0.vtu.ref", True),
-                  ("pvtu_writer_piece1", "flow/flow_1.vtu", "flow_1.vtu.ref", True)]
-    for tag, test_file, reference_file, binary in pvtu_files:
-        pvtu_writer = TestCase(tag)
-        pvtu_writer.cfg_dir = "output_writers"
-        pvtu_writer.cfg_file = "pvtu_output.cfg"
-        pvtu_writer.test_iter = -1
-        pvtu_writer.command = TestCase.Command("mpirun -n 2", "SU2_CFD")
-        pvtu_writer.timeout = 1600
-        pvtu_writer.reference_file = reference_file
-        pvtu_writer.test_file = test_file
-        pvtu_writer.binary_file = binary
-        pass_list.append(pvtu_writer.run_filediff())
-        test_list.append(pvtu_writer)
+    pvtu_writer = TestCase("pvtu_writer")
+    pvtu_writer.cfg_dir = "output_writers"
+    pvtu_writer.cfg_file = "pvtu_output.cfg"
+    pvtu_writer.test_iter = -1
+    pvtu_writer.command = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    pvtu_writer.timeout = 1600
+    pvtu_writer.reference_file = "flow.pvtu.ref"
+    pvtu_writer.test_file = "flow.pvtu"
+    pvtu_writer.extra_files = [("surface_flow.pvtu", "surface_flow.pvtu.ref", False),
+                               ("flow/flow_0.vtu", "flow_0.vtu.ref", True),
+                               ("flow/flow_1.vtu", "flow_1.vtu.ref", True)]
+    pass_list.append(pvtu_writer.run_filediff())
+    test_list.append(pvtu_writer)
 
     ######################################
     ### RUN SU2_DEF TESTS              ###

@@ -44,6 +44,12 @@ def read_lines(filename, binary=False):
         data = f.read()
     return [data[i:i + 32].hex() + '\n' for i in range(0, len(data), 32)]
 
+def exact_file_diff(reference_file, test_file, binary=False):
+    """ Unified diff of two files, trailing whitespace ignored. Empty if they match. """
+    fromlines = [line.rstrip() + '\n' for line in read_lines(reference_file, binary)]
+    tolines = [line.rstrip() + '\n' for line in read_lines(test_file, binary)]
+    return list(difflib.unified_diff(fromlines, tolines, reference_file, test_file))
+
 def is_float(test_string):
     try:
         float(test_string)
@@ -145,6 +151,7 @@ class TestCase:
         self.reference_file_aarch64 = ""
         self.test_file      = "of_grad.dat"
         self.binary_file = False  # Compare a binary test_file exactly, as a hex dump
+        self.extra_files = []  # (test_file, reference_file, binary) of the same run, compared exactly
 
     def run_test(self, with_tsan=False, with_asan=False, with_tapetests=False):
 
@@ -519,6 +526,17 @@ class TestCase:
                     for line in diff:
                         print(line[:-1])
                     passed=False
+
+                # Other files written by the same run
+                for extra_test_file, extra_reference_file, extra_binary in self.extra_files:
+                    try:
+                        extra_diff = exact_file_diff(extra_reference_file, extra_test_file, extra_binary)
+                    except OSError:
+                        extra_diff = ["ERROR: Missing file " + extra_reference_file + " or " + extra_test_file + "\n"]
+                    for line in extra_diff:
+                        print(line[:-1])
+                    if extra_diff:
+                        passed = False
 
             else:
                 passed = False
