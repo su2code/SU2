@@ -642,6 +642,14 @@ def main():
     turb_wallfunction_flatplate_sa_restart.test_vals = [-3.603550, -1.991111, -1.848187, 1.875995, -5.284151, 10.000000, -2.255938, -0.064941, 0.002054]
     test_list.append(turb_wallfunction_flatplate_sa_restart)
 
+    # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SA, plate sliding along itself (moving wall)
+    turb_wallfunction_flatplate_sa_moving = TestCase('turb_sa_wallfunction_flatplate_moving')
+    turb_wallfunction_flatplate_sa_moving.cfg_dir = "wallfunctions/flatplate/compressible_SA"
+    turb_wallfunction_flatplate_sa_moving.cfg_file = "turb_SA_flatplate_moving.cfg"
+    turb_wallfunction_flatplate_sa_moving.test_iter = 10
+    turb_wallfunction_flatplate_sa_moving.test_vals = [-3.106236, -1.630805, -1.212916, 2.371136, -5.750050, 10.000000, -2.994975, -0.135911, 0.001491]
+    test_list.append(turb_wallfunction_flatplate_sa_moving)
+
     # ONERA M6 Wing
     turb_oneram6           = TestCase('turb_oneram6')
     turb_oneram6.cfg_dir   = "rans/oneram6"
@@ -1535,7 +1543,7 @@ def main():
     Aachen_3D_restart.cfg_file = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
     Aachen_3D_restart.tol = 0.00001
-    Aachen_3D_restart.test_vals = [-7.701520, -8.504904, -6.015989, -6.472111, -5.802012, -4.610464, -5.550749, -5.300715, -3.805240, -5.255180, -5.762910, -3.608954, -2.229610, -2.880311, -0.565037]
+    Aachen_3D_restart.test_vals = [-7.701437, -8.217861, -6.015989, -6.472160, -5.132937, -4.610464, -5.550672, -4.624243, -3.805240, -5.255091, -4.765080, -3.608954, -2.229527, -1.923363, -0.565037]
     test_list.append(Aachen_3D_restart)
 
     # Jones APU Turbocharger restart

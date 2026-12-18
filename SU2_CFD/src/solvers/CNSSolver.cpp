@@ -837,6 +837,10 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
     if (config->GetWallFunction_Treatment(Marker_Tag) != WALL_FUNCTIONS::STANDARD_FUNCTION)
       continue;
 
+    /*--- Motion of the wall, for the velocity relative to the wall. ---*/
+
+    const auto wallMotion = GetWallMotion(config, iMarker);
+
     /*--- Loop over all of the vertices on this boundary marker ---*/
 
     SU2_OMP_FOR_DYN(OMP_MIN_SIZE)
@@ -866,9 +870,15 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
       /*--- Get the velocity, pressure, and temperature at the nearest
        (normal) interior point. ---*/
 
+      /*--- On a moving wall the wall function must use the velocity of the interior point relative to the wall (as in
+       the law of the wall), i.e. minus the velocity of the wall motion evaluated at that point. ---*/
+
+      su2double WallVel[MAXNDIM] = {0.0};
+      GetWallVelocityAtPoint(wallMotion, geometry, iPoint, Point_Normal, WallVel);
+
       su2double Vel[MAXNDIM] = {0.0};
       for (auto iDim = 0u; iDim < nDim; iDim++)
-        Vel[iDim] = nodes->GetVelocity(Point_Normal,iDim);
+        Vel[iDim] = nodes->GetVelocity(Point_Normal,iDim) - WallVel[iDim];
 
       /*--- Compute the wall-parallel velocity at first point off the wall ---*/
 
