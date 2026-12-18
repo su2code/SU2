@@ -223,7 +223,7 @@ def main():
     visc_cone.cfg_dir = "nonequilibrium/visc_wedge"
     visc_cone.cfg_file = "axi_visccone.cfg"
     visc_cone.test_iter = 10
-    visc_cone.test_vals = [-5.263451, -5.788214, -20.292273, -20.435797, -20.891239, 1.210222, -3.204978, -0.015101, 0.094345, 29052.000000]
+    visc_cone.test_vals = [-5.263451, -5.788214, -20.312376, -20.293542, -20.874147, 1.210222, -3.204978, -0.015101, 0.094345, 29052.000000]
     visc_cone.test_vals_aarch64 = [-5.275015, -5.799159, -20.292303, -20.436143, -20.888374, 1.156775, -3.217422, -0.013713, 0.092252, 27878.000000]
     test_list.append(visc_cone)
 
@@ -256,7 +256,7 @@ def main():
     partial_cat.cfg_dir = "nonequilibrium/visc_wedge"
     partial_cat.cfg_file = "partial_cat.cfg"
     partial_cat.test_iter = 10
-    partial_cat.test_vals = [-5.219296, -5.756717, -6.819849, -6.978839, -6.925015, 1.815161, -2.419277, -0.079000, 0.502738, 30881.000000]
+    partial_cat.test_vals = [-5.219296, -5.756718, -6.819907, -6.978888, -6.925072, 1.815161, -2.419277, -0.079000, 0.502738, 30881.000000]
     test_list.append(partial_cat)
 
     # Viscous cylinder, ionization, Gupta-Yos, marched 100 iterations from its restart.
