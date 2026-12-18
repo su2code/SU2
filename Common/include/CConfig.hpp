@@ -839,6 +839,7 @@ private:
   su2double *nBlades;                 /*!< \brief number of blades for turbomachinery computation. */
   unsigned short Geo_Description;     /*!< \brief Description of the geometry. */
   unsigned short Mesh_FileFormat;     /*!< \brief Mesh input format. */
+  CGNS_MARKER_NAMES CGNS_MarkerNames; /*!< \brief Source of the marker names of a CGNS mesh. */
   unsigned short Mesh_Out_FileFormat; /*!< \brief Mesh output format. */
   TAB_OUTPUT Tab_FileFormat;          /*!< \brief Format of the output files. */
   VOLUME_OUTPUT_PRECISION Volume_Output_Precision; /*!< \brief Floating-point type of the volume and surface fields. */
@@ -6101,6 +6102,12 @@ public:
    * \return Format of the input grid.
    */
   unsigned short GetMesh_FileFormat(void) const { return Mesh_FileFormat; }
+
+  /*!
+   * \brief Get the source of the marker names of a CGNS mesh.
+   * \return Source of the marker names.
+   */
+  CGNS_MARKER_NAMES GetCGNS_MarkerNames() const { return CGNS_MarkerNames; }
 
   /*!
    * \brief Get the format of the output grid.

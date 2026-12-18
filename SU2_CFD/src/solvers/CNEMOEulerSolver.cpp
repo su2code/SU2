@@ -1046,6 +1046,7 @@ void CNEMOEulerSolver::SetNondimensionalization(CConfig *config, unsigned short 
   Density_FreeStream = FluidModel->GetDensity();
   soundspeed         = FluidModel->ComputeSoundSpeed();
   Gamma              = FluidModel->ComputeGamma();
+  Mach2Vel_FreeStream = soundspeed;
 
   /*--- Compute the Free Stream velocity, using the Mach number ---*/
   if (nDim == 2) {
@@ -1119,10 +1120,9 @@ void CNEMOEulerSolver::SetNondimensionalization(CConfig *config, unsigned short 
   SetCompressibleNonDimValues(config, Pressure_FreeStream, Density_FreeStream, Temperature_FreeStream,
                               Viscosity_FreeStream, ModVel_FreeStream);
 
-  /*--- Reference value and non-dimensional free-stream value of the vib.-el. temperature ---*/
-
-  const su2double Temperature_ve_Ref = (config->GetRef_NonDim() == DIMENSIONAL) ? 1.0 : Temperature_ve_FreeStream;
-  config->SetTemperature_ve_Ref(Temperature_ve_Ref);
+  /*--- Reference value and non-dimensional free-stream value of the vib.-el. temperature.
+   NEMO runs are dimensional only (checked in CConfig), so the reference is 1. ---*/
+  config->SetTemperature_ve_Ref(1.0);
 
   const su2double Temperature_ve_FreeStreamND = Temperature_ve_FreeStream/config->GetTemperature_ve_Ref();
   config->SetTemperature_ve_FreeStreamND(Temperature_ve_FreeStreamND);
