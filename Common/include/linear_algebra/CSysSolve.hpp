@@ -40,6 +40,7 @@
 
 #include "CSysVector.hpp"
 #include "../option_structure.hpp"
+#include "eigen_compat.hpp"
 
 SU2_IGNORE_WARNING("-Wmaybe-uninitialized")
 #include "Eigen/Core"
