@@ -53,6 +53,7 @@ unsigned long EulerNSecVar(const CConfig *config) {
 CEulerVariable::CEulerVariable(su2double density, const su2double *velocity, su2double energy, unsigned long npoint,
                                unsigned long ndim, unsigned long nvar, const CConfig *config)
   : CFlowVariable(npoint, ndim, nvar, ndim + 9, EulerNPrimVarGrad(config, ndim), config),
+    Gamma(config->GetGamma()),
     indices(ndim, 0) {
 
   const bool dual_time = (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_1ST) ||
@@ -60,6 +61,11 @@ CEulerVariable::CEulerVariable(su2double density, const su2double *velocity, su2
   const bool classical_rk4 = (config->GetKind_TimeIntScheme_Flow() == CLASSICAL_RK4_EXPLICIT);
 
   nSecondaryVar = EulerNSecVar(config);
+
+  /*--- With SST and JST_MAT, an extra column holds the Laplacian of rho*k (see CJSTmatScheme). ---*/
+  if (Undivided_Laplacian.size() && config->GetKind_Turb_Model() == TURB_MODEL::SST &&
+      config->GetKind_Centered_Flow() == CENTERED::JST_MAT)
+    Undivided_Laplacian.resize(nPoint, nVar + 1);
 
   /*--- Solution initialization ---*/
 
@@ -119,9 +125,7 @@ bool CEulerVariable::SetPrimVar(unsigned long iPoint, CFluidModel *FluidModel) {
 
   /*--- Check will be moved inside fluid model plus error description strings ---*/
 
-  FluidModel->SetTemperatureGuess(GetTemperature(iPoint));
-  FluidModel->SetTDState_rhoe(density, staticEnergy);
-  const bool temperature_failed = FluidModel->GetTemperatureIterationFailed();
+  const bool temperature_failed = !FluidModel->SolveTDState_rhoe(density, staticEnergy, GetTemperature(iPoint));
 
   bool check_dens  = SetDensity(iPoint);
   bool check_press = SetPressure(iPoint, FluidModel->GetPressure());

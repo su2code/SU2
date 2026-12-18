@@ -52,38 +52,6 @@ std::vector<double> GetMolarMasses(Solution& solution) {
   solution.thermo()->getMolecularWeights(molarMasses.data());
   return molarMasses;
 }
-
-/*!
- * \brief Newton-Raphson on temperature for value(T) = target, kept inside [minT, maxT].
- * \note Without a positive initial temperature, the start is one Newton step from the reference temperature.
- * \return Whether the iteration converged.
- */
-template <class SetState, class Value, class Slope>
-bool SolveTemperature(double target, double& temperature, double minT, double maxT, const SetState& setState,
-                      const Value& value, const Slope& slope) {
-  /*--- Temperature tolerance in [K], high accuracy needed for restarts. ---*/
-  constexpr double tolerance = 1e-5;
-  constexpr int maxIterations = 20;
-
-  if (!(temperature > 0.0)) {
-    setState(STD_REF_TEMP);
-    temperature = STD_REF_TEMP + (target - value()) / slope();
-  }
-  temperature = std::clamp(temperature, minT, maxT);
-
-  for (int iter = 0; iter < maxIterations; iter++) {
-    setState(temperature);
-    const double delta = (target - value()) / slope();
-    if (!std::isfinite(delta)) return false;
-
-    const double next = std::clamp(temperature + delta, minT, maxT);
-    const bool inRange = (next == temperature + delta);
-    temperature = next;
-    if (!inRange) return false;
-    if (std::abs(delta) <= tolerance) return true;
-  }
-  return false;
-}
 }  // namespace
 
 CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* config)
@@ -158,6 +126,22 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
   } catch (const CanteraError& error) {
     SU2_MPI::Error(string("Cantera error during initialization: ") + error.what(), CURRENT_FUNCTION);
   }
+}
+
+template <class SetState, class Value, class Slope>
+bool CFluidCantera::SolveTemperature(double target, double& temperature, const SetState& setState,
+                                     const Value& value, const Slope& slope) const {
+  if (!(temperature > 0.0)) {
+    setState(STD_REF_TEMP);
+    temperature = STD_REF_TEMP + (target - value()) / slope();
+  }
+  temperature = std::clamp(temperature, minTemperature, maxTemperature);
+
+  auto temperatureStep = [&](double T) {
+    setState(T);
+    return (target - value()) / slope();
+  };
+  return SolveTemperatureNewton(temperatureStep, minTemperature, maxTemperature, temperature);
 }
 
 void CFluidCantera::SetEnthalpyFormation() {
@@ -273,24 +257,22 @@ void CFluidCantera::SetComposition(const su2double* val_scalars) {
   diffusivityValid = false;
 }
 
-void CFluidCantera::SetTDState_rhoe(su2double rho, su2double e) {
-  double temperature = temperatureGuess;
-  temperatureGuess = 0.0;
+bool CFluidCantera::SolveTDState_rhoe(su2double rho, su2double e, su2double val_temperature_guess) {
+  double temperature = SU2_TYPE::GetValue(val_temperature_guess);
   bool converged = false;
 
   try {
     auto& thermo = *sol->thermo();
     const double density = SU2_TYPE::GetValue(rho);
     converged = SolveTemperature(
-        SU2_TYPE::GetValue(e), temperature, minTemperature, maxTemperature,
-        [&](double T) { thermo.setState_TD(T, density); }, [&] { return thermo.intEnergy_mass(); },
+        SU2_TYPE::GetValue(e), temperature, [&](double T) { thermo.setState_TD(T, density); }, [&] { return thermo.intEnergy_mass(); },
         [&] { return thermo.cv_mass(); });
     thermo.setState_TD(temperature, density);
     ReadThermoState();
   } catch (const CanteraError& error) {
-    SU2_MPI::Error(string("Cantera error in SetTDState_rhoe: ") + error.what(), CURRENT_FUNCTION);
+    SU2_MPI::Error(string("Cantera error in SolveTDState_rhoe: ") + error.what(), CURRENT_FUNCTION);
   }
-  temperatureIterationFailed = !converged;
+  return converged;
 }
 
 void CFluidCantera::SetTDState_PT(su2double P, su2double T) {
@@ -300,7 +282,6 @@ void CFluidCantera::SetTDState_PT(su2double P, su2double T) {
   } catch (const CanteraError& error) {
     SU2_MPI::Error(string("Cantera error in SetTDState_PT: ") + error.what(), CURRENT_FUNCTION);
   }
-  temperatureIterationFailed = false;
 }
 
 void CFluidCantera::SetTDState_Prho(su2double P, su2double rho) {
@@ -313,7 +294,6 @@ void CFluidCantera::SetTDState_Prho(su2double P, su2double rho) {
   } catch (const CanteraError& error) {
     SU2_MPI::Error(string("Cantera error in SetTDState_Prho: ") + error.what(), CURRENT_FUNCTION);
   }
-  temperatureIterationFailed = false;
 }
 
 void CFluidCantera::SetTDState_rhoT(su2double rho, su2double T) {
@@ -323,19 +303,16 @@ void CFluidCantera::SetTDState_rhoT(su2double rho, su2double T) {
   } catch (const CanteraError& error) {
     SU2_MPI::Error(string("Cantera error in SetTDState_rhoT: ") + error.what(), CURRENT_FUNCTION);
   }
-  temperatureIterationFailed = false;
 }
 
 void CFluidCantera::SetTDState_hs(su2double h, su2double s) {
   double temperature = 0.0;
-  bool converged = false;
 
   try {
     auto& thermo = *sol->thermo();
     const double pressureRef = OneAtm;
-    converged = SolveTemperature(
-        SU2_TYPE::GetValue(h), temperature, minTemperature, maxTemperature,
-        [&](double T) { thermo.setState_TP(T, pressureRef); }, [&] { return thermo.enthalpy_mass(); },
+    SolveTemperature(
+        SU2_TYPE::GetValue(h), temperature, [&](double T) { thermo.setState_TP(T, pressureRef); }, [&] { return thermo.enthalpy_mass(); },
         [&] { return thermo.cp_mass(); });
     thermo.setState_TP(temperature, pressureRef);
 
@@ -347,7 +324,6 @@ void CFluidCantera::SetTDState_hs(su2double h, su2double s) {
   } catch (const CanteraError& error) {
     SU2_MPI::Error(string("Cantera error in SetTDState_hs: ") + error.what(), CURRENT_FUNCTION);
   }
-  temperatureIterationFailed = !converged;
 }
 
 void CFluidCantera::SetTDState_Ps(su2double P, su2double s) {
@@ -357,7 +333,6 @@ void CFluidCantera::SetTDState_Ps(su2double P, su2double s) {
   } catch (const CanteraError& error) {
     SU2_MPI::Error(string("Cantera error in SetTDState_Ps: ") + error.what(), CURRENT_FUNCTION);
   }
-  temperatureIterationFailed = false;
 }
 
 void CFluidCantera::UpdateTransport() const {
@@ -389,13 +364,16 @@ void CFluidCantera::SetTDState_T(const su2double val_temperature, const su2doubl
   } catch (const CanteraError& error) {
     SU2_MPI::Error(string("Cantera error in SetTDState_T: ") + error.what(), CURRENT_FUNCTION);
   }
-  temperatureIterationFailed = false;
 }
 
 void CFluidCantera::SetTDState_h(const su2double val_enthalpy, const su2double* val_scalars) {
+  SolveTDState_h(val_enthalpy, 0.0, val_scalars);
+}
+
+bool CFluidCantera::SolveTDState_h(const su2double val_enthalpy, const su2double val_temperature_guess,
+                                   const su2double* val_scalars) {
   SetMassFractions(val_scalars);
-  double temperature = temperatureGuess;
-  temperatureGuess = 0.0;
+  double temperature = SU2_TYPE::GetValue(val_temperature_guess);
   bool converged = false;
 
   try {
@@ -403,14 +381,13 @@ void CFluidCantera::SetTDState_h(const su2double val_enthalpy, const su2double* 
     thermo.setMassFractions(massFractions.data());
     const double pressure = SU2_TYPE::GetValue(Pressure_Thermodynamic);
     converged = SolveTemperature(
-        SU2_TYPE::GetValue(val_enthalpy), temperature, minTemperature, maxTemperature,
-        [&](double T) { thermo.setState_TP(T, pressure); }, [&] { return thermo.enthalpy_mass(); },
-        [&] { return thermo.cp_mass(); });
+        SU2_TYPE::GetValue(val_enthalpy), temperature, [&](double T) { thermo.setState_TP(T, pressure); },
+        [&] { return thermo.enthalpy_mass(); }, [&] { return thermo.cp_mass(); });
     SetThermoState(temperature);
   } catch (const CanteraError& error) {
-    SU2_MPI::Error(string("Cantera error in SetTDState_h: ") + error.what(), CURRENT_FUNCTION);
+    SU2_MPI::Error(string("Cantera error in SolveTDState_h: ") + error.what(), CURRENT_FUNCTION);
   }
-  temperatureIterationFailed = !converged;
+  return converged;
 }
 
 #else

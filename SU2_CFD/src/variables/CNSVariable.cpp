@@ -146,9 +146,7 @@ bool CNSVariable::SetPrimVar(unsigned long iPoint, su2double eddy_visc, su2doubl
 
   /*--- Check will be moved inside fluid model plus error description strings ---*/
 
-  FluidModel->SetTemperatureGuess(GetTemperature(iPoint));
-  FluidModel->SetTDState_rhoe(density, staticEnergy);
-  const bool temperature_failed = FluidModel->GetTemperatureIterationFailed();
+  const bool temperature_failed = !FluidModel->SolveTDState_rhoe(density, staticEnergy, GetTemperature(iPoint));
 
   bool check_dens  = SetDensity(iPoint);
   bool check_press = SetPressure(iPoint, FluidModel->GetPressure());

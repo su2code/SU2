@@ -61,10 +61,8 @@ class CFluidCantera final : public CFluidModel {
   const bool Turbulent_Conductivity;         /*!< \brief The conductivity includes the turbulent part (incompressible). */
 
   su2double Heat_Release{0.0};                 /*!< \brief heat release due to combustion */
-  bool temperatureIterationFailed{false};                     /*!< \brief The last temperature-from-enthalpy iteration did not converge. */
   double minTemperature{0.0};                  /*!< \brief Lower temperature bound of the Newton iteration. */
   double maxTemperature{0.0};                  /*!< \brief Upper temperature bound of the Newton iteration. */
-  double temperatureGuess{0.0};                /*!< \brief Start of the next temperature iteration, 0 if unset. */
   const std::shared_ptr<Cantera::Solution> sol;      /*!< \brief Object needed to describe a chemically-reacting solution*/
   std::vector<size_t> speciesIndices;          /*!< \brief Mechanism index of each transported species. */
   std::vector<su2double> chemicalSourceTerm;   /*!< \brief Chemical source term of the transported species. */
@@ -102,6 +100,15 @@ class CFluidCantera final : public CFluidModel {
    * \brief Copy the thermodynamic properties and their derivatives at frozen composition from the Cantera state.
    */
   void ReadThermoState();
+
+  /*!
+   * \brief Newton iteration on temperature for value(T) = target inside the temperature bounds.
+   * \note Without a positive initial temperature, the start is one Newton step from the reference temperature.
+   * \return Whether the iteration converged.
+   */
+  template <class SetState, class Value, class Slope>
+  bool SolveTemperature(double target, double& temperature, const SetState& setState, const Value& value,
+                        const Slope& slope) const;
 
   /*!
    * \brief Evaluate viscosity and conductivity of the current state when they are out of date.
@@ -171,11 +178,6 @@ class CFluidCantera final : public CFluidModel {
   inline su2double GetHeatRelease() override { return Heat_Release; }
 
   /*!
-   * \brief Whether the last state evaluation failed to converge or needed a temperature far outside the data range.
-   */
-  inline bool GetTemperatureIterationFailed() const override { return temperatureIterationFailed; }
-
-  /*!
    * \brief Get enthalpy diffusivity terms.
    */
   void GetEnthalpyDiffusivity(su2double* enthalpy_diffusions) const override;
@@ -193,19 +195,22 @@ class CFluidCantera final : public CFluidModel {
   void SetTDState_T(su2double val_temperature, const su2double* val_scalars) override;
 
   /*!
-   * \brief Set the state from enthalpy by Newton iteration on temperature.
+   * \brief Set the state from enthalpy, starting the temperature iteration from the reference temperature.
+   * \note A failed iteration is not reported, use SolveTDState_h where that matters.
    * \param[in] val_enthalpy - Enthalpy value at the point.
    * \param[in] val_scalars - Scalar mass fractions.
    */
   void SetTDState_h(su2double val_enthalpy, const su2double* val_scalars) override;
 
   /*!
-   * \brief Set the start of the next temperature iteration of SetTDState_h, used once.
-   * \param[in] val_temperature - Temperature guess.
+   * \brief Set the state from enthalpy by Newton iteration on temperature.
+   * \param[in] val_enthalpy - Enthalpy value at the point.
+   * \param[in] val_temperature_guess - Start of the iteration, <= 0 to start from the reference temperature.
+   * \param[in] val_scalars - Scalar mass fractions.
+   * \return True if the iteration converged inside the range of the thermodynamic data.
    */
-  inline void SetTemperatureGuess(su2double val_temperature) override {
-    temperatureGuess = SU2_TYPE::GetValue(val_temperature);
-  }
+  bool SolveTDState_h(su2double val_enthalpy, su2double val_temperature_guess,
+                      const su2double* val_scalars) override;
 
   /*!
    * \brief Set the mixture composition used by the state evaluations without scalar arguments.
@@ -214,9 +219,15 @@ class CFluidCantera final : public CFluidModel {
   void SetComposition(const su2double* val_scalars) override;
 
   /*!
-   * \brief Set the state from density and internal energy by Newton iteration on temperature.
+   * \brief Set the state from density and internal energy, starting the temperature iteration from the reference.
    */
-  void SetTDState_rhoe(su2double rho, su2double e) override;
+  inline void SetTDState_rhoe(su2double rho, su2double e) override { SolveTDState_rhoe(rho, e, 0.0); }
+
+  /*!
+   * \brief Set the state from density and internal energy by Newton iteration on temperature.
+   * \return True if the iteration converged inside the range of the thermodynamic data.
+   */
+  bool SolveTDState_rhoe(su2double rho, su2double e, su2double val_temperature_guess) override;
 
   /*!
    * \brief Set the state from pressure and temperature.
