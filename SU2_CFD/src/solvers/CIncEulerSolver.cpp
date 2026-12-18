@@ -581,10 +581,10 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
           for(int iRange = 0; iRange < cp_poly_options.n_ranges; iRange++) {
             /*--- Iterate from a1 to a7 and non-dim. ---*/
             const int iStart = iRange * N_NASA_COEFFS;
-            for(int iVar = iStart; iVar < iStart + N_NASA_COEFFS - 2; iVar++)
+            for(int iVar = 0; iVar < N_NASA_COEFFS - 2; iVar++)
               config->SetCp_PolyCoeffND(
-                cp_coeffs[iVar] * pow(Temperature_Ref, iVar - 2), 
-                iVar);
+                cp_coeffs[iStart + iVar] * pow(Temperature_Ref, iVar - 2), 
+                iStart + iVar);
 
             /*--- Non-dim. b1 (enthalpy) and b2 (entropy) ---*/
             const su2double b1 = (cp_coeffs[iStart + 7] + cp_coeffs[iStart + 1] 
