@@ -127,9 +127,6 @@ CGeometry::~CGeometry() {
   delete[] bufD_PeriodicRecv;
   delete[] bufD_PeriodicSend;
 
-  delete[] bufS_PeriodicRecv;
-  delete[] bufS_PeriodicSend;
-
   delete[] req_PeriodicSend;
   delete[] req_PeriodicRecv;
 
@@ -1155,7 +1152,93 @@ void CGeometry::MatchPeriodic(const CConfig* config, unsigned short val_periodic
   delete[] Buffer_Recv_Marker;
 }
 
+namespace {
+/*! \return Number of copies of the domain around the rotation axis of a periodic marker (N = 360 deg / angle). */
+int NumberOfAxisCopies(const CConfig& config, unsigned short nDim, unsigned short iMarker) {
+  /*--- Tolerance, in radians, to accept the rotation angle as an integer fraction of 360 degrees. ---*/
+  constexpr passivedouble angleTol = 1e-4;
+
+  const auto markerTag = config.GetMarker_All_TagBound(iMarker);
+  const su2double* angles = config.GetPeriodicRotAngles(markerTag);
+
+  /*--- Above 180 deg the rotation matrix equals a smaller rotation in the other direction, which hides the
+   size of the sector. A sector that closes around the axis spans 360 deg / N, i.e. at most 180 deg. ---*/
+  for (auto iDim = 0u; iDim < 3; iDim++) {
+    if (fabs(angles[iDim]) > PI_NUMBER + angleTol) {
+      SU2_MPI::Error("Periodic points on the rotation axis require rotation angles of at most 180 degrees (marker " +
+                         markerTag + ").",
+                     CURRENT_FUNCTION);
+    }
+  }
+
+  const passivedouble angle = SU2_TYPE::GetValue(GeometryToolbox::RotationAngle(nDim, angles));
+  const int nCopy = (angle > angleTol) ? static_cast<int>(2 * PI_NUMBER / angle + 0.5) : 0;
+
+  if (fabs(nCopy * angle - 2 * PI_NUMBER) > angleTol) {
+    SU2_MPI::Error(
+        "Periodic points on the rotation axis require an angle that divides 360 degrees (marker " + markerTag + ").",
+        CURRENT_FUNCTION);
+  }
+  return nCopy;
+}
+}  // namespace
+
+void CGeometry::PreprocessPeriodicGeometry(const CConfig& config) {
+  const auto nPairs = config.GetnMarker_Periodic() / 2;
+  if (nPairs == 0) {
+    periodicPairIntersections = false;
+    periodicEdgeWeight.clear();
+    return;
+  }
+
+  vector<unsigned short> firstPair(nPoint, 0);
+  unsigned short local[2] = {}, global[2] = {};
+  for (auto iMarker = 0u; iMarker < nMarker; ++iMarker) {
+    if (config.GetMarker_All_KindBC(iMarker) != PERIODIC_BOUNDARY) continue;
+    const auto pair = (config.GetMarker_All_PerBound(iMarker) - 1) % nPairs + 1;
+    const auto rotation =
+        GeometryToolbox::HasRotation(config.GetPeriodicRotAngles(config.GetMarker_All_TagBound(iMarker)));
+    if (rotation) local[1] = 1;
+    for (auto iVertex = 0ul; iVertex < nVertex[iMarker]; ++iVertex) {
+      const auto iPoint = vertex[iMarker][iVertex]->GetNode();
+      if (nodes->GetVertex(iPoint, iMarker) < 0) continue;
+      if (firstPair[iPoint] != 0 && firstPair[iPoint] != pair) local[0] = 1;
+      if (firstPair[iPoint] == 0) firstPair[iPoint] = pair;
+    }
+  }
+  SU2_MPI::Allreduce(local, global, 2, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
+  periodicPairIntersections = global[0] != 0;
+  if (periodicPairIntersections && global[1])
+    SU2_MPI::Error("Intersecting periodic pairs are not supported yet in a zone with rotational periodicity.",
+                   CURRENT_FUNCTION);
+
+  periodicEdgeWeight.assign(nEdge, 1.0);
+  for (auto iEdge = 0ul; iEdge < nEdge; ++iEdge) {
+    const auto iPoint = edges->GetNode(iEdge, 0), jPoint = edges->GetNode(iEdge, 1);
+    if (!nodes->GetPeriodicBoundary(iPoint) || !nodes->GetPeriodicBoundary(jPoint)) continue;
+    passivedouble weight = 1.0;
+    for (auto iMarker = 0u; iMarker < nMarker; ++iMarker) {
+      if (config.GetMarker_All_KindBC(iMarker) != PERIODIC_BOUNDARY || nodes->GetVertex(iPoint, iMarker) < 0 ||
+          nodes->GetVertex(jPoint, iMarker) < 0)
+        continue;
+      const auto tag = config.GetMarker_All_TagBound(iMarker);
+      const auto donor = config.GetMarker_Periodic_Donor(tag);
+      if (donor < nMarker && nodes->GetVertex(iPoint, donor) >= 0 && nodes->GetVertex(jPoint, donor) >= 0) {
+        /*--- An edge along the rotation axis is shared by all N sectors,
+         * rather than by two copies of each of the two periodic faces. ---*/
+        if (config.GetMarker_All_PerBound(iMarker) > config.GetnMarker_Periodic() / 2) continue;
+        weight *= 1.0 / NumberOfAxisCopies(config, nDim, iMarker);
+      } else {
+        weight *= 0.5;
+      }
+    }
+    periodicEdgeWeight[iEdge] = weight;
+  }
+}
+
 void CGeometry::PreprocessPeriodicComms(CGeometry* geometry, CConfig* config) {
+  geometry->PreprocessPeriodicGeometry(*config);
+
   /*--- We start with the send and receive lists already available in
    the form of stored periodic point-donor pairs. We will loop through
    these markers and establish the neighboring ranks and number of
@@ -1202,44 +1285,6 @@ void CGeometry::PreprocessPeriodicComms(CGeometry* geometry, CConfig* config) {
   const unsigned long nMarker_All = config->GetnMarker_All();
   PeriodicAxisPoints = false;
 
-  /*--- Number of copies of the domain around the rotation axis of a periodic marker (N). ---*/
-
-  auto nCopiesAroundAxis = [&](unsigned short jMarker) {
-    /*--- Tolerance, in radians, to accept the rotation angle as an integer fraction of 360 degrees. ---*/
-    constexpr passivedouble angleTol = 1e-4;
-
-    /*--- The trace of a rotation matrix is 1 + 2 cos(angle). ---*/
-    const auto markerTag = config->GetMarker_All_TagBound(jMarker);
-    const su2double* angles = config->GetPeriodicRotAngles(markerTag);
-
-    /*--- Above 180 deg the rotation matrix equals a smaller rotation in the other direction, which hides the
-     size of the sector. A sector that closes around the axis spans 360 deg / N, i.e. at most 180 deg. ---*/
-    for (auto iDim = 0u; iDim < 3; iDim++) {
-      if (fabs(angles[iDim]) > PI_NUMBER + angleTol) {
-        SU2_MPI::Error("Periodic points on the rotation axis require rotation angles of at most 180 degrees (marker " +
-                           markerTag + ").",
-                       CURRENT_FUNCTION);
-      }
-    }
-
-    su2double rotMatrix[MAXNDIM][MAXNDIM];
-    GeometryToolbox::RotationMatrix(angles[0], angles[1], angles[2], rotMatrix);
-    su2double cosAngle = 0.5 * (rotMatrix[0][0] + rotMatrix[1][1] + rotMatrix[2][2] - 1.0);
-    if (nDim == 2) cosAngle = cos(angles[2]);
-    cosAngle = min(cosAngle, 1.0);
-    cosAngle = max(cosAngle, -1.0);
-    const su2double angle = acos(cosAngle);
-
-    const int nCopy = (angle > angleTol) ? SU2_TYPE::Int(2 * PI_NUMBER / angle + 0.5) : 0;
-
-    if (fabs(nCopy * angle - 2 * PI_NUMBER) > angleTol) {
-      SU2_MPI::Error(
-          "Periodic points on the rotation axis require an angle that divides 360 degrees (marker " + markerTag + ").",
-          CURRENT_FUNCTION);
-    }
-    return nCopy;
-  };
-
   /*--- Number of sends of a vertex (1 for the points that are not on a rotation axis),
    and whether it is on a rotation axis. ---*/
 
@@ -1251,7 +1296,7 @@ void CGeometry::PreprocessPeriodicComms(CGeometry* geometry, CConfig* config) {
     if (config->GetMarker_All_PerBound(jMarker) > config->GetnMarker_Periodic() / 2) return 0;
 
     PeriodicAxisPoints = true;
-    return nCopiesAroundAxis(jMarker) - 1;
+    return NumberOfAxisCopies(*config, nDim, jMarker) - 1;
   };
   bool onAxis = false;
 
@@ -1379,9 +1424,6 @@ void CGeometry::PreprocessPeriodicComms(CGeometry* geometry, CConfig* config) {
 
   bufD_PeriodicSend = nullptr;
   bufD_PeriodicRecv = nullptr;
-
-  bufS_PeriodicSend = nullptr;
-  bufS_PeriodicRecv = nullptr;
 
   /*--- Allocate memory for the MPI requests if we need to communicate. ---*/
 
@@ -1666,12 +1708,6 @@ void CGeometry::AllocatePeriodicComms(unsigned short countPerPeriodicPoint) {
 
     delete[] bufD_PeriodicRecv;
     bufD_PeriodicRecv = new su2double[nRecv]();
-
-    delete[] bufS_PeriodicSend;
-    bufS_PeriodicSend = new unsigned short[nSend]();
-
-    delete[] bufS_PeriodicRecv;
-    bufS_PeriodicRecv = new unsigned short[nRecv]();
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
 }
@@ -1712,10 +1748,6 @@ void CGeometry::PostPeriodicRecvs(CGeometry* geometry, const CConfig* config, CO
       case COMM_TYPE::DOUBLE:
         SU2_MPI::Irecv(&(static_cast<su2double*>(bufD_PeriodicRecv)[offset]), count, MPI_DOUBLE, source, tag,
                        SU2_MPI::GetComm(), &(req_PeriodicRecv[iRecv]));
-        break;
-      case COMM_TYPE::UNSIGNED_SHORT:
-        SU2_MPI::Irecv(&(static_cast<unsigned short*>(bufS_PeriodicRecv)[offset]), count, MPI_UNSIGNED_SHORT, source,
-                       tag, SU2_MPI::GetComm(), &(req_PeriodicRecv[iRecv]));
         break;
       default:
         SU2_MPI::Error("Unrecognized data type for periodic MPI comms.", CURRENT_FUNCTION);
@@ -1760,10 +1792,6 @@ void CGeometry::PostPeriodicSends(CGeometry* geometry, const CConfig* config, CO
         SU2_MPI::Isend(&(static_cast<su2double*>(bufD_PeriodicSend)[offset]), count, MPI_DOUBLE, dest, tag,
                        SU2_MPI::GetComm(), &(req_PeriodicSend[val_iSend]));
         break;
-      case COMM_TYPE::UNSIGNED_SHORT:
-        SU2_MPI::Isend(&(static_cast<unsigned short*>(bufS_PeriodicSend)[offset]), count, MPI_UNSIGNED_SHORT, dest, tag,
-                       SU2_MPI::GetComm(), &(req_PeriodicSend[val_iSend]));
-        break;
       default:
         SU2_MPI::Error("Unrecognized data type for periodic MPI comms.", CURRENT_FUNCTION);
         break;
@@ -1784,9 +1812,6 @@ void CGeometry::PostPeriodicSends(CGeometry* geometry, const CConfig* config, CO
     case COMM_TYPE::DOUBLE:
       parallelCopy(myFinal - myStart, &bufD_PeriodicSend[myStart], &bufD_PeriodicRecv[iRecv]);
       break;
-    case COMM_TYPE::UNSIGNED_SHORT:
-      parallelCopy(myFinal - myStart, &bufS_PeriodicSend[myStart], &bufS_PeriodicRecv[iRecv]);
-      break;
     default:
       SU2_MPI::Error("Unrecognized data type for periodic MPI comms.", CURRENT_FUNCTION);
       break;
@@ -1796,6 +1821,7 @@ void CGeometry::PostPeriodicSends(CGeometry* geometry, const CConfig* config, CO
 }
 
 void CGeometry::SetEdges() {
+  periodicEdgeWeight.clear();
   nEdge = 0;
   for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
     for (auto iNode = 0u; iNode < nodes->GetnPoint(iPoint); iNode++) {

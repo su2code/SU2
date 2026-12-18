@@ -78,6 +78,9 @@ if get_option('enable-tests')
         cpp_args: ['-fPIC', default_warning_flags, su2_cpp_args]
     )
     test('Catch2 test driver', test_driver)
+    test('Reject intersecting rotational periodic pairs', python,
+         args: files('SU2_CFD/check_periodic_intersection_rejection.py') + [test_driver.full_path()],
+         timeout: 90)
     test('Multigrid configuration limits', python,
          args: files('Common/check_multigrid_limits.py') + [test_driver.full_path()])
     test('Streamwise periodic support', python,
