@@ -627,11 +627,16 @@ public:
 
     /*--- Energy: K = C (u_i.u_j)/2, I = C <p/rho>/(gamma-1), P = (u_i.S p_j + u_j.S p_i)/2. ---*/
     const Double kinEnergy = 0.5 * velIdotJ;
-    const Double intEnergy = 0.5 * (V.i.pressure()/V.i.density() + V.j.pressure()/V.j.density()) / (gamma-1);
+    const Double tke_i = gatherTke(iPoint, this->tkeVars);
+const Double tke_j = gatherTke(jPoint, this->tkeVars);
+auto staticEnergy = [](const PrimVarType& v, const Double& tke) -> Double {
+  return v.enthalpy() - v.pressure() / v.density() - 0.5 * squaredNorm<nDim>(v.velocity()) - tke;
+};
+const Double intEnergy = 0.5 * (staticEnergy(V.i, tke_i) + staticEnergy(V.j, tke_j));
     const Double pressDiff = 0.5 * (projVel_i*V.j.pressure() + projVel_j*V.i.pressure());
 
     /*--- SST: rho*E contains rho*k, convected as C <k>. ---*/
-    const Double avgTke = 0.5 * (gatherTke(iPoint, this->tkeVars) + gatherTke(jPoint, this->tkeVars));
+    const Double avgTke = 0.5 * (tke_i + tke_j);
 
     flux(nDim+1) = mdot * (kinEnergy + intEnergy + avgTke) + pressDiff;
 
