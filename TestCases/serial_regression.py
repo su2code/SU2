@@ -545,7 +545,7 @@ def main():
     inc_nasa_cylinder.cfg_dir   = "incomp_navierstokes/cylinder"
     inc_nasa_cylinder.cfg_file  = "poly_cylinder_nasa.cfg"
     inc_nasa_cylinder.test_iter = 20
-    inc_nasa_cylinder.test_vals = [-8.509294, -2.841889, 0.004598, 1.886265, -126.720000]
+    inc_nasa_cylinder.test_vals = [-7.596952, -1.639310, 0.013197, 1.621904, -272.780000]
 
     test_list.append(inc_nasa_cylinder)
 
@@ -555,7 +555,7 @@ def main():
     inc_nasa_cylinder_nd.cfg_dir   = "incomp_navierstokes/cylinder"
     inc_nasa_cylinder_nd.cfg_file  = "poly_cylinder_nasa_nd.cfg"
     inc_nasa_cylinder_nd.test_iter = 20
-    inc_nasa_cylinder_nd.test_vals = [-5.364229, -0.760540, 0.004599, 1.886374, -126.730000]
+    inc_nasa_cylinder_nd.test_vals = [-4.451641, 0.442150, 0.013194, 1.624541, -272.750000]
 
     test_list.append(inc_nasa_cylinder_nd)
 

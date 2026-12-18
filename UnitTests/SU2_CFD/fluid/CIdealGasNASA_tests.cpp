@@ -41,15 +41,20 @@ void SetupNASAConfig(CConfig* config, su2double Temperature_ref, su2double GasCo
 
   const auto& cp_poly_options = config->GetCpPolynomialParsedOptions();
   const auto* Coeffs = cp_poly_options.coefficients;
-  /*--- Iterate from a1 to a7 and non-dim. ---*/
-  for (int i = 0; i < cp_poly_options.n_coeffs - 2; i++)
-    config->SetCp_PolyCoeffND(Coeffs[i] * pow(config->GetTemperature_Ref(), i - 2), i);
-  /*--- Non-dim. b1 (enthalpy) and b2 (entropy) ---*/
-  const su2double b1 = (Coeffs[7] + Coeffs[1] * log(config->GetTemperature_Ref())) / config->GetTemperature_Ref();
-  const su2double b2 = (Coeffs[8] + Coeffs[2] * log(config->GetTemperature_Ref()));
+  /*--- Iterate each range of temperature ---*/
+  for (int iRange = 0; iRange < cp_poly_options.n_ranges; iRange++) {
+    /*--- Iterate from a1 to a7 and non-dim. ---*/
+    const int iStart = iRange * N_NASA_COEFFS;
+    for (int iVar = 0; iVar < N_NASA_COEFFS - 2; iVar++)
+      config->SetCp_PolyCoeffND(Coeffs[iStart + iVar] * pow(Temperature_ref, iVar - 2), iStart + iVar);
 
-  config->SetCp_PolyCoeffND(b1, 7);
-  config->SetCp_PolyCoeffND(b2, 8);
+    /*--- Non-dim. b1 (enthalpy) and b2 (entropy) ---*/
+    const su2double b1 = (Coeffs[iStart + 7] + Coeffs[iStart + 1] * log(Temperature_ref)) / Temperature_ref;
+    const su2double b2 = (Coeffs[iStart + 8] + Coeffs[iStart + 2] * log(Temperature_ref));
+
+    config->SetCp_PolyCoeffND(b1, iStart + 7);
+    config->SetCp_PolyCoeffND(b2, iStart + 8);
+  }
 }
 
 void CheckNASAInc(CConfig* config, su2double T, su2double p_TD, su2double expected_cp, su2double expected_h) {
@@ -92,10 +97,11 @@ void CheckNASAInc(CConfig* config, su2double T, su2double p_TD, su2double expect
 
   /*--- Check temperature clamping on out-of-range enthalpies ---*/
   const auto& limits = config->GetCpPolynomialParsedOptions().temperature_limits;
-  fluid_model->SetTDState_h(-1e12);
+  const int last_limit = config->GetCpPolynomialParsedOptions().n_ranges;
+  fluid_model->SolveTDState_h(-1e12, 0.0);
   CHECK(fluid_model->GetTemperature() == Approx(limits[0] / T_ref));
-  fluid_model->SetTDState_h(1e12);
-  CHECK(fluid_model->GetTemperature() == Approx(limits[1] / T_ref));
+  fluid_model->SolveTDState_h(1e12, 0.0);
+  CHECK(fluid_model->GetTemperature() == Approx(limits[last_limit] / T_ref));
 
   delete fluid_model;
 }
@@ -110,13 +116,15 @@ TEST_CASE("Test case for NASA polynomial: incompressible, dimensional, air", "[P
   config_options << "FLUID_MODEL= INC_IDEAL_GAS_POLY" << std::endl;
   config_options << "CP_NASA= YES" << std::endl;
   config_options << "CP_POLYCOEFFS= (1.009950160e4, -1.968275610e2, 5.009155110, -5.761013730e-3, 1.066859930e-5,";
-  config_options << "-7.940297970e-9, 2.185231910e-12, -1.767967310e2, -3.921504225)" << std::endl;
-  config_options << "TEMPERATURE_LIMITS_NASA= (200.0, 1000.0007)" << std::endl;
+  config_options << "-7.940297970e-9, 2.185231910e-12, -1.767967310e2, -3.921504225, \\" << std::endl;
+  config_options << "2.415214430e5, -1.257874600e3, 5.144558670, -2.138541790e-4, 7.065227840e-8,";
+  config_options << "-1.071483490e-11, 6.577800150e-16, 6.462263190e3, -8.147411905)" << std::endl;
+  config_options << "TEMPERATURE_LIMITS_NASA= (200.0, 1000.0, 6000.0007)" << std::endl;
 
   CConfig* config = new CConfig(config_options, SU2_COMPONENT::SU2_CFD, false);
 
   /*--- Run checks ---*/
-  CheckNASAInc(config, 500.0, 101325.0, 1029.56, 204.8e3);
+  CheckNASAInc(config, 1500.0, 101325.0, 1211.0, 1337.77e3);
 
   delete config;
 }
