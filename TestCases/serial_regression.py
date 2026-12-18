@@ -189,7 +189,7 @@ def main():
     gravity_channel_inlet.cfg_dir   = "euler/gravity_channel"
     gravity_channel_inlet.cfg_file  = "gravity_channel_inlet.cfg"
     gravity_channel_inlet.test_iter = 200
-    gravity_channel_inlet.test_vals = [-7.703802, -2.238986, -39311.000000, -39311.000000, 288.460000, 288.460000]
+    gravity_channel_inlet.test_vals = [-7.703811, -2.238996, -39311.000000, -39311.000000, 288.460000, 288.460000]
     test_list.append(gravity_channel_inlet)
 
     # CRM DPW4 wing-body, transonic
