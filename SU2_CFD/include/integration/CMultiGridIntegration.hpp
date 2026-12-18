@@ -83,6 +83,16 @@ private:
                        unsigned short iZone, unsigned short iInst);
 
   /*!
+   * \brief Keep a copy of the fine-grid residual held in LinSysRes.
+   */
+  void StoreFineResidual(const CGeometry* geometry, const CSolver* solver);
+
+  /*!
+   * \brief Put the stored residual back in LinSysRes, with the sign that the time integration leaves there.
+   */
+  void RestoreFineResidual(const CGeometry* geometry, CSolver* solver, bool implicit) const;
+
+  /*!
    * \brief Compute the forcing term.
    * \param[in] sol_fine - Pointer to the solution on the fine grid.
    * \param[in] sol_coarse - Pointer to the solution on the coarse grid.
@@ -363,6 +373,8 @@ private:
 
   su2double mg_damp_restric_initial = -1.0; /*!< \brief MG_DAMP_RESTRICTION as configured; negative if not captured. */
   su2double mg_damp_prolong_initial = 0.0;  /*!< \brief MG_DAMP_PROLONGATION as configured. */
+
+  su2activematrix fineResidual; /*!< \brief Fine-grid flow residual kept for the volume output. */
 
   /*! \brief Why the active level was last promoted, for the report message. */
   enum class MGStartupPromote { NONE, BUDGET, CONVERGENCE, STAGNATION };
