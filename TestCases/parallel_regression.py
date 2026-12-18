@@ -92,7 +92,9 @@ def main():
     cfd_cantera_channel_isothermal.cfg_dir = "combustion/channel_heat_transfer"
     cfd_cantera_channel_isothermal.cfg_file = "channel_isothermal.cfg"
     cfd_cantera_channel_isothermal.test_iter = 100
-    cfd_cantera_channel_isothermal.test_vals = [-5.436595, -0.595737, -18.586085, -6.026886, 1434.300000]
+    cfd_cantera_channel_isothermal.test_vals = [-5.436595, -0.595737, -18.583730, -6.026886, 1434.300000]
+    # The O2 residual is at round-off level, the composition is uniform.
+    cfd_cantera_channel_isothermal.tol = [1e-5, 1e-5, 0.1, 1e-5, 1e-5]
     cfd_cantera_channel_isothermal.new_output = True
     test_list.append(cfd_cantera_channel_isothermal)
 
@@ -110,7 +112,9 @@ def main():
     cfd_cantera_channel_heatflux.cfg_dir = "combustion/channel_heat_transfer"
     cfd_cantera_channel_heatflux.cfg_file = "channel_heatflux.cfg"
     cfd_cantera_channel_heatflux.test_iter = 100
-    cfd_cantera_channel_heatflux.test_vals = [-6.360539, -1.088154, -18.631051, -6.025363, -200.000000]
+    cfd_cantera_channel_heatflux.test_vals = [-6.360539, -1.088154, -18.613339, -6.025363, -200.000000]
+    # The O2 residual is at round-off level, the composition is uniform.
+    cfd_cantera_channel_heatflux.tol = [1e-5, 1e-5, 0.1, 1e-5, 1e-5]
     cfd_cantera_channel_heatflux.new_output = True
     test_list.append(cfd_cantera_channel_heatflux)
 
@@ -119,7 +123,9 @@ def main():
     cfd_cantera_channel_lowmach.cfg_dir = "combustion/channel_heat_transfer"
     cfd_cantera_channel_lowmach.cfg_file = "channel_lowmach.cfg"
     cfd_cantera_channel_lowmach.test_iter = 100
-    cfd_cantera_channel_lowmach.test_vals = [-5.425097, -0.603555, -18.596488, -6.205809, 1409.000000]
+    cfd_cantera_channel_lowmach.test_vals = [-5.425097, -0.603555, -18.597440, -6.205809, 1409.000000]
+    # The O2 residual is at round-off level, the composition is uniform.
+    cfd_cantera_channel_lowmach.tol = [1e-5, 1e-5, 0.1, 1e-5, 1e-5]
     cfd_cantera_channel_lowmach.new_output = True
     test_list.append(cfd_cantera_channel_lowmach)
 

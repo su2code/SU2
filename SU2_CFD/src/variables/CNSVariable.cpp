@@ -146,7 +146,9 @@ bool CNSVariable::SetPrimVar(unsigned long iPoint, su2double eddy_visc, su2doubl
 
   /*--- Check will be moved inside fluid model plus error description strings ---*/
 
-  const bool temperature_failed = !FluidModel->SolveTDState_rhoe(density, staticEnergy, GetTemperature(iPoint));
+  /*--- The previous temperature only starts the iteration, it is not part of the AD tape. ---*/
+  const su2double temperatureGuess = SU2_TYPE::GetValue(GetTemperature(iPoint));
+  const bool temperature_failed = !FluidModel->SolveTDState_rhoe(density, staticEnergy, temperatureGuess);
 
   bool check_dens  = SetDensity(iPoint);
   bool check_press = SetPressure(iPoint, FluidModel->GetPressure());

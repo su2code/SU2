@@ -763,7 +763,7 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
       su2double Density = nodes->GetDensity(iPoint);
       su2double Vel2 = GeometryToolbox::SquaredNorm(nDim, &nodes->GetPrimitive(iPoint)[prim_idx.Velocity()]);
       su2double dTdrho = 1.0/Density * ( -Twall + (Gamma-1.0)/Gas_Constant*(Vel2/2.0) );
-      su2double dTdrhoE = (Gamma-1.0)/(Gas_Constant*Density);
+      su2double dTdrhoE = 0.0;
       if (!ideal_gas) WallTemperatureDerivatives(iPoint, dTdrho, dTdrhoE);
 
       Jacobian_i[nDim+1][0] = thermal_conductivity/dist_ij * dTdrho * Area;
@@ -771,7 +771,10 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
       for (auto jDim = 0u; jDim < nDim; jDim++)
         Jacobian_i[nDim+1][jDim+1] = 0.0;
 
-      Jacobian_i[nDim+1][nDim+1] = thermal_conductivity/dist_ij * dTdrhoE * Area;
+      if (ideal_gas)
+        Jacobian_i[nDim+1][nDim+1] = thermal_conductivity/dist_ij * (Gamma-1.0)/(Gas_Constant*Density) * Area;
+      else
+        Jacobian_i[nDim+1][nDim+1] = thermal_conductivity/dist_ij * dTdrhoE * Area;
     }
 
     /*--- If the wall is moving, there are additional residual contributions
