@@ -40,6 +40,18 @@ from numpy import array, zeros
 # -------------------------------------------------------------------
 
 
+def scaled_initial_guess(project, x0):
+    """Sets project.n_dv, the total number of design variable values, and returns
+    the initial guess x0 (zeros if empty) divided by the SCALE of each value."""
+    dv_size = project.config["DEFINITION_DV"]["SIZE"]
+    dv_scales = project.config["DEFINITION_DV"]["SCALE"]
+    project.n_dv = sum(dv_size)
+    if not x0:
+        x0 = [0.0] * project.n_dv
+    x0_scales = [scl for scl, size in zip(dv_scales, dv_size) for _ in range(size)]
+    return [x / scl for x, scl in zip(x0, x0_scales)]
+
+
 def scipy_slsqp(project, x0=None, xb=None, its=100, accu=1e-10, grads=True):
     """result = scipy_slsqp(project,x0=[],xb=[],its=100,accu=1e-10)
 
@@ -81,22 +93,9 @@ def scipy_slsqp(project, x0=None, xb=None, its=100, accu=1e-10, grads=True):
         fprime_eqcons = con_dceq
         fprime_ieqcons = con_dcieq
 
-    # number of design variables
-    dv_size = project.config["DEFINITION_DV"]["SIZE"]
-    n_dv = sum(dv_size)
-    project.n_dv = n_dv
-
-    # Initial guess
-    if not x0:
-        x0 = [0.0] * n_dv
-
-    # prescale x0
-    dv_scales = project.config["DEFINITION_DV"]["SCALE"]
-    k = 0
-    for i, dv_scl in enumerate(dv_scales):
-        for j in range(dv_size[i]):
-            x0[k] = x0[k] / dv_scl
-            k = k + 1
+    # number of design variables and prescaled initial guess
+    x0 = scaled_initial_guess(project, x0)
+    n_dv = project.n_dv
 
     # scale accuracy
     obj = project.config["OPT_OBJECTIVE"]
@@ -113,8 +112,9 @@ def scipy_slsqp(project, x0=None, xb=None, its=100, accu=1e-10, grads=True):
 
     # optimizer summary
     sys.stdout.write("Sequential Least SQuares Programming (SLSQP) parameters:\n")
+    n_kind = len(project.config["DEFINITION_DV"]["SIZE"])
     sys.stdout.write(
-        "Number of design variables: " + str(len(dv_size)) + " ( " + str(n_dv) + " ) \n"
+        "Number of design variables: " + str(n_kind) + " ( " + str(n_dv) + " ) \n"
     )
     sys.stdout.write("Objective function scaling factor: " + str(obj_scale) + "\n")
     sys.stdout.write("Maximum number of iterations: " + str(its) + "\n")
@@ -186,17 +186,9 @@ def scipy_cg(project, x0=None, xb=None, its=100, accu=1e-10, grads=True):
     else:
         fprime = obj_df
 
-    # number of design variables
-    n_dv = len(project.config["DEFINITION_DV"]["KIND"])
-    project.n_dv = n_dv
-
-    # Initial guess
-    if not x0:
-        x0 = [0.0] * n_dv
-
-    # prescale x0
-    dv_scales = project.config["DEFINITION_DV"]["SCALE"]
-    x0 = [x0[i] / dv_scl for i, dv_scl in enumerate(dv_scales)]
+    # number of design variables and prescaled initial guess
+    x0 = scaled_initial_guess(project, x0)
+    n_dv = project.n_dv
 
     # scale accuracy
     obj = project.config["OPT_OBJECTIVE"]
@@ -278,17 +270,9 @@ def scipy_bfgs(project, x0=None, xb=None, its=100, accu=1e-10, grads=True):
     else:
         fprime = obj_df
 
-    # number of design variables
-    n_dv = len(project.config["DEFINITION_DV"]["KIND"])
-    project.n_dv = n_dv
-
-    # Initial guess
-    if not x0:
-        x0 = [0.0] * n_dv
-
-    # prescale x0
-    dv_scales = project.config["DEFINITION_DV"]["SCALE"]
-    x0 = [x0[i] / dv_scl for i, dv_scl in enumerate(dv_scales)]
+    # number of design variables and prescaled initial guess
+    x0 = scaled_initial_guess(project, x0)
+    n_dv = project.n_dv
 
     # scale accuracy
     obj = project.config["OPT_OBJECTIVE"]
@@ -357,17 +341,9 @@ def scipy_powell(project, x0=None, xb=None, its=100, accu=1e-10, grads=False):
     # function handles
     func = obj_f
 
-    # number of design variables
-    n_dv = len(project.config["DEFINITION_DV"]["KIND"])
-    project.n_dv = n_dv
-
-    # Initial guess
-    if not x0:
-        x0 = [0.0] * n_dv
-
-    # prescale x0
-    dv_scales = project.config["DEFINITION_DV"]["SCALE"]
-    x0 = [x0[i] / dv_scl for i, dv_scl in enumerate(dv_scales)]
+    # number of design variables and prescaled initial guess
+    x0 = scaled_initial_guess(project, x0)
+    n_dv = project.n_dv
 
     # scale accuracy
     obj = project.config["OPT_OBJECTIVE"]
