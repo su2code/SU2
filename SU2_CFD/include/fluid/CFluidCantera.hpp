@@ -51,7 +51,7 @@ class CFluidCantera final : public CFluidModel {
   const size_t n_species_mixture;           /*!< \brief Number of species in mixture. */
   const su2double Pressure_Thermodynamic; /*!< \brief Constant pressure thermodynamic. */
   const su2double Prandtl_Turb_Number;    /*!< \brief Prandlt turbulent number.*/
-  const bool turbulent_conductivity;      /*!< \brief Add the eddy contribution to the conductivity (CONSTANT_PRANDTL_TURB). */
+  const bool turbulent_conductivity;      /*!< \brief Add the eddy conductivity (CONSTANT_PRANDTL_TURB). */
   const su2double Schmidt_Turb_Number;    /*!< \brief Schmidt turbulent number.*/
   const string Transport_Model;           /*!< \brief Transport model used for computing mixture properties*/
   const string Chemical_MechanismFile;    /*!< \brief Chemical reaction mechanism used for in cantera*/

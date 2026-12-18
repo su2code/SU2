@@ -44,7 +44,7 @@ class CFluidScalar final : public CFluidModel {
   const su2double GasConstant_Ref;        /*!< \brief Gas constant reference needed for Nondimensional problems. */
   const su2double Std_Ref_Temp_ND;        /*!< \brief Nondimensional standard reference temperature for enthalpy. */
   const su2double Prandtl_Turb_Number;    /*!< \brief Prandlt turbulent number.*/
-  const bool turbulent_conductivity;      /*!< \brief Add the eddy contribution to the conductivity (CONSTANT_PRANDTL_TURB). */
+  const bool turbulent_conductivity;      /*!< \brief Add the eddy conductivity (CONSTANT_PRANDTL_TURB). */
   const su2double Schmidt_Turb_Number;    /*!< \brief Schmidt turbulent number.*/
 
   const bool wilke;

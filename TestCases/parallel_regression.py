@@ -2202,6 +2202,15 @@ def main():
     species_h2_air_conduction.test_vals = [-5.866102, -0.991990]
     test_list.append(species_h2_air_conduction)
 
+    # turbulent H2/air channel, no eddy contribution to the conductivity with TURBULENT_CONDUCTIVITY_MODEL= NONE
+    # test_vals are rms[h], rms[k] and the heat flux through the hot wall (TOTAL_HEATFLUX)
+    species_h2_air_turbulent_channel = TestCase('species_h2_air_turbulent_channel')
+    species_h2_air_turbulent_channel.cfg_dir = "species_transport/h2_air_turbulent_channel"
+    species_h2_air_turbulent_channel.cfg_file = "h2_air_turbulent_channel.cfg"
+    species_h2_air_turbulent_channel.test_iter = 50
+    species_h2_air_turbulent_channel.test_vals = [-1.537662, -5.603238, -822.110000]
+    test_list.append(species_h2_air_turbulent_channel)
+
     # species transport, 3 species with multizone (2 fluid regions)
     species3_multizone_restart           = TestCase('species3_multizone_restart')
     species3_multizone_restart.cfg_dir   = "species_transport/multizone"
