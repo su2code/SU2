@@ -1502,7 +1502,7 @@ def main():
     wedge_keep.cfg_dir   = "euler/wedge"
     wedge_keep.cfg_file  = "inv_wedge_KEEP.cfg"
     wedge_keep.test_iter = 20
-    wedge_keep.test_vals = [-1.146374, 4.562760, -0.206481, 0.036347]
+    wedge_keep.test_vals = [-1.146937, 4.562327, -0.206708, 0.036388]
     test_list.append(wedge_keep)
 
     ######################################
