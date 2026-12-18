@@ -215,6 +215,7 @@ COutput::~COutput() {
   delete historyFileTable;
   delete volumeDataSorter;
   delete volumeDataSorterCompact;
+  delete volumeDataSorterAvg;
   delete surfaceDataSorter;
 
 }
@@ -907,6 +908,12 @@ bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** sol
   /*--- Check if the data sorters are allocated, if not, allocate them. --- */
   AllocateDataSorters(config, geometry);
 
+  /*--- Restore the averaged fields (RESTART_AVERAGE) once, before the first data load. ---*/
+  if (!averagedFieldsRestoreAttempted) {
+    averagedFieldsRestoreAttempted = true;
+    if (config->GetRestart_Average()) RestoreAveragedFields(config, geometry, solver_container);
+  }
+
   for (unsigned short iFile = 0; iFile < nVolumeFiles; iFile++) {
 
     /*--- Collect the volume data from the solvers.
@@ -920,16 +927,23 @@ bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** sol
     }
     if (!write_file) continue;
 
-    /*--- Partition and sort the data --- */
-
-    volumeDataSorter->SortOutputData();
-    if (volumeDataSorterCompact != nullptr) volumeDataSorterCompact->SortOutputData();
-
     if (rank == MASTER_NODE && !isFileWrite) {
       fileWritingTable->SetAlign(PrintingToolbox::CTablePrinter::CENTER);
       fileWritingTable->PrintHeader();
       fileWritingTable->SetAlign(PrintingToolbox::CTablePrinter::LEFT);
     }
+    isFileWrite = true;
+
+    /*--- The averages file reads the unsorted data, it needs no sorting. ---*/
+    if (VolumeFiles[iFile] == OUTPUT_TYPE::RESTART_AVERAGES) {
+      WriteAveragedFields(config, geometry);
+      continue;
+    }
+
+    /*--- Partition and sort the data --- */
+
+    volumeDataSorter->SortOutputData();
+    if (volumeDataSorterCompact != nullptr) volumeDataSorterCompact->SortOutputData();
 
     /*--- Loop through all requested output files and write
      * the partitioned and sorted data stored in the data sorters. ---*/
@@ -939,8 +953,6 @@ bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** sol
     /*--- Write any additonal files defined in the child class ----*/
 
     WriteAdditionalFiles(config, geometry, solver_container);
-
-    isFileWrite = true;
   }
 
   if (rank == MASTER_NODE && isFileWrite) {
@@ -1768,6 +1780,20 @@ void COutput::PreprocessVolumeOutput(CConfig *config){
     }
   }
 
+  /*--- The averages file holds the time-averaged fields requested in VOLUME_OUTPUT. ---*/
+  if (config->GetWrt_Restart_Averages() || config->GetRestart_Average()) {
+    bool hasAvgField = false;
+    for (const auto& it : volumeOutput_Map) {
+      if (it.second.offset != -1 && it.second.outputGroup == "TIME_AVERAGE") hasAvgField = true;
+    }
+    if (!hasAvgField) {
+      SU2_MPI::Error("OUTPUT_FILES= RESTART_AVERAGES or RESTART_AVERAGE= YES requires time-averaged fields\n"
+                     "in VOLUME_OUTPUT, e.g. TIME_AVERAGE or MEAN_VELOCITY-X.", CURRENT_FUNCTION);
+    }
+  }
+
+  CheckTimeAveragedFields();
+
   for (size_t iReqField = 0; iReqField < nRequestedVolumeFields; iReqField++){
     if (!FoundField[iReqField]){
       FieldsToRemove.push_back(requestedVolumeFields[iReqField]);
@@ -1810,6 +1836,10 @@ void COutput::LoadDataIntoSorter(CConfig* config, CGeometry* geometry, CSolver**
   unsigned short iMarker = 0;
   unsigned long iPoint = 0, jPoint = 0;
   unsigned long iVertex = 0;
+
+  /*--- Cache the running-average method, used by SetAvgVolumeOutputValue. ---*/
+  timeAvgMethod = config->GetKind_TimeAvgMethod();
+  timeAvgExpConst = config->GetTimeAvg_Exp_Const();
 
   /*--- Reset the offset cache and index --- */
   cachePosition = 0;
@@ -1948,7 +1978,13 @@ su2double COutput::GetVolumeOutputValue(const string& name, unsigned long iPoint
 
 void COutput::SetAvgVolumeOutputValue(const string& name, unsigned long iPoint, su2double value){
 
-  const su2double scaling = 1.0 / su2double(curAbsTimeIter + 1);
+  /*--- CUMULATIVE: weight 1/N. EXPONENTIAL: fixed weight, the very first sample initializes. ---*/
+  su2double scaling;
+  if (timeAvgMethod == TIME_AVG_METHOD::EXPONENTIAL && (curAbsTimeIter + priorAvgSamples) > 0) {
+    scaling = timeAvgExpConst;
+  } else {
+    scaling = 1.0 / su2double(curAbsTimeIter + priorAvgSamples + 1);
+  }
 
   if (buildFieldIndexCache) {
     /*--- Build up the offset cache to speed up subsequent
