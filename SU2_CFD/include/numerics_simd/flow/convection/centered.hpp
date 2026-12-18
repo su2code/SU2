@@ -636,7 +636,7 @@ const Double intEnergy = 0.5 * (staticEnergy(V.i, tke_i) + staticEnergy(V.j, tke
     const Double pressDiff = 0.5 * (projVel_i*V.j.pressure() + projVel_j*V.i.pressure());
 
     /*--- SST: rho*E contains rho*k, convected as C <k>. ---*/
-    const Double avgTke = 0.5 * (gatherTke(iPoint, this->tkeVars) + gatherTke(jPoint, this->tkeVars));
+    const Double avgTke = 0.5 * (tke_i + tke_j);
 
     flux(nDim+1) = mdot * (kinEnergy + intEnergy + avgTke) + pressDiff;
 
