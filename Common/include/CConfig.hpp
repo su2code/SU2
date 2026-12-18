@@ -1163,6 +1163,19 @@ private:
   su2double MonitorOutletPressure;      /*!< \brief Monitor outlet pressure if Ramp outlet pressure is activated. */
   su2double MonitorOutletMassFlow;  /*!< \brief Monitor outlet mass flow rate if ramp outlet mass flow rate is activated. */
   CpPolynomial_ParsedOptions cpPolynomial_ParsedOptions; /*!< \brief Options for polynomial Cp model.*/
+
+   /*!
+   * \brief Temperature polynomial coefficients of a transport property: one set of N_POLY_COEFFS
+   *        for a single fluid, or one set per species (in the order of the species) for FLUID_MIXTURE.
+   */
+  struct CPolyCoeffs {
+    vector<su2double> dim;     /*!< \brief Dimensional coefficients, as given in the config file. */
+    vector<su2double> nondim;  /*!< \brief Non-dimensional coefficients. */
+
+    unsigned short GetnSets() const { return dim.size() / N_POLY_COEFFS; }
+  };
+  CPolyCoeffs MuPolyCoeffs;  /*!< \brief Viscosity polynomial coefficients. */
+  CPolyCoeffs KtPolyCoeffs;  /*!< \brief Thermal conductivity polynomial coefficients. */
   bool Body_Force;                      /*!< \brief Flag to know if a body force is included in the formulation. */
 
   struct CMUSCLRampParam {
