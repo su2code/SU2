@@ -572,6 +572,9 @@ template <class V, ENUM_REGIME R>
 void CFVMFlowSolverBase<V, R>::ComputeEnthalpyDiffusionTerms(CSolver** solver_container, const CConfig* config) {
   SU2_ZONE_SCOPED
 
+  /*--- The turbulence solver constructor preprocesses the flow before the species solver exists. ---*/
+  if (solver_container[SPECIES_SOL] == nullptr) return;
+
   CFluidModel* fluid_model = GetFluidModel();
   CVariable* speciesNodes = solver_container[SPECIES_SOL]->GetNodes();
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);

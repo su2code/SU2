@@ -387,6 +387,15 @@ private:
                            su2double val_heat_capacity_cp,
                            su2double val_dist_ij);
 
+  /*!
+   * \brief Add the derivative of the species enthalpy flux w.r.t. the conservative variables of one point.
+   * \note Uses half of the temperature derivative of the flux and dT/dU from the secondary variables.
+   * \param[in] V - Primitive variables of the point.
+   * \param[in] S - Secondary variables of the point.
+   * \param[in,out] jacobian - Flux Jacobian of the point.
+   */
+  void AddEnthalpyDiffusionJacobian(const su2double* V, const su2double* S, su2double** jacobian) const;
+
 public:
 
   /*!

@@ -9,6 +9,7 @@ mixture from `h2o2.yaml`. The inlet and outlet are Riemann boundaries (total con
 | Uniform heat flux, M = 0.05 | `channel_heatflux.cfg` | `nusselt.py`, fully developed Nu = 8.235 |
 | Isothermal wall, M = 0.01, `LOW_MACH_CORR` | `channel_lowmach.cfg` | `compare_solvers.py` with `channel_lowmach_inc.cfg` |
 | Conjugate heat transfer with a solid wall | `cht_channel.cfg` | `energy_balance.py` |
+| Isothermal wall with SST, inlet richer in O2 than the initial state | `channel_isothermal_sst.cfg` | regression test only |
 
 The Nusselt numbers are those of Shah & London, *Laminar Flow Forced Convection in Ducts* (1978), for
 parallel plates with a fully developed velocity and temperature profile. The post-processing scripts read
