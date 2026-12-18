@@ -3334,6 +3334,9 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
   K = new su2double[nPoint];
   for (iPoint = 0; iPoint < nPoint; iPoint++) K[iPoint] = 0.0;
 
+  /*--- Cusps (zero angle between the surface edges) have no finite curvature and are always sharp edges. ---*/
+  vector<bool> cusp(nPoint, false);
+
   if (nDim == 2) {
     /*--- Loop over all the markers ---*/
     for (iMarker = 0; iMarker < nMarker; iMarker++) {
@@ -3366,6 +3369,14 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
               Y1 = nodes->GetCoord(iPoint, 1);
               Y2 = nodes->GetCoord(Point_Edge[0], 1);
               Y3 = nodes->GetCoord(Point_Edge[1], 1);
+
+              /*--- The surface folds back on itself if both neighbors are in the same direction. ---*/
+              const su2double dot = (X2 - X1) * (X3 - X1) + (Y2 - Y1) * (Y3 - Y1);
+              const su2double cross = (X2 - X1) * (Y3 - Y1) - (Y2 - Y1) * (X3 - X1);
+              if (dot >= 0.0 && fabs(cross) <= 1e-6 * dot) {
+                cusp[iPoint] = true;
+                continue;
+              }
 
               radius = sqrt(((X2 - X1) * (X2 - X1) + (Y2 - Y1) * (Y2 - Y1)) *
                             ((X2 - X3) * (X2 - X3) + (Y2 - Y3) * (Y2 - Y3)) *
@@ -3568,7 +3579,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
     if (config->GetMarker_All_KindBC(iMarker) != SEND_RECEIVE) {
       for (iVertex = 0; iVertex < nVertex[iMarker]; iVertex++) {
         iPoint = vertex[iMarker][iVertex]->GetNode();
-        if (nodes->GetDomain(iPoint)) {
+        if (nodes->GetDomain(iPoint) && !cusp[iPoint]) {
           MaxK = max(MaxK, fabs(K[iPoint]));
           MinK = min(MinK, fabs(K[iPoint]));
           MeanK += fabs(K[iPoint]);
@@ -3589,6 +3600,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
   SU2_MPI::Allreduce(&MynPointDomain, &TotalnPointDomain, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
 
   /*--- Compute the mean ---*/
+  TotalnPointDomain = max<unsigned long>(TotalnPointDomain, 1);
   MeanK /= su2double(TotalnPointDomain);
 
   /*--- Compute the standard deviation ---*/
@@ -3597,7 +3609,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
     if (config->GetMarker_All_KindBC(iMarker) != SEND_RECEIVE) {
       for (iVertex = 0; iVertex < nVertex[iMarker]; iVertex++) {
         iPoint = vertex[iMarker][iVertex]->GetNode();
-        if (nodes->GetDomain(iPoint)) {
+        if (nodes->GetDomain(iPoint) && !cusp[iPoint]) {
           SigmaK += (fabs(K[iPoint]) - MeanK) * (fabs(K[iPoint]) - MeanK);
         }
       }
@@ -3620,7 +3632,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
       for (iVertex = 0; iVertex < nVertex[iMarker]; iVertex++) {
         iPoint = vertex[iMarker][iVertex]->GetNode();
         if (nodes->GetDomain(iPoint)) {
-          if (fabs(K[iPoint]) > MeanK + config->GetRefSharpEdges() * SigmaK) {
+          if (cusp[iPoint] || fabs(K[iPoint]) > MeanK + config->GetRefSharpEdges() * SigmaK) {
             Point_Critical.push_back(iPoint);
           }
         }
