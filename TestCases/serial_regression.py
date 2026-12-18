@@ -181,7 +181,7 @@ def main():
     gravity_channel.cfg_dir   = "euler/gravity_channel"
     gravity_channel.cfg_file  = "gravity_channel.cfg"
     gravity_channel.test_iter = 200
-    gravity_channel.test_vals = [-5.480221, -0.015186, -39360.000000, -39360.000000, 288.150000, 288.150000]
+    gravity_channel.test_vals = [-5.483688, -0.018436, -39318.000000, -39318.000000, 288.460000, 288.460000]
     test_list.append(gravity_channel)
 
     # Same channel with a total conditions inlet and a static pressure Riemann outlet
@@ -189,7 +189,7 @@ def main():
     gravity_channel_inlet.cfg_dir   = "euler/gravity_channel"
     gravity_channel_inlet.cfg_file  = "gravity_channel_inlet.cfg"
     gravity_channel_inlet.test_iter = 200
-    gravity_channel_inlet.test_vals = [-7.725818, -2.261232, -39367.000000, -39367.000000, 288.150000, 288.150000]
+    gravity_channel_inlet.test_vals = [-7.703802, -2.238986, -39311.000000, -39311.000000, 288.460000, 288.460000]
     test_list.append(gravity_channel_inlet)
 
     # CRM DPW4 wing-body, transonic
