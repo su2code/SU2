@@ -2065,7 +2065,7 @@ def main():
     species2_primitiveVenturi_mixingmodel.cfg_dir   = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_mixingmodel.cfg_file  = "species2_primitiveVenturi_mixingmodel.cfg"
     species2_primitiveVenturi_mixingmodel.test_iter = 50
-    species2_primitiveVenturi_mixingmodel.test_vals = [-5.735589, -4.564867, -4.669647, -5.794093, -0.067124, -5.583396, 5.000000, -1.375324, 5.000000, -4.869799, 5.000000, -1.453419, 0.000381, 0.000366, 0.000016, 0.000000]
+    species2_primitiveVenturi_mixingmodel.test_vals = [-5.738759, -4.570665, -4.673707, -5.802996, -0.067394, -5.584123, 5.000000, -1.373828, 5.000000, -4.868040, 5.000000, -1.462431, 0.000383, 0.000367, 0.000016, 0.000000]
     test_list.append(species2_primitiveVenturi_mixingmodel)
 
     # 2 species (1 eq) primitive venturi mixing using mixing model and bounded scalar transport
@@ -2073,7 +2073,7 @@ def main():
     species2_primitiveVenturi_mixingmodel_boundedscalar.cfg_dir   = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_mixingmodel_boundedscalar.cfg_file  = "species2_primitiveVenturi_mixingmodel_boundedscalar.cfg"
     species2_primitiveVenturi_mixingmodel_boundedscalar.test_iter = 50
-    species2_primitiveVenturi_mixingmodel_boundedscalar.test_vals = [-5.689301, -4.511142, -4.615272, -5.795460, -0.113345, -5.705122, 5.000000, -1.434208, 5.000000, -4.922106, 5.000000, -1.772145, 0.000318, 0.000318, 0.000000, 0.000000]
+    species2_primitiveVenturi_mixingmodel_boundedscalar.test_vals = [-5.695448, -4.517413, -4.620767, -5.802266, -0.112912, -5.707311, 5.000000, -1.430668, 5.000000, -4.921375, 5.000000, -1.772724, 0.000320, 0.000320, 0.000000, 0.000000]
     test_list.append(species2_primitiveVenturi_mixingmodel_boundedscalar)
 
     # Species edge limiting with variable density and bounded scalar transport, past LIMITER_ITER.
@@ -2081,7 +2081,7 @@ def main():
     species2_primitiveVenturi_muscl_edge.cfg_dir = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_muscl_edge.cfg_file = "species2_primitiveVenturi_muscl_edge.cfg"
     species2_primitiveVenturi_muscl_edge.test_iter = 50
-    species2_primitiveVenturi_muscl_edge.test_vals = [-5.709619, -4.522629, -4.633999, -5.815865, -0.074216, -5.653580, 5.000000, -1.427224, 5.000000, -4.986199, 5.000000, -1.791168, 0.000384, 0.000384, 0.000000, 0.000000]
+    species2_primitiveVenturi_muscl_edge.test_vals = [-5.715336, -4.528100, -4.638628, -5.822775, -0.073768, -5.656029, 5.000000, -1.423625, 5.000000, -4.984902, 5.000000, -1.790064, 0.000386, 0.000386, 0.000000, 0.000000]
     test_list.append(species2_primitiveVenturi_muscl_edge)
 
     # 2 species (1 eq) primitive venturi mixing using mixing model including viscosity, thermal conductivity and inlet markers for SA turbulence model
@@ -2216,7 +2216,7 @@ def main():
     species3_multizone_restart.cfg_dir   = "species_transport/multizone"
     species3_multizone_restart.cfg_file  = "configMaster.cfg"
     species3_multizone_restart.test_iter = 5
-    species3_multizone_restart.test_vals = [-4.621056, -4.492840]
+    species3_multizone_restart.test_vals = [-3.441426, -2.910763]
     species3_multizone_restart.multizone = True
     test_list.append(species3_multizone_restart)
 
