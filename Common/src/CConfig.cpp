@@ -4799,8 +4799,45 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                      CURRENT_FUNCTION);
     }
 
+    if (nemo && !noneq_gas) {
+      SU2_MPI::Error("The NEMO solver requires FLUID_MODEL= SU2_NONEQ or MUTATIONPP.", CURRENT_FUNCTION);
+    }
+
+    /*--- NEMO fluid models take unscaled dimensional values. ---*/
+    if (nemo && Ref_NonDim != DIMENSIONAL) {
+      SU2_MPI::Error("The NEMO solver requires REF_DIMENSIONALIZATION= DIMENSIONAL.", CURRENT_FUNCTION);
+    }
+
+    /*--- SU2TCLIB has no collision integrals for argon. Only viscous runs use them. ---*/
+    if (Kind_Solver == MAIN_SOLVER::NEMO_NAVIER_STOKES && Kind_FluidModel == SU2_NONEQ && GasModel == "ARGON" &&
+        Kind_TransCoeffModel == TRANSCOEFFMODEL::GUPTAYOS) {
+      SU2_MPI::Error("The Gupta-Yos transport model is not available for GAS_MODEL= ARGON using SU2TCLIB.\n"
+                     "Please use the WILKE or SUTHERLAND transport model instead.", CURRENT_FUNCTION);
+    }
+
+    /*--- The NEMO solver reads one mass fraction per species from these lists. ---*/
+    if (nemo && nMarker_Supersonic_Inlet != 0 && nSpecies_inlet != nSpecies) {
+      SU2_MPI::Error("INLET_GAS_COMPOSITION must have one mass fraction per species, as GAS_COMPOSITION.", CURRENT_FUNCTION);
+    }
+
+    if (nemo && Supercatalytic_Wall && nWall_Catalytic != 0 && nSpecies_Cat_Wall != nSpecies) {
+      SU2_MPI::Error("SUPERCATALYTIC_WALL_COMPOSITION must have one mass fraction per species, as GAS_COMPOSITION.", CURRENT_FUNCTION);
+    }
+
     if (Kind_FluidModel == SU2_NONEQ && GasModel == "AIR-7" && nWall_Catalytic != 0) {
       SU2_MPI::Error("Catalytic wall recombination is not yet available for ionized flows in SU2_NEMO.", CURRENT_FUNCTION);
+    }
+
+    /*--- NEMO supports catalytic species fluxes only on isothermal walls. ---*/
+    for (unsigned short iCat = 0; iCat < nWall_Catalytic; iCat++) {
+      bool found = false;
+      for (unsigned short iWall = 0; iWall < nMarker_Isothermal; iWall++)
+        found = found || (Wall_Catalytic[iCat] == Marker_Isothermal[iWall]);
+      if (!found) {
+        SU2_MPI::Error("CATALYTIC_WALL: the marker " + Wall_Catalytic[iCat] + " is not in MARKER_ISOTHERMAL.\n"
+                       "NEMO does not support catalytic heat-flux walls. Marker names are case-sensitive.",
+                       CURRENT_FUNCTION);
+      }
     }
 
     if (!ideal_gas && !nemo) {
