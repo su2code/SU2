@@ -1679,7 +1679,8 @@ struct CpPolynomial_ParsedOptions {
   bool nasa_model = false; /*< \brief Use NASA 9-Coefficient thermodynamic model for Cp instead of the default 5 coefficient fit*/
   su2double* coefficients = nullptr; /*< \brief Coefficients for Cp(T) polynomial expression. Includes integration constants for NASA. */
   unsigned short n_coeffs = 0; /*< \brief Number of polynomial coefficients for the Cp(T) expression, including integration constants for NASA.*/
-  std::array<su2double, 2> temperature_limits{{0.0, 0.0}}; /*< \brief Minimum and maximum temperatures for the Cp(T) expression.*/
+  unsigned short n_ranges = 0; /*< \brief Number of temperature ranges for the Cp(T) expressions. */
+  std::array<su2double, 3> temperature_limits{{0.0, 0.0, 0.0}}; /*< \brief Temperature range limits for the Cp(T) expressions.*/
 };
 
 

@@ -1429,9 +1429,9 @@ void CConfig::SetConfig_Options() {
   addBoolOption("CP_NASA", cpPolynomial_ParsedOptions.nasa_model, false);
   /*!\brief CP_POLYCOEFFS \n DESCRIPTION: Temperature polynomial coefficients for specific heat Cp. Default is 5 coefficients. Requires 9 coefficients when CP_NASA is enabled. \ingroup Config*/
   addDoubleListOption("CP_POLYCOEFFS", cpPolynomial_ParsedOptions.n_coeffs, cpPolynomial_ParsedOptions.coefficients);
-  /*!\brief TEMPERATURE_LIMITS_NASA \n DESCRIPTION: Temperature limits for the NASA 9-coefficients thermodynamic model \n DEFAULT: 200K, 800K \ingroup Config*/
-  cpPolynomial_ParsedOptions.temperature_limits[0] = 200.0; cpPolynomial_ParsedOptions.temperature_limits[1] = 800.0;
-  addDoubleArrayOption("TEMPERATURE_LIMITS_NASA", 2, false, cpPolynomial_ParsedOptions.temperature_limits.data());
+  /*!\brief TEMPERATURE_LIMITS_NASA \n DESCRIPTION: Temperature limits for the NASA 9-coefficients thermodynamic model. Accepts up to 3 limits (two intervals supported only) \n DEFAULT: 200K, 800K \ingroup Config*/
+  cpPolynomial_ParsedOptions.temperature_limits[0] = 200.0; cpPolynomial_ParsedOptions.temperature_limits[1] = 800.0; cpPolynomial_ParsedOptions.temperature_limits[2] = 6000.0;
+  addDoubleArrayOption("TEMPERATURE_LIMITS_NASA", 3, true, cpPolynomial_ParsedOptions.temperature_limits.data());
 
   /*--- Options related to temperature polynomial coefficients for fluid models. ---*/
 
@@ -5791,8 +5791,26 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       SU2_MPI::Error(string("CP_POLYCOEFFS not set for fluid model INC_IDEAL_GAS_POLY. \n"), CURRENT_FUNCTION);
 
     if(cpPolynomial_ParsedOptions.nasa_model){
+      /*--- Check for the actually suplied size of temperature limits ---*/
+      const auto& supplied = option_map.at("TEMPERATURE_LIMITS_NASA")->GetValue();
+      auto& n_coeffs = cpPolynomial_ParsedOptions.n_coeffs;
+      auto& n_ranges = cpPolynomial_ParsedOptions.n_ranges;
+
+      /*--- If TEMPERATURE_LIMITS_NASA is not provided, GetValue() returns an empty object ---*/
+      if(!supplied.empty()) {
+        /*--- Check for minimum number of limits ---*/
+        if(supplied.size() >= 2) {
+          n_ranges = supplied.size() - 1;
+        }
+        else {
+          SU2_MPI::Error("TEMPERATURE_LIMITS_NASA requires 2 or 3 values.", CURRENT_FUNCTION);
+        }
+      } else {
+        SU2_MPI::Error("TEMPERATURE_LIMITS_NASA was not provided.", CURRENT_FUNCTION);
+      }
+
       const su2double Tmin = cpPolynomial_ParsedOptions.temperature_limits[0];
-      const su2double Tmax = cpPolynomial_ParsedOptions.temperature_limits[1];
+      const su2double Tmax = cpPolynomial_ParsedOptions.temperature_limits[n_ranges];
 
       if(Tmin <= 0.0 || Tmax <= Tmin){
         SU2_MPI::Error(string("TEMPERATURE_LIMITS_NASA has invalid temperature limits."), CURRENT_FUNCTION);
@@ -5805,13 +5823,16 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
           SU2_MPI::Error("MARKER_ISOTHERMAL has a temperature outside TEMPERATURE_LIMITS_NASA.", CURRENT_FUNCTION);
         }
       }
-      if(cpPolynomial_ParsedOptions.n_coeffs != N_NASA_COEFFS)
-        SU2_MPI::Error(string("CP_POLYCOEFFS has invalid number of coefficients for CP_NASA (9 coefficients required)"), CURRENT_FUNCTION);
+
+      /*--- Check the size of the provided coefficient list ---*/
+      if((n_coeffs % N_NASA_COEFFS != 0) || (n_coeffs / N_NASA_COEFFS != cpPolynomial_ParsedOptions.n_ranges))
+        SU2_MPI::Error(string("CP_POLYCOEFFS has invalid number of coefficients for CP_NASA (9 coefficients required for each range of temperature)"), CURRENT_FUNCTION);
+
     } else{
       if(cpPolynomial_ParsedOptions.n_coeffs != N_POLY_COEFFS)
         SU2_MPI::Error(string("CP_POLYCOEFFS has invalid number of coefficients (5 coefficients required)"), CURRENT_FUNCTION);
     }
-    /* Resize Cp Polynomial vector*/
+    /*--- Resize Cp Polynomial vector ---*/
     CpPolyCoefficientsND.resize(cpPolynomial_ParsedOptions.n_coeffs);
 
     /*--- The last two NASA coefficients are integration constants that do not contribute to Cp. ---*/

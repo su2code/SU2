@@ -74,11 +74,10 @@ class CIdealGasNASA final : public CFluidModel{
   su2double Gas_Constant{0.0}; /*!< \brief Specific Gas Constant. */
   su2double Gamma{0.0};        /*!< \brief Ratio of specific heats. */
   su2double Std_Ref_Temp_ND{0.0}; /*!< \brief Nondimensional standard reference temperature for enthalpy. */
-  array<su2double, N_NASA_COEFFS> coeffs_; /*!< \brief Polynomial coefficients for heat capacity as a function of temperature. */
-  su2double Temperature_Min{0};   /*!< \brief Minimum temperature value for the polynomial model. */
-  su2double Temperature_Max{5e3};   /*!< \brief Maximum temperature value for the polynomial model. */
-  su2double Enthalpy_Ref{0}; /*!< \brief Nondimensional standard reference enthalpy*/
-
+  std::vector<su2double> coeffs_; /*!< \brief Polynomial coefficients for heat capacity as a function of temperature. */
+  std::vector<su2double> limits_; /*!< \brief Temperature limits for the polynomial regression.*/
+  su2double Enthalpy_Ref{0}; /*!< \brief Nondimensional standard reference enthalpy.*/
+  int NumRanges; /*< \brief Number of temperature ranges.*/
   /*!
    * \brief Compute dimensionless Cp and Enthalpy given a dimensionless temperature based on NASA 9-coefficient model
    * \param[in] t - static temperature
@@ -86,4 +85,22 @@ class CIdealGasNASA final : public CFluidModel{
    * \param[out] h - reference to specific enthalpy h
   */
   void ComputeCaloricProperties(su2double t, su2double& cp, su2double& h);
+
+  /*!
+   * \brief Find which interval of temperature ranges a given temperature is (zero-indexed). Returns first or last index accordingly if temperature is off-limits.
+   * \param[in] t - static temperature
+  */
+  int GetRangeIndex(su2double t)
+  {
+    int index = 0;
+    /*--- The loop skips the first and last elements so that the off-limits temperatures use the 
+          boundary ranges. ---*/
+    for (int i = 1; i < limits_.size() - 1; i++) {
+      index += (t > limits_[i]);
+    }
+    /*--- In the case that the temperature is outside the limits, this causes 
+          ComputeCaloricProperties to extrapolate. Whenever SolveTDState_h is called,
+          it will catch the off-limits temperature. ---*/
+    return index * N_NASA_COEFFS;  
+  }
 };

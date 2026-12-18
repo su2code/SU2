@@ -577,17 +577,24 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
         
         /*--- Non-dimensionalization of NASA model is different due to the enthalpy and entropy constants. ---*/
         if(cp_poly_options.nasa_model) {
-          /*--- Iterate from a1 to a7 and non-dim. ---*/
-          for(int iVar = 0; iVar < cp_poly_options.n_coeffs - 2; iVar++)
-            config->SetCp_PolyCoeffND(
-              cp_coeffs[iVar] * pow(Temperature_Ref, iVar - 2), 
-              iVar);
-          /*--- Non-dim. b1 (enthalpy) and b2 (entropy) ---*/
-          const su2double b1 = (cp_coeffs[7] + cp_coeffs[1] * log(Temperature_Ref)) / Temperature_Ref;
-          const su2double b2 = (cp_coeffs[8] + cp_coeffs[2] * log(Temperature_Ref));
+          /*--- Iterate each range of temperature ---*/
+          for(int iRange = 0; iRange < cp_poly_options.n_ranges; iRange++) {
+            /*--- Iterate from a1 to a7 and non-dim. ---*/
+            const int iStart = iRange * N_NASA_COEFFS;
+            for(int iVar = iStart; iVar < iStart + N_NASA_COEFFS - 2; iVar++)
+              config->SetCp_PolyCoeffND(
+                cp_coeffs[iVar] * pow(Temperature_Ref, iVar - 2), 
+                iVar);
 
-          config->SetCp_PolyCoeffND(b1, 7); 
-          config->SetCp_PolyCoeffND(b2, 8); 
+            /*--- Non-dim. b1 (enthalpy) and b2 (entropy) ---*/
+            const su2double b1 = (cp_coeffs[iStart + 7] + cp_coeffs[iStart + 1] 
+              * log(Temperature_Ref)) / Temperature_Ref;
+            const su2double b2 = (cp_coeffs[iStart + 8] + cp_coeffs[iStart + 2] 
+              * log(Temperature_Ref));
+  
+            config->SetCp_PolyCoeffND(b1, iStart + 7); 
+            config->SetCp_PolyCoeffND(b2, iStart + 8); 
+          }
 
           /*--- Non-dim. of temperature limits is done in SetCpModel by passing reference temperature---*/
         } else {

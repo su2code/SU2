@@ -45,15 +45,20 @@ CIdealGasNASA::CIdealGasNASA(su2double val_gas_constant, su2double val_operating
 void CIdealGasNASA::SetCpModel(const CConfig* config, su2double val_Temperature_Ref)
 {
   const auto& cp_poly_options = config->GetCpPolynomialParsedOptions();
+  
+  coeffs_.resize(cp_poly_options.n_coeffs);
+
   for (int i = 0; i < cp_poly_options.n_coeffs; ++i) {
       /*--- Note that we use cp = dh/dt here. Multiplying the coefficients
       by the gas constant of this model gives mass-specific Cp. ---*/
       coeffs_[i] = config->GetCp_PolyCoeffND(i) * Gas_Constant; 
   }
-  /*--- Non-dim. temperatures ---*/
-  Temperature_Min = cp_poly_options.temperature_limits[0] / val_Temperature_Ref;
-  Temperature_Max = cp_poly_options.temperature_limits[1] / val_Temperature_Ref;
-
+  
+  NumRanges = cp_poly_options.n_ranges;
+  /*--- Only push back non-dimensionalized limits for provided ranges ---*/
+  for(int i = 0; i < NumRanges + 1; i++) {
+    limits_.push_back(cp_poly_options.temperature_limits[i] / val_Temperature_Ref);
+  }
   /*--- Precompute reference enthalpy for sensible enthalpy (incompressible) ---*/
   ComputeCaloricProperties(Std_Ref_Temp_ND, Cp, Enthalpy_Ref);
 }
@@ -93,7 +98,7 @@ bool CIdealGasNASA::SolveTDState_h(su2double val_enthalpy, su2double val_tempera
     return su2double((Enthalpy - (Enthalpy_iter - Enthalpy_Ref)) / Cp_iter);
   };
 
-  const bool converged = SolveTemperatureNewton(temperatureStep, Temperature_Min, Temperature_Max, temperature);
+  const bool converged = SolveTemperatureNewton(temperatureStep, limits_[0], limits_.back(), temperature);
 
   Temperature = temperature;
   Cp = Cp_iter;
@@ -105,21 +110,23 @@ bool CIdealGasNASA::SolveTDState_h(su2double val_enthalpy, su2double val_tempera
 
 void CIdealGasNASA::ComputeCaloricProperties(su2double t, su2double& cp, su2double& h)
 {
+  /*--- Offset the starting index of the coefficients for current range ---*/
+  const auto* coeff = coeffs_.data() + GetRangeIndex(t); 
   const su2double inv_t = 1.0 / t;
 
   /*--- T^-2 and T^-1 terms -> a1, a2 ---*/
-  cp = coeffs_[0] * inv_t * inv_t + coeffs_[1] * inv_t;
+  cp = coeff[0] * inv_t * inv_t + coeff[1] * inv_t;
 
-  h = -coeffs_[0] * inv_t + coeffs_[1] * log(t) + coeffs_[7]; /*--- a[7] = b1 = enthalpy integration constant ---*/
+  h = -coeff[0] * inv_t + coeff[1] * log(t) + coeff[7]; /*--- coeff[7] = b1 = enthalpy integration constant ---*/
 
   /*--- T^0 to T^4 terms -> a3 to a7 ---*/
   su2double t_power = 1.0;
 
   /*--- Only computes a reference enthalpy, without the integration constant ---*/
   for (unsigned short iCoeff = 2; iCoeff < 7; iCoeff++) {
-    cp += coeffs_[iCoeff] * t_power;
+    cp += coeff[iCoeff] * t_power;
 
-    h += (coeffs_[iCoeff] * t_power * t) / (iCoeff - 1);
+    h += (coeff[iCoeff] * t_power * t) / (iCoeff - 1);
 
     t_power *= t;
   }
