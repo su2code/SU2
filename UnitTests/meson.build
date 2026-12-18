@@ -52,6 +52,7 @@ su2_cfd_tests_ad = files(['Common/simple_ad_test.cpp',
                           'SU2_CFD/scalar_limiter_eps.cpp',
                           'SU2_CFD/solvers/under_relaxation_ad_tests.cpp',
                           'SU2_CFD/fluid/CFluidModel_tests_AD.cpp',
+                          'SU2_CFD/fluid/CFluidCantera_tests_AD.cpp',
                           'Common/toolboxes/multilayer_perceptron/MLP_Jacobian_tests.cpp'])
 
 # Forward-mode (direct differentiation) tests:
