@@ -2585,7 +2585,8 @@ void CFlowOutput::WriteAveragedFields(CConfig *config, CGeometry *geometry) {
 
   /*--- Last column: the number of samples, the same at every point. ---*/
   fieldNames.push_back(AVG_SAMPLES_FIELD);
-  const auto iSamples = static_cast<unsigned short>(offsets.size());
+  const auto nAvgFields = static_cast<unsigned short>(offsets.size());
+  const auto iSamples = nAvgFields;
   const auto nSamples = static_cast<passivedouble>(curAbsTimeIter + priorAvgSamples + 1);
 
   /*--- As for the compact restarts, a sorter that holds only the fields of the file. ---*/
@@ -2594,7 +2595,7 @@ void CFlowOutput::WriteAveragedFields(CConfig *config, CGeometry *geometry) {
     volumeDataSorterAvg->SetRequiredFieldNames(fieldNames);
   }
   for (unsigned long iPoint = 0; iPoint < geometry->GetnPointDomain(); iPoint++) {
-    for (unsigned short iVar = 0; iVar < offsets.size(); iVar++) {
+    for (unsigned short iVar = 0; iVar < nAvgFields; iVar++) {
       volumeDataSorterAvg->SetUnsortedData(iPoint, iVar, volumeDataSorter->GetUnsortedData(iPoint, offsets[iVar]));
     }
     volumeDataSorterAvg->SetUnsortedData(iPoint, iSamples, nSamples);
