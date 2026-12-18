@@ -964,7 +964,7 @@ su2double CNEMOEulerSolver::ComputeUnderRelaxationFactor(unsigned short nSpecies
   return localUnderRelaxation;
 }
 
-void CNEMOEulerSolver::ComputeUnderRelaxationFactor(const CConfig *config) {
+void CNEMOEulerSolver::ComputeUnderRelaxationFactor(const CConfig* config, CSolver**) {
   SU2_ZONE_SCOPED
 
   const su2double allowableRatio = config->GetMaxUpdateFractionFlow();
@@ -1046,6 +1046,7 @@ void CNEMOEulerSolver::SetNondimensionalization(CConfig *config, unsigned short 
   Density_FreeStream = FluidModel->GetDensity();
   soundspeed         = FluidModel->ComputeSoundSpeed();
   Gamma              = FluidModel->ComputeGamma();
+  Mach2Vel_FreeStream = soundspeed;
 
   /*--- Compute the Free Stream velocity, using the Mach number ---*/
   if (nDim == 2) {
@@ -1119,10 +1120,9 @@ void CNEMOEulerSolver::SetNondimensionalization(CConfig *config, unsigned short 
   SetCompressibleNonDimValues(config, Pressure_FreeStream, Density_FreeStream, Temperature_FreeStream,
                               Viscosity_FreeStream, ModVel_FreeStream);
 
-  /*--- Reference value and non-dimensional free-stream value of the vib.-el. temperature ---*/
-
-  const su2double Temperature_ve_Ref = (config->GetRef_NonDim() == DIMENSIONAL) ? 1.0 : Temperature_ve_FreeStream;
-  config->SetTemperature_ve_Ref(Temperature_ve_Ref);
+  /*--- Reference value and non-dimensional free-stream value of the vib.-el. temperature.
+   NEMO runs are dimensional only (checked in CConfig), so the reference is 1. ---*/
+  config->SetTemperature_ve_Ref(1.0);
 
   const su2double Temperature_ve_FreeStreamND = Temperature_ve_FreeStream/config->GetTemperature_ve_Ref();
   config->SetTemperature_ve_FreeStreamND(Temperature_ve_FreeStreamND);
@@ -1383,12 +1383,26 @@ void CNEMOEulerSolver::BC_Sym_Plane(CGeometry *geometry, CSolver **solver_contai
 
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
 
+  /*--- Coarse grids have marker vertices but no viscous-boundary flags. ---*/
+  std::vector<unsigned short> coarseViscousMarkers;
+  if (geometry->GetMGLevel() != MESH_0) {
+    for (unsigned short iMarker = 0; iMarker < geometry->GetnMarker(); ++iMarker) {
+      if (config->GetViscous_Wall(iMarker)) coarseViscousMarkers.push_back(iMarker);
+    }
+  }
+
   /*--- Loop over all the vertices on this boundary (val_marker) ---*/
   for (auto iVertex = 0ul; iVertex < geometry->nVertex[val_marker]; iVertex++) {
     const auto iPoint = geometry->vertex[val_marker][iVertex]->GetNode();
 
     /*--- Check if the node belongs to the domain (i.e, not a halo node) ---*/
     if (geometry->nodes->GetDomain(iPoint)) {
+
+      /*--- Skip nodes where the viscous wall has already fixed the velocity. ---*/
+      if (geometry->nodes->GetViscousBoundary(iPoint) ||
+          std::any_of(coarseViscousMarkers.begin(), coarseViscousMarkers.end(),
+                      [&](unsigned short iMarker) { return geometry->nodes->GetVertex(iPoint, iMarker) >= 0; }))
+        continue;
 
       /*--- Normal vector for this vertex (negative for outward convention) ---*/
       geometry->vertex[val_marker][iVertex]->GetNormal(Normal);
@@ -1418,47 +1432,17 @@ void CNEMOEulerSolver::BC_Sym_Plane(CGeometry *geometry, CSolver **solver_contai
       /*--- If using implicit time-stepping, calculate b.c. contribution to Jacobian ---*/
       if (implicit) {
 
-        /*--- Allocate arrays needed for implicit solver ---*/
-        su2double Velocity[MAXNDIM] = {0.0};
-
-        /*--- Get species molar mass ---*/
-        auto& Ms = FluidModel->GetSpeciesMolarMass();
-
-        /*--- Initialize Jacobian ---*/
+        /*--- The residual of this condition is the pressure force, in the momentum equations,
+         so its Jacobian is the derivative of the pressure. ---*/
         for (auto iVar = 0ul; iVar < nVar; iVar++)
           for (auto jVar = 0ul; jVar < nVar; jVar++)
             Jacobian_i[iVar][jVar] = 0.0;
 
-        /*--- Calculate state i ---*/
-        const su2double rho    = nodes->GetDensity(iPoint);
-        const su2double rhoE   = nodes->GetSolution(iPoint,nSpecies+nDim);
-        const su2double rhoEve = nodes->GetSolution(iPoint,nSpecies+nDim+1);
-        const auto dPdU    = nodes->GetdPdU(iPoint);
+        const auto dPdU = nodes->GetdPdU(iPoint);
+
         for (auto iDim = 0ul; iDim < nDim; iDim++)
-          Velocity[iDim] = nodes->GetVelocity(iPoint,iDim);
-
-        su2double conc = 0.0;
-        for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++) {
-          const su2double cs = nodes->GetMassFraction(iPoint,iSpecies);
-          conc += cs * rho/Ms[iSpecies];
-
-          for (auto iDim = 0ul; iDim < nDim; iDim++) {
-            Jacobian_i[nSpecies+iDim][iSpecies] = dPdU[iSpecies] * UnitNormal[iDim];
-            Jacobian_i[iSpecies][nSpecies+iDim] = cs * UnitNormal[iDim];
-          }
-        }
-
-        for (auto iDim = 0ul; iDim < nDim; iDim++) {
-          for (auto jDim = 0ul; jDim < nDim; jDim++) {
-            Jacobian_i[nSpecies+iDim][nSpecies+jDim] = Velocity[iDim]*UnitNormal[jDim]
-                + dPdU[nSpecies+jDim]*UnitNormal[iDim];
-          }
-          Jacobian_i[nSpecies+iDim][nSpecies+nDim]   = dPdU[nSpecies+nDim]  *UnitNormal[iDim];
-          Jacobian_i[nSpecies+iDim][nSpecies+nDim+1] = dPdU[nSpecies+nDim+1]*UnitNormal[iDim];
-
-          Jacobian_i[nSpecies+nDim][nSpecies+iDim]   = (rhoE+P)/rho * UnitNormal[iDim];
-          Jacobian_i[nSpecies+nDim+1][nSpecies+iDim] = rhoEve/rho   * UnitNormal[iDim];
-        }
+          for (auto jVar = 0ul; jVar < nVar; jVar++)
+            Jacobian_i[nSpecies+iDim][jVar] = dPdU[jVar] * UnitNormal[iDim];
 
         /*--- Integrate over the dual-grid area ---*/
         for (auto iVar = 0ul; iVar < nVar; iVar++)

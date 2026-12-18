@@ -6,7 +6,10 @@
 ## Related Work
 *Resolve any issues (bug fix or feature request), note any related PRs, or mention interactions with the work of others, if any.*
 
+## AI Declaration
+*Please declare if, and which model, you have used in the production of the PR.*
 
+- [ ] I have used AI in this PR.
 
 ## PR Checklist
 *Put an X by all that apply. You can fill this out after submitting the PR. If you have any questions, don't hesitate to ask! We want to help. These are a guide for you to know what the reviewers will be looking for in your contribution.*
