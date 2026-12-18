@@ -7949,6 +7949,9 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
         }
         else if (Kind_Centered_Flow == CENTERED::KEEP) {
           cout << "Kinetic Energy and Entropy Preserving (KEEP) central scheme for the flow inviscid terms." << endl;
+          /*--- The KEEP energy flux and the Ducros-switched Roe dissipation assume a calorically perfect gas. ---*/
+          if (Kind_FluidModel != STANDARD_AIR && Kind_FluidModel != IDEAL_GAS)
+            SU2_MPI::Error("KEEP scheme available for ideal gas (STANDARD_AIR, IDEAL_GAS) compressible flows only.", CURRENT_FUNCTION);
           if (Kappa_2nd_Flow == 0.0 && Kappa_4th_Flow == 0.0)
             cout << "No artificial dissipation (non-dissipative scheme)." << endl;
           else
