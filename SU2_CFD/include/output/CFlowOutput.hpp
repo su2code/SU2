@@ -352,6 +352,11 @@ protected:
   void RestoreAveragedFields(CConfig *config, CGeometry *geometry, CSolver **solver_container) override;
 
   /*!
+   * \brief Error if a fluctuation field (e.g. UUPRIME) is active without the mean and RMS it is computed from.
+   */
+  void CheckTimeAveragedFields() const override;
+
+  /*!
    * \brief Determines if the the volume output should be written.
    * \param[in] config - Definition of the particular problem.
    * \param[in] Iter - Current iteration index.

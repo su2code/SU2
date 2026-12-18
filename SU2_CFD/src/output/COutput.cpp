@@ -1792,6 +1792,8 @@ void COutput::PreprocessVolumeOutput(CConfig *config){
     }
   }
 
+  CheckTimeAveragedFields();
+
   for (size_t iReqField = 0; iReqField < nRequestedVolumeFields; iReqField++){
     if (!FoundField[iReqField]){
       FieldsToRemove.push_back(requestedVolumeFields[iReqField]);

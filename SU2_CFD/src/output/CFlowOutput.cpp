@@ -4327,6 +4327,37 @@ void CFlowOutput::SetTimeAveragedFields(const CConfig *config) {
   }
 }
 
+void CFlowOutput::CheckTimeAveragedFields() const {
+  /*--- Fluctuations and the averages they are computed from in LoadTimeAveragedData. ---*/
+  const vector<pair<string, vector<string>>> dependencies = {
+    {"UUPRIME", {"MEAN_VELOCITY-X", "RMS_U"}},
+    {"VVPRIME", {"MEAN_VELOCITY-Y", "RMS_V"}},
+    {"UVPRIME", {"MEAN_VELOCITY-X", "MEAN_VELOCITY-Y", "RMS_UV"}},
+    {"PPRIME",  {"MEAN_PRESSURE", "RMS_P"}},
+    {"WWPRIME", {"MEAN_VELOCITY-Z", "RMS_W"}},
+    {"UWPRIME", {"MEAN_VELOCITY-X", "MEAN_VELOCITY-Z", "RMS_UW"}},
+    {"VWPRIME", {"MEAN_VELOCITY-Y", "MEAN_VELOCITY-Z", "RMS_VW"}}};
+
+  const auto isActive = [this](const string& name) {
+    const auto it = volumeOutput_Map.find(name);
+    return it != volumeOutput_Map.end() && it->second.offset != -1;
+  };
+
+  string message;
+  for (const auto& dep : dependencies) {
+    if (!isActive(dep.first)) continue;
+    string missing;
+    for (const auto& name : dep.second) {
+      if (!isActive(name)) missing += (missing.empty() ? "" : ", ") + name;
+    }
+    if (!missing.empty()) message += "  " + dep.first + " needs " + missing + "\n";
+  }
+  if (!message.empty()) {
+    SU2_MPI::Error("VOLUME_OUTPUT: fluctuation fields need the averages they are computed from:\n" + message +
+                   "Add them to VOLUME_OUTPUT, or use the TIME_AVERAGE group.", CURRENT_FUNCTION);
+  }
+}
+
 void CFlowOutput::LoadTimeAveragedData(unsigned long iPoint, const CVariable *Node_Flow, const CVariable *Node_Turb, const CConfig *config){
   SetAvgVolumeOutputValue("MEAN_DENSITY", iPoint, Node_Flow->GetDensity(iPoint));
   SetAvgVolumeOutputValue("MEAN_VELOCITY-X", iPoint, Node_Flow->GetVelocity(iPoint,0));

@@ -1102,6 +1102,11 @@ protected:
   inline virtual void RestoreAveragedFields(CConfig *config, CGeometry* geometry, CSolver** solver_container){}
 
   /*!
+   * \brief Check that the active time-averaged fields have the averages they are computed from.
+   */
+  inline virtual void CheckTimeAveragedFields() const {}
+
+  /*!
    * \brief Write the running averages to the companion file of the restart (OUTPUT_FILES= RESTART_AVERAGES).
    * \param[in] config - Definition of the particular problem per zone.
    * \param[in] geometry - Geometrical definition of the problem.
