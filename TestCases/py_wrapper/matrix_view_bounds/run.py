@@ -26,6 +26,7 @@
 
 import subprocess
 import sys
+import numpy as np
 import pysu2
 
 def Views(driver):
@@ -40,7 +41,8 @@ def Views(driver):
 
 def InvalidCalls(driver):
   """
-  Calls with a row, column or element index past the end of a view, each must raise IndexError.
+  Calls with a row, column or element index past the end of a view, or with more values than
+  the row has, each must raise IndexError.
   The steady case does not allocate SolutionTimeN, so its view is empty, with shape (0, 0).
   """
   iSolver = driver.GetSolverIndices()['HEAT']
@@ -60,14 +62,31 @@ def InvalidCalls(driver):
       index[iDim] = size
       calls[f'{name}{tuple(index)}'] = lambda view=view, index=index: view(*index)
       calls[f'{name}.Set{tuple(index)}'] = lambda view=view, index=index: view.Set(*index, 0.0)
+  # One value more than the row has, as a list and as a NumPy array.
+  for name, view in Views(driver).items():
+    index = [0] * (len(view.Shape()) - 1)
+    size = view.Shape()[-1] + 1
+    for kind, values in (('list', [0.0] * size), ('array', np.zeros(size))):
+      calls[f'{name}.Set{tuple(index)} with a {kind} of {size}'] = \
+        lambda view=view, index=index, values=values: view.Set(*index, values)
   return calls
+
+def ReadOnlyCalls(driver):
+  """
+  Writes to a read-only view, each must raise ValueError, also with an empty list of values.
+  """
+  sensitivity = driver.Sensitivity(driver.GetSolverIndices()['HEAT'])
+  return {'Sensitivity.Set(0, 0, 0.0)': lambda: sensitivity.Set(0, 0, 0.0),
+          'Sensitivity.Set(0, [0.0])': lambda: sensitivity.Set(0, [0.0]),
+          'Sensitivity.Set(0, [])': lambda: sensitivity.Set(0, [])}
 
 def main():
   """
   Run the heat solver, then check that the views accept the last valid index and raise
   IndexError at an index past the end, in every dimension and in the row forms, also on an
-  empty view and with an empty list of values, and that a marker index that does not exist
-  stops with an error.
+  empty view, with an empty list of values and with too many values, that a write to a
+  read-only view raises ValueError, and that a marker index that does not exist stops with
+  an error.
   Usage: run.py <cfg> [marker], the second form is the child process.
   """
   cfg = sys.argv[1]
@@ -97,6 +116,13 @@ def main():
     except IndexError:
       continue
     failed.append(f'{name} returned {returned}, no IndexError')
+
+  for name, call in ReadOnlyCalls(driver).items():
+    try:
+      returned = call()
+    except ValueError:
+      continue
+    failed.append(f'{name} returned {returned}, no ValueError')
 
   driver.StartSolver()
 
