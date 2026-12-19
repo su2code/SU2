@@ -92,6 +92,34 @@ const unsigned int MESH_1 = 1; /*!< \brief Definition of the finest grid level. 
 const unsigned int ZONE_0 = 0; /*!< \brief Definition of the first grid domain. */
 const unsigned int ZONE_1 = 1; /*!< \brief Definition of the first grid domain. */
 
+// Check the matrix view calls in Python, a bad call raises an exception instead of aborting all processes.
+%pythoncode %{
+def _CheckMatrixViewIndex(view, index):
+    if any(i >= n for i, n in zip(index, view.Shape())):
+        raise IndexError(f"index {tuple(index)} out of bounds for shape {tuple(view.Shape())}")
+
+def _CheckMatrixViewSet(view, args):
+    if view.IsReadOnly():
+        raise ValueError("the view is read-only")
+    _CheckMatrixViewIndex(view, args[:-1])
+    if hasattr(args[-1], "__len__") and len(args[-1]) > view.Shape()[len(args) - 1]:
+        raise IndexError(f"{len(args[-1])} values out of bounds for shape {tuple(view.Shape())}")
+%}
+%define PY_WRAPPER_CHECK_INDEX(VIEW)
+%pythonprepend VIEW::operator() %{
+    _CheckMatrixViewIndex(self, args)
+%}
+%pythonprepend VIEW::Get %{
+    _CheckMatrixViewIndex(self, args)
+%}
+%pythonprepend VIEW::Set %{
+    _CheckMatrixViewSet(self, args)
+%}
+%enddef
+PY_WRAPPER_CHECK_INDEX(CPyWrapperMatrixView)
+PY_WRAPPER_CHECK_INDEX(CPyWrapperMarkerMatrixView)
+PY_WRAPPER_CHECK_INDEX(CPyWrapper3DMatrixView)
+
 %include "../../Common/include/containers/CPyWrapperMatrixView.hpp"
 %include "../../SU2_CFD/include/drivers/CDriverBase.hpp"
 %include "../../SU2_CFD/include/drivers/CDriver.hpp"
