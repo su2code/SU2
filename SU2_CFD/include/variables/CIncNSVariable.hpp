@@ -41,6 +41,8 @@ private:
   VectorType Tau_Wall;        /*!< \brief Magnitude of the wall shear stress from a wall function. */
   VectorType DES_LengthScale; /*!< \brief DES Length Scale. */
   VectorType lesMode;        /*!< \brief Sensor for local simulation mode (0=RANS, 1=LES).*/
+  VectorType Roe_Dissipation; /*!< \brief Central/upwind blending of the convective flux (0 central, 1 upwind). */
+  su2double inv_TimeScale;    /*!< \brief Inverse of the reference time scale. */
   const bool Energy;          /*!< \brief Flag for Energy equation in incompressible flows. */
   MatrixType MassDiffusivity; /*!< \brief (nPoint, nSpecies+1) laminar mass diffusivities, evaluated by the fluid model (Cantera). */
 
@@ -164,5 +166,29 @@ public:
    * \return Value of the LES sensor.
    */
   inline su2double GetLES_Mode(unsigned long iPoint) const override { return lesMode(iPoint); }
+
+  /*!
+   * \brief Set the NTS central/upwind blending of the convective flux.
+   * \param[in] val_delta - Grid size.
+   * \param[in] val_const_DES - DES constant.
+   */
+  void SetRoe_Dissipation_NTS(unsigned long iPoint, su2double val_delta, su2double val_const_DES) override;
+
+  /*!
+   * \brief Set the DDES shielding-based central/upwind blending of the convective flux.
+   */
+  void SetRoe_Dissipation_FD(unsigned long iPoint, su2double wall_distance) override;
+
+  /*!
+   * \brief Get the central/upwind blending of the convective flux.
+   */
+  inline su2double GetRoe_Dissipation(unsigned long iPoint) const override { return Roe_Dissipation(iPoint); }
+
+  /*!
+   * \brief Set the central/upwind blending of the convective flux.
+   */
+  inline void SetRoe_Dissipation(unsigned long iPoint, su2double val_dissipation) override {
+    Roe_Dissipation(iPoint) = val_dissipation;
+  }
 
 };
