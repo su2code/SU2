@@ -1417,6 +1417,20 @@ def main():
     aeroacoustics_square_cylinder.tol = 1e-6
     test_list.append(aeroacoustics_square_cylinder)
 
+    # Time series of PARAVIEW_HDF, continued on another number of ranks and compared with .vtu files
+    # Columns: time steps, last iteration, last time, compared fields, differences
+    paraview_hdf = TestCase('paraview_hdf')
+    paraview_hdf.cfg_dir = "unsteady/paraview_hdf"
+    paraview_hdf.cfg_file = "paraview_hdf.cfg"
+    paraview_hdf.test_iter = 0
+    paraview_hdf.test_vals = [5, 8, 0.0008, 12, 0]
+    paraview_hdf.command = TestCase.Command(
+        exec = "python", param = "run_paraview_hdf.py"
+    )
+    paraview_hdf.timeout = 300
+    paraview_hdf.tol = 1e-8
+    test_list.append(paraview_hdf)
+
     # Gust
     sine_gust           = TestCase('sine_gust')
     sine_gust.cfg_dir   = "gust"

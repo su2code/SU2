@@ -3864,6 +3864,9 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
         VolumeOutputFiles[iVolumeFile] == OUTPUT_TYPE::SURFACE_CGNS) {
       SU2_MPI::Error(string("CGNS file requested in option OUTPUT_FILES but SU2 was built without CGNS support.\n"),CURRENT_FUNCTION);
     }
+    if (VolumeOutputFiles[iVolumeFile] == OUTPUT_TYPE::PARAVIEW_HDF) {
+      SU2_MPI::Error("PARAVIEW_HDF requested in option OUTPUT_FILES but SU2 was built without CGNS support, which includes HDF5.", CURRENT_FUNCTION);
+    }
   }
 #endif
 
@@ -4373,6 +4376,17 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   }
   if (GetAppend_History() && !GetWrt_History_Overwrite()){
     SU2_MPI::Error("APPEND_HISTORY=YES and WRT_HISTORY_OVERWRITE=NO cannot be used together.", CURRENT_FUNCTION);
+  }
+
+  /*--- The PARAVIEW_HDF files of all time steps share one mesh. ---*/
+  for (unsigned short iVolumeFile = 0; iVolumeFile < nVolumeOutputFiles; iVolumeFile++) {
+    if (VolumeOutputFiles[iVolumeFile] != OUTPUT_TYPE::PARAVIEW_HDF) continue;
+    if (!Time_Domain) {
+      SU2_MPI::Error("PARAVIEW_HDF output is a time series, it requires TIME_DOMAIN= YES. Use PARAVIEW instead.", CURRENT_FUNCTION);
+    }
+    if (GetDynamic_Grid()) {
+      SU2_MPI::Error("PARAVIEW_HDF output stores the mesh once, it cannot be used with a moving or deforming grid. Use PARAVIEW instead.", CURRENT_FUNCTION);
+    }
   }
 
 
