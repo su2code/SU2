@@ -50,7 +50,13 @@ CFlowVariable::CFlowVariable(unsigned long npoint, unsigned long ndim, unsigned 
 
   Primitive.resize(nPoint, nPrimVar) = su2double(0.0);
 
-  if (config->GetMUSCL_Flow() || config->GetViscous() || config->GetContinuous_Adjoint() || config->GetKind_Incomp_System() == INCOMP_SYSTEM::PRESSURE_BASED) {
+  /*--- LD2 and KEEP with the Ducros sensor need the gradient also in inviscid (Euler) runs. ---*/
+  const bool centered_grad = (config->GetKind_ConvNumScheme_Flow() == SPACE_CENTERED) &&
+                             ((config->GetKind_Centered_Flow() == CENTERED::LD2) ||
+                              (config->GetKind_Centered_Flow() == CENTERED::KEEP && config->GetKEEP_Ducros()));
+
+  if (config->GetMUSCL_Flow() || config->GetViscous() || config->GetContinuous_Adjoint() ||
+      config->GetKind_Incomp_System() == INCOMP_SYSTEM::PRESSURE_BASED || centered_grad) {
     Gradient_Primitive.resize(nPoint, nPrimVarGrad, nDim, 0.0);
   }
 
