@@ -441,14 +441,13 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
       if (!config->GetWrt_Surface_Overwrite())
         filename_iter = config->GetFilename_Iter(fileName, curInnerIter, curOuterIter);
 
-      /*--- With compact restarts, use the required fields that are in the volume output. ---*/
+      /*--- With compact restarts, use the required fields only if all of them are in the volume output. ---*/
       if (config->GetWrt_Restart_Compact()) {
-        vector<string> surfaceFields;
-        for (const auto& name : requiredVolumeFieldNames) {
-          if (std::find(volumeFieldNames.begin(), volumeFieldNames.end(), name) != volumeFieldNames.end())
-            surfaceFields.push_back(name);
-        }
-        surfaceDataSorter->SetRequiredFieldNames(surfaceFields.empty() ? volumeFieldNames : surfaceFields);
+        const bool allRequired =
+            std::all_of(requiredVolumeFieldNames.begin(), requiredVolumeFieldNames.end(), [&](const string& name) {
+              return std::find(volumeFieldNames.begin(), volumeFieldNames.end(), name) != volumeFieldNames.end();
+            });
+        surfaceDataSorter->SetRequiredFieldNames(allRequired ? requiredVolumeFieldNames : volumeFieldNames);
       }
 
       surfaceDataSorter->SortConnectivity(config, geometry);

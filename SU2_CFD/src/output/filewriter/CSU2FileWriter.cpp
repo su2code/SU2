@@ -44,7 +44,7 @@ void CSU2FileWriter::WriteData(string val_filename){
     const auto it = std::find(allFieldNames.begin(), allFieldNames.end(), field);
     if (it == allFieldNames.end())
       SU2_MPI::Error("Field " + field + " is not available in the output data.", CURRENT_FUNCTION);
-    fieldIndex.push_back(it - allFieldNames.begin());
+    fieldIndex.push_back(static_cast<unsigned short>(it - allFieldNames.begin()));
   }
 
   OpenMPIFile(val_filename);
