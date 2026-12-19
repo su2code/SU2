@@ -69,6 +69,8 @@
 
 using namespace std;
 
+class CRadP1Solver;
+
 class CSolver {
 protected:
   enum : size_t {OMP_MIN_SIZE = 32}; /*!< \brief Chunk size for small loops. */
@@ -2415,58 +2417,10 @@ public:
   inline virtual su2double GetTotal_HeatFlux() const { return 0; }
 
   /*!
-   * \brief Get the boundary temperature that the radiation boundary conditions use at a vertex.
-   * \param[in] geometry - Geometrical definition of the problem.
-   * \param[in] config - Definition of the particular problem.
-   * \param[in] flow_nodes - Variables of the flow solver.
-   * \param[in] iMarker - Marker index.
-   * \param[in] iVertex - Vertex index.
-   * \return Boundary temperature. Zero for solvers without radiation.
-   */
-  inline virtual su2double GetBoundaryTemperature_Rad(const CGeometry *geometry, const CConfig *config,
-                                                      const CVariable *flow_nodes, unsigned short iMarker,
-                                                      unsigned long iVertex) const {
-    return 0;
-  }
-
-  /*!
-   * \brief Get the factor Theta = eps/(2*(2-eps)) of the Marshak condition on a marker.
-   * \param[in] iMarker - Marker index.
-   * \return Theta. Zero for solvers without radiation.
-   */
-  inline virtual su2double GetBoundaryTheta_Rad(unsigned short iMarker) const { return 0; }
-
-  /*!
-   * \brief Get the radiative heat flux of the Marshak condition at a boundary vertex, Theta*(G - 4*sigma*T_b^4).
-   * \param[in] geometry - Geometrical definition of the problem.
-   * \param[in] config - Definition of the particular problem.
-   * \param[in] flow_nodes - Variables of the flow solver.
-   * \param[in] iMarker - Marker index.
-   * \param[in] iVertex - Vertex index.
-   * \return Heat flux, positive when the boundary absorbs heat. Zero for solvers without radiation.
-   */
-  inline virtual su2double GetBoundaryHeatFlux_Rad(const CGeometry *geometry, const CConfig *config,
-                                                   const CVariable *flow_nodes, unsigned short iMarker,
-                                                   unsigned long iVertex) const {
-    return 0;
-  }
-
-  /*!
    * \brief Get the radiation solver coupled to a flow solver.
    * \return Pointer to the radiation solver, or nullptr when there is no radiation model.
    */
-  inline virtual const CSolver* GetRadSolver() const { return nullptr; }
-
-  /*!
-   * \brief Get the integrated radiative heat flux into a marker.
-   * \param[in] iMarker_CfgFile - Index of the marker in the config file.
-   */
-  inline virtual su2double GetMarker_HeatFlux_Rad(unsigned short iMarker_CfgFile) const { return 0; }
-
-  /*!
-   * \brief Get the integrated radiative heat flux over all markers.
-   */
-  inline virtual su2double GetTotal_HeatFlux_Rad() const { return 0; }
+  inline virtual const CRadP1Solver* GetRadSolver() const { return nullptr; }
 
   /*!
    * \brief A virtual member.

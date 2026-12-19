@@ -30,7 +30,7 @@
 #include "../../../../Common/include/CConfig.hpp"
 #include "../../../../Common/include/geometry/CGeometry.hpp"
 #include "../../../../Common/include/toolboxes/geometry_toolbox.hpp"
-#include "../../../include/solvers/CSolver.hpp"
+#include "../../../include/solvers/CRadP1Solver.hpp"
 
 CConjugateHeatInterface::CConjugateHeatInterface(unsigned short val_nVar, unsigned short val_nConst) :
   CInterface(val_nVar, val_nConst) {
@@ -138,7 +138,7 @@ void CConjugateHeatInterface::GetDonor_Variable(CSolver *donor_solution, CGeomet
    *    For the Robin coupling, q is linearized in the wall temperature with h_rad = 16*Theta*sigma*Tw^3, so the
    *    solid sees (k/d + h_rad)*(T - Tn') with Tn' = (k/d*Tn + q + h_rad*Tw)/(k/d + h_rad). ---*/
   su2double Tnormal_dim = Tnormal*donor_config->GetTemperature_Ref();
-  const CSolver* rad_solver = donor_solution->GetRadSolver();
+  const auto* rad_solver = donor_solution->GetRadSolver();
   if (rad_solver != nullptr) {
     const su2double rad_flux_density = rad_solver->GetBoundaryHeatFlux_Rad(
         donor_geometry, donor_config, donor_solution->GetNodes(), Marker_Donor, Vertex_Donor);

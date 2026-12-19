@@ -176,7 +176,7 @@ class CFVMFlowSolverBase : public CSolver {
   vector<su2double> MaxHF_Visc;          /*!< \brief Maximum heat flux (viscous contribution) for each boundary. */
   su2double AllBound_HF_Visc = 0.0;      /*!< \brief Heat load (viscous contribution) for all the boundaries. */
   su2double AllBound_MaxHF_Visc = 0.0;   /*!< \brief Maximum heat flux (viscous contribution) for all boundaries. */
-  const CSolver* RadSolver = nullptr;    /*!< \brief Radiation solver, whose wall heat flux is added to HeatFlux. */
+  const CRadP1Solver* RadSolver = nullptr;    /*!< \brief Radiation solver, whose wall heat flux is added to HeatFlux. */
 
   vector<vector<su2double> > Inlet_Ptotal;      /*!< \brief Value of the Total P. */
   vector<vector<su2double> > Inlet_Ttotal;      /*!< \brief Value of the Total T. */
@@ -2038,7 +2038,10 @@ class CFVMFlowSolverBase : public CSolver {
   /*!
    * \brief Get the radiation solver whose wall heat flux is added to HeatFlux.
    */
-  inline const CSolver* GetRadSolver() const final { return RadSolver; }
+  inline const CRadP1Solver* GetRadSolver() const final { return RadSolver; }
+
+  /*!\brief Set the radiation solver for the finest mesh. */
+  inline void SetRadSolver(const CRadP1Solver* solver) { RadSolver = solver; }
 
   /*!
    * \brief Get the maximum (per surface) heat flux.

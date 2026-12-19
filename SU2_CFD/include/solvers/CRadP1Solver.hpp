@@ -280,7 +280,7 @@ public:
    */
   inline su2double GetBoundaryTemperature_Rad(const CGeometry *geometry, const CConfig *config,
                                               const CVariable *flow_nodes, unsigned short iMarker,
-                                              unsigned long iVertex) const override {
+                                              unsigned long iVertex) const {
     switch (config->GetMarker_All_KindBC(iMarker)) {
       case ISOTHERMAL:
         if (config->GetMarker_All_PyCustom(iMarker))
@@ -297,7 +297,7 @@ public:
    * \brief Get the factor Theta = eps/(2*(2-eps)) of the Marshak condition on a marker.
    * \param[in] iMarker - Marker index.
    */
-  inline su2double GetBoundaryTheta_Rad(unsigned short iMarker) const override { return Marker_Theta[iMarker]; }
+  inline su2double GetBoundaryTheta_Rad(unsigned short iMarker) const { return Marker_Theta[iMarker]; }
 
   /*!
    * \brief Get the radiative heat flux of the Marshak condition at a boundary vertex, Theta*(G - 4*sigma*T_b^4).
@@ -310,7 +310,7 @@ public:
    */
   inline su2double GetBoundaryHeatFlux_Rad(const CGeometry *geometry, const CConfig *config,
                                            const CVariable *flow_nodes, unsigned short iMarker,
-                                           unsigned long iVertex) const override {
+                                           unsigned long iVertex) const {
     const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
     const su2double Tb = GetBoundaryTemperature_Rad(geometry, config, flow_nodes, iMarker, iVertex);
     return Marker_Theta[iMarker] * (nodes->GetSolution(iPoint, 0) - 4.0 * STEFAN_BOLTZMANN * pow(Tb, 4.0));
@@ -334,13 +334,13 @@ public:
    * \brief Get the integrated radiative heat flux into a marker, positive when the marker absorbs heat.
    * \param[in] iMarker_CfgFile - Index of the marker in the config file.
    */
-  inline su2double GetMarker_HeatFlux_Rad(unsigned short iMarker_CfgFile) const override {
+  inline su2double GetMarker_HeatFlux_Rad(unsigned short iMarker_CfgFile) const {
     return Marker_HF_Rad[iMarker_CfgFile];
   }
 
   /*!
    * \brief Get the integrated radiative heat flux over all markers, positive when they absorb heat.
    */
-  inline su2double GetTotal_HeatFlux_Rad() const override { return Total_HF_Rad; }
+  inline su2double GetTotal_HeatFlux_Rad() const { return Total_HF_Rad; }
 
 };

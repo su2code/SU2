@@ -227,7 +227,8 @@ vector<string> CFlowIncOutput::GetRadiativeMarkers(const CConfig *config) {
   vector<string> markers;
   for (auto iMarker = 0u; iMarker < config->GetnMarker_CfgFile(); iMarker++) {
     const auto tag = config->GetMarker_CfgFile_TagBound(iMarker);
-    if (CRadP1Solver::RadiativeBoundary(config->GetMarker_CfgFile_KindBC(tag))) markers.push_back(tag);
+    if (CRadP1Solver::RadiativeBoundary(config->GetMarker_CfgFile_KindBC(tag)) && config->GetWall_Emissivity(tag) > 0.0)
+      markers.push_back(tag);
   }
   return markers;
 }
@@ -236,7 +237,7 @@ void CFlowIncOutput::LoadHistoryData(CConfig *config, CGeometry *geometry, CSolv
 
   CSolver* flow_solver = solver[FLOW_SOL];
   CSolver* heat_solver = solver[HEAT_SOL];
-  CSolver* rad_solver  = solver[RAD_SOL];
+  const auto* rad_solver = flow_solver->GetRadSolver();
   CSolver* mesh_solver = solver[MESH_SOL];
   CSolver* poisson_solver = solver[POISSON_SOL];
 
