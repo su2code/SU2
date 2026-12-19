@@ -85,3 +85,7 @@ install_data(['monitor.py'],
 install_data(['SU2_MON'],
              install_dir: join_paths(get_option('bindir')),
              install_mode: 'rwxr-xr-x')
+
+install_data(['SU2_LIVE'],
+             install_dir: join_paths(get_option('bindir')),
+             install_mode: 'rwxr-xr-x')
