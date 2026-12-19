@@ -131,12 +131,12 @@ su2double CNEMOGas::ComputeGamma(){
   /*--- Extract Values ---*/
   rhoCvtr = ComputerhoCvtr();
 
-  /*--- Gamma Computation ---*/
+  /*--- Gamma Computation (heavy species only, consistent with ComputeSoundSpeed) ---*/
   su2double rhoR = 0.0;
-  for(iSpecies = 0; iSpecies < nSpecies; iSpecies++)
-    rhoR += rhos[iSpecies]*Ru/MolarMass[iSpecies];
+  for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++)
+    rhoR += rhos[iSpecies] * Ru / MolarMass[iSpecies];
 
-  gamma = rhoR/rhoCvtr+1;
+  gamma = rhoR / rhoCvtr + 1.0;
 
   return gamma;
 
@@ -155,72 +155,57 @@ su2double CNEMOGas::ComputerhoCvve() {
 
 void CNEMOGas::ComputedPdU(const su2double *V, const vector<su2double>& val_eves, su2double *val_dPdU){
 
-  // Note: Electron energy not included properly.
-
   if (val_dPdU == nullptr) {
     SU2_MPI::Error("Array dPdU not allocated!", CURRENT_FUNCTION);
   }
 
-  /*--- Determine the electron density (if ionized) ---*/
-  su2double rho_el = 0.0;
-  if (ionization) { rho_el = rhos[0]; }
-
   /*--- Necessary indexes to assess primitive variables ---*/
-  unsigned long RHOS_INDEX    = 0;
-  unsigned long T_INDEX       = nSpecies;
-  unsigned long VEL_INDEX     = nSpecies+2;
-  unsigned long RHOCVTR_INDEX = nSpecies+nDim+6;
-  unsigned long RHOCVVE_INDEX = nSpecies+nDim+7;
+  const unsigned long RHOS_INDEX    = 0;
+  const unsigned long T_INDEX       = nSpecies;
+  const unsigned long TVE_INDEX     = nSpecies + 1;
+  const unsigned long VEL_INDEX     = nSpecies + 2;
+  const unsigned long RHOCVTR_INDEX = nSpecies + nDim + 6;
+  const unsigned long RHOCVVE_INDEX = nSpecies + nDim + 7;
 
-  /*--- Extract variables ---*/
-  for(iSpecies = 0; iSpecies < nSpecies; iSpecies++)
-    rhos[iSpecies] = V[RHOS_INDEX+iSpecies];
+  /*--- Extract variables from current primitive state V ---*/
+  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++)
+    rhos[iSpecies] = V[RHOS_INDEX + iSpecies];
+
+  const su2double rho_el = ionization ? rhos[0] : 0.0;
 
   Cvtrs              = GetSpeciesCvTraRot();
   Enthalpy_Formation = GetSpeciesFormationEnthalpy();
   Ref_Temperature    = GetRefTemperature();
 
   /*--- Rename for convenience ---*/
-  su2double rhoCvtr = V[RHOCVTR_INDEX];
-  su2double rhoCvve = V[RHOCVVE_INDEX];
-  T = V[T_INDEX];
+  const su2double rhoCvtr = V[RHOCVTR_INDEX];
+  const su2double rhoCvve = V[RHOCVVE_INDEX];
+  T   = V[T_INDEX];
+  Tve = V[TVE_INDEX];
 
   /*--- Pre-compute useful quantities ---*/
-  su2double CvtrBAR = 0.0;
-  su2double sqvel   = 0.0;
-  su2double conc    = 0.0;
+  su2double sqvel = 0.0;
+  su2double conc  = 0.0;
   for (iDim = 0; iDim < nDim; iDim++)
-    sqvel += V[VEL_INDEX+iDim] * V[VEL_INDEX+iDim];
-  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) {
-    CvtrBAR += rhos[iSpecies]*Cvtrs[iSpecies];
-    conc    += rhos[iSpecies]/MolarMass[iSpecies];
+    sqvel += V[VEL_INDEX + iDim] * V[VEL_INDEX + iDim];
+  for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++) {
+    conc += rhos[iSpecies] / MolarMass[iSpecies];
   }
 
-  /*--- Species density derivatives ---*/
+  /*--- Species density derivatives (heavy species span [nEl, nSpecies)) ---*/
   su2double ef = 0.0;
-  for (iSpecies = nEl; iSpecies < nHeavy; iSpecies++) {
-    ef = Enthalpy_Formation[iSpecies] - Ru/MolarMass[iSpecies]*Ref_Temperature[iSpecies];
-    val_dPdU[iSpecies] = T*Ru/MolarMass[iSpecies] + Ru*conc/rhoCvtr *
-                         (-Cvtrs[iSpecies]*(T-Ref_Temperature[iSpecies]) -
-                         ef + 0.5*sqvel);
+  for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++) {
+    ef = Enthalpy_Formation[iSpecies] - Ru / MolarMass[iSpecies] * Ref_Temperature[iSpecies];
+    val_dPdU[iSpecies] = T * Ru / MolarMass[iSpecies] +
+                         Ru * conc / rhoCvtr * (-Cvtrs[iSpecies] * (T - Ref_Temperature[iSpecies]) - ef + 0.5 * sqvel);
   }
 
   if (ionization) {
     for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++) {
-      //      evibs = Ru/MolarMass[iSpecies] * thetav[iSpecies]/(exp(thetav[iSpecies]/Tve)-1.0);
-      //      num = 0.0;
-      //      denom = g[iSpecies][0] * exp(-thetae[iSpecies][0]/Tve);
-      //      for (iEl = 1; iEl < nElStates[iSpecies]; iEl++) {
-      //        num   += g[iSpecies][iEl] * thetae[iSpecies][iEl] * exp(-thetae[iSpecies][iEl]/Tve);
-      //        denom += g[iSpecies][iEl] * exp(-thetae[iSpecies][iEl]/Tve);
-      //      }
-      //      eels = Ru/MolarMass[iSpecies] * (num/denom);
-
-      val_dPdU[iSpecies] -= rho_el * Ru/MolarMass[0] * (val_eves[iSpecies])/rhoCvve;
+      val_dPdU[iSpecies] -= rho_el * Ru / MolarMass[0] * val_eves[iSpecies] / rhoCvve;
     }
-    ef = Enthalpy_Formation[0] - Ru/MolarMass[0]*Ref_Temperature[0];
-    val_dPdU[0] = Ru*conc/rhoCvtr * (-ef + 0.5*sqvel) + Ru/MolarMass[0]*Tve
-                - rho_el*Ru/MolarMass[0] * (-3.0/2.0*Ru/MolarMass[0]*Tve)/rhoCvve;
+    val_dPdU[0] = Ru * conc / rhoCvtr * (0.5 * sqvel) + Ru / MolarMass[0] * Tve -
+                  rho_el * Ru / MolarMass[0] * val_eves[0] / rhoCvve;
   }
 
   /*--- Momentum derivatives ---*/
@@ -231,8 +216,10 @@ void CNEMOGas::ComputedPdU(const su2double *V, const vector<su2double>& val_eves
   val_dPdU[nSpecies+nDim]   = conc*Ru / rhoCvtr;
 
   /*--- Vib.-el energy derivative ---*/
-  val_dPdU[nSpecies+nDim+1] = -val_dPdU[nSpecies+nDim] +
-                               rho_el*Ru/MolarMass[0]*1.0/rhoCvve;
+  val_dPdU[nSpecies + nDim + 1] = -val_dPdU[nSpecies + nDim];
+  if (ionization) {
+    val_dPdU[nSpecies + nDim + 1] += rho_el * Ru / MolarMass[0] / rhoCvve;
+  }
 
 }
 
@@ -255,9 +242,12 @@ void CNEMOGas::ComputedTdU(const su2double *V, su2double *val_dTdU){
   const su2double v2 = GeometryToolbox::SquaredNorm(nDim, &V[VEL_INDEX]);
 
   /*--- Species density derivatives ---*/
+  for (iSpecies = 0; iSpecies < nEl; iSpecies++) {
+    val_dTdU[iSpecies] = (0.5 * v2) / rhoCvtr;
+  }
   for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++) {
-    su2double ef    = Enthalpy_Formation[iSpecies] - Ru/MolarMass[iSpecies]*Ref_Temperature[iSpecies];
-    val_dTdU[iSpecies]   = (-ef + 0.5*v2 + Cvtrs[iSpecies]*(Ref_Temperature[iSpecies]-T)) / rhoCvtr;
+    su2double ef = Enthalpy_Formation[iSpecies] - Ru / MolarMass[iSpecies] * Ref_Temperature[iSpecies];
+    val_dTdU[iSpecies] = (-ef + 0.5 * v2 + Cvtrs[iSpecies] * (Ref_Temperature[iSpecies] - T)) / rhoCvtr;
   }
 
   /*--- Momentum derivatives ---*/
