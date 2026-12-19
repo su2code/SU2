@@ -27,6 +27,7 @@
 
 #include "../../../include/output/filewriter/CSurfaceFVMDataSorter.hpp"
 #include "../../../../Common/include/geometry/CGeometry.hpp"
+#include <limits>
 #include <numeric>
 
 CSurfaceFVMDataSorter::CSurfaceFVMDataSorter(CConfig *config, CGeometry *geometry, const CFVMDataSorter* valVolumeSorter) :
@@ -43,6 +44,7 @@ CSurfaceFVMDataSorter::CSurfaceFVMDataSorter(CConfig *config, CGeometry *geometr
 
   /*--- Create the linear partitioner --- */
 
+  CheckIntCount(nGlobalPointBeforeSort);
   linearPartitioner.Initialize(nGlobalPointBeforeSort, 0);
 
 }
@@ -63,6 +65,7 @@ void CSurfaceFVMDataSorter::SortOutputData() {
   int ind;
 #endif
 
+  CheckIntCount(GetnConn());
   const unsigned long nElemLine = GetnElem(LINE);
   const unsigned long nElemTria = GetnElem(TRIANGLE);
   const unsigned long nElemQuad = GetnElem(QUADRILATERAL);
@@ -181,10 +184,9 @@ void CSurfaceFVMDataSorter::SortOutputData() {
   for (int ii = 0; ii < size; ii++) {
     if ((ii != rank) && (nElem_Send[ii+1] > 0)) nSends++;
     if ((ii != rank) && (nElem_Recv[ii+1] > 0)) nRecvs++;
-
-    nElem_Send[ii+1] += nElem_Send[ii];
-    nElem_Recv[ii+1] += nElem_Recv[ii];
   }
+  MakeCumulative(nElem_Send);
+  MakeCumulative(nElem_Recv);
 
   /*--- Allocate arrays for sending the global ID. ---*/
 
@@ -422,16 +424,15 @@ void CSurfaceFVMDataSorter::SortOutputData() {
 
   /*--- Go to cumulative storage format to compute the offsets. ---*/
 
-  for (int ii = 0; ii < size; ii++) {
-    nPoint_Send[ii+1] += nPoint_Send[ii];
-    nPoint_Recv[ii+1] += nPoint_Recv[ii];
-  }
+  MakeCumulative(nPoint_Send);
+  MakeCumulative(nPoint_Recv);
 
   /*--- Now that we know the number of local surface points that we have,
    we can allocate the new data structure to hold these points alone. Here,
    we also copy the data for those points from our volume data structure. ---*/
 
   delete [] dataBuffer;
+  CheckIntCount(nPoints, VARS_PER_POINT);
   dataBuffer = new passivedouble[nPoints*VARS_PER_POINT];
 
   for (int jj = 0; jj < VARS_PER_POINT; jj++) {
@@ -527,10 +528,9 @@ void CSurfaceFVMDataSorter::SortOutputData() {
   for (int ii = 0; ii < size; ii++) {
     if ((ii != rank) && (nElem_Send[ii+1] > 0)) nSends++;
     if ((ii != rank) && (nElem_Recv[ii+1] > 0)) nRecvs++;
-
-    nElem_Send[ii+1] += nElem_Send[ii];
-    nElem_Recv[ii+1] += nElem_Recv[ii];
   }
+  MakeCumulative(nElem_Send);
+  MakeCumulative(nElem_Recv);
 
   /*--- Allocate memory to hold the globals that we are
    sending. ---*/
@@ -823,10 +823,9 @@ void CSurfaceFVMDataSorter::SortOutputData() {
   for (int ii = 0; ii < size; ii++) {
     if ((ii != rank) && (nElem_Send[ii+1] > 0)) nSends++;
     if ((ii != rank) && (nElem_Recv[ii+1] > 0)) nRecvs++;
-
-    nElem_Send[ii+1] += nElem_Send[ii];
-    nElem_Recv[ii+1] += nElem_Recv[ii];
   }
+  MakeCumulative(nElem_Send);
+  MakeCumulative(nElem_Recv);
 
   delete [] idSend;
   idSend = new unsigned long[nElem_Send[size]];
@@ -1084,7 +1083,6 @@ void CSurfaceFVMDataSorter::SortConnectivity(CConfig *config, CGeometry *geometr
 }
 
 void CSurfaceFVMDataSorter::SortConnectivity(CConfig *config, CGeometry *geometry, const vector<string> &markerList) {
-
   /*--- Sort connectivity for each type of element (excluding halos). Note
    In these routines, we sort the connectivity into a linear partitioning
    across all processors based on the global index of the grid nodes. ---*/
@@ -1149,16 +1147,12 @@ void CSurfaceFVMDataSorter::SortSurfaceConnectivity(CConfig *config, CGeometry *
    nodes, i.e., rank 0 holds the first nPoint()/nProcessors nodes.
    First, initialize a counter and flag. ---*/
 
-  int *nElem_Send = new int[size+1]; nElem_Send[0] = 0;
-  int *nElem_Recv = new int[size+1]; nElem_Recv[0] = 0;
-  int *nElem_Flag = new int[size];
-
-  for (int ii=0; ii < size; ii++) {
-    nElem_Send[ii] = 0;
-    nElem_Recv[ii] = 0;
-    nElem_Flag[ii]= -1;
-  }
-  nElem_Send[size] = 0; nElem_Recv[size] = 0;
+  /*--- Count selected elements in a wide type before checking the MPI connectivity counts. ---*/
+  auto* nElem_Send = new unsigned long[size + 1]();
+  auto* nElem_Recv = new unsigned long[size + 1]();
+  const auto noElem = std::numeric_limits<unsigned long>::max();
+  auto* nElem_Flag = new unsigned long[size];
+  std::fill_n(nElem_Flag, size, noElem);
 
   for (iMarker = 0; iMarker < config->GetnMarker_All(); iMarker++) {
 
@@ -1167,8 +1161,10 @@ void CSurfaceFVMDataSorter::SortSurfaceConnectivity(CConfig *config, CGeometry *
     auto it = std::find(markerList.begin(), markerList.end(), markerTag);
 
     if (it != markerList.end()) {
+      /*--- Element indices restart at zero for each marker. ---*/
+      std::fill(nElem_Flag, nElem_Flag + size, -1);
 
-      for (int ii = 0; ii < (int)geometry->GetnElem_Bound(iMarker); ii++) {
+      for (auto ii = 0ul; ii < geometry->GetnElem_Bound(iMarker); ii++) {
 
         if (geometry->bound[iMarker][ii]->GetVTK_Type() == Elem_Type) {
           for ( int jj = 0; jj < NODES_PER_ELEMENT; jj++ ) {
@@ -1210,8 +1206,8 @@ void CSurfaceFVMDataSorter::SortSurfaceConnectivity(CConfig *config, CGeometry *
    all processors. After this communication, each proc knows how
    many cells it will receive from each other processor. ---*/
 
-  SU2_MPI::Alltoall(&(nElem_Send[1]), 1, MPI_INT,
-                    &(nElem_Recv[1]), 1, MPI_INT, SU2_MPI::GetComm());
+  SU2_MPI::Alltoall(&(nElem_Send[1]), 1, MPI_UNSIGNED_LONG,
+                    &(nElem_Recv[1]), 1, MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
 
   /*--- Prepare to send connectivities. First check how many
    messages we will be sending and receiving. Here we also put
@@ -1219,15 +1215,14 @@ void CSurfaceFVMDataSorter::SortSurfaceConnectivity(CConfig *config, CGeometry *
    communications simpler. ---*/
 
   int nSends = 0, nRecvs = 0;
-  for (int ii=0; ii < size; ii++) nElem_Flag[ii] = -1;
+  std::fill_n(nElem_Flag, size, noElem);
 
   for (int ii = 0; ii < size; ii++) {
     if ((ii != rank) && (nElem_Send[ii+1] > 0)) nSends++;
     if ((ii != rank) && (nElem_Recv[ii+1] > 0)) nRecvs++;
-
-    nElem_Send[ii+1] += nElem_Send[ii];
-    nElem_Recv[ii+1] += nElem_Recv[ii];
   }
+  MakeCumulative(nElem_Send, NODES_PER_ELEMENT);
+  MakeCumulative(nElem_Recv, NODES_PER_ELEMENT);
 
   /*--- Allocate memory to hold the connectivity that we are
    sending. ---*/
@@ -1257,8 +1252,10 @@ void CSurfaceFVMDataSorter::SortSurfaceConnectivity(CConfig *config, CGeometry *
     auto it = std::find(markerList.begin(), markerList.end(), markerTag);
 
     if (it != markerList.end()) {
+      /*--- Element indices restart at zero for each marker. ---*/
+      std::fill(nElem_Flag, nElem_Flag + size, -1);
 
-      for (int ii = 0; ii < (int)geometry->GetnElem_Bound(iMarker); ii++) {
+      for (auto ii = 0ul; ii < geometry->GetnElem_Bound(iMarker); ii++) {
 
         if (geometry->bound[iMarker][ii]->GetVTK_Type() == Elem_Type) {
           for ( int jj = 0; jj < NODES_PER_ELEMENT; jj++ ) {
@@ -1438,7 +1435,7 @@ void CSurfaceFVMDataSorter::SortSurfaceConnectivity(CConfig *config, CGeometry *
 
   if (nElem_Recv[size] > 0) Conn_Elem = new int[NODES_PER_ELEMENT*nElem_Recv[size]];
   int count = 0; nElem_Total = 0;
-  for (int ii = 0; ii < nElem_Recv[size]; ii++) {
+  for (auto ii = 0ul; ii < nElem_Recv[size]; ii++) {
     if (!haloRecv[ii]) {
       nElem_Total++;
       for (int jj = 0; jj < NODES_PER_ELEMENT; jj++) {

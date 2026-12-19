@@ -388,6 +388,13 @@ void CConfig::addDoubleListOption(const string& name, unsigned short & size, su2
   option_map.insert(pair<string, COptionBase *>(name, val));
 }
 
+void CConfig::addDoubleVectorOption(const string& name, vector<su2double>& option_field) {
+  assert(option_map.find(name) == option_map.end());
+  all_options.insert(pair<string, bool>(name, true));
+  COptionBase* val = new COptionDoubleVector(name, option_field);
+  option_map.insert(pair<string, COptionBase *>(name, val));
+}
+
 void CConfig::addShortListOption(const string& name, unsigned short & size, short * & option_field) {
   assert(option_map.find(name) == option_map.end());
   all_options.insert(pair<string, bool>(name, true));
@@ -1208,6 +1215,13 @@ void CConfig::SetConfig_Options() {
   /*!\brief SST_OPTIONS \n DESCRIPTION: Specify SA turbulence model options/corrections. \n Options: see \link SA_Options_Map \endlink \n DEFAULT: NONE \ingroup Config*/
   addEnumListOption("SA_OPTIONS", nSA_Options, SA_Options, SA_Options_Map);
 
+  /*!\brief SST_DOMAIN_LENGTH \n DESCRIPTION: Domain length L of SST_OPTIONS= TMR_FREESTREAM, free-stream omega = 10 U / L (m). \ingroup Config*/
+  addDoubleOption("SST_DOMAIN_LENGTH", sstDomainLength, 1.0);
+  /*!\brief SST_SUST_TKE_AMB \n DESCRIPTION: Ambient and free-stream k of SST_OPTIONS= SUSTAINING (m^2/s^2). \ingroup Config*/
+  addDoubleOption("SST_SUST_TKE_AMB", sstSustTkeAmb, 0.0);
+  /*!\brief SST_SUST_OMEGA_AMB \n DESCRIPTION: Ambient and free-stream omega of SST_OPTIONS= SUSTAINING (1/s). \ingroup Config*/
+  addDoubleOption("SST_SUST_OMEGA_AMB", sstSustOmegaAmb, 0.0);
+
   /*!\brief KIND_INCOMP_SYSTEM \n DESCRIPTION: Incomp type \n OPTIONS: see \link Incomp_Map \endlink DEFAULT: NONE \ingroup Config*/
   addEnumOption("KIND_INCOMP_SYSTEM", Kind_Incomp_System, Incomp_Map, INCOMP_SYSTEM::DENSITY_BASED);
   /*!\brief KIND_PB_ITER \n  DESCRIPTION: Kind_PBIter \n OPTIONS: see \link PBIter_Map \endlink \ingroup Config*/
@@ -1282,6 +1296,10 @@ void CConfig::SetConfig_Options() {
   addBoolOption("WRT_SURFACE_OVERWRITE", Wrt_Surface_Overwrite, true);
   /*!\brief WRT_VOLUME_OVERWRITE \n DESCRIPTION: overwrite visualisation files or append iteration number. \n Options: YES, NO \ingroup Config */
   addBoolOption("WRT_VOLUME_OVERWRITE", Wrt_Volume_Overwrite, true);
+  /*!\brief WRT_HISTORY_OVERWRITE \n DESCRIPTION: overwrite the history file on a restart or append the restart iteration to its name. \n Options: YES, NO \ingroup Config */
+  addBoolOption("WRT_HISTORY_OVERWRITE", Wrt_History_Overwrite, true);
+  /*!\brief APPEND_HISTORY \n DESCRIPTION: append new rows to an existing history file instead of overwriting it. \n Options: YES, NO \ingroup Config */
+  addBoolOption("APPEND_HISTORY", Append_History, false);
   /*!\brief SYSTEM_MEASUREMENTS \n DESCRIPTION: System of measurements \n OPTIONS: see \link Measurements_Map \endlink \n DEFAULT: SI \ingroup Config*/
   addEnumOption("SYSTEM_MEASUREMENTS", SystemMeasurements, Measurements_Map, SI);
   /*!\brief MULTIZONE_ADAPT_FILENAME \n DESCRIPTION: Append zone number to restart and solution filenames. \ingroup Config*/
@@ -1421,10 +1439,12 @@ void CConfig::SetConfig_Options() {
 
   /* DESCRIPTION: Definition of the temperature polynomial coefficients for specific heat Cp. */
   addDoubleArrayOption("CP_POLYCOEFFS", N_POLY_COEFFS, false, cp_polycoeffs.data());
-  /* DESCRIPTION: Definition of the temperature polynomial coefficients for specific heat Cp. */
-  addDoubleArrayOption("MU_POLYCOEFFS", N_POLY_COEFFS, false, mu_polycoeffs.data());
-  /* DESCRIPTION: Definition of the temperature polynomial coefficients for specific heat Cp. */
-  addDoubleArrayOption("KT_POLYCOEFFS", N_POLY_COEFFS, false, kt_polycoeffs.data());
+  /* DESCRIPTION: Definition of the temperature polynomial coefficients for viscosity,
+   * N_POLY_COEFFS values, or N_POLY_COEFFS per species for FLUID_MIXTURE. */
+  addDoubleVectorOption("MU_POLYCOEFFS", MuPolyCoeffs.dim);
+  /* DESCRIPTION: Definition of the temperature polynomial coefficients for thermal conductivity,
+   * N_POLY_COEFFS values, or N_POLY_COEFFS per species for FLUID_MIXTURE. */
+  addDoubleVectorOption("KT_POLYCOEFFS", KtPolyCoeffs.dim);
 
   /*!\brief REYNOLDS_NUMBER \n DESCRIPTION: Reynolds number (non-dimensional, based on the free-stream values). Needed for viscous solvers. For incompressible solvers the Reynolds length will always be 1.0 \n DEFAULT: 0.0 \ingroup Config */
   addDoubleOption("REYNOLDS_NUMBER", Reynolds, 0.0);
@@ -2378,6 +2398,8 @@ void CConfig::SetConfig_Options() {
   addEnumOption("ACTDISK_JUMP", ActDisk_Jump, Jump_Map, DIFFERENCE);
   /*!\brief MESH_FORMAT \n DESCRIPTION: Mesh input file format \n OPTIONS: see \link Input_Map \endlink \n DEFAULT: SU2 \ingroup Config*/
   addEnumOption("MESH_FORMAT", Mesh_FileFormat, Input_Map, ENUM_GRID::SU2);
+  /*!\brief CGNS_MARKER_NAMES \n DESCRIPTION: Source of the marker names of a CGNS mesh \n OPTIONS: see \link CGNS_Marker_Names_Map \endlink \n DEFAULT: SECTION \ingroup Config*/
+  addEnumOption("CGNS_MARKER_NAMES", CGNS_MarkerNames, CGNS_Marker_Names_Map, CGNS_MARKER_NAMES::SECTION);
   /* DESCRIPTION:  Mesh input file */
   addStringOption("MESH_FILENAME", Mesh_FileName, string("mesh"));
   /*!\brief MESH_OUT_FORMAT \n DESCRIPTION: Mesh output file format \n OPTIONS: see \link OutputMesh_Map \endlink \n DEFAULT: SU2 \ingroup Config*/
@@ -3908,6 +3930,25 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   /*--- Postprocess SST_OPTIONS into structure. ---*/
   if (Kind_Turb_Model == TURB_MODEL::SST) {
     sstParsedOptions = ParseSSTOptions(SST_Options, nSST_Options, rank);
+
+    /*--- Options that set the free-stream k and omega instead of the turbulence intensity and viscosity ratio. ---*/
+    if (sstSustTkeAmb < 0.0 || sstSustOmegaAmb < 0.0) {
+      SU2_MPI::Error("SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB must be positive (0 means not set).", CURRENT_FUNCTION);
+    }
+    if ((sstSustTkeAmb > 0.0) != (sstSustOmegaAmb > 0.0)) {
+      SU2_MPI::Error("Set both SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB, or neither.", CURRENT_FUNCTION);
+    }
+    sstSustAmbient = (sstSustTkeAmb > 0.0) && (sstSustOmegaAmb > 0.0);
+    if (sstSustAmbient && !sstParsedOptions.sust) {
+      SU2_MPI::Error("SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB need SST_OPTIONS= SUSTAINING.", CURRENT_FUNCTION);
+    }
+    if (sstParsedOptions.tmrFreeStream && !(sstDomainLength > 0.0)) {
+      SU2_MPI::Error("SST_DOMAIN_LENGTH must be positive with SST_OPTIONS= TMR_FREESTREAM.", CURRENT_FUNCTION);
+    }
+    if (sstParsedOptions.tmrFreeStream && sstSustAmbient) {
+      SU2_MPI::Error("SST_OPTIONS= TMR_FREESTREAM and SST_SUST_TKE_AMB, SST_SUST_OMEGA_AMB both set the free-stream\n"
+                     "k and omega. Use only one of them.", CURRENT_FUNCTION);
+    }
   } else if (Kind_Turb_Model == TURB_MODEL::SA) {
     saParsedOptions = ParseSAOptions(SA_Options, nSA_Options, rank);
   }
@@ -4325,6 +4366,14 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   if (Time_Domain && !GetWrt_Volume_Overwrite()){
     SU2_MPI::Error("Appending iterations to the filename (WRT_VOLUME_OVERWRITE=NO) is incompatible with transient problems.", CURRENT_FUNCTION);
   }
+  if (Time_Domain && !GetWrt_History_Overwrite()){
+    SU2_MPI::Error("WRT_HISTORY_OVERWRITE= NO is only available for steady problems.\n"
+                   "A transient restart already writes a new history file named after RESTART_ITER, e.g. history_00100.csv.",
+                   CURRENT_FUNCTION);
+  }
+  if (GetAppend_History() && !GetWrt_History_Overwrite()){
+    SU2_MPI::Error("APPEND_HISTORY=YES and WRT_HISTORY_OVERWRITE=NO cannot be used together.", CURRENT_FUNCTION);
+  }
 
 
   /*--- Ensure that Discard_InFiles is false, owerwise the gradient could be wrong ---*/
@@ -4466,6 +4515,19 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   SetDefaultIfEmpty(Prandtl_Turb, nPrandtl_Turb, Prandtl_Turb_Default);
   SetDefaultIfEmpty(Constant_Lewis_Number, nConstant_Lewis_Number, Lewis_Number_Default);
 
+  /*--- Without MU_POLYCOEFFS or KT_POLYCOEFFS the polynomial is one set of zeros. A single fluid takes one set of
+   * N_POLY_COEFFS coefficients, the size for FLUID_MIXTURE is checked with the other mixture inputs below. ---*/
+  auto SetPolyCoeffs = [&](const string& name, CPolyCoeffs& coeffs) {
+    if (coeffs.dim.empty()) coeffs.dim.assign(N_POLY_COEFFS, 0.0);
+    if ((Kind_FluidModel != FLUID_MIXTURE) && (coeffs.dim.size() != N_POLY_COEFFS)) {
+      SU2_MPI::Error(name + ": wrong number of arguments: " + to_string(N_POLY_COEFFS) + " expected, " +
+                     to_string(coeffs.dim.size()) + " found", CURRENT_FUNCTION);
+    }
+    coeffs.nondim.assign(coeffs.dim.size(), 0.0);
+  };
+  SetPolyCoeffs("MU_POLYCOEFFS", MuPolyCoeffs);
+  SetPolyCoeffs("KT_POLYCOEFFS", KtPolyCoeffs);
+
   Variable_Density = ((Kind_DensityModel == INC_DENSITYMODEL::VARIABLE) || (Kind_DensityModel == INC_DENSITYMODEL::FLAMELET));
 
   /*--- Check whether inputs for FLUID_MIXTURE are correctly specified. ---*/
@@ -4523,8 +4585,21 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                 CURRENT_FUNCTION);
           }
           break;
+        case VISCOSITYMODEL::POLYNOMIAL:
+          if (MuPolyCoeffs.dim.size() != N_POLY_COEFFS * (nSpecies_Init + 1ul)) {
+            SU2_MPI::Error(
+                "The use of FLUID_MIXTURE requires the number of entries for MU_POLYCOEFFS\n"
+                "to be " + to_string(N_POLY_COEFFS) + " times the number of entries of SPECIES_INIT + 1\n"
+                "(" + to_string(N_POLY_COEFFS) + " coefficients for each species, in the order of the species)",
+                CURRENT_FUNCTION);
+          }
+          break;
         default:
-          if (nSpecies_Init + 1 != 1) SU2_MPI::Error("Fluid mixture: viscosity model not available.", CURRENT_FUNCTION);
+          if (nSpecies_Init + 1 != 1)
+            SU2_MPI::Error(
+                "Fluid mixture: viscosity model not available.\n"
+                "Use CONSTANT_VISCOSITY, SUTHERLAND or POLYNOMIAL_VISCOSITY with FLUID_MIXTURE.",
+                CURRENT_FUNCTION);
           break;
       }
 
@@ -4565,8 +4640,28 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
             }
           }
           break;
+        case CONDUCTIVITYMODEL::POLYNOMIAL:
+          if (KtPolyCoeffs.dim.size() != N_POLY_COEFFS * (nSpecies_Init + 1ul)) {
+            SU2_MPI::Error(
+                "The use of FLUID_MIXTURE requires the number of entries for KT_POLYCOEFFS\n"
+                "to be " + to_string(N_POLY_COEFFS) + " times the number of entries of SPECIES_INIT + 1\n"
+                "(" + to_string(N_POLY_COEFFS) + " coefficients for each species, in the order of the species)",
+                CURRENT_FUNCTION);
+          }
+          if ((Kind_ConductivityModel_Turb == CONDUCTIVITYMODEL_TURB::CONSTANT_PRANDTL) &&
+              (nPrandtl_Turb != nSpecies_Init + 1)) {
+            SU2_MPI::Error(
+                "The use of FLUID_MIXTURE requires the number of entries for PRANDTL_TURB,\n"
+                "to be equal to the number of entries of SPECIES_INIT + 1",
+                CURRENT_FUNCTION);
+          }
+          break;
         default:
-          if (nSpecies_Init + 1 != 1) SU2_MPI::Error("Conductivity model not available.", CURRENT_FUNCTION);
+          if (nSpecies_Init + 1 != 1)
+            SU2_MPI::Error(
+                "Fluid mixture: conductivity model not available.\n"
+                "Use CONSTANT_CONDUCTIVITY, CONSTANT_PRANDTL or POLYNOMIAL_CONDUCTIVITY with FLUID_MIXTURE.",
+                CURRENT_FUNCTION);
           break;
       }
     }
@@ -4704,8 +4799,45 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                      CURRENT_FUNCTION);
     }
 
+    if (nemo && !noneq_gas) {
+      SU2_MPI::Error("The NEMO solver requires FLUID_MODEL= SU2_NONEQ or MUTATIONPP.", CURRENT_FUNCTION);
+    }
+
+    /*--- NEMO fluid models take unscaled dimensional values. ---*/
+    if (nemo && Ref_NonDim != DIMENSIONAL) {
+      SU2_MPI::Error("The NEMO solver requires REF_DIMENSIONALIZATION= DIMENSIONAL.", CURRENT_FUNCTION);
+    }
+
+    /*--- SU2TCLIB has no collision integrals for argon. Only viscous runs use them. ---*/
+    if (Kind_Solver == MAIN_SOLVER::NEMO_NAVIER_STOKES && Kind_FluidModel == SU2_NONEQ && GasModel == "ARGON" &&
+        Kind_TransCoeffModel == TRANSCOEFFMODEL::GUPTAYOS) {
+      SU2_MPI::Error("The Gupta-Yos transport model is not available for GAS_MODEL= ARGON using SU2TCLIB.\n"
+                     "Please use the WILKE or SUTHERLAND transport model instead.", CURRENT_FUNCTION);
+    }
+
+    /*--- The NEMO solver reads one mass fraction per species from these lists. ---*/
+    if (nemo && nMarker_Supersonic_Inlet != 0 && nSpecies_inlet != nSpecies) {
+      SU2_MPI::Error("INLET_GAS_COMPOSITION must have one mass fraction per species, as GAS_COMPOSITION.", CURRENT_FUNCTION);
+    }
+
+    if (nemo && Supercatalytic_Wall && nWall_Catalytic != 0 && nSpecies_Cat_Wall != nSpecies) {
+      SU2_MPI::Error("SUPERCATALYTIC_WALL_COMPOSITION must have one mass fraction per species, as GAS_COMPOSITION.", CURRENT_FUNCTION);
+    }
+
     if (Kind_FluidModel == SU2_NONEQ && GasModel == "AIR-7" && nWall_Catalytic != 0) {
       SU2_MPI::Error("Catalytic wall recombination is not yet available for ionized flows in SU2_NEMO.", CURRENT_FUNCTION);
+    }
+
+    /*--- NEMO supports catalytic species fluxes only on isothermal walls. ---*/
+    for (unsigned short iCat = 0; iCat < nWall_Catalytic; iCat++) {
+      bool found = false;
+      for (unsigned short iWall = 0; iWall < nMarker_Isothermal; iWall++)
+        found = found || (Wall_Catalytic[iCat] == Marker_Isothermal[iWall]);
+      if (!found) {
+        SU2_MPI::Error("CATALYTIC_WALL: the marker " + Wall_Catalytic[iCat] + " is not in MARKER_ISOTHERMAL.\n"
+                       "NEMO does not support catalytic heat-flux walls. Marker names are case-sensitive.",
+                       CURRENT_FUNCTION);
+      }
     }
 
     if (!ideal_gas && !nemo) {
@@ -5243,6 +5375,23 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       Kind_Solver == MAIN_SOLVER::FEM_EULER)
     Kind_Turb_Model = TURB_MODEL::NONE;
 
+  /*--- SST has no engine or actuator-disk boundary conditions: the faces would get no turbulence flux at all.
+   Checked after the turbulence model of Euler zones is cleared (multizone). ---*/
+  if (Kind_Turb_Model == TURB_MODEL::SST &&
+      (nMarker_EngineInflow + nMarker_EngineExhaust + nMarker_ActDiskInlet + nMarker_ActDiskOutlet) > 0) {
+    SU2_MPI::Error("MARKER_ENGINE_INFLOW, MARKER_ENGINE_EXHAUST and MARKER_ACTDISK are not supported with the SST model.",
+                   CURRENT_FUNCTION);
+  }
+
+  /*--- JST_MAT and the low-Mach (Roe-Turkel) preconditioner recover rho*k from the total energy with the
+   ideal-gas equation of state (CEulerVariable::GetRhoTke). ---*/
+  if (Kind_Turb_Model == TURB_MODEL::SST && Kind_Regime == ENUM_REGIME::COMPRESSIBLE && !nemo &&
+      Kind_FluidModel != STANDARD_AIR && Kind_FluidModel != IDEAL_GAS &&
+      (Kind_Centered_Flow == CENTERED::JST_MAT || Kind_Upwind_Flow == UPWIND::TURKEL || Low_Mach_Precon)) {
+    SU2_MPI::Error("With the SST model, CONV_NUM_METHOD_FLOW= JST_MAT, TURKEL_PREC and LOW_MACH_PREC= YES\n"
+                   "require FLUID_MODEL= STANDARD_AIR or IDEAL_GAS.", CURRENT_FUNCTION);
+  }
+
   Kappa_2nd_Flow = jst_coeff[0];
   Kappa_4th_Flow = jst_coeff[1];
   Kappa_2nd_AdjFlow = jst_adj_coeff[0];
@@ -5746,21 +5895,26 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   }
 
   if (((Kind_Solver == MAIN_SOLVER::INC_EULER || Kind_Solver == MAIN_SOLVER::INC_NAVIER_STOKES || Kind_Solver == MAIN_SOLVER::INC_RANS)) && (Kind_ViscosityModel == VISCOSITYMODEL::POLYNOMIAL)) {
-    su2double sum = 0.0;
-    for (unsigned short iVar = 0; iVar < N_POLY_COEFFS; iVar++) {
-      sum += GetMu_PolyCoeff(iVar);
+    for (unsigned short iSpecies = 0; iSpecies < GetnMu_PolyCoeffSets(); iSpecies++) {
+      su2double sum = 0.0;
+      for (unsigned short iVar = 0; iVar < N_POLY_COEFFS; iVar++) {
+        sum += GetMu_PolyCoeff(iVar, iSpecies);
+      }
+      if (sum == 0.0)
+        SU2_MPI::Error(string("MU_POLYCOEFFS not set for viscosity model POLYNOMIAL_VISCOSITY. \n"), CURRENT_FUNCTION);
     }
-    if ((N_POLY_COEFFS < 1) || (sum == 0.0))
-      SU2_MPI::Error(string("MU_POLYCOEFFS not set for viscosity model POLYNOMIAL_VISCOSITY. \n"), CURRENT_FUNCTION);
   }
 
   if ((Kind_Solver == MAIN_SOLVER::INC_EULER || Kind_Solver == MAIN_SOLVER::INC_NAVIER_STOKES || Kind_Solver == MAIN_SOLVER::INC_RANS) && (Kind_ConductivityModel == CONDUCTIVITYMODEL::POLYNOMIAL)) {
-    su2double sum = 0.0;
-    for (unsigned short iVar = 0; iVar < N_POLY_COEFFS; iVar++) {
-      sum += GetKt_PolyCoeff(iVar);
+    for (unsigned short iSpecies = 0; iSpecies < GetnKt_PolyCoeffSets(); iSpecies++) {
+      su2double sum = 0.0;
+      for (unsigned short iVar = 0; iVar < N_POLY_COEFFS; iVar++) {
+        sum += GetKt_PolyCoeff(iVar, iSpecies);
+      }
+      if (sum == 0.0)
+        SU2_MPI::Error(string("KT_POLYCOEFFS not set for conductivity model POLYNOMIAL_CONDUCTIVITY. \n"),
+                       CURRENT_FUNCTION);
     }
-    if ((N_POLY_COEFFS < 1) || (sum == 0.0))
-      SU2_MPI::Error(string("KT_POLYCOEFFS not set for conductivity model POLYNOMIAL_CONDUCTIVITY. \n"), CURRENT_FUNCTION);
   }
 
   /*--- Incompressible solver currently limited to SI units. ---*/
@@ -7057,22 +7211,23 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
                 cout << "\nperturbing the Reynold's Stress Matrix towards " << eig_val_comp << " component turbulence";
                 if (uq_permute) cout << " (permuting eigenvectors)";
                 break;
-              case SST_OPTIONS::COMP_Wilcox:
-                cout << " with compressibility correction of Wilcox";
-                break;
-              case SST_OPTIONS::COMP_Sarkar:
-                cout << " with compressibility correction of Sarkar";
-                break;
               default:
                 cout << " with no production modification";
                 break;
             }
+            if (sstParsedOptions.compWilcox) cout << ", with compressibility correction of Wilcox";
+            if (sstParsedOptions.compSarkar) cout << ", with compressibility correction of Sarkar";
 
             if (sstParsedOptions.dll){
               cout << "\nusing non dimensional lower limits relative to infinity values clipping by Coefficients:" ;
               cout << " C_w= " << OmegaFactor_LowerLimit << " and C_k= " <<KFactor_LowerLimit ;
             }
             else cout << "\nusing default hard coded lower limit clipping";
+
+            if (sstParsedOptions.tmrFreeStream)
+              cout << ",\nwith the NASA TMR free-stream k and omega (SST_DOMAIN_LENGTH= " << sstDomainLength << ")";
+            if (sstSustAmbient)
+              cout << ",\nwith free-stream and ambient k= " << sstSustTkeAmb << " and omega= " << sstSustOmegaAmb;
 
             cout << "." << endl;
             break;
@@ -10059,6 +10214,35 @@ const su2double* CConfig::GetInlet_TurbVal(const string& val_marker) const {
     return TurbIntensityAndViscRatioFreeStream;
   }
   return &NuFactor_FreeStream;
+}
+
+std::array<su2double, 2> CConfig::GetSSTFreeStreamTurbVars(su2double velMag, su2double density, su2double lamVisc,
+                                                           su2double viscRatio, bool nonDim) const {
+  su2double tke = sstSustTkeAmb, omega = sstSustOmegaAmb;
+
+  if (sstParsedOptions.tmrFreeStream) {
+    su2double length = sstDomainLength;
+    if (nonDim) length /= Length_Ref;
+    omega = 10 * velMag / length;
+    tke = omega * (lamVisc * viscRatio) / density;
+  } else if (nonDim) {
+    tke /= Velocity_Ref * Velocity_Ref;
+    omega /= Omega_Ref;
+  }
+  return {tke, omega};
+}
+
+void CConfig::SetSSTFreeStreamFromOptions(su2double velMag, su2double density, su2double lamVisc,
+                                          su2double velMagND, su2double densityND, su2double lamViscND) {
+  if (!GetSSTFreeStreamFromOptions()) return;
+
+  const su2double viscRatio = GetTurb2LamViscRatio_FreeStream();
+  const auto turbVars = GetSSTFreeStreamTurbVars(velMag, density, lamVisc, viscRatio, false);
+  const auto turbVarsND = GetSSTFreeStreamTurbVars(velMagND, densityND, lamViscND, viscRatio, true);
+  Tke_FreeStream = turbVars[0];
+  Omega_FreeStream = turbVars[1];
+  Tke_FreeStreamND = turbVarsND[0];
+  Omega_FreeStreamND = turbVarsND[1];
 }
 
 su2double CConfig::GetOutlet_Pressure(const string& val_marker) const {
