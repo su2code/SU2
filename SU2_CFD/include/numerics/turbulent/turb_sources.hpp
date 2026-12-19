@@ -261,7 +261,7 @@ class CSourceBase_TurbSA : public CNumerics {
         var.d_fv2 = 0.0;
       } else {
         var.fv2 = 1 - ScalarVar_i[0] / (nu + ScalarVar_i[0] * var.fv1);
-        /*--- fv2 uses nue/nu, not Ji, which includes the roughness shift. ---*/
+        /*--- fv2 depends on chi = nue/nu, without the roughness shift. ---*/
         const su2double chi = ScalarVar_i[0] / nu;
         var.d_fv2 = -(1 / nu - pow(chi, 2) * var.d_fv1) / pow(1 + chi * var.fv1, 2);
       }
@@ -402,7 +402,7 @@ struct Edw {
       }
       divVel += velocity_grad[iDim][iDim];
     }
-    /*--- The square of the divergence, not the sum of the squared normal gradients. ---*/
+    /*--- Subtract 2/3 of the squared velocity divergence. ---*/
     Sbar -= (2.0 / 3.0) * pow(divVel, 2);
     var.Omega = sqrt(max(Sbar, 0.0));
   }
