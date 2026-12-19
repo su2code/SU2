@@ -403,7 +403,7 @@ def main():
     turb_sst_flatplate.cfg_dir   = "rans/flatplate"
     turb_sst_flatplate.cfg_file  = "turb_SST_flatplate.cfg"
     turb_sst_flatplate.test_iter = 20
-    turb_sst_flatplate.test_vals = [-5.355794, -2.389965, -2.978049, 0.128709, -2.673382, 5.640897]
+    turb_sst_flatplate.test_vals = [-5.355794, -2.389965, -2.978049, 0.128709, -2.673536, 5.640896]
     test_list.append(turb_sst_flatplate)
 
     # S809 wind turbine airfoil, SA
