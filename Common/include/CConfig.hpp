@@ -753,6 +753,8 @@ private:
   Wrt_Restart_Overwrite,              /*!< \brief Overwrite restart files or append iteration number.*/
   Wrt_Surface_Overwrite,              /*!< \brief Overwrite surface output files or append iteration number.*/
   Wrt_Volume_Overwrite,               /*!< \brief Overwrite volume output files or append iteration number.*/
+  Wrt_History_Overwrite,              /*!< \brief Overwrite the history file or append the restart iteration to its name.*/
+  Append_History,                     /*!< \brief Append new rows to an existing history file.*/
   PyCustomSource,                     /*!< \brief Use a user-defined custom source term .*/
   Restart_Flow;                       /*!< \brief Restart flow solution for adjoint and linearized problems. */
   unsigned short nMarker_Monitoring,  /*!< \brief Number of markers to monitor. */
@@ -835,6 +837,7 @@ private:
   su2double *nBlades;                 /*!< \brief number of blades for turbomachinery computation. */
   unsigned short Geo_Description;     /*!< \brief Description of the geometry. */
   unsigned short Mesh_FileFormat;     /*!< \brief Mesh input format. */
+  CGNS_MARKER_NAMES CGNS_MarkerNames; /*!< \brief Source of the marker names of a CGNS mesh. */
   unsigned short Mesh_Out_FileFormat; /*!< \brief Mesh output format. */
   TAB_OUTPUT Tab_FileFormat;          /*!< \brief Format of the output files. */
   VOLUME_OUTPUT_PRECISION Volume_Output_Precision; /*!< \brief Floating-point type of the volume and surface fields. */
@@ -933,8 +936,6 @@ private:
   su2double Schmidt_Number_Turbulent; /*!< \brief Turbulent Schmidt number for mass diffusion.  */
   su2double *Constant_Lewis_Number;   /*!< \brief Different Lewis number for mass diffusion.  */
   array<su2double, N_POLY_COEFFS> CpPolyCoefficientsND{{0.0}};  /*!< \brief Definition of the non-dimensional temperature polynomial coefficients for specific heat Cp. */
-  array<su2double, N_POLY_COEFFS> MuPolyCoefficientsND{{0.0}};  /*!< \brief Definition of the non-dimensional temperature polynomial coefficients for viscosity. */
-  array<su2double, N_POLY_COEFFS> KtPolyCoefficientsND{{0.0}};  /*!< \brief Definition of the non-dimensional temperature polynomial coefficients for thermal conductivity. */
   su2double TurbIntensityAndViscRatioFreeStream[2]; /*!< \brief Freestream turbulent intensity and viscosity ratio for turbulence and transition models. */
   su2double Energy_FreeStream,     /*!< \brief Free-stream total energy of the fluid.  */
   ModVel_FreeStream,               /*!< \brief Magnitude of the free-stream velocity of the fluid.  */
@@ -1162,8 +1163,19 @@ private:
   su2double MonitorOutletPressure;      /*!< \brief Monitor outlet pressure if Ramp outlet pressure is activated. */
   su2double MonitorOutletMassFlow;  /*!< \brief Monitor outlet mass flow rate if ramp outlet mass flow rate is activated. */
   array<su2double, N_POLY_COEFFS> cp_polycoeffs{{0.0}};  /*!< \brief Array for specific heat polynomial coefficients. */
-  array<su2double, N_POLY_COEFFS> mu_polycoeffs{{0.0}};  /*!< \brief Array for viscosity polynomial coefficients. */
-  array<su2double, N_POLY_COEFFS> kt_polycoeffs{{0.0}};  /*!< \brief Array for thermal conductivity polynomial coefficients. */
+
+  /*!
+   * \brief Temperature polynomial coefficients of a transport property: one set of N_POLY_COEFFS
+   *        for a single fluid, or one set per species (in the order of the species) for FLUID_MIXTURE.
+   */
+  struct CPolyCoeffs {
+    vector<su2double> dim;     /*!< \brief Dimensional coefficients, as given in the config file. */
+    vector<su2double> nondim;  /*!< \brief Non-dimensional coefficients. */
+
+    unsigned short GetnSets() const { return dim.size() / N_POLY_COEFFS; }
+  };
+  CPolyCoeffs MuPolyCoeffs;  /*!< \brief Viscosity polynomial coefficients. */
+  CPolyCoeffs KtPolyCoeffs;  /*!< \brief Thermal conductivity polynomial coefficients. */
   bool Body_Force;                      /*!< \brief Flag to know if a body force is included in the formulation. */
 
   struct CMUSCLRampParam {
@@ -1416,6 +1428,8 @@ private:
   void addULongArrayOption(const string& name, int size, bool allow_fewer, unsigned long* option_field);
 
   void addDoubleListOption(const string& name, unsigned short & size, su2double * & option_field);
+
+  void addDoubleVectorOption(const string& name, vector<su2double>& option_field);
 
   void addShortListOption(const string& name, unsigned short & size, short * & option_field);
 
@@ -4377,44 +4391,74 @@ public:
   su2double GetCp_PolyCoeffND(unsigned short val_index) const { return CpPolyCoefficientsND[val_index]; }
 
   /*!
-   * \brief Get the temperature polynomial coefficient for viscosity.
-   * \param[in] val_index - Index of the array with all polynomial coefficients.
-   * \return Temperature polynomial coefficient for viscosity.
+   * \brief Get the number of sets of temperature polynomial coefficients for viscosity
+   *        (one, or one per species of a FLUID_MIXTURE).
    */
-  su2double GetMu_PolyCoeff(unsigned short val_index) const { return mu_polycoeffs[val_index]; }
+  unsigned short GetnMu_PolyCoeffSets(void) const { return MuPolyCoeffs.GetnSets(); }
 
   /*!
    * \brief Get the temperature polynomial coefficient for viscosity.
-   * \param[in] val_index - Index of the array with all polynomial coefficients.
+   * \param[in] val_index - Index of the polynomial coefficient.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
+   * \return Temperature polynomial coefficient for viscosity.
+   */
+  su2double GetMu_PolyCoeff(unsigned short val_index, unsigned short iSpecies = 0) const {
+    return MuPolyCoeffs.dim[iSpecies * N_POLY_COEFFS + val_index];
+  }
+
+  /*!
+   * \brief Get the temperature polynomial coefficient for viscosity.
+   * \param[in] val_index - Index of the polynomial coefficient.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    * \return Non-dimensional temperature polynomial coefficient for viscosity.
    */
-  su2double GetMu_PolyCoeffND(unsigned short val_index) const { return MuPolyCoefficientsND[val_index]; }
+  su2double GetMu_PolyCoeffND(unsigned short val_index, unsigned short iSpecies = 0) const {
+    return MuPolyCoeffs.nondim[iSpecies * N_POLY_COEFFS + val_index];
+  }
 
   /*!
    * \brief Get the temperature polynomial coefficients for viscosity.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    * \return Non-dimensional temperature polynomial coefficients for viscosity.
    */
-  const su2double* GetMu_PolyCoeffND(void) const { return MuPolyCoefficientsND.data(); }
+  const su2double* GetMu_PolyCoeffsND(unsigned short iSpecies = 0) const {
+    return MuPolyCoeffs.nondim.data() + iSpecies * N_POLY_COEFFS;
+  }
+
+  /*!
+   * \brief Get the number of sets of temperature polynomial coefficients for thermal conductivity
+   *        (one, or one per species of a FLUID_MIXTURE).
+   */
+  unsigned short GetnKt_PolyCoeffSets(void) const { return KtPolyCoeffs.GetnSets(); }
 
   /*!
    * \brief Get the temperature polynomial coefficient for thermal conductivity.
-   * \param[in] val_index - Index of the array with all polynomial coefficients.
+   * \param[in] val_index - Index of the polynomial coefficient.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    * \return Temperature polynomial coefficient for thermal conductivity.
    */
-  su2double GetKt_PolyCoeff(unsigned short val_index) const { return kt_polycoeffs[val_index]; }
+  su2double GetKt_PolyCoeff(unsigned short val_index, unsigned short iSpecies = 0) const {
+    return KtPolyCoeffs.dim[iSpecies * N_POLY_COEFFS + val_index];
+  }
 
   /*!
    * \brief Get the temperature polynomial coefficient for thermal conductivity.
-   * \param[in] val_index - Index of the array with all polynomial coefficients.
+   * \param[in] val_index - Index of the polynomial coefficient.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    * \return Non-dimensional temperature polynomial coefficient for thermal conductivity.
    */
-  su2double GetKt_PolyCoeffND(unsigned short val_index) const { return KtPolyCoefficientsND[val_index]; }
+  su2double GetKt_PolyCoeffND(unsigned short val_index, unsigned short iSpecies = 0) const {
+    return KtPolyCoeffs.nondim[iSpecies * N_POLY_COEFFS + val_index];
+  }
 
   /*!
    * \brief Get the temperature polynomial coefficients for thermal conductivity.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    * \return Non-dimensional temperature polynomial coefficients for thermal conductivity.
    */
-  const su2double* GetKt_PolyCoeffND(void) const { return KtPolyCoefficientsND.data(); }
+  const su2double* GetKt_PolyCoeffsND(unsigned short iSpecies = 0) const {
+    return KtPolyCoeffs.nondim.data() + iSpecies * N_POLY_COEFFS;
+  }
 
   /*!
    * \brief Set the temperature polynomial coefficient for specific heat Cp.
@@ -4426,16 +4470,22 @@ public:
   /*!
    * \brief Set the temperature polynomial coefficient for viscosity.
    * \param[in] val_coeff - Non-dimensional temperature polynomial coefficient for viscosity.
-   * \param[in] val_index - Index of the array with all polynomial coefficients.
+   * \param[in] val_index - Index of the polynomial coefficient.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    */
-  void SetMu_PolyCoeffND(su2double val_coeff, unsigned short val_index) { MuPolyCoefficientsND[val_index] = val_coeff; }
+  void SetMu_PolyCoeffND(su2double val_coeff, unsigned short val_index, unsigned short iSpecies = 0) {
+    MuPolyCoeffs.nondim[iSpecies * N_POLY_COEFFS + val_index] = val_coeff;
+  }
 
   /*!
    * \brief Set the temperature polynomial coefficient for thermal conductivity.
    * \param[in] val_coeff - Non-dimensional temperature polynomial coefficient for thermal conductivity.
-   * \param[in] val_index - Index of the array with all polynomial coefficients.
+   * \param[in] val_index - Index of the polynomial coefficient.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    */
-  void SetKt_PolyCoeffND(su2double val_coeff, unsigned short val_index) { KtPolyCoefficientsND[val_index] = val_coeff; }
+  void SetKt_PolyCoeffND(su2double val_coeff, unsigned short val_index, unsigned short iSpecies = 0) {
+    KtPolyCoeffs.nondim[iSpecies * N_POLY_COEFFS + val_index] = val_coeff;
+  }
 
   /*!
    * \brief Set the value of the non-dimensional constant mass diffusivity.
@@ -5818,6 +5868,18 @@ public:
   bool GetWrt_Volume_Overwrite(void) const { return Wrt_Volume_Overwrite; }
 
   /*!
+   * \brief Flag for whether the history file is overwritten on a restart.
+   * \return Flag for overwriting. If Flag=false, the restart iteration is appended to the history filename.
+   */
+  bool GetWrt_History_Overwrite(void) const { return Wrt_History_Overwrite; }
+
+  /*!
+   * \brief Flag for whether new rows are appended to an existing history file.
+   * \return Flag for appending to the history file.
+   */
+  bool GetAppend_History(void) const { return Append_History; }
+
+  /*!
    * \brief Get whether filenames are appended the zone number automatically (multiphysics solver).
    * \return Flag for appending zone numbers to restart and solution filenames. If Flag=true, zone numer is appended.
    */
@@ -6003,6 +6065,12 @@ public:
    * \return Format of the input grid.
    */
   unsigned short GetMesh_FileFormat(void) const { return Mesh_FileFormat; }
+
+  /*!
+   * \brief Get the source of the marker names of a CGNS mesh.
+   * \return Source of the marker names.
+   */
+  CGNS_MARKER_NAMES GetCGNS_MarkerNames() const { return CGNS_MarkerNames; }
 
   /*!
    * \brief Get the format of the output grid.
