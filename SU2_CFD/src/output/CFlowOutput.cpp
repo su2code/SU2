@@ -422,7 +422,10 @@ void CFlowOutput::SetAnalyzeSurface(const CSolver* const*solver, const CGeometry
     https://www.sciencedirect.com/science/article/pii/S0142727X16301412 ------*/
 
     if (Area != 0.0) {
-      Surface_MomentumDistortion_Total[iMarker_Analyze] = Surface_StreamVelocity2_Total[iMarker_Analyze]/(Surface_NormalVelocity_Total[iMarker_Analyze]*Surface_NormalVelocity_Total[iMarker_Analyze]*Area) - 1.0;
+      const su2double Vn = Surface_NormalVelocity_Total[iMarker_Analyze];
+      const su2double denom = Vn * Vn * Area;
+      Surface_MomentumDistortion_Total[iMarker_Analyze] =
+          (denom != 0.0) ? Surface_StreamVelocity2_Total[iMarker_Analyze] / denom - 1.0 : su2double(0.0);
       Surface_StreamVelocity2_Total[iMarker_Analyze] /= Area;
       Surface_TransvVelocity2_Total[iMarker_Analyze] /= Area;
     }
@@ -487,7 +490,7 @@ void CFlowOutput::SetAnalyzeSurface(const CSolver* const*solver, const CGeometry
     Tot_Momentum_Distortion += MomentumDistortion;
     config->SetSurface_MomentumDistortion(iMarker_Analyze, MomentumDistortion);
 
-    su2double SecondOverUniform = SecondaryStrength/Uniformity;
+    const su2double SecondOverUniform = (Uniformity != 0.0) ? SecondaryStrength / Uniformity : su2double(0.0);
     SetHistoryOutputPerSurfaceValue("SURFACE_SECOND_OVER_UNIFORM", SecondOverUniform, iMarker_Analyze);
     Tot_SecondOverUniformity += SecondOverUniform;
     config->SetSurface_SecondOverUniform(iMarker_Analyze, SecondOverUniform);
