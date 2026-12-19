@@ -31,6 +31,7 @@
 #include <memory>
 #include <sstream>
 #include <vector>
+#include "../../Common/include/geometry/CMultiGridGeometry.hpp"
 #include "../../Common/include/geometry/CPhysicalGeometry.hpp"
 #include "../../SU2_CFD/include/numerics/NEMO/NEMO_diffusion.hpp"
 #include "../../SU2_CFD/include/solvers/CNEMONSSolver.hpp"
@@ -60,7 +61,6 @@ struct NEMOViscousAssemblyCase {
       "FREESTREAM_TEMPERATURE_VE= 300.0\n"
       "REYNOLDS_NUMBER= 1000\n"
       "KIND_TURB_MODEL= NONE\n"
-      "MARKER_FAR= (x_minus, x_plus, y_minus, y_plus, z_minus, z_plus)\n"
       "NUM_METHOD_GRAD= GREEN_GAUSS\n"
       "CONV_NUM_METHOD_FLOW= AUSM\n"
       "MUSCL_FLOW= NO\n"
@@ -70,11 +70,12 @@ struct NEMOViscousAssemblyCase {
   std::unique_ptr<CGeometry> geometry;
   CNEMONSSolver* solver{nullptr};
 
-  NEMOViscousAssemblyCase() {
+  explicit NEMOViscousAssemblyCase(
+      const char* additionalOptions = "MARKER_FAR= (x_minus, x_plus, y_minus, y_plus, z_minus, z_plus)\n") {
     auto origBuf = cout.rdbuf();
     cout.rdbuf(nullptr);
 
-    stringstream ss(configOptions);
+    stringstream ss(configOptions + additionalOptions);
     config = std::unique_ptr<CConfig>(new CConfig(ss, SU2_COMPONENT::SU2_CFD, false));
 
     {
@@ -251,4 +252,62 @@ TEST_CASE("NEMO viscous solver assembles edge fluxes and Jacobian blocks with th
   CHECK(residual_error <= tolerance * residual_scale);
   CHECK(offdiag_error <= tolerance * jacobian_scale);
   CHECK(diagonal_error <= tolerance * jacobian_scale);
+}
+
+TEST_CASE("NEMO preserves the no-slip momentum rows at coarse-grid Euler wall corners", "[NEMO][multigrid]") {
+  NEMOViscousAssemblyCase testCase(
+      "MARKER_EULER= (x_minus)\n"
+      "MARKER_ISOTHERMAL= (y_minus, 300)\n"
+      "MARKER_FAR= (x_plus, y_plus, z_minus, z_plus)\n"
+      "MGLEVEL= 1\n"
+      "MG_MIN_MESHSIZE= 1\n");
+  auto* config = testCase.config.get();
+  auto* fine = testCase.geometry.get();
+  CMultiGridGeometry coarse(fine, config, MESH_1);
+  REQUIRE(config->GetnMGLevels() == 1);
+  coarse.SetPoint_Connectivity(fine);
+  coarse.SetEdges();
+  coarse.SetVertex(fine, config);
+  coarse.SetControlVolume(fine, ALLOCATE);
+  coarse.SetBoundControlVolume(fine, config, ALLOCATE);
+  coarse.SetCoord(fine);
+  coarse.FindNormal_Neighbor(config);
+  coarse.SetMGLevel(MESH_1);
+  coarse.PreprocessP2PComms(&coarse, config);
+
+  config->SetKind_TimeIntScheme(EULER_IMPLICIT);
+  CNEMONSSolver solver(&coarse, config, MESH_1);
+  CSolver& flow = solver;
+  CSolver* solvers[MAX_SOLS] = {};
+  solvers[FLOW_SOL] = &solver;
+  flow.Preprocessing(&coarse, solvers, config, MESH_1, 0, RUNTIME_FLOW_SYS, false);
+  flow.LinSysRes.SetValZero();
+  flow.Jacobian.SetValZero();
+
+  const auto wall = config->GetMarker_All_TagBound("y_minus");
+  const auto euler = config->GetMarker_All_TagBound("x_minus");
+  REQUIRE(wall >= 0);
+  REQUIRE(euler >= 0);
+  flow.BC_Isothermal_Wall(&coarse, solvers, nullptr, nullptr, config, wall);
+  flow.BC_Euler_Wall(&coarse, solvers, nullptr, nullptr, config, euler);
+
+  unsigned long corners = 0;
+  const auto nSpecies = config->GetnSpecies();
+  const auto nVar = flow.GetnVar();
+  for (auto iVertex = 0ul; iVertex < coarse.GetnVertex(euler); ++iVertex) {
+    const auto point = coarse.vertex[euler][iVertex]->GetNode();
+    if (!coarse.nodes->GetDomain(point) || coarse.nodes->GetVertex(point, wall) < 0) continue;
+    ++corners;
+    const auto* residual = flow.LinSysRes.GetBlock(point);
+    const auto* diagonal = flow.Jacobian.GetBlock(point, point);
+    REQUIRE(diagonal != nullptr);
+    for (auto iDim = 0u; iDim < coarse.GetnDim(); ++iDim) {
+      const auto iVar = nSpecies + iDim;
+      CHECK(residual[iVar] == 0.0);
+      for (auto jVar = 0u; jVar < nVar; ++jVar) CHECK(diagonal[iVar * nVar + jVar] == (iVar == jVar ? 1.0 : 0.0));
+    }
+  }
+  unsigned long globalCorners = 0;
+  SU2_MPI::Allreduce(&corners, &globalCorners, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
+  CHECK(globalCorners > 0);
 }

@@ -2393,6 +2393,21 @@ static const MapType<std::string, ENUM_GRID> Input_Map = {
   MakePair("RECTANGLE", ENUM_GRID::RECTANGLE)
   MakePair("BOX", ENUM_GRID::BOX)
 };
+
+/*!
+ * \brief Source of the marker names of a CGNS mesh.
+ */
+enum class CGNS_MARKER_NAMES {
+  SECTION, /*!< \brief Name of the boundary section, one marker per section. */
+  BC,      /*!< \brief Name of the boundary condition (ZoneBC) that covers the section. */
+  FAMILY,  /*!< \brief Name of the family of the boundary condition, or of the boundary condition without a family. */
+};
+static const MapType<std::string, CGNS_MARKER_NAMES> CGNS_Marker_Names_Map = {
+  MakePair("SECTION", CGNS_MARKER_NAMES::SECTION)
+  MakePair("BC", CGNS_MARKER_NAMES::BC)
+  MakePair("FAMILY", CGNS_MARKER_NAMES::FAMILY)
+};
+
 static const MapType<std::string, ENUM_GRID> OutputMesh_Map = {
   MakePair("SU2", ENUM_GRID::SU2)
   MakePair("SU2B", ENUM_GRID::SU2_BIN)
