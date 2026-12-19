@@ -35,6 +35,15 @@ def print_vals(vals, name="Values"):
     """Print an array of floats."""
     print(name + ': ' + ', '.join('{:f}'.format(v) for v in vals))
 
+def read_lines(filename, binary=False):
+    """ Lines of a text file, or of a hex dump (32 bytes per line) of a binary file. """
+    if not binary:
+        with open(filename, 'r') as f:
+            return f.readlines()
+    with open(filename, 'rb') as f:
+        data = f.read()
+    return [data[i:i + 32].hex() + '\n' for i in range(0, len(data), 32)]
+
 def is_float(test_string):
     try:
         float(test_string)
@@ -135,6 +144,7 @@ class TestCase:
         self.reference_file = "of_grad.dat.ref"
         self.reference_file_aarch64 = ""
         self.test_file      = "of_grad.dat"
+        self.binary_file = False  # Compare a binary test_file exactly, as a hex dump
 
     def run_test(self, with_tsan=False, with_asan=False, with_tapetests=False):
 
@@ -396,13 +406,13 @@ class TestCase:
                 diff = ''
                 try:
                     fromdate = time.ctime(os.stat(fromfile).st_mtime)
-                    fromlines = open(fromfile, 'r').readlines()
+                    fromlines = read_lines(fromfile, self.binary_file)
                     try:
                         todate = time.ctime(os.stat(tofile).st_mtime)
-                        tolines = open(tofile, 'r').readlines()
+                        tolines = read_lines(tofile, self.binary_file)
 
                         # If file tolerance is set to 0, make regular diff
-                        if self.tol_file_percent == 0.0:
+                        if self.tol_file_percent == 0.0 or self.binary_file:
                             # Strip trailing whitespace but keep newline for difflib
                             fromlines = [line.rstrip() + '\n' for line in fromlines]
                             tolines = [line.rstrip() + '\n' for line in tolines]
