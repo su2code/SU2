@@ -59,6 +59,8 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
       n_species_mixture(config->GetnSpecies() + 1),
       Pressure_Thermodynamic(value_pressure_operating),
       Prandtl_Turb_Number(config->GetPrandtl_Turb()),
+      turbulent_conductivity(config->GetKind_Regime() == ENUM_REGIME::INCOMPRESSIBLE &&
+                             config->GetKind_ConductivityModel_Turb() == CONDUCTIVITYMODEL_TURB::CONSTANT_PRANDTL),
       Schmidt_Turb_Number(config->GetSchmidt_Number_Turbulent()),
       Transport_Model(config->GetTransport_Model()),
       Chemical_MechanismFile(config->GetChemical_MechanismFile()),
@@ -66,7 +68,6 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
       Combustion(config->GetCanteraCombustion()),
       Chemistry_Min_Temperature(config->GetCantera_DC_Min_Temp()),
       Correction_Velocity(config->GetCantera_Correction_Velocity()),
-      Turbulent_Conductivity(config->GetKind_Regime() == ENUM_REGIME::INCOMPRESSIBLE),
       sol(LoadSolution(config)),
       molarMasses(GetMolarMasses(*sol)) {
   try {

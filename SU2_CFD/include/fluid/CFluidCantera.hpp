@@ -51,6 +51,7 @@ class CFluidCantera final : public CFluidModel {
   const size_t n_species_mixture;           /*!< \brief Number of species in mixture. */
   const su2double Pressure_Thermodynamic; /*!< \brief Constant pressure thermodynamic. */
   const su2double Prandtl_Turb_Number;    /*!< \brief Prandlt turbulent number.*/
+  const bool turbulent_conductivity;      /*!< \brief Add the eddy conductivity (incompressible, CONSTANT_PRANDTL_TURB). */
   const su2double Schmidt_Turb_Number;    /*!< \brief Schmidt turbulent number.*/
   const string Transport_Model;           /*!< \brief Transport model used for computing mixture properties*/
   const string Chemical_MechanismFile;    /*!< \brief Chemical reaction mechanism used for in cantera*/
@@ -58,7 +59,6 @@ class CFluidCantera final : public CFluidModel {
   const bool Combustion;                  /*!< \brief Flag for problems involving combustion.*/
   const su2double Chemistry_Min_Temperature; /*!< \brief Temperature below which the chemistry is skipped. */
   const bool Correction_Velocity;            /*!< \brief The diffusive species fluxes are corrected to sum to zero. */
-  const bool Turbulent_Conductivity;         /*!< \brief The conductivity includes the turbulent part (incompressible). */
 
   su2double Heat_Release{0.0};                 /*!< \brief heat release due to combustion */
   double minTemperature{0.0};                  /*!< \brief Lower temperature bound of the Newton iteration. */
@@ -141,8 +141,7 @@ class CFluidCantera final : public CFluidModel {
    */
   inline su2double GetThermalConductivity() override {
     UpdateTransport();
-    if (!Turbulent_Conductivity) return laminarConductivity;
-    return laminarConductivity + Mu_Turb * Cp / Prandtl_Turb_Number;
+    return turbulent_conductivity ? laminarConductivity + Mu_Turb * Cp / Prandtl_Turb_Number : laminarConductivity;
   }
 
   /*!
