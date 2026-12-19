@@ -172,10 +172,19 @@ void CMultizoneOutput::SetMultizoneHistoryOutputFields(const COutput* const* out
       /*--- Attach zone-index to the group after determining which group it is. ---*/
       group = field[0].outputGroup;
 
-      /*--- Determine whether Maker_Analyze/Monitoring has to be used. ---*/
+      /*--- Determine whether Maker_Analyze/Monitoring has to be used. The radiative heat flux is written on every
+       *    marker with a radiative boundary condition, whose names are taken from the fields of the zone. ---*/
       auto* Marker = &Marker_Monitoring;
+      vector<string> Marker_Field;
       if ((group == "FLOW_COEFF_SURF") || (group == "SPECIES_COEFF_SURF") )
         Marker = &Marker_Analyze;
+      else if (group == "HEAT_RAD_SURF") {
+        for (const auto& marker_field : field) {
+          const auto& fieldName = marker_field.fieldName;
+          Marker_Field.push_back(fieldName.substr(pos + 1, fieldName.size() - pos - 2));
+        }
+        Marker = &Marker_Field;
+      }
       else if (group != "AERO_COEFF_SURF" && group != "HEAT_SURF")
         SU2_MPI::Error("Per Surface output group unknown: " + group, CURRENT_FUNCTION);
 

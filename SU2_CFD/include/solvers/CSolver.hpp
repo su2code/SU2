@@ -69,6 +69,8 @@
 
 using namespace std;
 
+class CRadP1Solver;
+
 class CSolver {
 protected:
   enum : size_t {OMP_MIN_SIZE = 32}; /*!< \brief Chunk size for small loops. */
@@ -2413,6 +2415,12 @@ public:
    * \return Value of the heat load (integrated heat flux).
    */
   inline virtual su2double GetTotal_HeatFlux() const { return 0; }
+
+  /*!
+   * \brief Get the radiation solver coupled to a flow solver.
+   * \return Pointer to the radiation solver, or nullptr when there is no radiation model.
+   */
+  inline virtual const CRadP1Solver* GetRadSolver() const { return nullptr; }
 
   /*!
    * \brief A virtual member.

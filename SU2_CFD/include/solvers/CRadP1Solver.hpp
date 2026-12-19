@@ -35,6 +35,18 @@ private:
 protected:
 
   su2double Temperature_Inf;      /*!< \brief Temperature at the infinity. */
+  vector<su2double> Marker_HF_Rad; /*!< \brief Integrated radiative heat flux for each marker of the config file. */
+  vector<su2double> Marker_Theta;  /*!< \brief Factor eps/(2*(2-eps)) of the Marshak condition for each marker. */
+  vector<su2double> Marker_Twall;  /*!< \brief Isothermal temperature from the config file for each marker. */
+  su2double Total_HF_Rad = 0.0;    /*!< \brief Integrated radiative heat flux over all markers. */
+
+  /*!
+   * \brief Integrate the radiative heat flux over every marker with a Marshak or far-field condition.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] solver_container - Container vector with all the solutions.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void Compute_Boundary_HeatFlux(const CGeometry *geometry, CSolver **solver_container, const CConfig *config);
 
   /*!
    * \brief Impose the Marshak boundary condition.
@@ -255,5 +267,80 @@ public:
    * \return Value of the temperature at infinity.
    */
   inline su2double GetTemperature_Inf(void) const { return Temperature_Inf; }
+
+  /*!
+   * \brief Get the boundary temperature that the radiation boundary conditions use at a vertex: the config or
+   *        python temperature on isothermal walls, the free-stream temperature on far-field markers, and the flow
+   *        temperature at the node otherwise.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] flow_nodes - Variables of the flow solver.
+   * \param[in] iMarker - Marker index.
+   * \param[in] iVertex - Vertex index.
+   */
+  inline su2double GetBoundaryTemperature_Rad(const CGeometry *geometry, const CConfig *config,
+                                              const CVariable *flow_nodes, unsigned short iMarker,
+                                              unsigned long iVertex) const {
+    switch (config->GetMarker_All_KindBC(iMarker)) {
+      case ISOTHERMAL:
+        if (config->GetMarker_All_PyCustom(iMarker))
+          return geometry->GetCustomBoundaryTemperature(iMarker, iVertex) / config->GetTemperature_Ref();
+        return Marker_Twall[iMarker];
+      case FAR_FIELD:
+        return Temperature_Inf;
+      default:
+        return flow_nodes->GetTemperature(geometry->vertex[iMarker][iVertex]->GetNode());
+    }
+  }
+
+  /*!
+   * \brief Get the factor Theta = eps/(2*(2-eps)) of the Marshak condition on a marker.
+   * \param[in] iMarker - Marker index.
+   */
+  inline su2double GetBoundaryTheta_Rad(unsigned short iMarker) const { return Marker_Theta[iMarker]; }
+
+  /*!
+   * \brief Get the radiative heat flux of the Marshak condition at a boundary vertex, Theta*(G - 4*sigma*T_b^4).
+   * \note Positive when the boundary absorbs heat.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] flow_nodes - Variables of the flow solver.
+   * \param[in] iMarker - Marker index.
+   * \param[in] iVertex - Vertex index.
+   */
+  inline su2double GetBoundaryHeatFlux_Rad(const CGeometry *geometry, const CConfig *config,
+                                           const CVariable *flow_nodes, unsigned short iMarker,
+                                           unsigned long iVertex) const {
+    const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
+    const su2double Tb = GetBoundaryTemperature_Rad(geometry, config, flow_nodes, iMarker, iVertex);
+    return Marker_Theta[iMarker] * (nodes->GetSolution(iPoint, 0) - 4.0 * STEFAN_BOLTZMANN * pow(Tb, 4.0));
+  }
+
+  /*!
+   * \brief Check if the P1 model applies a radiative boundary condition on a kind of marker.
+   * \param[in] kind_bc - Kind of boundary condition.
+   */
+  static bool RadiativeBoundary(unsigned short kind_bc) {
+    switch (kind_bc) {
+      case ISOTHERMAL: case HEAT_FLUX: case CHT_WALL_INTERFACE: case FAR_FIELD:
+      case INLET_FLOW: case OUTLET_FLOW: case EULER_WALL: case FLUID_INTERFACE:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /*!
+   * \brief Get the integrated radiative heat flux into a marker, positive when the marker absorbs heat.
+   * \param[in] iMarker_CfgFile - Index of the marker in the config file.
+   */
+  inline su2double GetMarker_HeatFlux_Rad(unsigned short iMarker_CfgFile) const {
+    return Marker_HF_Rad[iMarker_CfgFile];
+  }
+
+  /*!
+   * \brief Get the integrated radiative heat flux over all markers, positive when they absorb heat.
+   */
+  inline su2double GetTotal_HeatFlux_Rad() const { return Total_HF_Rad; }
 
 };
