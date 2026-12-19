@@ -641,8 +641,8 @@ def main():
     transonic_stator_restart.cfg_dir   = "turbomachinery/transonic_stator_2D"
     transonic_stator_restart.cfg_file  = "transonic_stator_restart.cfg"
     transonic_stator_restart.test_iter = 20
-    transonic_stator_restart.test_vals         = [-4.363520, -2.484348, -2.078340, 1.730610, -1.464945, 3.223265, -471620.000000, 94.839000, -0.070684]
-    transonic_stator_restart.test_vals_aarch64 = [-4.442510, -2.561369, -2.165778, 1.652750, -1.355494, 3.172712, -471620.000000, 94.843000, -0.043825]
+    transonic_stator_restart.test_vals         = [-4.363520, -2.484348, -2.078340, 1.730610, -1.464945, 3.223265, -471620.000000, 94.839000, -0.070684, 1184.300000, 592.300000, 592.010000, 2754100.000000, 1386900.000000, 1367200.000000]
+    transonic_stator_restart.test_vals_aarch64 = [-4.442510, -2.561369, -2.165778, 1.652750, -1.355494, 3.172712, -471620.000000, 94.843000, -0.043825, 1184.300000, 592.300000, 592.010000, 2754100.000000, 1386900.000000, 1367200.000000]
     test_list.append(transonic_stator_restart)
 
     # Multiple turbomachinery interface restart
