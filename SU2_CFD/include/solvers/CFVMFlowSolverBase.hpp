@@ -373,7 +373,9 @@ class CFVMFlowSolverBase : public CSolver {
       const su2double* const* visc;
       struct Row {
         const su2double *c, *v;
-        su2double operator[](unsigned long j) const { return c[j] - v[j]; }
+        /*--- Return the lazy expression (not a su2double) so that no statement is recorded on the tape,
+         * the matrix only stores passive values and the Jacobians come from preaccumulated regions. ---*/
+        auto operator[](unsigned long j) const { return c[j] - v[j]; }
       };
       Row operator[](unsigned long i) const { return {conv[i], visc[i]}; }
     };

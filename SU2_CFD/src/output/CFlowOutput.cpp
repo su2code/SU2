@@ -3370,18 +3370,23 @@ void CFlowOutput::WriteForcesBreakdown(const CConfig* config, const CSolver* flo
 
         case VISCOSITYMODEL::POLYNOMIAL:
           file << "Viscosity Model: POLYNOMIAL_VISCOSITY  \n";
-          file << "Mu(T) polynomial coefficients: \n  (";
-          for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
-            file << config->GetMu_PolyCoeff(iVar);
-            if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+          for (unsigned short iSpecies = 0; iSpecies < config->GetnMu_PolyCoeffSets(); iSpecies++) {
+            /*--- With one set of coefficients per species (FLUID_MIXTURE) the species is named. ---*/
+            const string species =
+                (config->GetnMu_PolyCoeffSets() == 1) ? "" : " (species " + std::to_string(iSpecies) + ")";
+            file << "Mu(T) polynomial coefficients" << species << ": \n  (";
+            for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+              file << config->GetMu_PolyCoeff(iVar, iSpecies);
+              if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+            }
+            file << ").\n";
+            file << "Mu(T) polynomial coefficients (non-dim.)" << species << ": \n  (";
+            for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+              file << config->GetMu_PolyCoeffND(iVar, iSpecies);
+              if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+            }
+            file << ").\n";
           }
-          file << ").\n";
-          file << "Mu(T) polynomial coefficients (non-dim.): \n  (";
-          for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
-            file << config->GetMu_PolyCoeffND(iVar);
-            if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
-          }
-          file << ").\n";
           break;
       }
 
@@ -3415,18 +3420,23 @@ void CFlowOutput::WriteForcesBreakdown(const CConfig* config, const CSolver* flo
 
           case CONDUCTIVITYMODEL::POLYNOMIAL:
             file << "Viscosity Model: POLYNOMIAL \n";
-            file << "Kt(T) polynomial coefficients: \n  (";
-            for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
-              file << config->GetKt_PolyCoeff(iVar);
-              if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+            for (unsigned short iSpecies = 0; iSpecies < config->GetnKt_PolyCoeffSets(); iSpecies++) {
+              /*--- With one set of coefficients per species (FLUID_MIXTURE) the species is named. ---*/
+              const string species =
+                  (config->GetnKt_PolyCoeffSets() == 1) ? "" : " (species " + std::to_string(iSpecies) + ")";
+              file << "Kt(T) polynomial coefficients" << species << ": \n  (";
+              for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+                file << config->GetKt_PolyCoeff(iVar, iSpecies);
+                if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+              }
+              file << ").\n";
+              file << "Kt(T) polynomial coefficients (non-dim.)" << species << ": \n  (";
+              for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+                file << config->GetKt_PolyCoeffND(iVar, iSpecies);
+                if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+              }
+              file << ").\n";
             }
-            file << ").\n";
-            file << "Kt(T) polynomial coefficients (non-dim.): \n  (";
-            for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
-              file << config->GetKt_PolyCoeffND(iVar);
-              if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
-            }
-            file << ").\n";
             break;
         }
 
