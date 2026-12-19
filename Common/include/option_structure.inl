@@ -351,6 +351,31 @@ class COptionStringList final : public COptionScalarList<string> {
   COptionStringList(Ts&&... args) : COptionScalarList<string>("string", args...) {}
 };
 
+class COptionDoubleVector final : public COptionBase {
+  const string name;         // identifier for the option
+  vector<su2double>& field;  // reference to the field
+
+ public:
+  COptionDoubleVector(string option_field_name, vector<su2double>& option_field)
+      : name(std::move(option_field_name)), field(option_field) {}
+
+  string SetValue(const vector<string>& option_value) override {
+    COptionBase::SetValue(option_value);
+    field.clear();
+    if (option_value.size() == 1 && option_value[0] == "NONE") return "";
+
+    for (const auto& value : option_value) {
+      istringstream is(value);
+      su2double val;
+      if (!(is >> val)) return badValue("su2double list", name);
+      field.push_back(val);
+    }
+    return "";
+  }
+
+  void SetDefault() override { field.clear(); }
+};
+
 class COptionConvect : public COptionBase {
   string name;  // identifier for the option
   unsigned short& space;
