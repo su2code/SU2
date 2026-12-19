@@ -52,11 +52,13 @@ using Matrix3i = MatrixNi<3>;
 using VectorInt = std::vector<IntT>;
 using VectorReal = std::vector<RealT>;
 
-/*--- The map is defined by the limits of the bands in the x direction and a CSR of
- * the edge IDs in each band, sorted by the edge y position at the band midpoint. ---*/
+/*--- The map is defined by the limits of the bands in the x direction and a CSR of the edge
+ * IDs in each band, sorted by edge_y, the center of the y range covered by the edge inside
+ * the band. The largest half-range of each band is band_dy. ---*/
 struct TrapezoidalMap {
   VectorInt offsets, edge_id;
-  VectorReal x_bands, edge_y;
+  VectorReal x_bands;
+  std::vector<passivedouble> edge_y, band_dy;
 };
 
 /*!
@@ -183,6 +185,22 @@ inline auto DetectBands(const VectorReal& x, IntT max_bands = 0) {
 }
 
 /*!
+ * \brief Returns the y position of an edge at x, with x limited to the x range of the edge.
+ */
+inline passivedouble EdgeYAtX(const Matrix2i& edge_pts, const VectorReal& x_coords, const VectorReal& y_coords,
+                              const IntT i_edge, const passivedouble x) {
+  const IntT p0 = edge_pts(i_edge, 0);
+  const IntT p1 = edge_pts(i_edge, 1);
+  const passivedouble x0 = SU2_TYPE::GetValue(x_coords[p0]), y0 = SU2_TYPE::GetValue(y_coords[p0]);
+  const passivedouble x1 = SU2_TYPE::GetValue(x_coords[p1]), y1 = SU2_TYPE::GetValue(y_coords[p1]);
+
+  /*--- Points are ordered by x, therefore x0 <= x1. ---*/
+  const passivedouble dx = x1 - x0;
+  if (dx < 1e-30) return (y0 + y1) / 2;
+  return y0 + (std::min(std::max(x, x0), x1) - x0) / dx * (y1 - y0);
+}
+
+/*!
  * \brief Builds the trapezoidal map for a set of edges (points must be ordered by x).
  */
 inline void BuildTrapezoidalMap(const Matrix2i& edge_pts, const VectorReal& x, const VectorReal& y,
@@ -197,6 +215,7 @@ inline void BuildTrapezoidalMap(const Matrix2i& edge_pts, const VectorReal& x, c
     offsets.clear();
     edge_id.clear();
     edge_y.clear();
+    map.band_dy.clear();
   };
 
   const auto [n_bands, bands] = DetectBands(x);
@@ -234,7 +253,7 @@ inline void BuildTrapezoidalMap(const Matrix2i& edge_pts, const VectorReal& x, c
   }
 
   /*--- Give up (build failure) rather than allocating an excessive amount of memory. ---*/
-  const size_t memory_mb = static_cast<size_t>(offsets.back()) * (sizeof(IntT) + sizeof(RealT)) / (1024 * 1024);
+  const size_t memory_mb = static_cast<size_t>(offsets.back()) * (sizeof(IntT) + sizeof(passivedouble)) / (1024 * 1024);
   if (memory_mb > 2048) {
     clear_map();
     return;
@@ -242,31 +261,31 @@ inline void BuildTrapezoidalMap(const Matrix2i& edge_pts, const VectorReal& x, c
 
   edge_id.resize(offsets.back());
   edge_y.resize(offsets.back());
+  map.band_dy.assign(n_bands, 0.0);
   auto pos = offsets;
 
   for (IntT i_edge = 0; i_edge < static_cast<IntT>(edge_pts.rows()); ++i_edge) {
     const IntT pt_0 = edge_pts(i_edge, 0);
     const IntT pt_1 = edge_pts(i_edge, 1);
-    const RealT x_0 = x[pt_0], y_0 = y[pt_0];
-    const RealT x_1 = x[pt_1], y_1 = y[pt_1];
 
-    const IntT band_0 = find_band(x_0);
-    const IntT band_1 = find_band(x_1);
-
-    const RealT dx = x_1 - x_0;
-    const bool vertical = std::abs(SU2_TYPE::GetValue(dx)) < 1e-30;
-    const RealT dy_dx = vertical ? RealT{0} : (y_1 - y_0) / dx;
+    const IntT band_0 = find_band(x[pt_0]);
+    const IntT band_1 = find_band(x[pt_1]);
 
     for (IntT j = std::min(band_0, band_1); j <= std::max(band_0, band_1); ++j) {
+      const auto y_0 = EdgeYAtX(edge_pts, x, y, i_edge, SU2_TYPE::GetValue(x_bands[j]));
+      const auto y_1 = EdgeYAtX(edge_pts, x, y, i_edge, SU2_TYPE::GetValue(x_bands[j + 1]));
       edge_id[pos[j]] = i_edge;
-      const RealT x_mid = (x_bands[j] + x_bands[j + 1]) / 2;
-      edge_y[pos[j]] = vertical ? RealT((y_0 + y_1) / 2) : RealT(y_0 + dy_dx * (x_mid - x_0));
+      edge_y[pos[j]] = (y_0 + y_1) / 2;
       ++pos[j];
+
+      /*--- Include a margin for round-off. ---*/
+      const passivedouble dy = std::abs(y_1 - y_0) / 2 + 1e-14 * (std::abs(y_0) + std::abs(y_1));
+      map.band_dy[j] = std::max(map.band_dy[j], dy);
     }
   }
 
   /*--- Sort the edges in each band by y coordinate. ---*/
-  std::vector<std::pair<IntT, RealT>> tmp;
+  std::vector<std::pair<IntT, passivedouble>> tmp;
   for (IntT i = 0; i < n_bands; ++i) {
     const IntT begin = offsets[i];
     const IntT end = offsets[i + 1];
@@ -289,7 +308,7 @@ inline void BuildTrapezoidalMap(const Matrix2i& edge_pts, const VectorReal& x, c
  * (either ID can be -1 if the point is at a boundary).
  */
 inline auto QueryTrapezoidalMap(const TrapezoidalMap& map, const Matrix2i& edge_pts, const VectorReal& x_coords,
-                                const VectorReal& y_coords, const RealT& x, const RealT& y) {
+                                const VectorReal& y_coords, const passivedouble x, const passivedouble y) {
   if (map.x_bands.size() < 2 || map.offsets.empty()) {
     return std::make_pair(IntT{-1}, IntT{-1});
   }
@@ -300,44 +319,37 @@ inline auto QueryTrapezoidalMap(const TrapezoidalMap& map, const Matrix2i& edge_
   const IntT d = static_cast<IntT>(it - x_bands.begin());
   const IntT band_idx = std::min(std::max(IntT{0}, d - 1), n_bands - 1);
 
-  RealT best_y_below = -1e300;
-  RealT best_y_above = 1e300;
+  const passivedouble tol = 1e-10;
+  passivedouble best_y_below = -1e300;
+  passivedouble best_y_above = 1e300;
   IntT edge_below = -1;
   IntT edge_above = -1;
 
-  const IntT begin = map.offsets[band_idx];
-  const IntT end = map.offsets[band_idx + 1];
-
-  for (IntT k = begin; k < end; ++k) {
+  auto check_edge = [&](const IntT k) {
     const IntT e_id = map.edge_id[k];
+    if (x < x_coords[edge_pts(e_id, 0)] - tol || x > x_coords[edge_pts(e_id, 1)] + tol) return;
 
-    const IntT p0 = edge_pts(e_id, 0);
-    const IntT p1 = edge_pts(e_id, 1);
-    const RealT x0 = x_coords[p0], y0 = y_coords[p0];
-    const RealT x1 = x_coords[p1], y1 = y_coords[p1];
-
-    if (x < std::min(x0, x1) - 1e-10 || x > std::max(x0, x1) + 1e-10) {
-      continue;
-    }
-
-    /*--- y position of the edge at the query x. ---*/
-    RealT edge_y_at_x;
-    const RealT dx = x1 - x0;
-    if (std::abs(SU2_TYPE::GetValue(dx)) < 1e-30) {
-      edge_y_at_x = (y0 + y1) / 2.0;
-    } else {
-      edge_y_at_x = y0 + (x - x0) / dx * (y1 - y0);
-    }
-
-    if (edge_y_at_x <= y + 1e-10 && edge_y_at_x > best_y_below) {
+    const passivedouble edge_y_at_x = EdgeYAtX(edge_pts, x_coords, y_coords, e_id, x);
+    if (edge_y_at_x <= y + tol && edge_y_at_x > best_y_below) {
       best_y_below = edge_y_at_x;
       edge_below = e_id;
     }
-    if (edge_y_at_x >= y - 1e-10 && edge_y_at_x < best_y_above) {
+    if (edge_y_at_x >= y - tol && edge_y_at_x < best_y_above) {
       best_y_above = edge_y_at_x;
       edge_above = e_id;
     }
-  }
+  };
+
+  /*--- Search outwards from y, until the remaining edges cannot be closer than those found. ---*/
+  const IntT begin = map.offsets[band_idx];
+  const IntT end = map.offsets[band_idx + 1];
+  const auto& edge_y = map.edge_y;
+  const passivedouble dy = map.band_dy[band_idx];
+  const IntT start =
+      static_cast<IntT>(std::lower_bound(edge_y.begin() + begin, edge_y.begin() + end, y) - edge_y.begin());
+
+  for (IntT k = start; k < end && edge_y[k] - dy <= std::max(best_y_above, y + tol); ++k) check_edge(k);
+  for (IntT k = start - 1; k >= begin && edge_y[k] + dy >= std::min(best_y_below, y - tol); --k) check_edge(k);
 
   return std::make_pair(edge_below, edge_above);
 }
@@ -413,7 +425,8 @@ inline bool InTriangle(const std::array<RealT, 3>& coords, const RealT tol = 0.0
 inline IntT FindTriangle(const TrapezoidalMap& map, const Matrix3i& triangles, const Matrix2i& edge_pts,
                          const Matrix2i& edge_faces, const VectorReal& x, const VectorReal& y, const RealT x_q,
                          const RealT y_q, std::array<RealT, 3>& bary_out) {
-  const auto [e_below, e_above] = QueryTrapezoidalMap(map, edge_pts, x, y, x_q, y_q);
+  const auto [e_below, e_above] =
+      QueryTrapezoidalMap(map, edge_pts, x, y, SU2_TYPE::GetValue(x_q), SU2_TYPE::GetValue(y_q));
   const auto candidates = AdjacentTriangles(e_below, e_above, edge_faces);
 
   const RealT tol = 1e-12;
@@ -506,7 +519,8 @@ class CTrapezoidalMap {
     const size_t bytes =
         (map.edge_id.size() + map.offsets.size() + edge_pts.size() + edge_faces.size() + triangles.size()) *
             sizeof(su2_lut::IntT) +
-        (map.edge_y.size() + map.x_bands.size() + x_coords.size() + y_coords.size()) * sizeof(su2_lut::RealT);
+        (map.edge_y.size() + map.band_dy.size()) * sizeof(passivedouble) +
+        (map.x_bands.size() + x_coords.size() + y_coords.size()) * sizeof(su2_lut::RealT);
     return double(bytes) / (1024.0 * 1024.0);
   }
 };
