@@ -646,6 +646,18 @@ FORCEINLINE void updateLinearSystem(Int iEdge, Int iPoint, Int jPoint, bool impl
 }
 
 /*!
+ * \brief Store the momentum part of the convective flux of an edge (as added to the first node of the edge), used by
+ *        the energy equation of moving no-slip walls. No-op if "target" is null.
+ * \note "momentum" must have been registered as a preaccumulation output, the store is done after the end of the
+ *       preaccumulation.
+ */
+template <size_t nDim, class Double, class Int = typename CLaneTraits<Double>::Int>
+FORCEINLINE void storeEdgeConvMomentumFlux(Int iEdge, Double updateMask, const Vector<Double, nDim>& momentum,
+                                           CSysVector<su2double>* target) {
+  if (target) target->SetBlock(iEdge, momentum, updateMask);
+}
+
+/*!
  * \brief Store the (scalar) mass flux of an edge, e.g. for "bounded scalar" transport equations.
  * \note No-op if "target" is null. As with CEdge's Nodes/Normal, edges within a SIMD group are
  * contiguous (coloring groups are multiples of the SIMD size), so this is a plain vectorized store

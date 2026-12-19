@@ -60,18 +60,17 @@ private:
                                        const CConfig *config) override;
 
   /*!
-   * \brief Common code for wall boundaries, add the residual and Jacobian
-   * contributions due to grid motion associated with a particular boundary point.
+   * \brief Write the energy equation of a moving no-slip wall node in the frame of the wall.
+   * \details Row operation R_E <- R_E - v_g.F + |v_g|^2 R_rho, where v_g is the grid velocity of the node and F the
+   * force that holds it at v_g. F is the momentum residual R_m for a uniform translation (exact in any frame). If
+   * the wall velocity varies along the wall, the convective momentum fluxes of the node's edges are replaced in F by
+   * the wall pressure force, so that the work is that of the wall traction. The Jacobian rows get the operation with
+   * R_m. Must be called before the momentum rows of the node are removed. A node on several no-slip wall markers is
+   * transformed once, by the first of these markers.
+   * \param[in] tractionWork - Use the work of the wall traction (requires EdgeConvMomentumFluxes).
    */
-  void AddDynamicGridResidualContribution(unsigned long iPoint,
-                                          unsigned long Point_Normal,
-                                          const CGeometry* geometry,
-                                          const su2double* UnitNormal,
-                                          su2double Area,
-                                          const su2double* GridVel,
-                                          su2double** Jacobian_i,
-                                          su2double& Res_Conv,
-                                          su2double& Res_Visc) const;
+  void SetWallFrameEnergyEquation(const CGeometry* geometry, const CConfig* config, unsigned short val_marker,
+                                  unsigned long iPoint, bool tractionWork, bool implicit);
 
   /*!
    * \brief Get the wall temperature at a given vertex of a given marker for CHT problems.

@@ -625,7 +625,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.151372, -0.171658, -8.195257, -2.499027, -7.362886, -1.883842, 73291.000000, 73291.000000, 0.020062, 82.380000]
+    Jones_tc_restart.test_vals = [-0.149992, 1.253912, -8.189784, -2.494492, -6.875479, -1.262364, 73300.000000, 73300.000000, 0.020070, 82.378000]
     test_list.append(Jones_tc_restart)
 
     # 2D axial stage
@@ -633,7 +633,7 @@ def main():
     axial_stage2D.cfg_dir   = "turbomachinery/axial_stage_2D"
     axial_stage2D.cfg_file  = "Axial_stage2D.cfg"
     axial_stage2D.test_iter = 20
-    axial_stage2D.test_vals = [1.166034, 1.598534, -2.928568, 2.573646, -2.527328, 3.016255, 106370.000000, 106370.000000, 5.726800, 64.384000]
+    axial_stage2D.test_vals = [1.165864, 1.603354, -2.928575, 2.573647, -2.528450, 3.014805, 106370.000000, 106370.000000, 5.726800, 64.384000]
     test_list.append(axial_stage2D)
 
     # 2D transonic stator restart
@@ -786,7 +786,7 @@ def main():
     dyn_fsi.cfg_dir   = "fea_fsi/dyn_fsi"
     dyn_fsi.cfg_file  = "config.cfg"
     dyn_fsi.test_iter = 4
-    dyn_fsi.test_vals = [-4.328791, -4.152991, 0.000000, 102.000000]
+    dyn_fsi.test_vals = [-4.328789, -4.153024, 0.000000, 103.000000]
     dyn_fsi.multizone = True
     dyn_fsi.unsteady  = True
     test_list.append(dyn_fsi)
