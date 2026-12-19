@@ -238,7 +238,9 @@ class CFVMFlowSolverBase : public CSolver {
    * \brief Protected constructor, this class is not directly instantiable.
    */
   CFVMFlowSolverBase(const CGeometry& geometry, const CConfig& config)
-    : CSolver(), prim_idx(geometry.GetnDim(), config.GetnSpecies()) {}
+      : CSolver(),
+        prim_idx(geometry.GetnDim(), config.GetnSpecies()),
+        omp_chunk_size(computeStaticChunkSize(geometry.GetnPoint(), omp_get_max_threads(), OMP_MAX_SIZE)) {}
 
   /*!
    * \brief Set reference values for pressure, forces, etc., e.g. "AeroCoeffForceRef".
