@@ -93,37 +93,19 @@ class CSlidingMesh final : public CInterpolator {
                                                  const su2double* B1, const su2double* B2, const su2double* B3,
                                                  const su2double* Direction);
 
+  friend struct CSlidingMeshIntersectionTestAccess;
+
   /*!
-   * \brief For 3-Dimensional grids, compute intersection area between two triangle projected on a given plane
-   * P1 from triangle P MUST be inside triangle Q, points order doesn't matter
-   * \param[in] P1 - first  point of triangle A
-   * \param[in] P2 - second point of triangle A
-   * \param[in] P3 - third  point of triangle A
-   * \param[in] Q1 - first  point of triangle B
-   * \param[in] Q2 - second point of triangle B
-   * \param[in] Q3 - third  point of triangle B
+   * \brief For 3-Dimensional grids, compute the intersection area of two triangles that lie in the same plane, by
+   *        clipping triangle P with the edges of triangle Q (Sutherland-Hodgman). Point order does not matter.
+   * \param[in] P1 - first  point of triangle P (2D coordinates in the plane)
+   * \param[in] P2 - second point of triangle P
+   * \param[in] P3 - third  point of triangle P
+   * \param[in] Q1 - first  point of triangle Q
+   * \param[in] Q2 - second point of triangle Q
+   * \param[in] Q3 - third  point of triangle Q
+   * \return Area of the intersection (0 if the triangles do not overlap or one of them has zero area).
    */
   static su2double ComputeIntersectionArea(const su2double* P1, const su2double* P2, const su2double* P3,
                                            const su2double* Q1, const su2double* Q2, const su2double* Q3);
-
-  /*!
-   * \brief For 2-Dimensional grids, check whether, and compute, two lines are intersecting
-   * \param[in] A1 - first  defining first line
-   * \param[in] A2 - second defining first line
-   * \param[in] B1 - first  defining second line
-   * \param[in] B2 - second defining second line
-   * \param[out] IntersectionPoint - Container for intersection coordinates
-   */
-  static void ComputeLineIntersectionPoint(const su2double* A1, const su2double* A2, const su2double* B1,
-                                           const su2double* B2, su2double* IntersectionPoint);
-
-  /*!
-   * \brief For N-Dimensional grids, check whether a point is inside a triangle specified by 3 T points
-   * \param[in] Point - query point
-   * \param[in] T1 - first  point of triangle T
-   * \param[in] T2 - second point of triangle T
-   * \param[in] T3 - third  point of triangle T
-   */
-  static bool CheckPointInsideTriangle(const su2double* Point, const su2double* T1, const su2double* T2,
-                                       const su2double* T3);
 };
