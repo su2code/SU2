@@ -193,6 +193,7 @@ class History:
                 try:
                     self.alt.setdefault(name, []).append(int(float(parts[idx])))
                 except (IndexError, ValueError):
+                    # Missing or non-numeric entry: this column is not a usable counter.
                     pass
         for name, v in values.items():
             self.cols[name].append(v)
@@ -296,6 +297,7 @@ def read_option(cfg_path: str, option: str, default=None):
                 if m:
                     value = m.group(1).split("%")[0].strip()
     except OSError:
+        # Unreadable config: fall back to the default value.
         pass
     return value
 
@@ -814,6 +816,7 @@ def run_follow(path, interval, window, target, inline=True, height=None, only=No
                     last = now
                 time.sleep(min(interval / 3, 0.15))
         except KeyboardInterrupt:
+            # Ctrl+C ends the monitoring; the report below is still printed.
             pass
     report(hist, path, target, only)
 
@@ -830,6 +833,7 @@ def run_wrap(
         try:
             os.replace(hist_file, hist_file + ".prev")
         except OSError:
+            # Not fatal: SU2 overwrites the old history file anyway.
             pass
 
     proc = subprocess.Popen(
