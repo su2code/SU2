@@ -103,3 +103,25 @@ void CFlowVariable::SetSolution_New() {
   assert(Solution_New.size() == Solution.size());
   parallelCopy(Solution.size(), Solution.data(), Solution_New.data());
 }
+
+su2double CFlowVariable::RoeDissipationNTS(const su2double* vorticity, su2double strainMag, su2double delta,
+                                           su2double constDES, su2double nu, su2double nu_t, su2double invTimeScale) {
+  const su2double cnu = pow(0.09, 1.5), ch1 = 3.0, ch2 = 1.0, ch3 = 2.0, sigma_max = 1.0;
+
+  su2double Omega_2 = 0.0;
+  for (unsigned long iDim = 0; iDim < 3; iDim++) {
+    Omega_2 += pow(vorticity[iDim], 2);
+  }
+  const su2double Omega = sqrt(Omega_2);
+
+  const su2double Baux = (ch3 * Omega * max(strainMag, Omega)) / max((pow(strainMag, 2) + Omega_2) * 0.5, 1E-20);
+  const su2double Gaux = tanh(pow(Baux, 4.0));
+
+  const su2double Kaux = max(sqrt((Omega_2 + pow(strainMag, 2)) * 0.5), 0.1 * invTimeScale);
+
+  const su2double Lturb = sqrt((nu + nu_t) / (cnu * Kaux));
+
+  const su2double Aaux = ch2 * max((constDES * delta / Lturb) / Gaux - 0.5, 0.0);
+
+  return sigma_max * tanh(pow(Aaux, ch1));
+}

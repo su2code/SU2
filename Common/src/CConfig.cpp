@@ -4436,6 +4436,23 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     SU2_MPI::Error("Harmonic Balance not yet implemented for the incompressible solver.", CURRENT_FUNCTION);
   }
 
+  /*--- ROE_LOW_DISSIPATION blends the FDS dissipation of the density-based incompressible solver. ---*/
+  if (Kind_Regime == ENUM_REGIME::INCOMPRESSIBLE && Kind_RoeLowDiss != NO_ROELOWDISS) {
+    if (Kind_Solver == MAIN_SOLVER::INC_EULER) {
+      SU2_MPI::Error("ROE_LOW_DISSIPATION needs the viscosities: use SOLVER= INC_NAVIER_STOKES or INC_RANS.",
+                     CURRENT_FUNCTION);
+    }
+    if (Kind_Incomp_System == INCOMP_SYSTEM::PRESSURE_BASED || Kind_ConvNumScheme_Flow != SPACE_UPWIND ||
+        Kind_Upwind_Flow != UPWIND::FDS) {
+      SU2_MPI::Error("ROE_LOW_DISSIPATION in the incompressible solver needs CONV_NUM_METHOD_FLOW= FDS\n"
+                     "       and KIND_INCOMP_SYSTEM= DENSITY_BASED.", CURRENT_FUNCTION);
+    }
+    if (Kind_RoeLowDiss == NTS_DUCROS || Kind_RoeLowDiss == FD_DUCROS) {
+      SU2_MPI::Error("The Ducros shock sensor is not available in the incompressible solver:\n"
+                     "       use ROE_LOW_DISSIPATION= NTS or FD.", CURRENT_FUNCTION);
+    }
+  }
+
   /*--- The pressure-based solver's Poisson equation only runs on the finest grid, its Rhie-Chow
    * mass flux has no pseudo-transient term, it has no adjoint, and its marker switches have no
    * PERIODIC_BOUNDARY case. Fail here instead of silently ignoring the option or erroring deep
@@ -7945,6 +7962,11 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
             case NTS_DUCROS: cout << "Roe with NTS low-dissipation function + Ducros shock sensor."<< endl; break;
             case FD_DUCROS: cout << "Roe with DDES's FD low-dissipation function + Ducros shock sensor."<< endl; break;
           }
+        }
+        if ((Kind_Solver == MAIN_SOLVER::INC_NAVIER_STOKES || Kind_Solver == MAIN_SOLVER::INC_RANS) &&
+            Kind_RoeLowDiss != NO_ROELOWDISS) {
+          cout << "FDS with " << (Kind_RoeLowDiss == NTS ? "NTS" : "DDES's FD")
+               << " low-dissipation function (continuity keeps the full dissipation)." << endl;
         }
 
         if (MUSCL_Flow) {

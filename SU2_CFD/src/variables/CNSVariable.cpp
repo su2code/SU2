@@ -50,15 +50,6 @@ void CNSVariable::SetRoe_Dissipation_NTS(unsigned long iPoint,
                                          su2double val_delta,
                                          su2double val_const_DES){
 
-  const su2double cnu = pow(0.09, 1.5),
-                  ch1 = 3.0,
-                  ch2 = 1.0,
-                  ch3 = 2.0,
-                  sigma_max = 1.0;
-
-  unsigned long iDim;
-  su2double Omega, Omega_2 = 0.0, Baux, Gaux, Lturb, Kaux, Aaux;
-
   AD::StartPreacc();
   AD::SetPreaccIn(Vorticity[iPoint], 3);
   AD::SetPreaccIn(StrainMag(iPoint));
@@ -71,31 +62,11 @@ void CNSVariable::SetRoe_Dissipation_NTS(unsigned long iPoint,
   /*--- Eddy viscosity ---*/
   AD::SetPreaccIn(Primitive(iPoint, indices.EddyViscosity()));
 
-  /*--- Central/upwind blending based on:
-   * Zhixiang Xiao, Jian Liu, Jingbo Huang, and Song Fu.  "Numerical
-   * Dissipation Effects on Massive Separation Around Tandem Cylinders",
-   * AIAA Journal, Vol. 50, No. 5 (2012), pp. 1119-1136.
-   * https://doi.org/10.2514/1.J051299
-   * ---*/
-
-  for (iDim = 0; iDim < 3; iDim++){
-    Omega_2 += pow(Vorticity(iPoint,iDim),2);
-  }
-  Omega = sqrt(Omega_2);
-
-  Baux = (ch3 * Omega * max(StrainMag(iPoint), Omega)) /
-      max((pow(StrainMag(iPoint),2)+Omega_2)*0.5, 1E-20);
-  Gaux = tanh(pow(Baux,4.0));
-
-  Kaux = max(sqrt((Omega_2 + pow(StrainMag(iPoint), 2))*0.5), 0.1 * inv_TimeScale);
-
   const su2double nu = GetLaminarViscosity(iPoint)/GetDensity(iPoint);
   const su2double nu_t = GetEddyViscosity(iPoint)/GetDensity(iPoint);
-  Lturb = sqrt((nu + nu_t)/(cnu*Kaux));
 
-  Aaux = ch2*max((val_const_DES*val_delta/Lturb)/Gaux -  0.5, 0.0);
-
-  Roe_Dissipation(iPoint) = sigma_max * tanh(pow(Aaux, ch1));
+  Roe_Dissipation(iPoint) = RoeDissipationNTS(Vorticity[iPoint], StrainMag(iPoint), val_delta, val_const_DES, nu, nu_t,
+                                              inv_TimeScale);
 
   AD::SetPreaccOut(Roe_Dissipation(iPoint));
   AD::EndPreacc();
@@ -103,10 +74,6 @@ void CNSVariable::SetRoe_Dissipation_NTS(unsigned long iPoint,
 }
 
 void CNSVariable::SetRoe_Dissipation_FD(unsigned long iPoint, su2double val_wall_dist){
-
-  /*--- Constants for Roe Dissipation ---*/
-
-  const passivedouble k2 = pow(0.41,2.0);
 
   AD::StartPreacc();
   AD::SetPreaccIn(Gradient_Primitive[iPoint], nVar, nDim);
@@ -118,19 +85,10 @@ void CNSVariable::SetRoe_Dissipation_FD(unsigned long iPoint, su2double val_wall
   /*--- Density; GetDensity reads from Solution (not Primitive) at index 0 ---*/
   AD::SetPreaccIn(Solution(iPoint, 0));
 
-  su2double uijuij = 0.0;
-
-  for(unsigned long iDim = 0; iDim < nDim; ++iDim)
-    for(unsigned long jDim = 0; jDim < nDim; ++jDim)
-      uijuij += pow(Gradient_Primitive(iPoint, indices.Velocity()+iDim, jDim),2);
-
-  uijuij = max(sqrt(uijuij),1e-10);
-
   const su2double nu = GetLaminarViscosity(iPoint)/GetDensity(iPoint);
   const su2double nu_t = GetEddyViscosity(iPoint)/GetDensity(iPoint);
-  const su2double r_d = (nu + nu_t)/(uijuij*k2*pow(val_wall_dist,2));
 
-  Roe_Dissipation(iPoint) = 1.0-tanh(pow(8.0*r_d,3.0));
+  Roe_Dissipation(iPoint) = RoeDissipationFD(Gradient_Primitive[iPoint], indices.Velocity(), nDim, val_wall_dist, nu, nu_t);
 
   AD::SetPreaccOut(Roe_Dissipation(iPoint));
   AD::EndPreacc();

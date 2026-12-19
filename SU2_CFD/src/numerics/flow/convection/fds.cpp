@@ -28,7 +28,9 @@
 #include "../../../../include/numerics/flow/convection/fds.hpp"
 #include "../../../../../Common/include/toolboxes/geometry_toolbox.hpp"
 
-CUpwFDSInc_Flow::CUpwFDSInc_Flow(unsigned short val_nDim, unsigned short val_nVar, const CConfig *config) : CNumerics(val_nDim, val_nVar, config) {
+CUpwFDSInc_Flow::CUpwFDSInc_Flow(unsigned short val_nDim, unsigned short val_nVar, const CConfig *config,
+                                 bool val_low_dissipation) :
+  CNumerics(val_nDim, val_nVar, config), low_dissipation(val_low_dissipation) {
 
   implicit         = (config->GetKind_TimeIntScheme_Flow() == EULER_IMPLICIT);
   variable_density = (config->GetVariable_Density_Model());
@@ -216,16 +218,22 @@ CNumerics::ResidualType<> CUpwFDSInc_Flow::ComputeResidual(const CConfig *config
                           Jacobian_j);
   }
 
+  /*--- Central/upwind blending of the dissipation. The continuity equation keeps the full dissipation, which couples
+   pressure and velocity, and the Jacobians keep it too. ---*/
+
+  Dissipation_ij = low_dissipation ? GetRoe_Dissipation(Dissipation_i, Dissipation_j, Sensor_i, Sensor_j, config) : 1.0;
+
   /*--- Compute dissipation as Precon x |A_precon| x dV. If implicit,
    store Precon x |A_precon| from dissipation term. ---*/
 
   for (iVar = 0; iVar < nVar; iVar++) {
     Flux[iVar] = 0.5*(ProjFlux_i[iVar]+ProjFlux_j[iVar]);
+    const su2double blend = (iVar == 0) ? su2double(1.0) : Dissipation_ij;
     for (jVar = 0; jVar < nVar; jVar++) {
       Proj_ModJac_Tensor_ij = 0.0;
       for (kVar = 0; kVar < nVar; kVar++)
         Proj_ModJac_Tensor_ij += Precon[iVar][kVar]*invPrecon_A[kVar][jVar];
-      Flux[iVar] -= 0.5*Proj_ModJac_Tensor_ij*Diff_V[jVar];
+      Flux[iVar] -= 0.5*Proj_ModJac_Tensor_ij*Diff_V[jVar]*blend;
       if (implicit) {
         Jacobian_i[iVar][jVar] += 0.5*Proj_ModJac_Tensor_ij;
         Jacobian_j[iVar][jVar] -= 0.5*Proj_ModJac_Tensor_ij;

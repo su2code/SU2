@@ -33,11 +33,14 @@ CIncNSVariable::CIncNSVariable(su2double pressure, const su2double *velocity, su
                                CIncEulerVariable(pressure, velocity, enthalpy, npoint, ndim, nvar, config),
                                Energy(config->GetEnergy_Equation()) {
 
-  Vorticity.resize(nPoint,3);
-  StrainMag.resize(nPoint);
+  inv_TimeScale = config->GetModVel_FreeStream() / config->GetRefLength();
+
+  Vorticity.resize(nPoint,3) = su2double(0.0);
+  StrainMag.resize(nPoint) = su2double(0.0);
   Tau_Wall.resize(nPoint) = su2double(-1.0);
   DES_LengthScale.resize(nPoint) = su2double(0.0);
   lesMode.resize(nPoint) = su2double(0.0);
+  if (config->GetKind_RoeLowDiss() != NO_ROELOWDISS) Roe_Dissipation.resize(nPoint) = su2double(1.0);
   Max_Lambda_Visc.resize(nPoint);
   if (config->GetKind_FluidModel() == FLUID_CANTERA) MassDiffusivity.resize(nPoint, config->GetnSpecies() + 1) = su2double(0.0);
   /*--- Allocate memory for the AuxVar and its gradient. See e.g. CIncEulerSolver::Source_Residual:
@@ -49,6 +52,45 @@ CIncNSVariable::CIncNSVariable(su2double pressure, const su2double *velocity, su
     AuxVar.resize(nPoint,nAuxVar) = su2double(0.0);
     Grad_AuxVar.resize(nPoint,nAuxVar,nDim);
   }
+}
+
+void CIncNSVariable::SetRoe_Dissipation_NTS(unsigned long iPoint, su2double val_delta, su2double val_const_DES) {
+
+  AD::StartPreacc();
+  AD::SetPreaccIn(Vorticity[iPoint], 3);
+  AD::SetPreaccIn(StrainMag(iPoint));
+  AD::SetPreaccIn(val_delta);
+  AD::SetPreaccIn(val_const_DES);
+  AD::SetPreaccIn(Primitive(iPoint, indices.Density()));
+  AD::SetPreaccIn(Primitive(iPoint, indices.LaminarViscosity()));
+  AD::SetPreaccIn(Primitive(iPoint, indices.EddyViscosity()));
+
+  const su2double nu = GetLaminarViscosity(iPoint) / GetDensity(iPoint);
+  const su2double nu_t = GetEddyViscosity(iPoint) / GetDensity(iPoint);
+
+  Roe_Dissipation(iPoint) = RoeDissipationNTS(Vorticity[iPoint], StrainMag(iPoint), val_delta, val_const_DES, nu, nu_t,
+                                              inv_TimeScale);
+
+  AD::SetPreaccOut(Roe_Dissipation(iPoint));
+  AD::EndPreacc();
+}
+
+void CIncNSVariable::SetRoe_Dissipation_FD(unsigned long iPoint, su2double val_wall_dist) {
+
+  AD::StartPreacc();
+  AD::SetPreaccIn(Gradient_Primitive[iPoint], nPrimVarGrad, nDim);
+  AD::SetPreaccIn(val_wall_dist);
+  AD::SetPreaccIn(Primitive(iPoint, indices.Density()));
+  AD::SetPreaccIn(Primitive(iPoint, indices.LaminarViscosity()));
+  AD::SetPreaccIn(Primitive(iPoint, indices.EddyViscosity()));
+
+  const su2double nu = GetLaminarViscosity(iPoint) / GetDensity(iPoint);
+  const su2double nu_t = GetEddyViscosity(iPoint) / GetDensity(iPoint);
+
+  Roe_Dissipation(iPoint) = RoeDissipationFD(Gradient_Primitive[iPoint], indices.Velocity(), nDim, val_wall_dist, nu, nu_t);
+
+  AD::SetPreaccOut(Roe_Dissipation(iPoint));
+  AD::EndPreacc();
 }
 
 bool CIncNSVariable::SetPrimVar(unsigned long iPoint, su2double eddy_visc, su2double turb_ke, CFluidModel *FluidModel, const su2double *scalar) {

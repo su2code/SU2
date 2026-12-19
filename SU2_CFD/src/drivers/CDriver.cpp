@@ -1777,7 +1777,8 @@ void CDriver::InitializeNumerics(CConfig *config, CGeometry **geometry, CSolver 
             switch (config->GetKind_Upwind_Flow()) {
               case UPWIND::FDS:
                 for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++) {
-                  numerics[iMGlevel][FLOW_SOL][conv_term] = new CUpwFDSInc_Flow(nDim, nVar_Flow, config);
+                  numerics[iMGlevel][FLOW_SOL][conv_term] =
+                      new CUpwFDSInc_Flow(nDim, nVar_Flow, config, roe_low_dissipation && (iMGlevel == MESH_0));
                   numerics[iMGlevel][FLOW_SOL][conv_bound_term] = new CUpwFDSInc_Flow(nDim, nVar_Flow, config);
                 }
                 break;

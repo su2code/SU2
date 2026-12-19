@@ -640,6 +640,38 @@ void CFVMFlowSolverBase<V, R>::ImplicitEuler_Iteration(CGeometry *geometry, CSol
 }
 
 template <class V, ENUM_REGIME R>
+void CFVMFlowSolverBase<V, R>::SetLowDissipationBlending(const CGeometry *geometry, const CConfig *config,
+                                                         CSolver** solver_container) {
+  SU2_ZONE_SCOPED
+
+  const unsigned short kind_roe_dissipation = config->GetKind_RoeLowDiss();
+
+  SU2_OMP_FOR_STAT(omp_chunk_size)
+  for (unsigned long iPoint = 0; iPoint < nPoint; iPoint++) {
+
+    if (kind_roe_dissipation == FD || kind_roe_dissipation == FD_DUCROS){
+
+      su2double wall_distance = geometry->nodes->GetWall_Distance(iPoint);
+
+      nodes->SetRoe_Dissipation_FD(iPoint, wall_distance);
+
+    } else if (kind_roe_dissipation == NTS || kind_roe_dissipation == NTS_DUCROS) {
+
+      const su2double delta = geometry->nodes->GetMaxLength(iPoint);
+      assert(delta > 0 && "Delta must be initialized and non-negative");
+      su2double cDES = config->GetConst_DES();
+      if (config->GetKind_HybridRANSLES() != NO_HYBRIDRANSLES && config->GetKind_Turb_Model() == TURB_MODEL::SST) {
+        const auto f1 = solver_container[TURB_SOL]->GetNodes()->GetF1blending(iPoint);
+        cDES = 0.78 * f1 + 0.61 * (1.0 - f1);
+      }
+      nodes->SetRoe_Dissipation_NTS(iPoint, delta, cDES);
+    }
+  }
+  END_SU2_OMP_FOR
+
+}
+
+template <class V, ENUM_REGIME R>
 void CFVMFlowSolverBase<V, R>::ComputeVorticityAndStrainMag(const CConfig& config, const CGeometry *geometry, unsigned short iMesh) {
   SU2_ZONE_SCOPED
 
