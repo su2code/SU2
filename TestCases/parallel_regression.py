@@ -650,6 +650,14 @@ def main():
     turb_wallfunction_flatplate_sa_moving.test_vals = [-3.106236, -1.630805, -1.212916, 2.371136, -5.750050, 10.000000, -2.994975, -0.135911, 0.001491]
     test_list.append(turb_wallfunction_flatplate_sa_moving)
 
+    # FLAT PLATE, WALL FUNCTIONS, INCOMPRESSIBLE SA, plate sliding along itself (moving wall), multigrid
+    turb_wallfunction_flatplate_inc_sa_moving = TestCase('turb_sa_wallfunction_flatplate_inc_moving')
+    turb_wallfunction_flatplate_inc_sa_moving.cfg_dir = "wallfunctions/flatplate/incompressible_SA"
+    turb_wallfunction_flatplate_inc_sa_moving.cfg_file = "turb_SA_flatplate_moving.cfg"
+    turb_wallfunction_flatplate_inc_sa_moving.test_iter = 10
+    turb_wallfunction_flatplate_inc_sa_moving.test_vals = [-7.046532, -5.967812, -6.955785, -4.344300, -9.797657, 10.000000, -3.995679, 0.001369, 0.002008]
+    test_list.append(turb_wallfunction_flatplate_inc_sa_moving)
+
     # ONERA M6 Wing
     turb_oneram6           = TestCase('turb_oneram6')
     turb_oneram6.cfg_dir   = "rans/oneram6"
