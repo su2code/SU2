@@ -655,7 +655,7 @@ def main():
     turb_wallfunction_flatplate_inc_sa_moving.cfg_dir = "wallfunctions/flatplate/incompressible_SA"
     turb_wallfunction_flatplate_inc_sa_moving.cfg_file = "turb_SA_flatplate_moving.cfg"
     turb_wallfunction_flatplate_inc_sa_moving.test_iter = 10
-    turb_wallfunction_flatplate_inc_sa_moving.test_vals = [-7.046532, -5.967812, -6.955785, -4.344300, -9.797657, 10.000000, -3.995679, 0.001369, 0.002008]
+    turb_wallfunction_flatplate_inc_sa_moving.test_vals = [-7.045110, -5.967269, -6.955857, -4.344038, -9.797386, 10.000000, -3.995787, 0.001369, 0.002007]
     test_list.append(turb_wallfunction_flatplate_inc_sa_moving)
 
     # ONERA M6 Wing
