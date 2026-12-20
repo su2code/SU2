@@ -642,6 +642,14 @@ def main():
     turb_wallfunction_flatplate_sa_restart.test_vals = [-3.603550, -1.991111, -1.848187, 1.875995, -5.284151, 10.000000, -2.255938, -0.064941, 0.002054]
     test_list.append(turb_wallfunction_flatplate_sa_restart)
 
+    # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SA, multigrid
+    turb_wallfunction_flatplate_sa_mg = TestCase('turb_sa_wallfunction_flatplate_multigrid')
+    turb_wallfunction_flatplate_sa_mg.cfg_dir = "wallfunctions/flatplate/compressible_SA"
+    turb_wallfunction_flatplate_sa_mg.cfg_file = "turb_SA_flatplate_multigrid.cfg"
+    turb_wallfunction_flatplate_sa_mg.test_iter = 10
+    turb_wallfunction_flatplate_sa_mg.test_vals = [-3.620661, -1.911053, -1.531709, 1.857839, -5.216788, 10.000000, -2.470324, -0.285473, 0.002440]
+    test_list.append(turb_wallfunction_flatplate_sa_mg)
+
     # ONERA M6 Wing
     turb_oneram6           = TestCase('turb_oneram6')
     turb_oneram6.cfg_dir   = "rans/oneram6"

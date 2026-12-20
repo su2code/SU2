@@ -939,9 +939,11 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
         continue;
       }
 
-      /*--- Convergence criterium for the Newton solver, note that 1e-10 is too large ---*/
+      /*--- Convergence criterion for the Newton solver, note that 1e-10 is too large. The tolerance is relative to y+
+       * because the round-off of diff grows with y+ (about 1e-12 at y+ = 400), an absolute tolerance could not be met
+       * there and the converged values would be replaced by the fallback values below. ---*/
       const su2double tol = 1e-12;
-      while (fabs(diff) > tol) {
+      while (fabs(diff) > tol * max(su2double(1.0), Y_Plus)) {
 
         /*--- Friction velocity and u+ ---*/
 
