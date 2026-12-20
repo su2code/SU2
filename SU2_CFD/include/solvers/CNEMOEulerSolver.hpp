@@ -315,6 +315,12 @@ public:
                     CNumerics *visc_numerics, CConfig *config, unsigned short val_marker) final;
 
   /*!
+   * \brief NEMO imposes Euler walls weakly through the pressure flux, so skip the multigrid velocity projection.
+   */
+  inline void MultigridProjectEulerWall(CGeometry* /*geometry*/, const CConfig* /*config*/,
+                                        bool /*use_solution_old*/) final {}
+
+  /*!
    * \brief Impose a subsonic inlet boundary condition.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] solver_container - Container vector with all the solutions.
