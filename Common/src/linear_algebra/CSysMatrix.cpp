@@ -1710,73 +1710,89 @@ void CSysMatrix<ScalarType>::SetDiagonalAsColumnSum() {
 template <class ScalarType>
 void CSysMatrix<ScalarType>::CopyHaloRowsFromOwners(const CGeometry* geometry) {
   SU2_ZONE_SCOPED
-  const int size = SU2_MPI::GetSize();
-  if (size == 1) return;
+  if (SU2_MPI::GetSize() == 1) return;
 
   using MPIWrapper = SelectMPIWrapper<passivedouble>::W;
   const auto* nodes = geometry->nodes;
   const auto blkSize = nVar * nEqn;
+  const int nSend = geometry->nP2PSend;
+  const int nRecv = geometry->nP2PRecv;
+
+  /*--- Calls f(column, block) for each off-diagonal block of a row, from the sparsity pattern of the matrix. ---*/
+  auto forOffDiagonalBlocks = [&](unsigned long iPoint, auto&& f) {
+    for (auto k = mat.row_ptr_l[iPoint]; k < mat.row_ptr_l[iPoint + 1]; ++k) f(mat.col_ind_l[k], &mat.l[k * blkSize]);
+    for (auto k = mat.row_ptr_u[iPoint]; k < mat.row_ptr_u[iPoint + 1]; ++k) f(mat.col_ind_u[k], &mat.u[k * blkSize]);
+  };
 
   /*--- Per sent point: block count, then global column and block for each column not owned by the sender.
    *    Indices and coefficients travel in separate buffers so that indices keep full integer precision. ---*/
-  vector<CHaloBlockBuffer<passivedouble>> sendTo(size);
+  vector<CHaloBlockBuffer<passivedouble>> sendBuf(nSend);
   vector<passivedouble> tmp(blkSize);
-  for (int iMsg = 0; iMsg < geometry->nP2PSend; iMsg++) {
-    auto& buf = sendTo[geometry->Neighbors_P2PSend[iMsg]];
+  for (int iMsg = 0; iMsg < nSend; iMsg++) {
+    auto& buf = sendBuf[iMsg];
     for (auto k = geometry->nPoint_P2PSend[iMsg]; k < geometry->nPoint_P2PSend[iMsg + 1]; k++) {
       const auto iPoint = geometry->Local_Point_P2PSend[k];
       const auto countPos = buf.BeginPoint();
-      for (const auto jPoint : nodes->GetPoints(iPoint)) {
-        if (nodes->GetDomain(jPoint)) continue;
-        const auto* blk = GetBlock(iPoint, jPoint);
-        if (!blk) continue;
+      forOffDiagonalBlocks(iPoint, [&](unsigned long jPoint, const ScalarType* blk) {
+        if (nodes->GetDomain(jPoint)) return;
         for (auto i = 0ul; i < blkSize; i++) tmp[i] = SU2_TYPE::GetValue(blk[i]);
         buf.AddBlock(countPos, nodes->GetGlobalIndex(jPoint), tmp.data(), blkSize);
-      }
+      });
     }
   }
 
-  /*--- Exchanges one array per rank, returns the received data and the per-rank displacements. ---*/
-  auto exchange = [&](auto getArray, auto dummy, auto mpiType, auto& recvBuf, vector<int>& recvDisp) {
-    using T = decltype(dummy);
-    vector<int> nSend(size), nRecv(size), sendDisp(size + 1, 0);
-    recvDisp.assign(size + 1, 0);
-    for (int iRank = 0; iRank < size; iRank++) nSend[iRank] = getArray(sendTo[iRank]).size();
-    MPIWrapper::Alltoall(nSend.data(), 1, MPI_INT, nRecv.data(), 1, MPI_INT, SU2_MPI::GetComm());
-    for (int iRank = 0; iRank < size; iRank++) {
-      sendDisp[iRank + 1] = sendDisp[iRank] + nSend[iRank];
-      recvDisp[iRank + 1] = recvDisp[iRank] + nRecv[iRank];
-    }
-    vector<T> sendBuf(sendDisp[size]);
-    recvBuf.resize(recvDisp[size]);
-    for (int iRank = 0; iRank < size; iRank++)
-      copy(getArray(sendTo[iRank]).begin(), getArray(sendTo[iRank]).end(), sendBuf.begin() + sendDisp[iRank]);
-    MPIWrapper::Alltoallv(sendBuf.data(), nSend.data(), sendDisp.data(), mpiType, recvBuf.data(), nRecv.data(),
-                          recvDisp.data(), mpiType, SU2_MPI::GetComm());
-  };
-  vector<unsigned long> recvIdx;
-  vector<passivedouble> recvVal;
-  vector<int> idxDisp, valDisp;
-  exchange(
-      [](auto& b) -> auto& { return b.index; }, 0ul, MPI_UNSIGNED_LONG, recvIdx, idxDisp);
-  exchange(
-      [](auto& b) -> auto& { return b.value; }, passivedouble(0), MPI_DOUBLE, recvVal, valDisp);
+  /*--- Only the P2P neighbors exchange messages, first the buffer sizes, then the buffers. ---*/
+  const auto comm = SU2_MPI::GetComm();
+  enum : int { TAG_SIZE = 1, TAG_INDEX = 2, TAG_VALUE = 3 };
+  vector<typename MPIWrapper::Request> req(2 * (nSend + nRecv));
+
+  vector<unsigned long> sendSize(2 * nSend), recvSize(2 * nRecv);
+  for (int iMsg = 0; iMsg < nRecv; iMsg++)
+    MPIWrapper::Irecv(&recvSize[2 * iMsg], 2, MPI_UNSIGNED_LONG, geometry->Neighbors_P2PRecv[iMsg], TAG_SIZE, comm,
+                      &req[iMsg]);
+  for (int iMsg = 0; iMsg < nSend; iMsg++) {
+    sendSize[2 * iMsg] = sendBuf[iMsg].index.size();
+    sendSize[2 * iMsg + 1] = sendBuf[iMsg].value.size();
+    MPIWrapper::Isend(&sendSize[2 * iMsg], 2, MPI_UNSIGNED_LONG, geometry->Neighbors_P2PSend[iMsg], TAG_SIZE, comm,
+                      &req[nRecv + iMsg]);
+  }
+  MPIWrapper::Waitall(nSend + nRecv, req.data(), MPI_STATUS_IGNORE);
+
+  vector<vector<unsigned long>> recvIdx(nRecv);
+  vector<vector<passivedouble>> recvVal(nRecv);
+  auto* r = req.data();
+  for (int iMsg = 0; iMsg < nRecv; iMsg++) {
+    const auto source = geometry->Neighbors_P2PRecv[iMsg];
+    recvIdx[iMsg].resize(recvSize[2 * iMsg]);
+    recvVal[iMsg].resize(recvSize[2 * iMsg + 1]);
+    MPIWrapper::Irecv(recvIdx[iMsg].data(), recvIdx[iMsg].size(), MPI_UNSIGNED_LONG, source, TAG_INDEX, comm, r++);
+    MPIWrapper::Irecv(recvVal[iMsg].data(), recvVal[iMsg].size(), MPI_DOUBLE, source, TAG_VALUE, comm, r++);
+  }
+  for (int iMsg = 0; iMsg < nSend; iMsg++) {
+    const auto dest = geometry->Neighbors_P2PSend[iMsg];
+    auto& buf = sendBuf[iMsg];
+    MPIWrapper::Isend(buf.index.data(), buf.index.size(), MPI_UNSIGNED_LONG, dest, TAG_INDEX, comm, r++);
+    MPIWrapper::Isend(buf.value.data(), buf.value.size(), MPI_DOUBLE, dest, TAG_VALUE, comm, r++);
+  }
+  MPIWrapper::Waitall(req.size(), req.data(), MPI_STATUS_IGNORE);
 
   /*--- Points arrive in receive-list order, only blocks in columns owned here are kept. ---*/
-  for (int iMsg = 0; iMsg < geometry->nP2PRecv; iMsg++) {
-    const auto iRank = geometry->Neighbors_P2PRecv[iMsg];
-    CHaloBlockReader<passivedouble> reader(recvIdx.data() + idxDisp[iRank], recvVal.data() + valDisp[iRank], blkSize);
+  vector<std::pair<unsigned long, ScalarType*>> ownedColumns;
+  for (int iMsg = 0; iMsg < nRecv; iMsg++) {
+    CHaloBlockReader<passivedouble> reader(recvIdx[iMsg].data(), recvVal[iMsg].data(), blkSize);
     for (auto k = geometry->nPoint_P2PRecv[iMsg]; k < geometry->nPoint_P2PRecv[iMsg + 1]; k++) {
       const auto iPoint = geometry->Local_Point_P2PRecv[k];
+      ownedColumns.clear();
+      forOffDiagonalBlocks(iPoint, [&](unsigned long jPoint, ScalarType* blk) {
+        if (nodes->GetDomain(jPoint)) ownedColumns.emplace_back(nodes->GetGlobalIndex(jPoint), blk);
+      });
       const auto nBlk = reader.NextPoint();
       for (auto iBlk = 0ul; iBlk < nBlk; iBlk++) {
         unsigned long jGlobal;
         const auto* data = reader.NextBlock(jGlobal);
-        for (const auto jPoint : nodes->GetPoints(iPoint)) {
-          if (!nodes->GetDomain(jPoint) || nodes->GetGlobalIndex(jPoint) != jGlobal) continue;
-          auto* blk = GetBlock(iPoint, jPoint);
-          if (blk)
-            for (auto i = 0ul; i < blkSize; i++) blk[i] = data[i];
+        for (const auto& col : ownedColumns) {
+          if (col.first != jGlobal) continue;
+          for (auto i = 0ul; i < blkSize; i++) col.second[i] = data[i];
           break;
         }
       }
