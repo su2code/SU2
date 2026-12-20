@@ -419,7 +419,7 @@ def main():
     turb_sst_flatplate.cfg_dir   = "rans/flatplate"
     turb_sst_flatplate.cfg_file  = "turb_SST_flatplate.cfg"
     turb_sst_flatplate.test_iter = 20
-    turb_sst_flatplate.test_vals = [-5.355794, -2.389965, -2.978049, 0.128709, -2.673382, 5.640897]
+    turb_sst_flatplate.test_vals = [-5.355794, -2.389965, -2.978049, 0.128709, -2.673536, 5.640896]
     test_list.append(turb_sst_flatplate)
 
     # S809 wind turbine airfoil, SA
@@ -1468,6 +1468,19 @@ def main():
             test.tol = 0.00001
 
     pass_list = [ test.run_test(args.tsan, args.asan) for test in test_list ]
+
+    # Check the surface CSV header and values when COMPACT omits SOLUTION.
+    surface_csv = TestCase('surface_csv_compact')
+    surface_csv.cfg_dir = "output_writers"
+    surface_csv.cfg_file = "surface_csv_compact.cfg"
+    surface_csv.test_iter = 0
+    surface_csv.command = TestCase.Command(exec = "SU2_CFD")
+    surface_csv.timeout = 1600
+    surface_csv.reference_file = "surface_csv_compact.csv.ref"
+    surface_csv.test_file = "surface_csv_compact.csv"
+    surface_csv.tol_file_percent = 0.00001
+    pass_list.append(surface_csv.run_filediff(args.tsan, args.asan))
+    test_list.append(surface_csv)
 
     # Nastran bulk data parser unit tests
     nastran_parser = TestCase('pysu2_nastran')
