@@ -28,6 +28,7 @@
 #include "../../../include/output/filewriter/CParaviewHDFFileWriter.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 
@@ -453,7 +454,15 @@ bool CParaviewHDFFileWriter::CanContinue(const string& filename) const {
                 dataSorter->GetnPointCumulative(rank), 3);
   }
   int equal = std::equal(coordinates.begin(), coordinates.end(), existing.begin(), [&](double a, double b) {
-    return doublePrecision ? a == b : static_cast<float>(a) == static_cast<float>(b);
+    if (doublePrecision) {
+      const double scale = std::fmax(std::fmax(std::fabs(a), std::fabs(b)), 1.0);
+      return std::fabs(a - b) <= std::numeric_limits<double>::epsilon() * 8.0 * scale;
+    } else {
+      const float af = static_cast<float>(a);
+      const float bf = static_cast<float>(b);
+      const float scale = std::fmax(std::fmax(std::fabs(af), std::fabs(bf)), 1.0f);
+      return std::fabs(af - bf) <= std::numeric_limits<float>::epsilon() * 8.0f * scale;
+    }
   });
   int allEqual = 0;
   SU2_MPI::Allreduce(&equal, &allEqual, 1, MPI_INT, MPI_MIN, SU2_MPI::GetComm());
