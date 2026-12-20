@@ -1718,14 +1718,17 @@ void COutput::PreprocessVolumeOutput(CConfig *config){
     nRequestedVolumeFields++;
   }
 
-  /*--- Add the solution if it was not requested for backwards compatibility, unless the COMPACT keyword was used to request exclusively the specified fields. ---*/
-  auto itSol = std::find(requestedVolumeFields.begin(), requestedVolumeFields.end(), "SOLUTION");
-  if (itSol == requestedVolumeFields.end()) {
-    auto itCompact = std::find(requestedVolumeFields.begin(), requestedVolumeFields.end(), "COMPACT");
-    if (itCompact == requestedVolumeFields.end()) {
-      requestedVolumeFields.emplace_back("SOLUTION");
-      nRequestedVolumeFields++;
-     }
+  /*--- A non-compact restart shares the volume fields and must retain the solution. ---*/
+  const auto* files = config->GetVolumeOutputFiles();
+  const bool sharedRestart = !config->GetWrt_Restart_Compact() &&
+      std::any_of(files, files + config->GetnVolumeOutputFiles(), [](OUTPUT_TYPE format) {
+        return format == OUTPUT_TYPE::RESTART_BINARY || format == OUTPUT_TYPE::RESTART_ASCII || format == OUTPUT_TYPE::CSV;
+      });
+  const auto end = requestedVolumeFields.end();
+  if (std::find(requestedVolumeFields.begin(), end, "SOLUTION") == end &&
+      (sharedRestart || std::find(requestedVolumeFields.begin(), end, "COMPACT") == end)) {
+    requestedVolumeFields.emplace_back("SOLUTION");
+    nRequestedVolumeFields++;
   }
 
   std::vector<bool> FoundField(nRequestedVolumeFields, false);

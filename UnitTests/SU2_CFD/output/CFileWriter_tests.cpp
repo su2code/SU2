@@ -31,9 +31,11 @@
 #include <climits>
 #include <cstdio>
 #include <random>
+#include <sstream>
 #include <string>
 #include <thread>
 
+#include "../../../SU2_CFD/include/output/COutput.hpp"
 #include "../../../SU2_CFD/include/output/filewriter/CFileWriter.hpp"
 
 namespace {
@@ -59,6 +61,39 @@ class CTestElementCounts final : public CParallelDataSorter {
 };
 
 }  // namespace
+
+TEST_CASE("COMPACT keeps solution fields when the restart uses the volume sorter", "[Output]") {
+  struct TestOutput : COutput {
+    using COutput::COutput;
+    using COutput::volumeFieldNames;
+    void SetVolumeOutputFields(CConfig*) override {
+      AddVolumeOutput("COORD-X", "x", "COORDINATES", "");
+      AddVolumeOutput("DENSITY", "Density", "SOLUTION", "");
+      AddVolumeOutput("PRESSURE", "Pressure", "PRIMITIVE", "");
+    }
+  };
+
+  std::stringstream options;
+  options << "SOLVER= EULER\nVOLUME_OUTPUT= (COMPACT, PRIMITIVE)\n";
+  std::vector<std::string> expected = {"x", "Density", "Pressure"};
+  SECTION("Binary restart alongside surface output") {
+    options << "WRT_RESTART_COMPACT= NO\nOUTPUT_FILES= (SURFACE_CSV, RESTART)\n";
+  }
+  SECTION("ASCII restart") { options << "WRT_RESTART_COMPACT= NO\nOUTPUT_FILES= (RESTART_ASCII)\n"; }
+  SECTION("CSV restart") { options << "WRT_RESTART_COMPACT= NO\nOUTPUT_FILES= (CSV)\n"; }
+  SECTION("Separate restart sorter") {
+    options << "WRT_RESTART_COMPACT= YES\nOUTPUT_FILES= (RESTART)\n";
+    expected = {"x", "Pressure"};
+  }
+  SECTION("Surface output only") {
+    options << "WRT_RESTART_COMPACT= NO\nOUTPUT_FILES= (SURFACE_CSV)\n";
+    expected = {"x", "Pressure"};
+  }
+  CConfig config(options, SU2_COMPONENT::SU2_CFD, false);
+  TestOutput output(&config, 2, false);
+  output.PreprocessVolumeOutput(&config);
+  CHECK(output.volumeFieldNames == expected);
+}
 
 TEST_CASE("Int count limits of the output", "[Output]") {
   CHECK(CParallelDataSorter::FitsIntCount(INT_MAX));
