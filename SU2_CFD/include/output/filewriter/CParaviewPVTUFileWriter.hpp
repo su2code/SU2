@@ -44,22 +44,39 @@ class CParaviewPVTUFileWriter final : public CFileWriter {
   const bool doublePrecision;
 
   /*!
-   * \brief Collect the points used by the elements of this rank and get their data from the ranks that own
-   *        them, so that the piece of this rank is self-contained.
-   * \param[out] usedPoints - Global indices of the points of the piece, sorted.
-   * \param[out] pieceData - Fields of the points of the piece, field by field.
+   * \brief Points of the piece of this rank, and the MPI counts and offsets to get their data from the ranks that
+   *        own them. The counts are numbers of points, so they are the same for all fields.
    */
-  void CollectExternalPoints(vector<unsigned long>& usedPoints, vector<passivedouble>& pieceData) const;
+  struct PointExchange {
+    vector<unsigned long> usedPoints;     /*!< \brief Global indices of the points of the piece, sorted. */
+    vector<unsigned long> answeredPoints; /*!< \brief Global indices of the points each rank asks this rank for. */
+    vector<int> nRequest, requestOffset;  /*!< \brief Points this rank asks each rank for. */
+    vector<int> nAnswer, answerOffset;    /*!< \brief Points each rank asks this rank for. */
+  };
 
   /*!
-   * \brief Write the piece of this rank.
-   * \param[in] val_filename - Name of the piece file.
-   * \param[in] usedPoints - Global indices of the points of the piece, sorted.
-   * \param[in] pieceData - Fields of the points of the piece, field by field.
-   * \returns True if the piece was written and closed without errors.
+   * \brief Find the points used by the elements of this rank and the ranks that own them.
+   * \note All ranks must call this function.
    */
-  bool WritePiece(const string& val_filename, const vector<unsigned long>& usedPoints,
-                  const vector<passivedouble>& pieceData);
+  PointExchange SetUpPointExchange() const;
+
+  /*!
+   * \brief Get one field of the points of the piece from the ranks that own them.
+   * \note All ranks must call this function, for the same fields in the same order.
+   * \param[in] exchange - Points of the piece and MPI counts.
+   * \param[in] iField - Output field.
+   * \param[out] fieldData - Values of the field, one per point of the piece.
+   */
+  void ExchangeField(const PointExchange& exchange, size_t iField, passivedouble* fieldData) const;
+
+  /*!
+   * \brief Write the piece of this rank, the fields are exchanged one at a time to limit the memory.
+   * \note All ranks must call this function.
+   * \param[in] val_filename - Name of the piece file.
+   * \param[in] exchange - Points of the piece and MPI counts.
+   * \returns True if the piece was written and closed without errors, false on all ranks if one cannot open its file.
+   */
+  bool WritePiece(const string& val_filename, const PointExchange& exchange);
 
   /*!
    * \brief Write the .pvtu file that lists the pieces, only the master node writes it.
