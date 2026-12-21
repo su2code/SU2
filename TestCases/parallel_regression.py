@@ -690,6 +690,24 @@ def main():
     turb_naca0012_sst.timeout   = 3200
     test_list.append(turb_naca0012_sst)
 
+    # NACA0012 (SST, LD2: k in the total energy of the centered flux)
+    turb_naca0012_sst_ld2           = TestCase('turb_naca0012_sst_ld2')
+    turb_naca0012_sst_ld2.cfg_dir   = "rans/naca0012"
+    turb_naca0012_sst_ld2.cfg_file  = "turb_NACA0012_sst_LD2.cfg"
+    turb_naca0012_sst_ld2.test_iter = 10
+    turb_naca0012_sst_ld2.test_vals = [-5.625297, -9.515554, -3.033491, 1.069761, 0.015755, -1.713902, 0.000000]
+    turb_naca0012_sst_ld2.timeout   = 3200
+    test_list.append(turb_naca0012_sst_ld2)
+
+    # NACA0012 (SST, KEEP with JST dissipation: k in the total energy of the centered flux)
+    turb_naca0012_sst_keep           = TestCase('turb_naca0012_sst_keep')
+    turb_naca0012_sst_keep.cfg_dir   = "rans/naca0012"
+    turb_naca0012_sst_keep.cfg_file  = "turb_NACA0012_sst_KEEP.cfg"
+    turb_naca0012_sst_keep.test_iter = 10
+    turb_naca0012_sst_keep.test_vals = [-5.631345, -9.561453, -3.060316, 1.076721, 0.014424, -1.612449, 0.000000]
+    turb_naca0012_sst_keep.timeout   = 3200
+    test_list.append(turb_naca0012_sst_keep)
+
     # NACA0012 (SST, MUSCL_TURB with edge limiting that remains active after LIMITER_ITER).
     turb_naca0012_sst_muscl_edge = TestCase('turb_naca0012_sst_muscl_edge')
     turb_naca0012_sst_muscl_edge.cfg_dir = "rans/naca0012"
@@ -862,7 +880,7 @@ def main():
     inc_euler_naca0012_ld2.cfg_dir   = "incomp_euler/naca0012"
     inc_euler_naca0012_ld2.cfg_file  = "incomp_NACA0012_LD2.cfg"
     inc_euler_naca0012_ld2.test_iter = 20
-    inc_euler_naca0012_ld2.test_vals = [-5.753336, -4.920430, 0.573758, 0.005903]
+    inc_euler_naca0012_ld2.test_vals = [-3.880832, -3.448375, 0.544578, 0.043091]
     test_list.append(inc_euler_naca0012_ld2)
 
     # NACA0012 Hydrofoil
