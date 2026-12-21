@@ -462,7 +462,7 @@ void CFlowOutput::SetAnalyzeSurface(const CSolver* const*solver, const CGeometry
     Tot_Surface_Density += Density;
     config->SetSurface_Density(iMarker_Analyze, Density);
 
-    su2double Enthalpy = Surface_Enthalpy_Total[iMarker_Analyze];
+    su2double Enthalpy = Surface_Enthalpy_Total[iMarker_Analyze] * config->GetEnergy_Ref();
     SetHistoryOutputPerSurfaceValue("AVG_ENTHALPY", Enthalpy, iMarker_Analyze);
     Tot_Surface_Enthalpy += Enthalpy;
     config->SetSurface_Enthalpy(iMarker_Analyze, Enthalpy);
