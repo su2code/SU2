@@ -705,7 +705,7 @@ unsigned long CSpeciesSolver::SolveLinearSystem(CGeometry* geometry, const CConf
 
     const auto iter = ScalarSystem.Solve(*SpeciesJacobians[iVar], ScalarLinSysRes, ScalarLinSysSol, geometry, config);
     max_iter = max(max_iter, iter);
-    residual = max(residual, ScalarSystem.GetResidual());
+    residual = max(residual, su2double(ScalarSystem.GetResidual()));
 
     SU2_OMP_FOR_STAT(omp_chunk_size)
     for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) LinSysSol(iPoint, iVar) = ScalarLinSysSol(iPoint, 0);

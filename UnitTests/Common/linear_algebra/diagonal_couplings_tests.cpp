@@ -39,6 +39,8 @@ void CheckSameProduct(const CSysMatrix<su2mixedfloat>& a, const CSysMatrix<su2mi
                       const CConfig* config, unsigned short nv) {
   const auto nPoint = geometry->GetnPoint();
   const auto nPointDomain = geometry->GetnPointDomain();
+  const bool single_precision = sizeof(su2mixedfloat) == sizeof(float);
+  const double tol = single_precision ? 1e-4 : 1e-10;
   CSysVector<su2mixedfloat> x(nPoint, nPointDomain, nv, 0.0), ya(x), yb(x);
   for (auto iPoint = 0ul; iPoint < nPoint; ++iPoint)
     for (auto iVar = 0u; iVar < nv; ++iVar) x(iPoint, iVar) = 1.0 + 0.3 * iVar - 0.02 * iPoint;
@@ -48,7 +50,8 @@ void CheckSameProduct(const CSysMatrix<su2mixedfloat>& a, const CSysMatrix<su2mi
 
   for (auto iPoint = 0ul; iPoint < nPointDomain; ++iPoint)
     for (auto iVar = 0u; iVar < nv; ++iVar)
-      CHECK(static_cast<double>(yb(iPoint, iVar)) == Approx(static_cast<double>(ya(iPoint, iVar))).epsilon(1e-6));
+      CHECK(static_cast<double>(yb(iPoint, iVar)) ==
+            Approx(static_cast<double>(ya(iPoint, iVar))).epsilon(tol).margin(tol));
 }
 }  // namespace
 
