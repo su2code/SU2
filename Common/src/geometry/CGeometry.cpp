@@ -3334,7 +3334,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
   K = new su2double[nPoint];
   for (iPoint = 0; iPoint < nPoint; iPoint++) K[iPoint] = 0.0;
 
-  /*--- Cusps (angle between the surface edges below 1e-3 rad) have no finite curvature and are always sharp edges. ---*/
+  /*--- Cusps (surface edge angle below 1e-3 rad) have no finite curvature and are always sharp edges. ---*/
   vector<bool> cusp(nPoint, false);
 
   if (nDim == 2) {
