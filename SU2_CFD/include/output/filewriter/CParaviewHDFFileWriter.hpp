@@ -29,7 +29,7 @@
 
 #include <functional>
 
-#include "CFileWriter.hpp"
+#include "CParaviewFieldLayout.hpp"
 
 /*!
  * \class CParaviewHDFFileWriter
@@ -62,7 +62,7 @@ class CParaviewHDFFileWriter final : public CFileWriter {
    * \brief Construct a file writer using the data sorter and the description of the time series.
    * \param[in] valDataSorter - The parallel sorted data to write.
    * \param[in] valSeries - The time step and the series it belongs to.
-   * \param[in] valDoublePrecision - True to write the coordinates and fields in double precision.
+   * \param[in] valDoublePrecision - True to write the fields in double precision, the coordinates always are.
    */
   CParaviewHDFFileWriter(CParallelDataSorter* valDataSorter, TimeSeries valSeries, bool valDoublePrecision = false);
 
@@ -73,25 +73,15 @@ class CParaviewHDFFileWriter final : public CFileWriter {
   void WriteData(string val_filename) override;
 
  private:
-  /*!
-   * \brief A field as written to file, with its vector or tensor components grouped.
-   */
-  struct Field {
-    string name;               /*!< \brief Name without the suffix of the component. */
-    FieldKind kind;            /*!< \brief Scalar, vector or tensor. */
-    unsigned long firstVar;    /*!< \brief Index of the first component in the data sorter. */
-    unsigned long nComponents; /*!< \brief Number of components in the file. */
-  };
-
-  const TimeSeries series;    /*!< \brief The time step and the series it belongs to. */
-  const bool doublePrecision; /*!< \brief True to write the coordinates and fields in double precision. */
-  vector<Field> fields;       /*!< \brief The fields to write. */
+  const TimeSeries series;       /*!< \brief The time step and the series it belongs to. */
+  const bool doublePrecision;    /*!< \brief True to write the fields in double precision. */
+  vector<CParaviewField> fields; /*!< \brief The fields to write, slashes in their names replaced. */
 
 #ifdef HAVE_CGNS
   /*!
    * \brief Get the part of a field owned by this rank, with 3 components for vectors and 6 for symmetric tensors.
    */
-  vector<passivedouble> GetFieldData(const Field& field) const;
+  vector<passivedouble> GetFieldData(const CParaviewField& field) const;
 
   /*!
    * \brief Get the coordinates of the points owned by this rank, with 3 components.

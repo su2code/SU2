@@ -232,6 +232,32 @@ string ReadTextAttribute(hid_t object, const char* name) {
 }
 
 /*!
+ * \brief Remove the time steps from startIter on from a master file, their step files are written again by this run.
+ */
+void EndSeries(const string& filename, long long startIter) {
+  hid_t id;
+  {
+    CSilence silence;
+    id = H5Fopen(filename.c_str(), H5F_ACC_RDWR, FileAccess(false));
+  }
+  if (id < 0) return;
+  CHandle file(id, H5Fclose, filename.c_str());
+  if (H5Lexists(file, pathSU2, H5P_DEFAULT) <= 0 || H5Lexists(file, pathIterations, H5P_DEFAULT) <= 0) return;
+
+  CHandle steps(H5Gopen2(file, pathSteps, H5P_DEFAULT), H5Gclose, pathSteps);
+  long long nSteps = 0;
+  ReadAttribute(steps, "NSteps", H5T_NATIVE_LLONG, &nSteps);
+  const auto iterations = ReadSerialArray<int64_t>(file, pathIterations, H5T_NATIVE_INT64);
+  nSteps = std::min<long long>(nSteps, iterations.size());
+  while (nSteps > 0 && iterations[nSteps - 1] >= startIter) --nSteps;
+
+  WriteAttribute(steps, "NSteps", H5T_STD_I64LE, H5T_NATIVE_LLONG, {}, &nSteps);
+  CHandle values = OpenDataset(file, pathValues);
+  const hsize_t newSize = nSteps;
+  Check(H5Dset_extent(values, &newSize), pathValues);
+}
+
+/*!
  * \brief Precision of the real numbers in the files.
  */
 hid_t RealType(bool doublePrecision) { return doublePrecision ? H5T_IEEE_F64LE : H5T_IEEE_F32LE; }
@@ -241,31 +267,12 @@ hid_t RealType(bool doublePrecision) { return doublePrecision ? H5T_IEEE_F64LE :
 
 CParaviewHDFFileWriter::CParaviewHDFFileWriter(CParallelDataSorter* valDataSorter, TimeSeries valSeries,
                                                bool valDoublePrecision)
-    : CFileWriter(valDataSorter, fileExt), series(std::move(valSeries)), doublePrecision(valDoublePrecision) {
-  /*--- The coordinates are the first fields of the data sorter. ---*/
-
-  const auto nDim = dataSorter->GetnDim();
-  const auto& fieldNames = dataSorter->GetFieldNames();
-  const auto fieldKinds = ClassifyFields(fieldNames, nDim, nDim);
-
-  for (unsigned long iField = nDim; iField < fieldNames.size(); iField++) {
-    const auto kind = fieldKinds[iField];
-    if (kind == FieldKind::SKIP) continue;
-
-    string name = UnquotedFieldName(fieldNames[iField]);
-    unsigned long nComponents = 1;
-    if (kind == FieldKind::VECTOR) {
-      name.erase(name.size() - 2);
-      nComponents = 3;
-    } else if (kind == FieldKind::TENSOR) {
-      name.erase(name.size() - 3);
-      nComponents = 6;
-    }
-
-    /*--- A slash separates groups in HDF5. ---*/
-    std::replace(name.begin(), name.end(), '/', '_');
-    fields.push_back({name, kind, iField, nComponents});
-  }
+    : CFileWriter(valDataSorter, fileExt),
+      series(std::move(valSeries)),
+      doublePrecision(valDoublePrecision),
+      fields(GetParaviewFields(dataSorter->GetFieldNames(), dataSorter->GetnDim())) {
+  /*--- A slash separates groups in HDF5. ---*/
+  for (auto& field : fields) std::replace(field.name.begin(), field.name.end(), '/', '_');
 }
 
 void CParaviewHDFFileWriter::WriteData(string val_filename) {
@@ -277,11 +284,14 @@ void CParaviewHDFFileWriter::WriteData(string val_filename) {
   WriteStepFile(stepFile);
 
   if (series.firstWrite && !(series.restart && CanContinue(masterFile))) {
-    /*--- The time steps of a previous run remain available through its own master file. ---*/
+    /*--- The time steps of a previous run before this restart remain available through its own master file. ---*/
     if (rank == MASTER_NODE && series.restart && DetermineFilesize(masterFile) > 0) {
-      const string oldFile = series.masterName + "_before_" + std::to_string(series.timeIter) + masterExt;
+      const string base = series.masterName + "_before_" + std::to_string(series.timeIter);
+      string oldFile = base + masterExt;
+      for (int i = 1; DetermineFilesize(oldFile) > 0; i++) oldFile = base + "_" + std::to_string(i) + masterExt;
       if (std::rename(masterFile.c_str(), oldFile.c_str()) != 0)
         SU2_MPI::Error("Unable to rename " + masterFile + " to " + oldFile, CURRENT_FUNCTION);
+      EndSeries(oldFile, series.startIter);
     }
     SU2_MPI::Barrier(SU2_MPI::GetComm());
     WriteMesh(masterFile);
@@ -296,38 +306,21 @@ void CParaviewHDFFileWriter::WriteData(string val_filename) {
 
 #ifdef HAVE_CGNS
 
-vector<passivedouble> CParaviewHDFFileWriter::GetFieldData(const Field& field) const {
+vector<passivedouble> CParaviewHDFFileWriter::GetFieldData(const CParaviewField& field) const {
   const auto nPoint = dataSorter->GetnPoints();
-  const auto nDim = dataSorter->GetnDim();
-  vector<passivedouble> data(nPoint * field.nComponents, 0.0);
-
-  for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
-    auto* value = &data[iPoint * field.nComponents];
-    if (field.kind == FieldKind::TENSOR) {
-      /*--- Order of VTK: xx, yy, zz, xy, yz, xz. ---*/
-      passivedouble tensor[3][3];
-      GetSymmetricTensor(field.firstVar, iPoint, tensor);
-      value[0] = tensor[0][0];
-      value[1] = tensor[1][1];
-      value[2] = tensor[2][2];
-      value[3] = tensor[0][1];
-      value[4] = tensor[1][2];
-      value[5] = tensor[0][2];
-    } else {
-      const unsigned long nValues = field.kind == FieldKind::VECTOR ? nDim : 1;
-      for (auto i = 0ul; i < nValues; i++) value[i] = dataSorter->GetData(field.firstVar + i, iPoint);
-    }
-  }
+  vector<passivedouble> data(nPoint * field.XMLComponents());
+  const auto value = [&](unsigned long iField, unsigned long iPoint) { return dataSorter->GetData(iField, iPoint); };
+  field.PackXMLComponents(dataSorter->GetnDim(), nPoint, value, data.data());
   return data;
 }
 
 vector<passivedouble> CParaviewHDFFileWriter::GetCoordinates() const {
-  return GetFieldData({"Points", FieldKind::VECTOR, 0, 3});
+  return GetFieldData({0, CParaviewField::FieldKind::VECTOR, ""});
 }
 
 string CParaviewHDFFileWriter::GetFieldSignature() const {
   string signature = doublePrecision ? "double" : "single";
-  for (const auto& field : fields) signature += "/" + field.name + ":" + std::to_string(field.nComponents);
+  for (const auto& field : fields) signature += "/" + field.name + ":" + std::to_string(field.XMLComponents());
   return signature;
 }
 
@@ -336,7 +329,7 @@ void CParaviewHDFFileWriter::WriteStepFile(const string& filename) const {
   for (const auto& field : fields) {
     const auto data = GetFieldData(field);
     WriteArray(file, field.name, H5T_NATIVE_DOUBLE, RealType(doublePrecision), data.data(), dataSorter->GetnPoints(),
-               dataSorter->GetnPointsGlobal(), dataSorter->GetnPointCumulative(rank), field.nComponents);
+               dataSorter->GetnPointsGlobal(), dataSorter->GetnPointCumulative(rank), field.XMLComponents());
   }
   file.Close();
 }
@@ -389,8 +382,8 @@ void CParaviewHDFFileWriter::WriteMesh(const string& filename) const {
     WriteAttribute(root, "Type", "UnstructuredGrid");
 
     const auto coordinates = GetCoordinates();
-    WriteArray(root, "Points", H5T_NATIVE_DOUBLE, RealType(doublePrecision), coordinates.data(),
-               dataSorter->GetnPoints(), dataSorter->GetnPointsGlobal(), dataSorter->GetnPointCumulative(rank), 3);
+    WriteArray(root, "Points", H5T_NATIVE_DOUBLE, H5T_IEEE_F64LE, coordinates.data(), dataSorter->GetnPoints(),
+               dataSorter->GetnPointsGlobal(), dataSorter->GetnPointCumulative(rank), 3);
     WriteArray(root, "Connectivity", H5T_NATIVE_INT64, indexType, connectivity.data(), nConn, nConnGlobal, connOffset);
     WriteArray(root, "Offsets", H5T_NATIVE_INT64, indexType, offsets.data(), offsets.size(), nElemGlobal + 1,
                rank == MASTER_NODE ? 0 : elemOffset + 1);
@@ -443,7 +436,7 @@ bool CParaviewHDFFileWriter::CanContinue(const string& filename) const {
   SU2_MPI::Bcast(&valid, 1, MPI_INT, MASTER_NODE, SU2_MPI::GetComm());
   if (valid == 0) return false;
 
-  /*--- Compare the coordinates with the precision of the file. ---*/
+  /*--- Compare the coordinates relative to the size of the mesh. ---*/
 
   const auto coordinates = GetCoordinates();
   vector<passivedouble> existing(coordinates.size());
@@ -453,17 +446,13 @@ bool CParaviewHDFFileWriter::CanContinue(const string& filename) const {
     TransferAll(false, points, H5T_NATIVE_DOUBLE, existing.data(), dataSorter->GetnPoints(),
                 dataSorter->GetnPointCumulative(rank), 3);
   }
-  int equal = std::equal(coordinates.begin(), coordinates.end(), existing.begin(), [&](double a, double b) {
-    if (doublePrecision) {
-      const double scale = std::fmax(std::fmax(std::fabs(a), std::fabs(b)), 1.0);
-      return std::fabs(a - b) <= std::numeric_limits<double>::epsilon() * 8.0 * scale;
-    } else {
-      const float af = static_cast<float>(a);
-      const float bf = static_cast<float>(b);
-      const float scale = std::fmax(std::fmax(std::fabs(af), std::fabs(bf)), 1.0f);
-      return std::fabs(af - bf) <= std::numeric_limits<float>::epsilon() * 8.0f * scale;
-    }
-  });
+  passivedouble localMax = 0.0, maxCoordinate = 0.0;
+  for (const auto x : coordinates) localMax = std::fmax(localMax, std::fabs(x));
+  SU2_MPI::Allreduce(&localMax, &maxCoordinate, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+  const passivedouble tolerance = 8.0 * std::numeric_limits<passivedouble>::epsilon() * maxCoordinate;
+
+  int equal = std::equal(coordinates.begin(), coordinates.end(), existing.begin(),
+                         [&](passivedouble a, passivedouble b) { return std::fabs(a - b) <= tolerance; });
   int allEqual = 0;
   SU2_MPI::Allreduce(&equal, &allEqual, 1, MPI_INT, MPI_MIN, SU2_MPI::GetComm());
   return allEqual != 0;
@@ -495,7 +484,7 @@ void CParaviewHDFFileWriter::AddTimeStep(const string& filename) const {
   double shift = 0.0;
   ReadAttribute(su2, "TimeShift", H5T_NATIVE_DOUBLE, &shift);
   if (position == 0) {
-    shift = 0.0;
+    shift = series.restart ? series.timeIter * series.timeStep - series.time : 0.0;
   } else if (series.firstWrite || series.time + shift <= times[position - 1]) {
     shift = times[position - 1] + (series.timeIter - iterations[position - 1]) * series.timeStep - series.time;
   }
@@ -546,8 +535,8 @@ void CParaviewHDFFileWriter::AddTimeStep(const string& filename) const {
     CHandle pointDataOffsets = CreateGroup(steps, "PointDataOffsets");
 
     for (const auto& field : fields) {
-      const auto count = Dimensions(nPoint, field.nComponents);
-      CHandle space = CreateSpace(Dimensions(nEntries * nPoint, field.nComponents));
+      const auto count = Dimensions(nPoint, field.XMLComponents());
+      CHandle space = CreateSpace(Dimensions(nEntries * nPoint, field.XMLComponents()));
       CHandle stepSpace = CreateSpace(count);
       CHandle properties(H5Pcreate(H5P_DATASET_CREATE), H5Pclose, "dataset properties");
       const double missing = std::numeric_limits<double>::quiet_NaN();

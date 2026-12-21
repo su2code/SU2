@@ -145,10 +145,16 @@ def run_su2(config, options, ranks, directory):
         raise SystemExit("run_paraview_hdf: error: SU2_CFD failed")
 
 
-def compare(directory):
+def count_steps(directory, master):
+    """Number of time steps listed in a master file."""
+    with HDF5Reader(Path(directory, master)) as series:
+        return int(series.attribute("/VTKHDF/Steps", "NSteps"))
+
+
+def compare(directory, master="flow.vtkhdf"):
     """Compare all time steps of the series with the .vtu files."""
     n_different = 0
-    with HDF5Reader(Path(directory, "flow.vtkhdf")) as series:
+    with HDF5Reader(Path(directory, master)) as series:
         n_steps = int(series.attribute("/VTKHDF/Steps", "NSteps"))
         times = series.dataset("/VTKHDF/Steps/Values")[:n_steps]
         iterations = series.dataset("/SU2/TimeIter")[:n_steps].astype(int)
@@ -162,8 +168,9 @@ def compare(directory):
 
         for step, iteration in enumerate(iterations):
             arrays = read_vtu(Path(directory, "flow_{:05d}.vtu".format(iteration)))
+            # The series stores the points in double precision, the .vtu files in the precision of the fields.
             expected = {"points": arrays.pop("")}
-            actual = {"points": points}
+            actual = {"points": points.astype(expected["points"].dtype)}
 
             # The order of the cells depends on the number of ranks, the first run wrote the mesh.
             cells = {name: arrays.pop(name) for name in mesh}
@@ -207,10 +214,27 @@ def main():
         run_su2(config, options, 1, directory)
         results = compare(directory)
 
+        # Restarts with other fields start a new series, the old master files keep the steps before the restart.
+        volume_output = re.search(r"(?m)^VOLUME_OUTPUT=\s*(.*)$", config).group(1)
+        options.update({"VOLUME_OUTPUT": "( COORDINATES, SOLUTION )", "TIME_ITER": 7})
+        run_su2(config, options, 1, directory)
+        options.update({"VOLUME_OUTPUT": volume_output, "TIME_ITER": 9})
+        run_su2(config, options, 2, directory)
+
+        before = compare(directory, "flow_before_4.vtkhdf")
+        results += (
+            before[0],
+            before[4],
+            count_steps(directory, "flow_before_4_1.vtkhdf"),
+        )
+        results += compare(directory)[::4]
+
     print(
         "\n------------------------------ Begin Solver -----------------------------\n"
     )
-    print("| 0 | {} | {} | {:.6e} | {} | {} |".format(*results))
+    print(
+        "| 0 | {} | {} | {:.6e} | {} | {} | {} | {} | {} | {} | {} |".format(*results)
+    )
 
 
 if __name__ == "__main__":

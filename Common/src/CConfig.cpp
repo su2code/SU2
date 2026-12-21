@@ -4378,13 +4378,19 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     SU2_MPI::Error("APPEND_HISTORY=YES and WRT_HISTORY_OVERWRITE=NO cannot be used together.", CURRENT_FUNCTION);
   }
 
-  /*--- The PARAVIEW_HDF files of all time steps share one mesh. ---*/
+  /*--- The PARAVIEW_HDF files of all time steps share one mesh. Frame motions, gusts and moving walls only set
+   grid or wall velocities, the coordinates do not change. ---*/
+  bool coordinatesMove = Deform_Mesh || (Kind_GridMovement != NO_MOVEMENT && Kind_GridMovement != ROTATING_FRAME &&
+                                         Kind_GridMovement != STEADY_TRANSLATION && Kind_GridMovement != GUST);
+  for (unsigned short iMarker = 0; iMarker < nKind_SurfaceMovement; iMarker++) {
+    if (Kind_SurfaceMovement[iMarker] != MOVING_WALL) coordinatesMove = true;
+  }
   for (unsigned short iVolumeFile = 0; iVolumeFile < nVolumeOutputFiles; iVolumeFile++) {
     if (VolumeOutputFiles[iVolumeFile] != OUTPUT_TYPE::PARAVIEW_HDF) continue;
     if (!Time_Domain) {
       SU2_MPI::Error("PARAVIEW_HDF output is a time series, it requires TIME_DOMAIN= YES. Use PARAVIEW instead.", CURRENT_FUNCTION);
     }
-    if (GetDynamic_Grid()) {
+    if (coordinatesMove) {
       SU2_MPI::Error("PARAVIEW_HDF output stores the mesh once, it cannot be used with a moving or deforming grid. Use PARAVIEW instead.", CURRENT_FUNCTION);
     }
   }
