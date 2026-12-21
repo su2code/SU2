@@ -524,7 +524,7 @@ private:
     U.i = compressibleConservatives(V.i);
     U.j = compressibleConservatives(V.j);
 
-    addRoeDissipation(gamma, V, U, unitNormal, projGridVel / area, Double(entropyFix), 0.5, area, active,
+    addRoeDissipation(gamma, V, U, unitNormal, projGridVel / area, Double(entropyFix), Double(0.5), area, active,
                       gatherTke(iPoint, this->tkeVars), gatherTke(jPoint, this->tkeVars),
                       implicit, flux, jac_i, jac_j);
   }
