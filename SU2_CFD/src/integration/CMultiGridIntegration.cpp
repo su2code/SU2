@@ -619,6 +619,13 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
 
   if ( iMesh < config->GetnMGLevels() ) {
 
+    /*--- The volume output reads LinSysRes, which holds the correction after prolongation. ---*/
+
+    const bool keepResidual = (iMesh == MESH_0) && (RunTime_EqSystem == RUNTIME_FLOW_SYS) &&
+                              !config->GetDiscrete_Adjoint() && ResidualOutputRequested(config);
+
+    if (keepResidual) StoreFineResidual(geometry_fine, solver_fine);
+
     /*--- Shorter names to refer to coarse grid entities. ---*/
 
     CGeometry* geometry_coarse = geometry[iZone][iInst][iMesh+1];
@@ -643,13 +650,6 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
       lastPreSmoothRMS[iMesh][1] = ComputeLinSysResRMS(solver_fine);
     }
     END_SU2_OMP_SAFE_GLOBAL_ACCESS
-
-    /*--- The volume output reads the residual from LinSysRes, where the correction is stored below. ---*/
-
-    const bool keepResidual = (iMesh == MESH_0) && (RunTime_EqSystem == RUNTIME_FLOW_SYS) &&
-                              !config->GetDiscrete_Adjoint() && ResidualOutputRequested(config);
-
-    if (keepResidual) StoreFineResidual(geometry_fine, solver_fine);
 
     SetResidual_Term(geometry_fine, solver_fine);
 
@@ -700,7 +700,7 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
     PostSmoothing(RunTime_EqSystem, solver_fine, numerics_fine, geometry_fine, solver_container_fine,
                   config, iMesh, iRKLimit);
 
-    if (keepResidual) RestoreFineResidual(geometry_fine, solver_fine, implicit);
+    if (keepResidual) RestoreFineResidual(geometry_fine, solver_fine);
   }
 
 }
@@ -721,16 +721,15 @@ void CMultiGridIntegration::StoreFineResidual(const CGeometry* geometry, const C
   END_SU2_OMP_FOR
 }
 
-void CMultiGridIntegration::RestoreFineResidual(const CGeometry* geometry, CSolver* solver, bool implicit) const {
+void CMultiGridIntegration::RestoreFineResidual(const CGeometry* geometry, CSolver* solver) const {
   SU2_ZONE_SCOPED
 
   const auto nPointDomain = geometry->GetnPointDomain();
   const auto nVar = solver->GetnVar();
-  const passivedouble sign = implicit ? -1.0 : 1.0;
 
   SU2_OMP_FOR_STAT(roundUpDiv(nPointDomain, omp_get_num_threads()))
   for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++)
-    for (auto iVar = 0u; iVar < nVar; iVar++) solver->LinSysRes(iPoint, iVar) = sign * fineResidual(iPoint, iVar);
+    for (auto iVar = 0u; iVar < nVar; iVar++) solver->LinSysRes(iPoint, iVar) = fineResidual(iPoint, iVar);
   END_SU2_OMP_FOR
 }
 

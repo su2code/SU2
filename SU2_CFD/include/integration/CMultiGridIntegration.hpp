@@ -88,9 +88,9 @@ private:
   void StoreFineResidual(const CGeometry* geometry, const CSolver* solver);
 
   /*!
-   * \brief Put the stored residual back in LinSysRes, with the sign that the time integration leaves there.
+   * \brief Put the stored residual back in LinSysRes.
    */
-  void RestoreFineResidual(const CGeometry* geometry, CSolver* solver, bool implicit) const;
+  void RestoreFineResidual(const CGeometry* geometry, CSolver* solver) const;
 
   /*!
    * \brief Compute the forcing term.
