@@ -459,12 +459,12 @@ def main():
     lam_naca0012_linelet.command = TestCase.Command("mpirun --oversubscribe -n 4", "SU2_CFD")
     test_list.append(lam_naca0012_linelet)
 
-    # Laminar zero-thickness plate with the SHARP_EDGES limiter (cusps at the plate tips)
+    # Laminar zero-thickness plate with the SHARP_EDGES limiter (cusps at the plate tips, unequal spacing at the leading edge)
     thin_plate_sharp_edges = TestCase('thin_plate_sharp_edges')
     thin_plate_sharp_edges.cfg_dir = "navierstokes/thin_plate"
     thin_plate_sharp_edges.cfg_file = "lam_thin_plate_sharp_edges.cfg"
     thin_plate_sharp_edges.test_iter = 20
-    thin_plate_sharp_edges.test_vals = [-6.845057, -1.451577, 0.190486, 0.088912]
+    thin_plate_sharp_edges.test_vals = [-6.847725, -1.459003, 0.186208, 0.089636]
     test_list.append(thin_plate_sharp_edges)
 
     # 2D Poiseuille flow (body force driven with periodic inlet / outlet)
