@@ -155,7 +155,6 @@ void CFluidCantera::ComputeChemicalSourceTerm() {
     std::fill(chemicalSourceTerm.begin(), chemicalSourceTerm.end(), 0.0);
     std::fill(chemicalSourceJacobian.begin(), chemicalSourceJacobian.end(), 0.0);
     std::fill(chemicalSourceJacobianBlock.begin(), chemicalSourceJacobianBlock.end(), 0.0);
-    jacobianBlockValid = Full_Jacobian;
     Heat_Release = 0.0;
     return;
   }
@@ -174,8 +173,7 @@ void CFluidCantera::ComputeChemicalSourceTerm() {
         -molarMasses[k] * destructionRates[k] / (Density * std::max(massFractions[k], 1e-10));
     Heat_Release -= enthalpyFormation[iVar] * chemicalSourceTerm[iVar];
   }
-  jacobianBlockValid = Full_Jacobian && jacobianBlockUpdate;
-  if (jacobianBlockValid) ComputeChemicalSourceJacobianBlock();
+  if (Full_Jacobian) ComputeChemicalSourceJacobianBlock();
 }
 
 void CFluidCantera::ComputeChemicalSourceJacobianBlock() {

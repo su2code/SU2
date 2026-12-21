@@ -4176,11 +4176,6 @@ public:
   }
 
   /*!
-   * \brief Inner iterations between updates of the full chemical source Jacobian.
-   */
-  unsigned long GetChemical_Source_Jacobian_Freq() const { return cantera_ParsedOptions.jacobian_freq; }
-
-  /*!
    * \brief Get the temperature below which the chemical source terms are set to zero.
    */
   su2double GetCantera_DC_Min_Temp() const { return cantera_ParsedOptions.min_temperature; }

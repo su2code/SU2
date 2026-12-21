@@ -348,15 +348,6 @@ void CSpeciesSolver::Preprocessing(CGeometry* geometry, CSolver** solver_contain
   CFluidModel* fluid_model = solver_container[FLOW_SOL]->GetFluidModel();
   fluid_model->SetMassDiffusivityModel(config);
 
-  /*--- The full Jacobian block is updated every CANTERA_SOURCE_JACOBIAN_FREQ inner iterations and at the start
-   *    of each time step; in between the stored block is reused. ---*/
-  const bool full_jacobian = combustion && config->GetChemical_Source_Jacobian_Full();
-  const long inner_iter = config->GetInnerIter();
-  const bool update_block = full_jacobian &&
-      (lastJacobianBlockIter < 0 || inner_iter < lastJacobianBlockIter ||
-       inner_iter - lastJacobianBlockIter >= static_cast<long>(config->GetChemical_Source_Jacobian_Freq()));
-  fluid_model->SetChemicalSourceJacobianUpdate(update_block);
-
   /*--- The flow solver evaluates the Cantera mass diffusivities together with the enthalpy diffusion
    *    (CIncNSSolver::ComputeEnthalpyDiffusionTerms) and stores them in its variables. ---*/
   const bool diffusivity_from_flow = (config->GetKind_FluidModel() == FLUID_CANTERA) && config->GetEnergy_Equation();
@@ -388,7 +379,7 @@ void CSpeciesSolver::Preprocessing(CGeometry* geometry, CSolver** solver_contain
       }
       if (const su2double* block = fluid_model->GetChemicalSourceJacobianBlock()) {
         nodes->SetChemicalSourceJacobianBlock(iPoint, block);
-      } else if (!full_jacobian) {
+      } else {
         for (auto iVar = 0u; iVar <= nVar; iVar++)
           nodes->SetChemicalSourceJacobian(iPoint, fluid_model->GetChemicalSourceJacobian(iVar), iVar);
       }
@@ -401,10 +392,6 @@ void CSpeciesSolver::Preprocessing(CGeometry* geometry, CSolver** solver_contain
     }
   }  // iPoint
   END_SU2_OMP_FOR
-
-  if (update_block) {
-    SU2_OMP_SAFE_GLOBAL_ACCESS(lastJacobianBlockIter = inner_iter;)
-  }
 
   /*--- Clear Residual and Jacobian. Upwind second order reconstruction and gradients. ---*/
   CommonPreprocessing(geometry, config, Output);

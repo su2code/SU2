@@ -41,7 +41,6 @@
  */
 class CSpeciesSolver : public CScalarSolver<CSpeciesVariable> {
  protected:
-  long lastJacobianBlockIter = -1; /*!< \brief Inner iteration of the last full chemical Jacobian update. */
   std::vector<std::unique_ptr<CSysMatrix<su2mixedfloat>>> SpeciesJacobians; /*!< \brief Species components of Jacobian. */
   std::unique_ptr<CPreconditioner<su2mixedfloat>> DecoupledPreconditioner; /*!< \brief Per-species preconditioner. */
   CSysVector<su2double> ScalarLinSysRes; /*!< \brief One species component of LinSysRes. */

@@ -200,16 +200,11 @@ TEST_CASE("Fluid_Cantera_FullSourceJacobian", "[Reacting_flow]") {
   CHECK(block[2 * 4 + 2] == Approx(-45324.3861188274).epsilon(1e-6));
   CHECK(block[3 * 4 + 3] == Approx(102530.3342295213).epsilon(1e-6));
 
-  /*--- Without an update the block is not available; below CANTERA_DC_MIN_TEMP it is zero. ---*/
+  /*--- Below CANTERA_DC_MIN_TEMP the block is zero. ---*/
 
-  fluid.SetChemicalSourceJacobianUpdate(false);
-  fluid.ComputeChemicalSourceTerm();
-  CHECK(fluid.GetChemicalSourceJacobianBlock() == nullptr);
   fluid.SetTDState_T(400.0, scalar);
   fluid.ComputeChemicalSourceTerm();
-  REQUIRE(fluid.GetChemicalSourceJacobianBlock() != nullptr);
   CHECK(fluid.GetChemicalSourceJacobianBlock()[0] == 0.0);
-  fluid.SetChemicalSourceJacobianUpdate(true);
 
   /*--- The diagonal model has no block. ---*/
 
