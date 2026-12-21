@@ -856,11 +856,12 @@ FORCEINLINE int ComputeTag(unsigned short iZone) {
 FORCEINLINE void ClearTagOnVariable(su2double& v) { AD::getTape().clearTagOnVariable(v); }
 
 FORCEINLINE void SetTagOnVariable(su2double& v, int zone_tag = 0, int run_tag = 0) {
-  int tag = v.getIdentifier().tag;
+  /*--- Since CoDiPack 3.x, the identifier of a tag tape value is the tag itself. ---*/
+  auto& tag = v.getIdentifier();
   int tens = (zone_tag > 0) ? zone_tag + 1 : tag / 10;
   int ones = (run_tag > 0 && run_tag < 10) ? run_tag : tag % 10;
   if (tag != 0) {
-    v.getIdentifier().tag = tens * 10 + ones;
+    tag = tens * 10 + ones;
   }
 }
 
