@@ -1063,6 +1063,15 @@ def main():
     inc_turb_naca0012_sst_tmr.test_vals = [-9.614408, 2.468492, 1.134854, 0.309836]
     test_list.append(inc_turb_naca0012_sst_tmr)
 
+    # NACA0012, SST-DDES with NTS low-dissipation blending
+    inc_turb_naca0012_sst_ddes_nts           = TestCase('inc_turb_naca0012_sst_ddes_nts')
+    inc_turb_naca0012_sst_ddes_nts.cfg_dir   = "incomp_rans/naca0012"
+    inc_turb_naca0012_sst_ddes_nts.cfg_file  = "naca0012_SST_DDES_NTS.cfg"
+    inc_turb_naca0012_sst_ddes_nts.test_iter = 9
+    inc_turb_naca0012_sst_ddes_nts.test_vals = [-2.663386, 4.052329, 0.215204, 0.029356]
+    inc_turb_naca0012_sst_ddes_nts.unsteady  = True
+    test_list.append(inc_turb_naca0012_sst_ddes_nts)
+
     # Flat plate, pressure-based
     inc_flatplate_pb = TestCase('inc_flatplate_pb')
     inc_flatplate_pb.cfg_dir = "incomp_rans/rough_flatplate"

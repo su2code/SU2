@@ -1464,6 +1464,7 @@ void CIncEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_cont
   const bool van_albada = (config->GetKind_SlopeLimit_Flow() == LIMITER::VAN_ALBADA_EDGE);
   const bool bounded_scalar = config->GetBounded_Scalar();
   const bool multicomponent = config->GetMulticomponentFluid();
+  const bool low_dissipation = (config->GetKind_RoeLowDiss() != NO_ROELOWDISS) && (iMesh == MESH_0);
 
   const su2double kappa = config->GetMUSCL_Kappa_Flow();
   const su2double musclRamp = config->GetMUSCLRampValue() * config->GetNewtonKrylovRelaxation();
@@ -1583,6 +1584,12 @@ void CIncEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_cont
 
       numerics->SetPrimitive(V_i, V_j);
 
+    }
+
+    /*--- Central/upwind blending of the convective flux ---*/
+
+    if (low_dissipation) {
+      numerics->SetDissipation(nodes->GetRoe_Dissipation(iPoint), nodes->GetRoe_Dissipation(jPoint));
     }
 
     /*--- Set the edge mass flux ---*/

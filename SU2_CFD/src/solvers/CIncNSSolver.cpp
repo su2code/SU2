@@ -140,6 +140,12 @@ void CIncNSSolver::Preprocessing(CGeometry *geometry, CSolver **solver_container
 
   if (Output) ComputeVorticityAndStrainMag(*config, geometry, iMesh);
 
+  /*--- Central/upwind blending of the convective flux, from the vorticity of the last output call. ---*/
+
+  if ((config->GetKind_RoeLowDiss() != NO_ROELOWDISS) && (iMesh == MESH_0) && !Output) {
+    SetLowDissipationBlending(geometry, config, solver_container);
+  }
+
   /*--- Compute the TauWall from the wall functions ---*/
 
   if (wall_functions) {

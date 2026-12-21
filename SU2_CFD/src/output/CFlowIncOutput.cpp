@@ -414,6 +414,11 @@ void CFlowIncOutput::SetVolumeOutputFields(CConfig *config){
       AddVolumeOutput("RECOVERED_TEMPERATURE", "Recovered_Temperature", "SOLUTION", "Recovered physical temperature");
   }
 
+  // Central/upwind blending of the convective flux
+  if (config->GetKind_RoeLowDiss() != NO_ROELOWDISS) {
+    AddVolumeOutput("ROE_DISSIPATION", "Roe_Dissipation", "ROE_DISSIPATION", "Value of the Roe dissipation");
+  }
+
   AddCommonFVMOutputs(config);
 
   // Sensor value/gradient/Hessian, metric tensor, and dual-cell volume
@@ -510,6 +515,10 @@ void CFlowIncOutput::LoadVolumeData(CConfig *config, CGeometry *geometry, CSolve
     SetVolumeOutputValue("RECOVERED_PRESSURE", iPoint, Node_Flow->GetStreamwise_Periodic_RecoveredPressure(iPoint));
     if (heat && streamwisePeriodic_temperature)
       SetVolumeOutputValue("RECOVERED_TEMPERATURE", iPoint, Node_Flow->GetStreamwise_Periodic_RecoveredTemperature(iPoint));
+  }
+
+  if (config->GetKind_RoeLowDiss() != NO_ROELOWDISS) {
+    SetVolumeOutputValue("ROE_DISSIPATION", iPoint, Node_Flow->GetRoe_Dissipation(iPoint));
   }
 
   LoadCommonFVMOutputs(config, geometry, iPoint);

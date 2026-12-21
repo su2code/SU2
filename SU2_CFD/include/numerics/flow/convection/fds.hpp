@@ -41,7 +41,8 @@ private:
   bool implicit,     /*!< \brief Implicit calculation. */
   dynamic_grid,      /*!< \brief Modification for grid movement. */
   variable_density,  /*!< \brief Variable density incompressible flows. */
-  energy;            /*!< \brief computation with the energy equation. */
+  energy,            /*!< \brief computation with the energy equation. */
+  low_dissipation;   /*!< \brief Blend the upwind dissipation with ROE_LOW_DISSIPATION. */
   su2double *Diff_V;
   su2double *Velocity_i, *Velocity_j, *MeanVelocity;
   su2double *ProjFlux_i, *ProjFlux_j;
@@ -65,8 +66,10 @@ public:
    * \param[in] val_nDim - Number of dimensions of the problem.
    * \param[in] val_nVar - Number of variables of the problem.
    * \param[in] config - Definition of the particular problem.
+   * \param[in] val_low_dissipation - Blend the upwind dissipation of all equations but continuity with ROE_LOW_DISSIPATION.
    */
-  CUpwFDSInc_Flow(unsigned short val_nDim, unsigned short val_nVar, const CConfig *config);
+  CUpwFDSInc_Flow(unsigned short val_nDim, unsigned short val_nVar, const CConfig *config,
+                  bool val_low_dissipation = false);
 
   /*!
    * \brief Destructor of the class.

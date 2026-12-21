@@ -68,6 +68,44 @@ class CFlowVariable : public CVariable {
   CFlowVariable(unsigned long npoint, unsigned long ndim, unsigned long nvar, unsigned long nprimvar,
                 unsigned long nprimvargrad, const CConfig* config);
 
+  /*!
+   * \brief NTS central/upwind blending function (Xiao et al., AIAA J. 50(5), 2012): 0 is central, 1 is upwind.
+   * \param[in] vorticity - Vorticity vector (3 components).
+   * \param[in] strainMag - Magnitude of the rate of strain tensor.
+   * \param[in] delta - Grid size.
+   * \param[in] constDES - DES constant.
+   * \param[in] nu - Kinematic laminar viscosity.
+   * \param[in] nu_t - Kinematic eddy viscosity.
+   * \param[in] invTimeScale - Inverse of the reference time scale, lower bound of the velocity gradient magnitude.
+   */
+  static su2double RoeDissipationNTS(const su2double* vorticity, su2double strainMag, su2double delta,
+                                     su2double constDES, su2double nu, su2double nu_t, su2double invTimeScale);
+
+  /*!
+   * \brief DDES shielding-based blending function 1 - f_d: 0 is central, 1 is upwind.
+   * \param[in] gradPrimitive - Gradient of the primitive variables of one point, gradPrimitive[iVar][iDim].
+   * \param[in] iVelocity - Index of the first velocity component in the primitive variables.
+   * \param[in] nDim - Number of dimensions.
+   * \param[in] wallDistance - Distance to the nearest wall.
+   * \param[in] nu - Kinematic laminar viscosity.
+   * \param[in] nu_t - Kinematic eddy viscosity.
+   */
+  template <class GradientType>
+  static su2double RoeDissipationFD(const GradientType& gradPrimitive, unsigned long iVelocity, unsigned long nDim,
+                                    su2double wallDistance, su2double nu, su2double nu_t) {
+    const passivedouble k2 = pow(0.41, 2.0);
+
+    su2double uijuij = 0.0;
+    for (unsigned long iDim = 0; iDim < nDim; ++iDim)
+      for (unsigned long jDim = 0; jDim < nDim; ++jDim) uijuij += pow(gradPrimitive[iVelocity + iDim][jDim], 2);
+
+    uijuij = max(sqrt(uijuij), 1e-10);
+
+    const su2double r_d = (nu + nu_t) / (uijuij * k2 * pow(wallDistance, 2));
+
+    return 1.0 - tanh(pow(8.0 * r_d, 3.0));
+  }
+
  public:
   mutable su2vector<int8_t> NonPhysicalEdgeCounter;  /*!< \brief Non-physical reconstruction counter for each edge. */
   /*!

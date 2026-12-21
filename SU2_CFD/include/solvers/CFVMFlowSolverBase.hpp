@@ -1054,6 +1054,14 @@ class CFVMFlowSolverBase : public CSolver {
   void ComputeVorticityAndStrainMag(const CConfig& config, const CGeometry *geometry, unsigned short iMesh);
 
   /*!
+   * \brief Evaluate the central/upwind blending of the convective flux (ROE_LOW_DISSIPATION) at each point.
+   * \param[in] geometry - Geometrical definition.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] solver_container - Container vector with all the solutions.
+   */
+  void SetLowDissipationBlending(const CGeometry *geometry, const CConfig *config, CSolver** solver_container);
+
+  /*!
    * \brief Destructor.
    */
   ~CFVMFlowSolverBase();
