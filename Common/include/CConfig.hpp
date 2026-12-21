@@ -636,7 +636,7 @@ private:
   su2double Inc_Inlet_Damping;     /*!< \brief Damping factor applied to the iterative updates to the velocity at a pressure inlet in incompressible flow. */
   su2double Inc_Outlet_Damping;    /*!< \brief Damping factor applied to the iterative updates to the pressure at a mass flow outlet in incompressible flow. */
   bool Inc_Outlet_BackflowPrevention;          /*!< \brief Reflect the normal velocity of the outlet ghost state on backflow faces. */
-  unsigned long Inc_Outlet_BackflowPrevention_Iter; /*!< \brief Number of outer iterations for which backflow prevention is active. */
+  unsigned long Inc_Outlet_BackflowPrevention_Iter; /*!< \brief Number of iterations for which backflow prevention is active. */
   bool InletUseNormal;             /*!< \brief Flag for whether to use the local normal as the flow direction for a pressure inlet. */
   su2double Linear_Solver_Error;   /*!< \brief Min error of the linear solver for the implicit formulation. */
   su2double Deform_Linear_Solver_Error;          /*!< \brief Min error of the linear solver for the implicit formulation. */
@@ -5226,6 +5226,16 @@ public:
    * Returns ULONG_MAX (always active) when INC_OUTLET_BACKFLOW_PREVENTION_ITER is not set.
    */
   unsigned long GetInc_Outlet_BackflowPrevention_Iter(void) const { return Inc_Outlet_BackflowPrevention_Iter; }
+
+  /*!
+   * \brief Check whether backflow prevention at incompressible outlets applies to the current iteration.
+   * \return True while the time, outer (multizone) or inner (steady single-zone) iteration is below the limit.
+   */
+  bool GetInc_Outlet_BackflowPrevention_Active(void) const {
+    if (!Inc_Outlet_BackflowPrevention) return false;
+    const unsigned long iter = Time_Domain ? TimeIter : (Multizone_Problem ? OuterIter : InnerIter);
+    return iter < Inc_Outlet_BackflowPrevention_Iter;
+  }
 
   /*!
    * \brief Get the kind of mixing process for averaging quantities at the boundaries.

@@ -500,8 +500,7 @@ void CSpeciesFlameletSolver::BC_Outlet(CGeometry* geometry, CSolver** solver_con
                                        CNumerics* visc_numerics, CConfig* config, unsigned short val_marker) {
   SU2_ZONE_SCOPED
 
-  if (!config->GetInc_Outlet_BackflowPrevention() ||
-      config->GetOuterIter() >= config->GetInc_Outlet_BackflowPrevention_Iter()) {
+  if (!config->GetInc_Outlet_BackflowPrevention_Active()) {
     CSpeciesSolver::BC_Outlet(geometry, solver_container, conv_numerics, visc_numerics, config, val_marker);
     return;
   }
