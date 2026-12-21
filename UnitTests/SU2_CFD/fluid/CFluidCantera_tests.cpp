@@ -180,4 +180,30 @@ TEST_CASE("Fluid_Cantera_Equilibrium", "[Reacting_flow]") {
   CHECK(scalar[3] == Approx(0.1224615).epsilon(1e-5));
   CHECK(scalar[1] == Approx(0.1002588).epsilon(1e-5));
 }
+TEST_CASE("Fluid_Cantera_FullSourceJacobian", "[Reacting_flow]") {
+  /*--- Species block of the one-step methane mechanism at constant enthalpy and density. The reference values
+   *    agree with a finite difference of the source terms to 5e-7. ---*/
+
+  SU2_COMPONENT val_software = SU2_COMPONENT::SU2_CFD;
+  CConfig config("src/SU2/UnitTests/SU2_CFD/fluid/one_step_ch4_full_jacobian.cfg", val_software, true);
+  CFluidCantera fluid(config.GetPressure_Thermodynamic(), &config);
+
+  su2double scalar[4] = {0.2226, 0.05, 0.0446, 0.05};
+  fluid.SetTDState_T(1800.0, scalar);
+  fluid.ComputeChemicalSourceTerm();
+
+  const su2double* block = fluid.GetChemicalSourceJacobianBlock();
+  REQUIRE(block != nullptr);
+  CHECK(block[0 * 4 + 0] == Approx(-20919.8170634154).epsilon(1e-6));
+  CHECK(block[0 * 4 + 1] == Approx(-196057.4453072184).epsilon(1e-6));
+  CHECK(block[1 * 4 + 2] == Approx(101791.2879050894).epsilon(1e-6));
+  CHECK(block[2 * 4 + 2] == Approx(-45324.3861188274).epsilon(1e-6));
+  CHECK(block[3 * 4 + 3] == Approx(102530.3342295213).epsilon(1e-6));
+
+  /*--- The diagonal model has no block. ---*/
+
+  CConfig config_diag("src/SU2/UnitTests/SU2_CFD/fluid/one_step_ch4.cfg", val_software, true);
+  CFluidCantera fluid_diag(config_diag.GetPressure_Thermodynamic(), &config_diag);
+  CHECK(fluid_diag.GetChemicalSourceJacobianBlock() == nullptr);
+}
 #endif

@@ -59,6 +59,7 @@ class CFluidCantera final : public CFluidModel {
   const bool Combustion;                  /*!< \brief Flag for problems involving combustion.*/
   const su2double Chemistry_Min_Temperature; /*!< \brief Temperature below which the chemistry is skipped. */
   const bool Correction_Velocity;            /*!< \brief The diffusive species fluxes are corrected to sum to zero. */
+  const bool Full_Jacobian;                  /*!< \brief Compute the full species block of the source Jacobian. */
 
   su2double Heat_Release{0.0};                 /*!< \brief heat release due to combustion */
   double minTemperature{0.0};                  /*!< \brief Lower temperature bound of the Newton iteration. */
@@ -67,6 +68,8 @@ class CFluidCantera final : public CFluidModel {
   std::vector<size_t> speciesIndices;          /*!< \brief Mechanism index of each transported species. */
   std::vector<su2double> chemicalSourceTerm;   /*!< \brief Chemical source term of the transported species. */
   std::vector<su2double> chemicalSourceJacobian; /*!< \brief Diagonal sink Jacobian of the transported species. */
+  std::vector<su2double> chemicalSourceJacobianBlock; /*!< \brief Row-major species block of the source Jacobian. */
+  std::vector<double> netProductionRatesDdT;   /*!< \brief Temperature derivative of the net production rates. */
   std::vector<su2double> enthalpyFormation;    /*!< \brief Enthalpy of formation of the transported species. */
   const std::vector<double> molarMasses;             /*!< \brief Molar masses of all mechanism species. */
   std::vector<double> massFractions;           /*!< \brief Mass fractions of all mechanism species. */
@@ -84,6 +87,11 @@ class CFluidCantera final : public CFluidModel {
    * \brief Set enthalpies of formation.
    */
   void SetEnthalpyFormation();
+
+  /*!
+   * \brief Compute the full species block of the chemical source Jacobian from the current state.
+   */
+  void ComputeChemicalSourceJacobianBlock();
 
   /*!
    * \brief Set species mass fraction array for Cantera.
@@ -140,7 +148,8 @@ class CFluidCantera final : public CFluidModel {
   }
 
   /*!
-   * \brief Compute chemical source term and heat release from the current state, zero below the minimum temperature.
+   * \brief Compute chemical source term, its Jacobian and the heat release from the current state, zero below the
+   *        minimum temperature.
    */
   void ComputeChemicalSourceTerm() override;
 
@@ -156,6 +165,14 @@ class CFluidCantera final : public CFluidModel {
    * \param[in] ivar - index of species.
    */
   inline su2double GetChemicalSourceJacobian(int ivar) override { return chemicalSourceJacobian[ivar]; }
+
+  /*!
+   * \brief Get the row-major block of derivatives of the independent species sources with respect to their
+   *        density-weighted mass fractions, at constant enthalpy and density (CANTERA_SOURCE_JACOBIAN_TYPE= FULL).
+   */
+  inline const su2double* GetChemicalSourceJacobianBlock() const override {
+    return Full_Jacobian ? chemicalSourceJacobianBlock.data() : nullptr;
+  }
 
   /*!
    * \brief Get Heat release due to combustion.

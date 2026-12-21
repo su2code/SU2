@@ -4168,6 +4168,13 @@ public:
   bool GetChemical_Source_Jacobian() const { return cantera_ParsedOptions.source_jacobian; }
 
   /*!
+   * \brief Whether the chemical source Jacobian is the full species block (CANTERA_SOURCE_JACOBIAN_TYPE= FULL).
+   */
+  bool GetChemical_Source_Jacobian_Full() const {
+    return cantera_ParsedOptions.source_jacobian && cantera_ParsedOptions.source_jacobian_type == CANTERA_JACOBIAN::FULL;
+  }
+
+  /*!
    * \brief Get the temperature below which the chemical source terms are set to zero.
    */
   su2double GetCantera_DC_Min_Temp() const { return cantera_ParsedOptions.min_temperature; }

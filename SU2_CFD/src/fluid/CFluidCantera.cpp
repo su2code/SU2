@@ -67,6 +67,7 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
       Combustion(config->GetCanteraCombustion()),
       Chemistry_Min_Temperature(config->GetCantera_DC_Min_Temp()),
       Correction_Velocity(config->GetCantera_Correction_Velocity()),
+      Full_Jacobian(config->GetCanteraCombustion() && config->GetChemical_Source_Jacobian_Full()),
       sol(LoadSolution(config)),
       molarMasses(GetMolarMasses(*sol)) {
   try {
@@ -121,6 +122,10 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
 
     chemicalSourceTerm.assign(n_species_mixture, 0.0);
     chemicalSourceJacobian.assign(n_species_mixture, 0.0);
+    if (Full_Jacobian) {
+      chemicalSourceJacobianBlock.assign((n_species_mixture - 1) * (n_species_mixture - 1), 0.0);
+      netProductionRatesDdT.assign(nSpeciesMechanism, 0.0);
+    }
     enthalpyFormation.assign(n_species_mixture, 0.0);
     if (Combustion) SetEnthalpyFormation();
   } catch (const CanteraError& error) {
@@ -141,6 +146,7 @@ void CFluidCantera::ComputeChemicalSourceTerm() {
   if (Temperature < Chemistry_Min_Temperature) {
     std::fill(chemicalSourceTerm.begin(), chemicalSourceTerm.end(), 0.0);
     std::fill(chemicalSourceJacobian.begin(), chemicalSourceJacobian.end(), 0.0);
+    std::fill(chemicalSourceJacobianBlock.begin(), chemicalSourceJacobianBlock.end(), 0.0);
     Heat_Release = 0.0;
     return;
   }
@@ -158,6 +164,36 @@ void CFluidCantera::ComputeChemicalSourceTerm() {
     chemicalSourceJacobian[iVar] =
         -molarMasses[k] * destructionRates[k] / (Density * std::max(massFractions[k], 1e-10));
     Heat_Release -= enthalpyFormation[iVar] * chemicalSourceTerm[iVar];
+  }
+  if (Full_Jacobian) ComputeChemicalSourceJacobianBlock();
+}
+
+void CFluidCantera::ComputeChemicalSourceJacobianBlock() {
+  Eigen::SparseMatrix<double> dwdC;
+  try {
+    dwdC = sol->kinetics()->netProductionRates_ddCi();
+    sol->kinetics()->getNetProductionRates_ddT(netProductionRatesDdT.data());
+    sol->thermo()->getEnthalpy_RT_ref(enthalpiesSpecies.data());
+  } catch (const CanteraError& error) {
+    SU2_MPI::Error(string("Cantera error in the kinetics derivatives: ") + error.what(), CURRENT_FUNCTION);
+  }
+  /*--- With rho*Y_k = W_k C_k at frozen density, a change of rho*Y_j is a change of C_j and of the opposite
+   *    mass of the last species, and it changes T by -(h_j - h_last) / (rho cp) at constant enthalpy. ---*/
+  const size_t nVar = n_species_mixture - 1;
+  const size_t last = speciesIndices[nVar];
+  const double RT = GasConstant * SU2_TYPE::GetValue(Temperature);
+  const double rhoCp = SU2_TYPE::GetValue(Density * Cp);
+  const double h_last = RT * enthalpiesSpecies[last] / molarMasses[last];
+  for (size_t iVar = 0; iVar < nVar; iVar++) {
+    const size_t i = speciesIndices[iVar];
+    const double dwdC_last = dwdC.coeff(i, last) / molarMasses[last];
+    for (size_t jVar = 0; jVar < nVar; jVar++) {
+      const size_t j = speciesIndices[jVar];
+      const double h_j = RT * enthalpiesSpecies[j] / molarMasses[j];
+      chemicalSourceJacobianBlock[iVar * nVar + jVar] =
+          molarMasses[i] * (dwdC.coeff(i, j) / molarMasses[j] - dwdC_last -
+                            netProductionRatesDdT[i] * (h_j - h_last) / rhoCp);
+    }
   }
 }
 

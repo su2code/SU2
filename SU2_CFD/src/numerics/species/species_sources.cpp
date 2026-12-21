@@ -139,7 +139,8 @@ CSourceCombustion_Species::CSourceCombustion_Species(unsigned short val_nDim, un
                                                      const CConfig* config)
     : CSourceBase_Species(val_nDim, val_nVar, config),
       chemical_jacobian(config->GetKind_TimeIntScheme_Species() == EULER_IMPLICIT &&
-                        config->GetChemical_Source_Jacobian()) {
+                        config->GetChemical_Source_Jacobian()),
+      full_jacobian(config->GetChemical_Source_Jacobian_Full()) {
   Chemical_Source_Term_i = nullptr;
   Chemical_Source_Jacobian_i = nullptr;
 }
@@ -163,8 +164,14 @@ CNumerics::ResidualType<> CSourceCombustion_Species::ComputeResidual(const CConf
   }
 
   if (chemical_jacobian && Chemical_Source_Jacobian_i != nullptr) {
-    for (auto iVar = 0u; iVar < nVar; iVar++) {
-      jacobian[iVar][iVar] = Volume * Chemical_Source_Jacobian_i[iVar];
+    if (full_jacobian) {
+      for (auto iVar = 0u; iVar < nVar; iVar++)
+        for (auto jVar = 0u; jVar < nVar; jVar++)
+          jacobian[iVar][jVar] = Volume * Chemical_Source_Jacobian_i[iVar * nVar + jVar];
+    } else {
+      for (auto iVar = 0u; iVar < nVar; iVar++) {
+        jacobian[iVar][iVar] = Volume * Chemical_Source_Jacobian_i[iVar];
+      }
     }
   }
 

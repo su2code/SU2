@@ -246,6 +246,11 @@ class CFluidModel {
   inline virtual su2double GetChemicalSourceJacobian(int iVar) { return 0.0; }
 
   /*!
+   * \brief Get the row-major block of the chemical source Jacobian of the independent species, if the model has one.
+   */
+  inline virtual const su2double* GetChemicalSourceJacobianBlock() const { return nullptr; }
+
+  /*!
    * \brief Get Heat release due to combustion.
    */
   inline virtual su2double GetHeatRelease() { return 0.0; }

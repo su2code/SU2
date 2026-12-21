@@ -358,7 +358,12 @@ void CSpeciesSolver::Preprocessing(CGeometry* geometry, CSolver** solver_contain
       nodes->SetHeatRelease(iPoint, fluid_model->GetHeatRelease());
       for (auto iVar = 0u; iVar <= nVar; iVar++) {
         nodes->SetChemicalSourceTerm(iPoint, fluid_model->GetChemicalSourceTerm(iVar), iVar);
-        nodes->SetChemicalSourceJacobian(iPoint, fluid_model->GetChemicalSourceJacobian(iVar), iVar);
+      }
+      if (const su2double* block = fluid_model->GetChemicalSourceJacobianBlock()) {
+        nodes->SetChemicalSourceJacobianBlock(iPoint, block);
+      } else {
+        for (auto iVar = 0u; iVar <= nVar; iVar++)
+          nodes->SetChemicalSourceJacobian(iPoint, fluid_model->GetChemicalSourceJacobian(iVar), iVar);
       }
     }
     if (!diffusivity_from_flow) {
