@@ -30,6 +30,9 @@
 #include "../../../Common/include/parallelization/omp_structure.hpp"
 #include "../variables/CSpeciesVariable.hpp"
 #include "CScalarSolver.hpp"
+#include "../../../Common/include/linear_algebra/CPreconditioner.hpp"
+
+#include <memory>
 
 /*!
  * \brief Main class for defining the species transport solver.
@@ -39,12 +42,13 @@
 class CSpeciesSolver : public CScalarSolver<CSpeciesVariable> {
  protected:
   long lastJacobianBlockIter = -1; /*!< \brief Inner iteration of the last full chemical Jacobian update. */
-  CSysMatrix<su2mixedfloat> ScalarJacobian; /*!< \brief One species component of Jacobian, for the decoupled solve. */
-  CSysVector<su2double> ScalarLinSysRes;    /*!< \brief One species component of LinSysRes. */
-  CSysVector<su2double> ScalarLinSysSol;    /*!< \brief Solution of the system of one species. */
-  CSysSolve<su2mixedfloat> ScalarSystem;    /*!< \brief Linear solver of the system of one species. */
-  bool decoupledActive = false;             /*!< \brief Whether the current linear system is solved per species. */
-  bool decoupledReported = false;           /*!< \brief Whether the fallback to the coupled solve was reported. */
+  std::vector<std::unique_ptr<CSysMatrix<su2mixedfloat>>> SpeciesJacobians; /*!< \brief Species components of Jacobian. */
+  std::unique_ptr<CPreconditioner<su2mixedfloat>> DecoupledPreconditioner; /*!< \brief Per-species preconditioner. */
+  CSysVector<su2double> ScalarLinSysRes; /*!< \brief One species component of LinSysRes. */
+  CSysVector<su2double> ScalarLinSysSol; /*!< \brief Solution of the system of one species. */
+  CSysSolve<su2mixedfloat> ScalarSystem; /*!< \brief Linear solver of the system of one species. */
+  bool decoupledActive = false;          /*!< \brief Whether the current linear system is solved per species. */
+  bool decoupledReported = false;        /*!< \brief Whether the preconditioned coupled solve was reported. */
   unsigned short Inlet_Position;             /*!< \brief Column index for scalar variables in inlet files. */
   vector<su2activematrix> Inlet_SpeciesVars; /*!< \brief Species variables at inlet profiles. */
   vector<su2activematrix> Wall_SpeciesVars; /*!< \brief Species variables at  profiles. */
@@ -73,8 +77,8 @@ class CSpeciesSolver : public CScalarSolver<CSpeciesVariable> {
   CSpeciesSolver(CGeometry* geometry, CConfig* config, const CSolver* flow_solver, unsigned short iMesh);
 
   /*!
-   * \brief Solve the linear system one species at a time if LINEAR_SOLVER_DECOUPLED_SPECIES is set and all
-   *        blocks of Jacobian are diagonal, otherwise as one coupled system.
+   * \brief With LINEAR_SOLVER_DECOUPLED_SPECIES, solve one species at a time if all blocks of Jacobian are diagonal,
+   *        otherwise solve the coupled system with one scalar preconditioner per species.
    * \param[out] residual - Largest residual of the linear solves.
    * \return Largest number of linear iterations.
    */

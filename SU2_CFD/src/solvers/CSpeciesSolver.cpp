@@ -151,7 +151,18 @@ void CSpeciesSolver::Initialize(CGeometry* geometry, CConfig* config, unsigned s
     System.SetxIsZero(true);
 
     if (config->GetLinear_Solver_Decoupled_Species() && nVar > 1) {
-      ScalarJacobian.Initialize(nPoint, nPointDomain, 1, 1, true, geometry, config);
+      const auto kind = static_cast<ENUM_LINEAR_SOLVER_PREC>(config->GetKind_Linear_Solver_Prec());
+      if (config->GetCUDA() || kind == Q_LU_SGS || kind == Q_JACOBI || kind == Q_IDENTITY) {
+        SU2_MPI::Error("LINEAR_SOLVER_DECOUPLED_SPECIES needs a host, non-quantized preconditioner.", CURRENT_FUNCTION);
+      }
+      std::vector<CSysMatrix<su2mixedfloat>*> matrices;
+      for (auto iVar = 0u; iVar < nVar; iVar++) {
+        SpeciesJacobians.push_back(std::make_unique<CSysMatrix<su2mixedfloat>>());
+        SpeciesJacobians.back()->Initialize(nPoint, nPointDomain, 1, 1, true, geometry, config);
+        matrices.push_back(SpeciesJacobians.back().get());
+      }
+      DecoupledPreconditioner = std::make_unique<CDecoupledPreconditioner<su2mixedfloat>>(
+          kind, matrices, nPoint, nPointDomain, geometry, config);
       ScalarLinSysSol.Initialize(nPoint, nPointDomain, 1, 0.0);
       ScalarLinSysRes.Initialize(nPoint, nPointDomain, 1, 0.0);
       ScalarSystem.SetxIsZero(true);
@@ -683,19 +694,24 @@ unsigned long CSpeciesSolver::SolveLinearSystem(CGeometry* geometry, const CConf
     SU2_MPI::Allreduce(&diagonal, &all_diagonal, 1, MPI_INT, MPI_MIN, SU2_MPI::GetComm());
     decoupledActive = (all_diagonal != 0);
     if (!decoupledActive && !decoupledReported && rank == MASTER_NODE) {
-      cout << "LINEAR_SOLVER_DECOUPLED_SPECIES: the species Jacobian has coupled blocks, "
-              "the species are solved as one system." << endl;
+      cout << "LINEAR_SOLVER_DECOUPLED_SPECIES: the species Jacobian has coupled blocks, the species are solved "
+              "as one system with one preconditioner per species." << endl;
     }
     decoupledReported |= !decoupledActive;
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
-  if (!decoupledActive) return CScalarSolver::SolveLinearSystem(geometry, config, residual);
+  for (auto iVar = 0u; iVar < nVar; iVar++) SpeciesJacobians[iVar]->SetDiagonalComponent(Jacobian, iVar);
+
+  if (!decoupledActive) {
+    const auto iter = System.Solve(Jacobian, LinSysRes, LinSysSol, geometry, config, DecoupledPreconditioner.get());
+    residual = System.GetResidual();
+    return iter;
+  }
 
   unsigned long max_iter = 0;
   residual = 0.0;
   for (auto iVar = 0u; iVar < nVar; iVar++) {
-    ScalarJacobian.SetDiagonalComponent(Jacobian, iVar);
 
     SU2_OMP_FOR_STAT(omp_chunk_size)
     for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
@@ -704,7 +720,7 @@ unsigned long CSpeciesSolver::SolveLinearSystem(CGeometry* geometry, const CConf
     }
     END_SU2_OMP_FOR
 
-    const auto iter = ScalarSystem.Solve(ScalarJacobian, ScalarLinSysRes, ScalarLinSysSol, geometry, config);
+    const auto iter = ScalarSystem.Solve(*SpeciesJacobians[iVar], ScalarLinSysRes, ScalarLinSysSol, geometry, config);
     max_iter = max(max_iter, iter);
     residual = max(residual, ScalarSystem.GetResidual());
 

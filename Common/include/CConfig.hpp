@@ -4937,7 +4937,7 @@ public:
   bool GetMUSCL_Species(void) const { return MUSCL_Species; }
 
   /*!
-   * \brief Whether the species linear system is solved one species at a time when its blocks are diagonal.
+   * \brief Whether the species linear system is solved, or else preconditioned, one species at a time.
    */
   bool GetLinear_Solver_Decoupled_Species() const { return Linear_Solver_Decoupled_Species; }
 
