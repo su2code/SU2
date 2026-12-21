@@ -73,6 +73,15 @@ def main():
     cfd_flamelet_ch4.new_output = True
     test_list.append(cfd_flamelet_ch4)
 
+    # 2D planar laminar premixed methane flame, outlet backflow prevention for the first 5 iterations
+    cfd_flamelet_ch4_backflow = TestCase('cfd_flamelet_ch4_backflow')
+    cfd_flamelet_ch4_backflow.cfg_dir = "flamelet/01_laminar_premixed_ch4_flame_cfd"
+    cfd_flamelet_ch4_backflow.cfg_file = "lam_prem_ch4_cfd_backflow.cfg"
+    cfd_flamelet_ch4_backflow.test_iter = 10
+    cfd_flamelet_ch4_backflow.test_vals = [-7.333368, -8.008769, -6.883737, -5.320382, -1.457503, 41.000000]
+    cfd_flamelet_ch4_backflow.new_output = True
+    test_list.append(cfd_flamelet_ch4_backflow)
+
    # axisymmetric 2D planar laminar premixed methane flame on isothermal burner (restart)
     cfd_flamelet_ch4_axi = TestCase('cfd_flamelet_ch4_axi')
     cfd_flamelet_ch4_axi.cfg_dir = "flamelet/05_laminar_premixed_ch4_flame_cfd_axi"

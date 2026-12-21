@@ -5454,9 +5454,7 @@ public:
   bool GetInc_Outlet_BackflowPrevention(void) const { return Inc_Outlet_BackflowPrevention; }
 
   /*!
-   * \brief Get the outer-iteration limit for backflow prevention at incompressible outlets.
-   * Backflow prevention is active while GetOuterIter() < this value.
-   * Returns ULONG_MAX (always active) when INC_OUTLET_BACKFLOW_PREVENTION_ITER is not set.
+   * \brief Get the iteration limit for backflow prevention at incompressible outlets.
    */
   unsigned long GetInc_Outlet_BackflowPrevention_Iter(void) const { return Inc_Outlet_BackflowPrevention_Iter; }
 
