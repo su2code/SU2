@@ -5183,6 +5183,21 @@ public:
   su2double GetKEEP_Ducros_Threshold(void) const { return KEEP_Ducros_Threshold; }
 
   /*!
+   * \brief Whether the KEEP scheme adds the JST dissipation (any JST_SENSOR_COEFF > 0).
+   */
+  bool GetKEEP_JST_Dissipation(void) const {
+    return (Kind_Centered_Flow == CENTERED::KEEP) && ((Kappa_2nd_Flow > 0.0) || (Kappa_4th_Flow > 0.0));
+  }
+
+  /*!
+   * \brief Whether the centered scheme needs the primitive gradient (LD2, or KEEP with the Ducros sensor).
+   */
+  bool GetCentered_Gradient(void) const {
+    return (Kind_ConvNumScheme_Flow == SPACE_CENTERED) &&
+           ((Kind_Centered_Flow == CENTERED::LD2) || (Kind_Centered_Flow == CENTERED::KEEP && KEEP_Ducros));
+  }
+
+  /*!
    * \brief Factor by which to multiply the dissipation contribution to Jacobians of central schemes.
    * \return The factor.
    */

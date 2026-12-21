@@ -1584,10 +1584,9 @@ void CEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_con
   bool center           = (config->GetKind_ConvNumScheme_Flow() == SPACE_CENTERED);
   /*--- LD2 and KEEP (when its dissipation is active) use the JST dissipation,
    *    hence the same sensor and undivided Laplacian. ---*/
-  const bool keep_dissip = (config->GetKind_Centered_Flow() == CENTERED::KEEP) &&
-                           ((config->GetKappa_2nd_Flow() > 0.0) || (config->GetKappa_4th_Flow() > 0.0));
   bool center_jst       = (config->GetKind_Centered_Flow() == CENTERED::JST ||
-                           config->GetKind_Centered_Flow() == CENTERED::LD2 || keep_dissip) && (iMesh == MESH_0);
+                           config->GetKind_Centered_Flow() == CENTERED::LD2 ||
+                           config->GetKEEP_JST_Dissipation()) && (iMesh == MESH_0);
   bool center_jst_ke    = (config->GetKind_Centered_Flow() == CENTERED::JST_KE) && (iMesh == MESH_0);
   bool center_jst_mat   = (config->GetKind_Centered_Flow() == CENTERED::JST_MAT) && (iMesh == MESH_0);
   bool engine           = ((config->GetnMarker_EngineInflow() != 0) || (config->GetnMarker_EngineExhaust() != 0));
@@ -1702,25 +1701,9 @@ void CEulerSolver::Preprocessing(CGeometry *geometry, CSolver **solver_container
     if (limiter && !van_albada) SetPrimitive_Limiter(geometry, config);
   }
 
-  /*--- Gradient of the primitive variables (velocity and pressure), required by the LD2
-        centered scheme. CNSSolver::Preprocessing computes it unconditionally. ---*/
+  /*--- Primitive gradient for LD2 and KEEP-Ducros (CNSSolver::Preprocessing computes it unconditionally). ---*/
 
-  const bool ld2_scheme = center && (config->GetKind_Centered_Flow() == CENTERED::LD2) && (iMesh == MESH_0);
-
-  /*--- The Ducros sensor of the KEEP scheme needs the velocity gradient. ---*/
-  const bool keep_ducros = center && (config->GetKind_Centered_Flow() == CENTERED::KEEP) &&
-                           config->GetKEEP_Ducros() && (iMesh == MESH_0);
-
-  if (!Output && (ld2_scheme || keep_ducros)) {
-    switch (config->GetKind_Gradient_Method()) {
-      case GREEN_GAUSS:
-        SetPrimitive_Gradient_GG(geometry, config); break;
-      case LEAST_SQUARES:
-      case WEIGHTED_LEAST_SQUARES:
-        SetPrimitive_Gradient_LS(geometry, config); break;
-      default: break;
-    }
-  }
+  SetCenteredScheme_Gradient(geometry, config, iMesh, Output);
 }
 
 unsigned long CEulerSolver::SetPrimitive_Variables(CSolver **solver_container, const CConfig *config) {

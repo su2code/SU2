@@ -328,6 +328,8 @@ public:
  *       (JCP 228, 2009), Eqs. 11-13 of the reference, in which the face values of velocity
  *       and pressure are extrapolated with the (Green-Gauss or least-squares) gradients,
  *       Eqs. 14-15, while density and speed of sound are not (alpha_rho = alpha_c = 0).
+ *       As in the reference, the mass flux is 1/2 (rho_i u_L + rho_j u_R).S (Eq. 11) and the internal
+ *       energy c_i c_j / (gamma (gamma-1)) (Eq. 13), i.e. the geometric mean of p/rho over (gamma-1).
  *       Ideal gas only (internal energy from c^2 / (gamma (gamma-1))).
  */
 template<class Decorator>
@@ -550,7 +552,7 @@ public:
   CKEEPScheme(const CConfig& config, Ts&... args) : Base(config, args...),
     kappa2(config.GetKappa_2nd_Flow()),
     kappa4(config.GetKappa_4th_Flow()),
-    dissipation((config.GetKappa_2nd_Flow() > 0.0) || (config.GetKappa_4th_Flow() > 0.0)),
+    dissipation(config.GetKEEP_JST_Dissipation()),
     ducros(config.GetKEEP_Ducros()),
     ducrosThreshold(SU2_TYPE::GetValue(config.GetKEEP_Ducros_Threshold())),
     entropyFix(config.GetEntropyFix_Coeff()) {
