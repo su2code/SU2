@@ -67,7 +67,7 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
       Combustion(config->GetCanteraCombustion()),
       Chemistry_Min_Temperature(config->GetCantera_DC_Min_Temp()),
       Correction_Velocity(config->GetCantera_Correction_Velocity()),
-      Full_Jacobian(config->GetCanteraCombustion() && config->GetChemical_Source_Jacobian_Full()),
+      Source_Jacobian(config->GetChemical_Source_Jacobian()),
       sol(LoadSolution(config)),
       molarMasses(GetMolarMasses(*sol)) {
   try {
@@ -77,7 +77,6 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
     massFractions.assign(nSpeciesMechanism, 0.0);
     massDiffusivity.assign(nSpeciesMechanism, 0.0);
     netProductionRates.assign(nSpeciesMechanism, 0.0);
-    destructionRates.assign(nSpeciesMechanism, 0.0);
     enthalpiesSpecies.assign(nSpeciesMechanism, 0.0);
     specificHeatSpecies.assign(nSpeciesMechanism, 0.0);
     /*--- Moderate extrapolation of the thermodynamic polynomials is allowed beyond the range of the data. ---*/
@@ -121,17 +120,16 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
     }
 
     chemicalSourceTerm.assign(n_species_mixture, 0.0);
-    chemicalSourceJacobian.assign(n_species_mixture, 0.0);
-    if (Full_Jacobian) {
+    if (Source_Jacobian) {
       chemicalSourceJacobianBlock.assign((n_species_mixture - 1) * (n_species_mixture - 1), 0.0);
       netProductionRatesDdT.assign(nSpeciesMechanism, 0.0);
       enthalpyDifference.assign(n_species_mixture - 1, 0.0);
       transportedIndex.assign(nSpeciesMechanism, -1);
       for (size_t iVar = 0; iVar < n_species_mixture - 1; iVar++) transportedIndex[speciesIndices[iVar]] = iVar;
-      const auto& options = config->GetCanteraParsedOptions();
+      /*--- The falloff and third-body concentration derivatives change the convergence rate little. ---*/
       AnyMap settings;
-      settings["skip-falloff"] = options.jacobian_skip_falloff;
-      settings["skip-third-bodies"] = options.jacobian_skip_third_bodies;
+      settings["skip-falloff"] = true;
+      settings["skip-third-bodies"] = true;
       sol->kinetics()->setDerivativeSettings(settings);
     }
     enthalpyFormation.assign(n_species_mixture, 0.0);
@@ -153,14 +151,12 @@ void CFluidCantera::SetEnthalpyFormation() {
 void CFluidCantera::ComputeChemicalSourceTerm() {
   if (Temperature < Chemistry_Min_Temperature) {
     std::fill(chemicalSourceTerm.begin(), chemicalSourceTerm.end(), 0.0);
-    std::fill(chemicalSourceJacobian.begin(), chemicalSourceJacobian.end(), 0.0);
     std::fill(chemicalSourceJacobianBlock.begin(), chemicalSourceJacobianBlock.end(), 0.0);
     Heat_Release = 0.0;
     return;
   }
   try {
     sol->kinetics()->getNetProductionRates(netProductionRates.data());
-    sol->kinetics()->getDestructionRates(destructionRates.data());
   } catch (const CanteraError& error) {
     SU2_MPI::Error(string("Cantera error in the kinetics evaluation: ") + error.what(), CURRENT_FUNCTION);
   }
@@ -168,12 +164,9 @@ void CFluidCantera::ComputeChemicalSourceTerm() {
   for (size_t iVar = 0; iVar < n_species_mixture; iVar++) {
     const size_t k = speciesIndices[iVar];
     chemicalSourceTerm[iVar] = molarMasses[k] * netProductionRates[k];
-    /*--- The destruction rate is taken proportional to the mass fraction; the derivative is w.r.t. rho*Y. ---*/
-    chemicalSourceJacobian[iVar] =
-        -molarMasses[k] * destructionRates[k] / (Density * std::max(massFractions[k], 1e-10));
     Heat_Release -= enthalpyFormation[iVar] * chemicalSourceTerm[iVar];
   }
-  if (Full_Jacobian) ComputeChemicalSourceJacobianBlock();
+  if (Source_Jacobian) ComputeChemicalSourceJacobianBlock();
 }
 
 void CFluidCantera::ComputeChemicalSourceJacobianBlock() {

@@ -47,7 +47,7 @@ def main():
     cfd_cantera_dc_ch4.cfg_dir = "combustion/1step_methane_air"
     cfd_cantera_dc_ch4.cfg_file = "2d_slit_burner_fluid.cfg"
     cfd_cantera_dc_ch4.test_iter = 10
-    cfd_cantera_dc_ch4.test_vals = [-12.897453, -15.198159, -12.810575, 10.000000, -1.881353, 1000.000000]
+    cfd_cantera_dc_ch4.test_vals = [-12.897456, -15.221815, -12.810578, 10.000000, -1.874226, 1000.000000]
     cfd_cantera_dc_ch4.new_output = True
     test_list.append(cfd_cantera_dc_ch4)
 
@@ -56,7 +56,7 @@ def main():
     cfd_cantera_dc_h2.cfg_dir = "combustion/h2o2_hydrogen_air"
     cfd_cantera_dc_h2.cfg_file = "2d_slit_burner_h2.cfg"
     cfd_cantera_dc_h2.test_iter = 10
-    cfd_cantera_dc_h2.test_vals = [-15.993819, -17.134091, -32.000000, 5.000000, -2.029177, 100.000000]
+    cfd_cantera_dc_h2.test_vals = [-16.392162, -17.509604, -32.000000, 6.000000, -2.247652, 100.000000]
     cfd_cantera_dc_h2.new_output = True
     test_list.append(cfd_cantera_dc_h2)
 

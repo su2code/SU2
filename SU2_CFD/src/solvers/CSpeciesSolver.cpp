@@ -150,11 +150,11 @@ void CSpeciesSolver::Initialize(CGeometry* geometry, CConfig* config, unsigned s
     LinSysRes.Initialize(nPoint, nPointDomain, nVar, 0.0);
     System.SetxIsZero(true);
 
-    if (config->GetLinear_Solver_Decoupled_Species() && nVar > 1) {
-      const auto kind = static_cast<ENUM_LINEAR_SOLVER_PREC>(config->GetKind_Linear_Solver_Prec());
-      if (config->GetCUDA() || kind == Q_LU_SGS || kind == Q_JACOBI || kind == Q_IDENTITY) {
-        SU2_MPI::Error("LINEAR_SOLVER_DECOUPLED_SPECIES needs a host, non-quantized preconditioner.", CURRENT_FUNCTION);
-      }
+    /*--- Cantera species are solved one at a time, or coupled with one preconditioner per species. ---*/
+    const auto kind = static_cast<ENUM_LINEAR_SOLVER_PREC>(config->GetKind_Linear_Solver_Prec());
+    const auto solver = static_cast<ENUM_LINEAR_SOLVER>(config->GetKind_Linear_Solver());
+    if (config->GetKind_FluidModel() == FLUID_CANTERA && nVar > 1 && !config->GetCUDA() &&
+        (kind == ILU || kind == JACOBI || kind == LU_SGS) && solver != PASTIX_LDLT && solver != PASTIX_LU) {
       std::vector<CSysMatrix<su2mixedfloat>*> matrices;
       for (auto iVar = 0u; iVar < nVar; iVar++) {
         SpeciesJacobians.push_back(std::make_unique<CSysMatrix<su2mixedfloat>>());
@@ -344,7 +344,6 @@ void CSpeciesSolver::Preprocessing(CGeometry* geometry, CSolver** solver_contain
                                    bool Output) {
   SU2_ZONE_SCOPED
   const bool combustion = config->GetCanteraCombustion();
-  const bool ignition = SparkActive(config) && (config->GetSpark_Mode() == CANTERA_SPARK::TEMPERATURE);
   SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetGlobalParam(config->GetKind_Solver(), RunTime_EqSystem);)
 
   CFluidModel* fluid_model = solver_container[FLOW_SOL]->GetFluidModel();
@@ -365,11 +364,7 @@ void CSpeciesSolver::Preprocessing(CGeometry* geometry, CSolver** solver_contain
       if (!chemistry) continue;
     }
 
-    su2double temperature = solver_container[FLOW_SOL]->GetNodes()->GetTemperature(iPoint);
-    if (ignition && InSpark(config, geometry->nodes->GetCoord(iPoint))) {
-      /*--- Apply ignition temperature within spark radius. ---*/
-      temperature = config->GetSpark_Temperature();
-    }
+    const su2double temperature = solver_container[FLOW_SOL]->GetNodes()->GetTemperature(iPoint);
     const su2double* scalar = solver_container[SPECIES_SOL]->GetNodes()->GetSolution(iPoint);
     fluid_model->SetTDState_T(temperature, scalar);
 
@@ -381,9 +376,6 @@ void CSpeciesSolver::Preprocessing(CGeometry* geometry, CSolver** solver_contain
       }
       if (const su2double* block = fluid_model->GetChemicalSourceJacobianBlock()) {
         nodes->SetChemicalSourceJacobianBlock(iPoint, block);
-      } else {
-        for (auto iVar = 0u; iVar <= nVar; iVar++)
-          nodes->SetChemicalSourceJacobian(iPoint, fluid_model->GetChemicalSourceJacobian(iVar), iVar);
       }
     }
     if (!diffusivity_from_flow) {
@@ -675,8 +667,7 @@ void CSpeciesSolver::BC_Fluid_Interface(CGeometry *geometry, CSolver **solver_co
 }
 
 unsigned long CSpeciesSolver::SolveLinearSystem(CGeometry* geometry, const CConfig* config, su2double& residual) {
-  if (!config->GetLinear_Solver_Decoupled_Species() || nVar < 2)
-    return CScalarSolver::SolveLinearSystem(geometry, config, residual);
+  if (SpeciesJacobians.empty()) return CScalarSolver::SolveLinearSystem(geometry, config, residual);
 
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
     int diagonal[2] = {Jacobian.CouplingBlocksAreDiagonal(), 0}, all_diagonal[2] = {0, 0};
@@ -685,8 +676,8 @@ unsigned long CSpeciesSolver::SolveLinearSystem(CGeometry* geometry, const CConf
     scalarCouplings = (all_diagonal[0] != 0);
     decoupledActive = (all_diagonal[1] != 0);
     if (!decoupledActive && !decoupledReported && rank == MASTER_NODE) {
-      cout << "LINEAR_SOLVER_DECOUPLED_SPECIES: the species Jacobian has coupled blocks, the species are solved "
-              "as one system with one preconditioner per species"
+      cout << "The species Jacobian has coupled blocks, the species are solved as one system with one "
+              "preconditioner per species"
            << (scalarCouplings ? " and scalar couplings between points." : ".") << endl;
     }
     decoupledReported |= !decoupledActive;

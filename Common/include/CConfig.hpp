@@ -602,7 +602,6 @@ private:
   MUSCL_AdjFlow,           /*!< \brief MUSCL scheme for the adj flow equations.*/
   MUSCL_AdjTurb,           /*!< \brief MUSCL scheme for the adj turbulence equations.*/
   MUSCL_Species;           /*!< \brief MUSCL scheme for the species equations.*/
-  bool Linear_Solver_Decoupled_Species; /*!< \brief Solve uncoupled species systems one species at a time. */
   su2double MUSCL_Kappa,   /*!< \brief Blending coefficient for U-MUSCL scheme (for the runtime eq. system). */
   MUSCL_Kappa_Flow,        /*!< \brief Blending coefficient for U-MUSCL scheme for the flow equations.*/
   MUSCL_Kappa_Turb,        /*!< \brief Blending coefficient for U-MUSCL scheme for the turbulence equations.*/
@@ -4164,15 +4163,10 @@ public:
   bool GetCanteraCombustion() const { return cantera_ParsedOptions.combustion; }
 
   /*!
-   * \brief Get whether the diagonal chemical sink Jacobian is added to the implicit species equations.
+   * \brief Get whether the species block of the chemical source Jacobian is added to the implicit species equations.
    */
-  bool GetChemical_Source_Jacobian() const { return cantera_ParsedOptions.source_jacobian; }
-
-  /*!
-   * \brief Whether the chemical source Jacobian is the full species block (CANTERA_SOURCE_JACOBIAN_TYPE= FULL).
-   */
-  bool GetChemical_Source_Jacobian_Full() const {
-    return cantera_ParsedOptions.source_jacobian && cantera_ParsedOptions.source_jacobian_type == CANTERA_JACOBIAN::FULL;
+  bool GetChemical_Source_Jacobian() const {
+    return cantera_ParsedOptions.combustion && cantera_ParsedOptions.source_jacobian;
   }
 
   /*!
@@ -4184,17 +4178,6 @@ public:
    * \brief Get whether the species diffusion fluxes are corrected to sum to zero.
    */
   bool GetCantera_Correction_Velocity() const { return cantera_ParsedOptions.correction_velocity; }
-
-  /*!
-   * \brief Get High temperature applied during spark ignition.
-   * \return Spark Temperature.
-   */
-  su2double GetSpark_Temperature() const { return cantera_ParsedOptions.spark_temperature; }
-
-  /*!
-   * \brief Get the state imposed inside the spark region of the Cantera model.
-   */
-  CANTERA_SPARK GetSpark_Mode() const { return cantera_ParsedOptions.spark_mode; }
 
   /*!
    * \brief Whether the fluid is a mixture of transported species with their own enthalpy diffusion
@@ -4931,10 +4914,6 @@ public:
   /*! \brief Whether the species equations reconstruct. */
   bool GetMUSCL_Species(void) const { return MUSCL_Species; }
 
-  /*!
-   * \brief Whether the species linear system is solved, or else preconditioned, one species at a time.
-   */
-  bool GetLinear_Solver_Decoupled_Species() const { return Linear_Solver_Decoupled_Species; }
 
   /*! \brief Whether the heat equation reconstructs. */
   bool GetMUSCL_Heat(void) const { return MUSCL_Heat; }

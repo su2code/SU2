@@ -240,7 +240,7 @@ class CFluidModel {
   inline virtual su2double GetChemicalSourceTerm(int iVar) { return 0.0; }
 
   /*!
-   * \brief Get the derivative of the chemical source term of a species with respect to its own mass fraction.
+   * \brief Get the derivative of the progress variable source term of the flamelet model.
    * \param[in] iVar - index of species.
    */
   inline virtual su2double GetChemicalSourceJacobian(int iVar) { return 0.0; }

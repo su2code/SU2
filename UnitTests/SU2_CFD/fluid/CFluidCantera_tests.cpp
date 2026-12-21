@@ -113,8 +113,8 @@ TEST_CASE("Fluid_Cantera_LargeMechanism", "[Multicomponent_flow]") {
 
   CHECK_FALSE(fluid.SolveTDState_h(1e12, 0.0, scalar));
 }
-TEST_CASE("Fluid_Cantera_SourceJacobian", "[Reacting_flow]") {
-  /*--- Diagonal chemical source Jacobian of the one-step methane mechanism. ---*/
+TEST_CASE("Fluid_Cantera_SourceTerm", "[Reacting_flow]") {
+  /*--- Chemical source terms of the one-step methane mechanism. ---*/
 
   SU2_COMPONENT val_software = SU2_COMPONENT::SU2_CFD;
   CConfig config("src/SU2/UnitTests/SU2_CFD/fluid/one_step_ch4.cfg", val_software, true);
@@ -125,37 +125,18 @@ TEST_CASE("Fluid_Cantera_SourceJacobian", "[Reacting_flow]") {
   fluid.SetTDState_T(temperature, scalar);
   fluid.ComputeChemicalSourceTerm();
 
-  const su2double source_O2 = fluid.GetChemicalSourceTerm(0);
-  const su2double source_CH4 = fluid.GetChemicalSourceTerm(2);
-  CHECK(source_CH4 < 0.0);
+  /*--- Reactants are consumed, products are formed. ---*/
 
-  /*--- Reactants are consumed, so their Jacobian is negative; products have no sink. ---*/
-
-  CHECK(fluid.GetChemicalSourceJacobian(0) < 0.0);
-  CHECK(fluid.GetChemicalSourceJacobian(1) == 0.0);
-  CHECK(fluid.GetChemicalSourceJacobian(2) < 0.0);
-  CHECK(fluid.GetChemicalSourceJacobian(3) == 0.0);
-
-  /*--- The rate is first order in CH4. The finite difference also contains the density change from moving N2
-   *    into CH4, which the Jacobian (at fixed density) does not, hence the tolerance. ---*/
-
-  const su2double delta = 1e-6;
-  scalar[2] += delta;
-  fluid.SetTDState_T(temperature, scalar);
-  fluid.ComputeChemicalSourceTerm();
-  const su2double slope_CH4 = (fluid.GetChemicalSourceTerm(2) - source_CH4) / delta;
-  CHECK(fluid.GetChemicalSourceJacobian(2) * fluid.GetDensity() == Approx(slope_CH4).epsilon(0.1));
-  CHECK(source_O2 < 0.0);
+  CHECK(fluid.GetChemicalSourceTerm(0) < 0.0);
+  CHECK(fluid.GetChemicalSourceTerm(1) > 0.0);
+  CHECK(fluid.GetChemicalSourceTerm(2) < 0.0);
+  CHECK(fluid.GetChemicalSourceTerm(3) > 0.0);
 
   /*--- Below CANTERA_DC_MIN_TEMP (500 K by default) the chemistry is skipped. ---*/
 
-  scalar[2] -= delta;
   fluid.SetTDState_T(400.0, scalar);
   fluid.ComputeChemicalSourceTerm();
-  for (int iVar = 0; iVar < 4; iVar++) {
-    CHECK(fluid.GetChemicalSourceTerm(iVar) == 0.0);
-    CHECK(fluid.GetChemicalSourceJacobian(iVar) == 0.0);
-  }
+  for (int iVar = 0; iVar < 4; iVar++) CHECK(fluid.GetChemicalSourceTerm(iVar) == 0.0);
   CHECK(fluid.GetHeatRelease() == 0.0);
 
   fluid.SetTDState_T(600.0, scalar);
@@ -185,7 +166,7 @@ TEST_CASE("Fluid_Cantera_FullSourceJacobian", "[Reacting_flow]") {
    *    agree with a finite difference of the source terms to 5e-7. ---*/
 
   SU2_COMPONENT val_software = SU2_COMPONENT::SU2_CFD;
-  CConfig config("src/SU2/UnitTests/SU2_CFD/fluid/one_step_ch4_full_jacobian.cfg", val_software, true);
+  CConfig config("src/SU2/UnitTests/SU2_CFD/fluid/one_step_ch4.cfg", val_software, true);
   CFluidCantera fluid(config.GetPressure_Thermodynamic(), &config);
 
   su2double scalar[4] = {0.2226, 0.05, 0.0446, 0.05};
@@ -205,11 +186,5 @@ TEST_CASE("Fluid_Cantera_FullSourceJacobian", "[Reacting_flow]") {
   fluid.SetTDState_T(400.0, scalar);
   fluid.ComputeChemicalSourceTerm();
   CHECK(fluid.GetChemicalSourceJacobianBlock()[0] == 0.0);
-
-  /*--- The diagonal model has no block. ---*/
-
-  CConfig config_diag("src/SU2/UnitTests/SU2_CFD/fluid/one_step_ch4.cfg", val_software, true);
-  CFluidCantera fluid_diag(config_diag.GetPressure_Thermodynamic(), &config_diag);
-  CHECK(fluid_diag.GetChemicalSourceJacobianBlock() == nullptr);
 }
 #endif

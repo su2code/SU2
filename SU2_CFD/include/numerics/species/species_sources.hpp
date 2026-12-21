@@ -100,7 +100,6 @@ class CSourceAxisymmetric_Species : public CSourceBase_Species {
  */
 class CSourceCombustion_Species : public CSourceBase_Species {
   const bool chemical_jacobian; /*!< \brief Add the chemical source Jacobian to the implicit system. */
-  const bool full_jacobian;     /*!< \brief The chemical source Jacobian is a row-major nVar x nVar block. */
 
  public:
   /*!

@@ -79,8 +79,8 @@ class CSpeciesSolver : public CScalarSolver<CSpeciesVariable> {
   CSpeciesSolver(CGeometry* geometry, CConfig* config, const CSolver* flow_solver, unsigned short iMesh);
 
   /*!
-   * \brief With LINEAR_SOLVER_DECOUPLED_SPECIES, solve one species at a time if all blocks of Jacobian are diagonal,
-   *        otherwise solve the coupled system with one scalar preconditioner per species.
+   * \brief For Cantera species, solve one species at a time if all blocks of Jacobian are diagonal, otherwise
+   *        solve the coupled system with one scalar preconditioner per species.
    * \param[out] residual - Largest residual of the linear solves.
    * \return Largest number of linear iterations.
    */

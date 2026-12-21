@@ -37,7 +37,7 @@ class CSpeciesVariable : public CScalarVariable {
  protected:
   MatrixType Diffusivity; /*!< \brief Matrix (nPoint,nVar) of mass diffusivities for scalar transport. */
   MatrixType SpeciesSourceTerm; /*!< \brief Matrix (nPoint, nVar) of chemical source terms for species transport*/
-  MatrixType SpeciesSourceJacobian; /*!< \brief Per point the diagonal (nVar + 1) or the row-major block (nVar^2) of the chemical source Jacobian. */
+  MatrixType SpeciesSourceJacobian; /*!< \brief Per point the diagonal (flamelet) or the row-major block (Cantera) of the chemical source Jacobian. */
   VectorType HeatRelease; /*!< \brief Vector of heat release due to combustion for species transport*/
 
  public:
@@ -112,7 +112,7 @@ class CSpeciesVariable : public CScalarVariable {
   }
 
   /*!
-   * \brief Get the chemical source Jacobian of a point, diagonal or row-major block (CANTERA_SOURCE_JACOBIAN_TYPE).
+   * \brief Get the chemical source Jacobian of a point, diagonal (flamelet) or row-major block (Cantera).
    * \return Pointer to the derivatives of the species source terms.
    */
   inline const su2double* GetChemicalSourceJacobian(unsigned long iPoint) const { return SpeciesSourceJacobian[iPoint]; }

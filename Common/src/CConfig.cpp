@@ -1322,18 +1322,8 @@ void CConfig::SetConfig_Options() {
   addStringListOption("CANTERA_SPECIES_NAMES", cantera_ParsedOptions.n_species_names, cantera_ParsedOptions.species_names);
   /*!\brief CANTERA_COMBUSTION \n DESCRIPTION: Add the chemical source terms of the detailed chemistry to the species equations \n DEFAULT: false \ingroup Config*/
   addBoolOption("CANTERA_COMBUSTION", cantera_ParsedOptions.combustion, false);
-  /*!\brief CANTERA_SPARK_TEMPERATURE \n DESCRIPTION: Temperature [K] inside the spark region while the spark is active \n DEFAULT: 1000 K \ingroup Config*/
-  addDoubleOption("CANTERA_SPARK_TEMPERATURE", cantera_ParsedOptions.spark_temperature, 1000.0);
-  /*!\brief CANTERA_SPARK_MODE \n DESCRIPTION: State imposed inside the spark region: the spark temperature, or chemical equilibrium at the local enthalpy \n OPTIONS: see \link Cantera_Spark_Map \endlink \n DEFAULT: TEMPERATURE \ingroup Config*/
-  addEnumOption("CANTERA_SPARK_MODE", cantera_ParsedOptions.spark_mode, Cantera_Spark_Map, CANTERA_SPARK::TEMPERATURE);
-  /*!\brief CANTERA_SOURCE_JACOBIAN \n DESCRIPTION: Add the chemical source Jacobian to the implicit species equations \n DEFAULT: true \ingroup Config*/
+  /*!\brief CANTERA_SOURCE_JACOBIAN \n DESCRIPTION: Add the species block of the chemical source Jacobian at constant enthalpy to the implicit species equations \n DEFAULT: true \ingroup Config*/
   addBoolOption("CANTERA_SOURCE_JACOBIAN", cantera_ParsedOptions.source_jacobian, true);
-  /*!\brief CANTERA_SOURCE_JACOBIAN_TYPE \n DESCRIPTION: Chemical source Jacobian: diagonal sink, or the full species block at constant enthalpy \n OPTIONS: see \link Cantera_Jacobian_Map \endlink \n DEFAULT: DIAGONAL \ingroup Config*/
-  addEnumOption("CANTERA_SOURCE_JACOBIAN_TYPE", cantera_ParsedOptions.source_jacobian_type, Cantera_Jacobian_Map, CANTERA_JACOBIAN::DIAGONAL);
-  /*!\brief CANTERA_SOURCE_JACOBIAN_SKIP_FALLOFF \n DESCRIPTION: Leave the [M] derivatives of falloff rates out of the full Jacobian \n DEFAULT: true \ingroup Config*/
-  addBoolOption("CANTERA_SOURCE_JACOBIAN_SKIP_FALLOFF", cantera_ParsedOptions.jacobian_skip_falloff, true);
-  /*!\brief CANTERA_SOURCE_JACOBIAN_SKIP_THIRD_BODIES \n DESCRIPTION: Leave the third-body concentration derivatives out of the full Jacobian \n DEFAULT: true \ingroup Config*/
-  addBoolOption("CANTERA_SOURCE_JACOBIAN_SKIP_THIRD_BODIES", cantera_ParsedOptions.jacobian_skip_third_bodies, true);
   /*!\brief CANTERA_DC_MIN_TEMP \n DESCRIPTION: Temperature [K] below which the chemical source terms are set to zero \n DEFAULT: 500 K \ingroup Config*/
   addDoubleOption("CANTERA_DC_MIN_TEMP", cantera_ParsedOptions.min_temperature, 500.0);
   /*!\brief CANTERA_CORRECTION_VELOCITY \n DESCRIPTION: Correct the species diffusion fluxes so that they sum to zero \n DEFAULT: true \ingroup Config*/
@@ -2279,8 +2269,6 @@ void CConfig::SetConfig_Options() {
 
   /*!\brief MUSCL_SPECIES \n DESCRIPTION: Check if the MUSCL scheme should be used \n DEFAULT false \ingroup Config*/
   addBoolOption("MUSCL_SPECIES", MUSCL_Species, false);
-  /*!\brief LINEAR_SOLVER_DECOUPLED_SPECIES \n DESCRIPTION: Solve the species linear system one species at a time when all its blocks are diagonal, otherwise precondition it per species \n DEFAULT false \ingroup Config*/
-  addBoolOption("LINEAR_SOLVER_DECOUPLED_SPECIES", Linear_Solver_Decoupled_Species, false);
   /*!\brief MUSCL_KAPPA_SPECIES \n DESCRIPTION: Blending coefficient for the U-MUSCL scheme \ingroup Config*/
   addDoubleOption("MUSCL_KAPPA_SPECIES", MUSCL_Kappa_Species, 0.0);
   /*!\brief SLOPE_LIMITER_SPECIES \n DESCRIPTION: Slope limiter \n OPTIONS: See \link Limiter_Map \endlink \n DEFAULT NONE \ingroup Config*/
@@ -3469,6 +3457,8 @@ void CConfig::SetConfig_Parsing(istream& config_buffer){
             newString.append("INC_INLET_USENORMAL is deprecated. Use INLET_USE_NORMAL instead (compatible with all solvers).\n\n");
           else if (!option_name.compare("DATADRIVEN_INITIAL_ENERGY") || !option_name.compare("DATADRIVEN_INITIAL_DENSITY"))
             newString.append("DATADRIVEN_INITIAL_ENERGY and DATADRIVEN_INITIAL_DENSITY are deprecated, there are no replacements.\n\n");
+          else if (!option_name.compare("CANTERA_SPARK_TEMPERATURE"))
+            newString.append("CANTERA_SPARK_TEMPERATURE was removed. The spark sets the chemical equilibrium at the local enthalpy.\n\n");
           else if (option_name.rfind("HEAT_SOURCE", 0) == 0)
             newString.append("HEAT_SOURCE options were removed. Use PYTHON_CUSTOM_SOURCE to apply a volumetric heat source with the python wrapper, see TestCases/py_wrapper/custom_heat_source_steady.\n\n");
           else {

@@ -59,7 +59,7 @@ class CFluidCantera final : public CFluidModel {
   const bool Combustion;                  /*!< \brief Flag for problems involving combustion.*/
   const su2double Chemistry_Min_Temperature; /*!< \brief Temperature below which the chemistry is skipped. */
   const bool Correction_Velocity;            /*!< \brief The diffusive species fluxes are corrected to sum to zero. */
-  const bool Full_Jacobian;                  /*!< \brief Compute the full species block of the source Jacobian. */
+  const bool Source_Jacobian;                /*!< \brief Compute the species block of the source Jacobian. */
 
   su2double Heat_Release{0.0};                 /*!< \brief heat release due to combustion */
   double minTemperature{0.0};                  /*!< \brief Lower temperature bound of the Newton iteration. */
@@ -67,7 +67,6 @@ class CFluidCantera final : public CFluidModel {
   const std::shared_ptr<Cantera::Solution> sol;      /*!< \brief Object needed to describe a chemically-reacting solution*/
   std::vector<size_t> speciesIndices;          /*!< \brief Mechanism index of each transported species. */
   std::vector<su2double> chemicalSourceTerm;   /*!< \brief Chemical source term of the transported species. */
-  std::vector<su2double> chemicalSourceJacobian; /*!< \brief Diagonal sink Jacobian of the transported species. */
   std::vector<su2double> chemicalSourceJacobianBlock; /*!< \brief Row-major species block of the source Jacobian. */
   std::vector<double> netProductionRatesDdT;   /*!< \brief Temperature derivative of the net production rates. */
   std::vector<long> transportedIndex;          /*!< \brief Index of each mechanism species among the independent species, -1 if none. */
@@ -76,7 +75,6 @@ class CFluidCantera final : public CFluidModel {
   const std::vector<double> molarMasses;             /*!< \brief Molar masses of all mechanism species. */
   std::vector<double> massFractions;           /*!< \brief Mass fractions of all mechanism species. */
   std::vector<double> netProductionRates;      /*!< \brief Net production rates of all mechanism species. */
-  std::vector<double> destructionRates;        /*!< \brief Destruction rates of all mechanism species. */
   mutable std::vector<double> massDiffusivity; /*!< \brief Mass diffusivity of all mechanism species. */
   mutable std::vector<double> enthalpiesSpecies;   /*!< \brief Molar enthalpies of all mechanism species. */
   mutable std::vector<double> specificHeatSpecies; /*!< \brief Molar heat capacities of all mechanism species. */
@@ -162,18 +160,11 @@ class CFluidCantera final : public CFluidModel {
   inline su2double GetChemicalSourceTerm(int ivar) override { return chemicalSourceTerm[ivar]; }
 
   /*!
-   * \brief Get the derivative of the chemical source term with respect to the own density-weighted mass fraction
-   *        (always <= 0).
-   * \param[in] ivar - index of species.
-   */
-  inline su2double GetChemicalSourceJacobian(int ivar) override { return chemicalSourceJacobian[ivar]; }
-
-  /*!
    * \brief Get the row-major block of derivatives of the independent species sources with respect to their
-   *        density-weighted mass fractions, at constant enthalpy and density (CANTERA_SOURCE_JACOBIAN_TYPE= FULL).
+   *        density-weighted mass fractions, at constant enthalpy and density.
    */
   inline const su2double* GetChemicalSourceJacobianBlock() const override {
-    return Full_Jacobian ? chemicalSourceJacobianBlock.data() : nullptr;
+    return Source_Jacobian ? chemicalSourceJacobianBlock.data() : nullptr;
   }
 
   /*!
