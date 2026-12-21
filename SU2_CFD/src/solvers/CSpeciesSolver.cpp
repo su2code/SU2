@@ -150,6 +150,13 @@ void CSpeciesSolver::Initialize(CGeometry* geometry, CConfig* config, unsigned s
     LinSysRes.Initialize(nPoint, nPointDomain, nVar, 0.0);
     System.SetxIsZero(true);
 
+    if (config->GetLinear_Solver_Decoupled_Species() && nVar > 1) {
+      ScalarJacobian.Initialize(nPoint, nPointDomain, 1, 1, true, geometry, config);
+      ScalarLinSysSol.Initialize(nPoint, nPointDomain, 1, 0.0);
+      ScalarLinSysRes.Initialize(nPoint, nPointDomain, 1, 0.0);
+      ScalarSystem.SetxIsZero(true);
+    }
+
     if (ReducerStrategy) {
       EdgeFluxes.Initialize(geometry->GetnEdge(), geometry->GetnEdge(), nVar, nullptr);
       EdgeFluxesDiff.Initialize(geometry->GetnEdge(), geometry->GetnEdge(), nVar, nullptr);
@@ -665,6 +672,47 @@ void CSpeciesSolver::BC_Fluid_Interface(CGeometry *geometry, CSolver **solver_co
     FluidInterfaceFluxResidual<typename decltype(tag)::type>(geometry, solver_container, config, optConv, optVisc,
                                                              fillGhostExtras);
   });
+}
+
+unsigned long CSpeciesSolver::SolveLinearSystem(CGeometry* geometry, const CConfig* config, su2double& residual) {
+  if (!config->GetLinear_Solver_Decoupled_Species() || nVar < 2)
+    return CScalarSolver::SolveLinearSystem(geometry, config, residual);
+
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+    int diagonal = Jacobian.BlocksAreDiagonal(), all_diagonal = 0;
+    SU2_MPI::Allreduce(&diagonal, &all_diagonal, 1, MPI_INT, MPI_MIN, SU2_MPI::GetComm());
+    decoupledActive = (all_diagonal != 0);
+    if (!decoupledActive && !decoupledReported && rank == MASTER_NODE) {
+      cout << "LINEAR_SOLVER_DECOUPLED_SPECIES: the species Jacobian has coupled blocks, "
+              "the species are solved as one system." << endl;
+    }
+    decoupledReported |= !decoupledActive;
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+
+  if (!decoupledActive) return CScalarSolver::SolveLinearSystem(geometry, config, residual);
+
+  unsigned long max_iter = 0;
+  residual = 0.0;
+  for (auto iVar = 0u; iVar < nVar; iVar++) {
+    ScalarJacobian.SetDiagonalComponent(Jacobian, iVar);
+
+    SU2_OMP_FOR_STAT(omp_chunk_size)
+    for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
+      ScalarLinSysRes(iPoint, 0) = LinSysRes(iPoint, iVar);
+      ScalarLinSysSol(iPoint, 0) = 0.0;
+    }
+    END_SU2_OMP_FOR
+
+    const auto iter = ScalarSystem.Solve(ScalarJacobian, ScalarLinSysRes, ScalarLinSysSol, geometry, config);
+    max_iter = max(max_iter, iter);
+    residual = max(residual, ScalarSystem.GetResidual());
+
+    SU2_OMP_FOR_STAT(omp_chunk_size)
+    for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) LinSysSol(iPoint, iVar) = ScalarLinSysSol(iPoint, 0);
+    END_SU2_OMP_FOR
+  }
+  return max_iter;
 }
 
 void CSpeciesSolver::Source_Residual(CGeometry *geometry, CSolver **solver_container, CNumerics **numerics_container,

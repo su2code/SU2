@@ -2281,6 +2281,8 @@ void CConfig::SetConfig_Options() {
 
   /*!\brief MUSCL_SPECIES \n DESCRIPTION: Check if the MUSCL scheme should be used \n DEFAULT false \ingroup Config*/
   addBoolOption("MUSCL_SPECIES", MUSCL_Species, false);
+  /*!\brief LINEAR_SOLVER_DECOUPLED_SPECIES \n DESCRIPTION: Solve the species linear system one species at a time when all its blocks are diagonal \n DEFAULT false \ingroup Config*/
+  addBoolOption("LINEAR_SOLVER_DECOUPLED_SPECIES", Linear_Solver_Decoupled_Species, false);
   /*!\brief MUSCL_KAPPA_SPECIES \n DESCRIPTION: Blending coefficient for the U-MUSCL scheme \ingroup Config*/
   addDoubleOption("MUSCL_KAPPA_SPECIES", MUSCL_Kappa_Species, 0.0);
   /*!\brief SLOPE_LIMITER_SPECIES \n DESCRIPTION: Slope limiter \n OPTIONS: See \link Limiter_Map \endlink \n DEFAULT NONE \ingroup Config*/

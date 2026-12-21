@@ -841,6 +841,47 @@ void CSysMatrix<ScalarType>::SetValDiagonalZero() {
 }
 
 template <class ScalarType>
+bool CSysMatrix<ScalarType>::BlocksAreDiagonal() const {
+  if (quantized_mode || useCuda || nVar != nEqn) return false;
+  constexpr passivedouble tolerance = 1e-12;
+  auto diagonal = [&](const ScalarType* blocks, unsigned long nBlocks) {
+    for (auto iBlock = 0ul; iBlock < nBlocks; ++iBlock) {
+      const ScalarType* block = &blocks[iBlock * nVar * nEqn];
+      passivedouble max_diag = 0;
+      for (auto iVar = 0ul; iVar < nVar; ++iVar)
+        max_diag = std::max(max_diag, std::abs(SU2_TYPE::GetValue(block[iVar * nEqn + iVar])));
+      for (auto iVar = 0ul; iVar < nVar; ++iVar)
+        for (auto jVar = 0ul; jVar < nEqn; ++jVar)
+          if (iVar != jVar && std::abs(SU2_TYPE::GetValue(block[iVar * nEqn + jVar])) > tolerance * max_diag)
+            return false;
+    }
+    return true;
+  };
+  return diagonal(mat.d, nPointDomain) && diagonal(mat.l, mat.nnz_l) && diagonal(mat.u, mat.nnz_u);
+}
+
+template <class ScalarType>
+void CSysMatrix<ScalarType>::SetDiagonalComponent(const CSysMatrix& block_matrix, unsigned long iVar) {
+  SU2_ZONE_SCOPED
+  assert(nVar == 1 && nEqn == 1 && !quantized_mode && !useCuda);
+  assert(block_matrix.mat.nnz_l == mat.nnz_l && block_matrix.mat.nnz_u == mat.nnz_u);
+  const auto stride = block_matrix.nVar * block_matrix.nEqn;
+  const auto offset = iVar * (block_matrix.nEqn + 1);
+
+  SU2_OMP_FOR_STAT(omp_light_size)
+  for (auto iPoint = 0ul; iPoint < nPointDomain; ++iPoint) mat.d[iPoint] = block_matrix.mat.d[iPoint * stride + offset];
+  END_SU2_OMP_FOR
+
+  SU2_OMP_FOR_STAT(omp_light_size)
+  for (auto k = 0ul; k < mat.nnz_l; ++k) mat.l[k] = block_matrix.mat.l[k * stride + offset];
+  END_SU2_OMP_FOR
+
+  SU2_OMP_FOR_STAT(omp_light_size)
+  for (auto k = 0ul; k < mat.nnz_u; ++k) mat.u[k] = block_matrix.mat.u[k * stride + offset];
+  END_SU2_OMP_FOR
+}
+
+template <class ScalarType>
 void CSysMatrix<ScalarType>::GaussElimination(ScalarType* matrix, ScalarType* vec) const {
 #ifdef USE_MKL_LAPACK
   // With MKL_DIRECT_CALL enabled, this is significantly faster than native code on Intel Architectures.

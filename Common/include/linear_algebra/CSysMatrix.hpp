@@ -760,6 +760,21 @@ class CSysMatrix {
   void SetValDiagonalZero();
 
   /*!
+   * \brief Whether all blocks on this rank are diagonal, so that the variables are uncoupled. Off-diagonal entries
+   *        up to 1e-12 times the largest diagonal entry of their block count as zero.
+   * \return False also when the values are quantized or on the device.
+   */
+  bool BlocksAreDiagonal() const;
+
+  /*!
+   * \brief Set this scalar matrix to one diagonal component of every block of a matrix with the same pattern,
+   *        dropping the off-diagonal entries.
+   * \param[in] block_matrix - Matrix with nVar x nVar blocks and host values.
+   * \param[in] iVar - Component to extract.
+   */
+  void SetDiagonalComponent(const CSysMatrix& block_matrix, unsigned long iVar);
+
+  /*!
    * \brief Performs the memory copy from host to device.
    * \param[in] trigger - boolean value that decides whether to conduct the transfer or not. True by default.
    */

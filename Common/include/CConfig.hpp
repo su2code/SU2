@@ -602,6 +602,7 @@ private:
   MUSCL_AdjFlow,           /*!< \brief MUSCL scheme for the adj flow equations.*/
   MUSCL_AdjTurb,           /*!< \brief MUSCL scheme for the adj turbulence equations.*/
   MUSCL_Species;           /*!< \brief MUSCL scheme for the species equations.*/
+  bool Linear_Solver_Decoupled_Species; /*!< \brief Solve uncoupled species systems one species at a time. */
   su2double MUSCL_Kappa,   /*!< \brief Blending coefficient for U-MUSCL scheme (for the runtime eq. system). */
   MUSCL_Kappa_Flow,        /*!< \brief Blending coefficient for U-MUSCL scheme for the flow equations.*/
   MUSCL_Kappa_Turb,        /*!< \brief Blending coefficient for U-MUSCL scheme for the turbulence equations.*/
@@ -4934,6 +4935,11 @@ public:
 
   /*! \brief Whether the species equations reconstruct. */
   bool GetMUSCL_Species(void) const { return MUSCL_Species; }
+
+  /*!
+   * \brief Whether the species linear system is solved one species at a time when its blocks are diagonal.
+   */
+  bool GetLinear_Solver_Decoupled_Species() const { return Linear_Solver_Decoupled_Species; }
 
   /*! \brief Whether the heat equation reconstructs. */
   bool GetMUSCL_Heat(void) const { return MUSCL_Heat; }
