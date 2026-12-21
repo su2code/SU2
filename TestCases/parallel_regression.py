@@ -857,6 +857,14 @@ def main():
     inc_euler_naca0012.test_vals = [-6.920909, -6.189139, 0.531865, 0.008472]
     test_list.append(inc_euler_naca0012)
 
+    # NACA0012 Hydrofoil, LD2 (primitive gradient in INC_EULER)
+    inc_euler_naca0012_ld2           = TestCase('inc_euler_naca0012_ld2')
+    inc_euler_naca0012_ld2.cfg_dir   = "incomp_euler/naca0012"
+    inc_euler_naca0012_ld2.cfg_file  = "incomp_NACA0012_LD2.cfg"
+    inc_euler_naca0012_ld2.test_iter = 20
+    inc_euler_naca0012_ld2.test_vals = [-5.753336, -4.920430, 0.573758, 0.005903]
+    test_list.append(inc_euler_naca0012_ld2)
+
     # NACA0012 Hydrofoil
     inc_euler_naca0012_pb = TestCase('inc_euler_naca0012_pb')
     inc_euler_naca0012_pb.cfg_dir = "incomp_euler/naca0012"

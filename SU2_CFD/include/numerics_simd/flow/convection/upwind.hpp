@@ -216,36 +216,16 @@ public:
                                 const CEulerVariable& solution,
                                 const CGeometry& geometry,
                                 Ts&...) const {
-    /*--- Roe averaged variables. With SST the total enthalpy of the cells contains k. ---*/
-
     const Double tke_i = gatherTke(iPoint, tkeVars);
     const Double tke_j = gatherTke(jPoint, tkeVars);
-    auto roeAvg = roeAveragedVariables(gamma, V, unitNormal, tke_i, tke_j);
 
     /*--- Grid motion. ---*/
 
-    Double projGridVel = 0.0, projVel = roeAvg.projVel;
+    Double projGridVel = 0.0;
     if (dynamicGrid) {
       const auto& gridVel = geometry.nodes->GetGridVel();
       projGridVel = 0.5*(dot(gatherVariables<nDim>(iPoint,gridVel), unitNormal)+
                          dot(gatherVariables<nDim>(jPoint,gridVel), unitNormal));
-      projVel -= projGridVel;
-    }
-
-    /*--- Convective eigenvalues. ---*/
-
-    VectorDbl<nVar> lambda;
-    for (size_t iDim = 0; iDim < nDim; ++iDim) {
-      lambda(iDim) = projVel;
-    }
-    lambda(nDim) = projVel + roeAvg.speedSound;
-    lambda(nDim+1) = projVel - roeAvg.speedSound;
-
-    /*--- Apply Mavriplis' entropy correction to eigenvalues. ---*/
-
-    Double lambdaMin = fmax(entropyFix, nonPhysical) * (abs(projVel) + roeAvg.speedSound);
-    for (size_t iVar = 0; iVar < nVar; ++iVar) {
-      lambda(iVar) = fmax(abs(lambda(iVar)), lambdaMin);
     }
 
     /*--- Inviscid fluxes and Jacobians. ---*/
@@ -275,54 +255,12 @@ public:
       }
     }
 
-    /*--- P tensor. ---*/
-
-    auto pMat = pMatrix(gamma, roeAvg.density, roeAvg.velocity,
-                        roeAvg.projVel, roeAvg.speedSound, unitNormal, roeAvg.tke);
-
-    /*--- Inverse P tensor. ---*/
-
-    auto pMatInv = pMatrixInv(gamma, roeAvg.density, roeAvg.velocity,
-                              roeAvg.projVel, roeAvg.speedSound, unitNormal, roeAvg.tke);
-
-    /*--- Diference between conservative variables at jPoint and iPoint. ---*/
-
-    VectorDbl<nVar> deltaU;
-    for (size_t iVar = 0; iVar < nVar; ++iVar) {
-      deltaU(iVar) = U.j.all(iVar) - U.i.all(iVar);
-    }
-
-    /*--- With SST rho*E contains rho*k, and Delta(rho k) = rho_roe Delta k + k_roe Delta rho. The part with Delta k
-     is not a pressure jump: remove it before the projection and advect it with the contact wave. ---*/
-    const Double rhoDeltaTke = roeAvg.density * (tke_j - tke_i);
-    deltaU(nVar-1) -= rhoDeltaTke;
-
     /*--- Dissipation terms. ---*/
 
-    Double dissipation = roeDissipation(iPoint, jPoint, typeDissip, solution);
+    const Double dissipation = roeDissipation(iPoint, jPoint, typeDissip, solution);
 
-    for (size_t iVar = 0; iVar < nVar; ++iVar) {
-      for (size_t jVar = 0; jVar < nVar; ++jVar) {
-        /*--- Compute |projModJacTensor| = P x |Lambda| x P^-1. ---*/
-
-        Double projModJacTensor = 0.0;
-        for (size_t kVar = 0; kVar < nVar; ++kVar) {
-          projModJacTensor += pMat(iVar,kVar) * lambda(kVar) * pMatInv(kVar,jVar);
-        }
-
-        Double dDdU = projModJacTensor * (1-kappa) * area * dissipation;
-
-        /*--- Update flux and Jacobians. ---*/
-
-        flux(iVar) -= dDdU * deltaU(jVar);
-
-        if (implicit) {
-          jac_i(iVar,jVar) += dDdU;
-          jac_j(iVar,jVar) -= dDdU;
-        }
-      }
-    }
-    flux(nVar-1) -= (1-kappa) * area * dissipation * lambda(0) * rhoDeltaTke;
+    addRoeDissipation(gamma, V, U, unitNormal, projGridVel, fmax(entropyFix, nonPhysical),
+                      (1-kappa) * area * dissipation, tke_i, tke_j, implicit, flux, jac_i, jac_j);
   }
 };
 

@@ -5407,9 +5407,8 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   Kappa_2nd_AdjFlow = jst_adj_coeff[0];
   Kappa_4th_AdjFlow = jst_adj_coeff[1];
 
-  /*--- The default JST_SENSOR_COEFF values are tuned for the standard JST scheme and leave too
-        much background (4th order) dissipation for the low-dissipation LD2 scheme. Use a smaller
-        default when LD2 is selected, unless the user explicitly set JST_SENSOR_COEFF. ---*/
+  /*--- The default JST_SENSOR_COEFF values leave too much background dissipation for the LD2 scheme:
+        use a smaller default unless set explicitly. ---*/
 
   if ((Kind_Centered_Flow == CENTERED::LD2) && all_options.count("JST_SENSOR_COEFF")) {
     Kappa_2nd_Flow = 0.0;

@@ -328,6 +328,102 @@ FORCEINLINE MatrixDbl<nDim+2> inviscidProjJac(const Double& gamma, RandomAccessI
 }
 
 /*!
+ * \brief Adds the Roe dissipation, -scale * |A_roe| (U_j - U_i), to the flux and Jacobians.
+ * \note Shared by the Roe scheme and the Ducros-switched dissipation of the KEEP scheme.
+ *       With SST rho*E contains rho*k: the jump of k is not acoustic and is advected with the contact wave.
+ * \param[in] gamma - Heat capacity ratio.
+ * \param[in] V, U - Primitive and conservative variables of nodes i and j.
+ * \param[in] unitNormal - Unit normal of the edge.
+ * \param[in] projGridVel - Normal grid velocity (0 for static grids).
+ * \param[in] entropyFix - Coefficient of Mavriplis' entropy correction.
+ * \param[in] scale - Factor of the dissipation, e.g. (1-kappa) * area for Roe.
+ * \param[in] tke_i, tke_j - SST turbulent kinetic energy of nodes i and j (0 without SST).
+ * \param[in] implicit - Whether to update the Jacobians.
+ * \param[in,out] flux, jac_i, jac_j - Flux and Jacobians to update.
+ */
+template<size_t nDim, class PrimVarType, class ConsVarType>
+FORCEINLINE void addRoeDissipation(const Double& gamma,
+                                   const CPair<PrimVarType>& V,
+                                   const CPair<ConsVarType>& U,
+                                   const VectorDbl<nDim>& unitNormal,
+                                   const Double& projGridVel,
+                                   const Double& entropyFix,
+                                   const Double& scale,
+                                   const Double& tke_i,
+                                   const Double& tke_j,
+                                   const bool implicit,
+                                   VectorDbl<nDim+2>& flux,
+                                   MatrixDbl<nDim+2>& jac_i,
+                                   MatrixDbl<nDim+2>& jac_j) {
+  constexpr size_t nVar = nDim+2;
+
+  /*--- Roe averaged variables. With SST the total enthalpy of the cells contains k. ---*/
+
+  const auto roeAvg = roeAveragedVariables(gamma, V, unitNormal, tke_i, tke_j);
+  const Double projVel = roeAvg.projVel - projGridVel;
+
+  /*--- Convective eigenvalues. ---*/
+
+  VectorDbl<nVar> lambda;
+  for (size_t iDim = 0; iDim < nDim; ++iDim) {
+    lambda(iDim) = projVel;
+  }
+  lambda(nDim) = projVel + roeAvg.speedSound;
+  lambda(nDim+1) = projVel - roeAvg.speedSound;
+
+  /*--- Apply Mavriplis' entropy correction to eigenvalues. ---*/
+
+  const Double lambdaMin = entropyFix * (abs(projVel) + roeAvg.speedSound);
+  for (size_t iVar = 0; iVar < nVar; ++iVar) {
+    lambda(iVar) = fmax(abs(lambda(iVar)), lambdaMin);
+  }
+
+  /*--- P tensor and its inverse. ---*/
+
+  const auto pMat = pMatrix(gamma, roeAvg.density, roeAvg.velocity,
+                            roeAvg.projVel, roeAvg.speedSound, unitNormal, roeAvg.tke);
+  const auto pMatInv = pMatrixInv(gamma, roeAvg.density, roeAvg.velocity,
+                                  roeAvg.projVel, roeAvg.speedSound, unitNormal, roeAvg.tke);
+
+  /*--- Difference between conservative variables at jPoint and iPoint. ---*/
+
+  VectorDbl<nVar> deltaU;
+  for (size_t iVar = 0; iVar < nVar; ++iVar) {
+    deltaU(iVar) = U.j.all(iVar) - U.i.all(iVar);
+  }
+
+  /*--- With SST rho*E contains rho*k, and Delta(rho k) = rho_roe Delta k + k_roe Delta rho. The part with Delta k
+   is not a pressure jump: remove it before the projection and advect it with the contact wave. ---*/
+  const Double rhoDeltaTke = roeAvg.density * (tke_j - tke_i);
+  deltaU(nVar-1) -= rhoDeltaTke;
+
+  /*--- Dissipation terms. ---*/
+
+  for (size_t iVar = 0; iVar < nVar; ++iVar) {
+    for (size_t jVar = 0; jVar < nVar; ++jVar) {
+      /*--- Compute |projModJacTensor| = P x |Lambda| x P^-1. ---*/
+
+      Double projModJacTensor = 0.0;
+      for (size_t kVar = 0; kVar < nVar; ++kVar) {
+        projModJacTensor += pMat(iVar,kVar) * lambda(kVar) * pMatInv(kVar,jVar);
+      }
+
+      const Double dDdU = projModJacTensor * scale;
+
+      /*--- Update flux and Jacobians. ---*/
+
+      flux(iVar) -= dDdU * deltaU(jVar);
+
+      if (implicit) {
+        jac_i(iVar,jVar) += dDdU;
+        jac_j(iVar,jVar) -= dDdU;
+      }
+    }
+  }
+  flux(nVar-1) -= scale * lambda(0) * rhoDeltaTke;
+}
+
+/*!
  * \brief (Low) Dissipation coefficient for Roe schemes.
  */
 template<class VariableType>
