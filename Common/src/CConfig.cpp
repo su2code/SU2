@@ -7960,7 +7960,7 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
           else
             cout << "Scalar JST dissipation added to the KEEP flux." << endl;
           if (KEEP_Ducros)
-            cout << "Ducros shock sensor: Roe dissipation where sensor > " << KEEP_Ducros_Threshold << "." << endl;
+            cout << "Ducros shock sensor: Roe dissipation ramp at " << KEEP_Ducros_Threshold << " +/- 0.1." << endl;
         }
         else {
             cout << "Jameson-Schmidt-Turkel scheme (2nd order in space) for the flow inviscid terms.\n";

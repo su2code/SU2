@@ -458,7 +458,8 @@ public:
  *       With KEEP_DUCROS = YES, first order Roe dissipation, 1/2 |A_roe| (U_j - U_i), is added on
  *       the edges where the Ducros sensor (Ducros et al., JCP 152, 1999)
  *       phi = H(-div u) (div u)^2 / ((div u)^2 + |curl u|^2 + eps), maximum of the two nodes, exceeds
- *       KEEP_DUCROS_THRESHOLD (binary switch), as done with SLAU in Sec. 3.5 of the reference.
+ *       KEEP_DUCROS_THRESHOLD, as done with SLAU in Sec. 3.5 of the reference, with a linear ramp
+ *       across threshold +/- 0.1 (lets steady cases converge).
  *       The sensor acts in compression only, and eps = (0.01 a / h)^2 (a speed of sound, h edge length)
  *       keeps it off where div u and curl u are both negligible.
  *       Ideal gas only (internal energy p / (rho (gamma-1))).
@@ -479,13 +480,15 @@ private:
 
   /*--- Fraction of the acoustic scale a/h below which div u and curl u are treated as noise. ---*/
   static constexpr passivedouble ducrosEpsCoeff = 0.01;
+  /*--- Half width of the switch ramp. ---*/
+  static constexpr passivedouble ducrosRampHalfWidth = 0.1;
 
   /*!
    * \brief Ducros sensor at a node from the velocity gradient (primitive rows 1 to nDim),
    *        active in compression only (div u < 0).
    * \param[in] eps - Regularization, (ducrosEpsCoeff a / h)^2 on the edge: phi -> 0 where both
    *            div u and curl u are small, e.g. irrotational nearly incompressible regions, in which
-   *            the plain ratio is noise and makes the binary switch oscillate between iterations.
+   *            the plain ratio is noise.
    */
   template<class IdxType>
   FORCEINLINE Double ducrosSensor(const IdxType& iPoint, const Double& eps, const CEulerVariable& solution) const {
@@ -504,7 +507,7 @@ private:
   }
 
   /*!
-   * \brief Adds w * 1/2 |A_roe| (U_i - U_j) to the flux (w = 0/1 Ducros switch).
+   * \brief Adds w * 1/2 |A_roe| (U_i - U_j) to the flux (w in [0, 1], Ducros switch).
    * \param[in] projGridVel - Grid velocity projected on the (area-weighted) normal, from the base.
    */
   template<class PrimVarType>
@@ -527,7 +530,8 @@ private:
     const Double eps = pow(ducrosEpsCoeff * avgV.speedSound(), 2) / squaredNorm(vector_ij);
 
     const Double phi = fmax(ducrosSensor(iPoint, eps, solution), ducrosSensor(jPoint, eps, solution));
-    const Double active = phi > ducrosThreshold;
+    /*--- Linear ramp from 0 to 1 across the threshold. ---*/
+    const Double active = fmin(1.0, fmax(0.0, 0.5 + (phi - ducrosThreshold) / (2 * ducrosRampHalfWidth)));
 
     /*--- Skip the (expensive) Roe matrix when the switch is off in all SIMD lanes. ---*/
     bool any = false;
