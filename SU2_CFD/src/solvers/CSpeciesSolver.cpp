@@ -324,7 +324,7 @@ void CSpeciesSolver::Preprocessing(CGeometry* geometry, CSolver** solver_contain
                                    bool Output) {
   SU2_ZONE_SCOPED
   const bool combustion = config->GetCanteraCombustion();
-  const bool ignition = SparkActive(config);
+  const bool ignition = SparkActive(config) && (config->GetSpark_Mode() == CANTERA_SPARK::TEMPERATURE);
   SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetGlobalParam(config->GetKind_Solver(), RunTime_EqSystem);)
 
   CFluidModel* fluid_model = solver_container[FLOW_SOL]->GetFluidModel();

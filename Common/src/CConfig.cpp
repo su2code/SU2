@@ -1324,6 +1324,8 @@ void CConfig::SetConfig_Options() {
   addBoolOption("CANTERA_COMBUSTION", cantera_ParsedOptions.combustion, false);
   /*!\brief CANTERA_SPARK_TEMPERATURE \n DESCRIPTION: Temperature [K] inside the spark region while the spark is active \n DEFAULT: 1000 K \ingroup Config*/
   addDoubleOption("CANTERA_SPARK_TEMPERATURE", cantera_ParsedOptions.spark_temperature, 1000.0);
+  /*!\brief CANTERA_SPARK_MODE \n DESCRIPTION: State imposed inside the spark region: the spark temperature, or chemical equilibrium at the local enthalpy \n OPTIONS: see \link Cantera_Spark_Map \endlink \n DEFAULT: TEMPERATURE \ingroup Config*/
+  addEnumOption("CANTERA_SPARK_MODE", cantera_ParsedOptions.spark_mode, Cantera_Spark_Map, CANTERA_SPARK::TEMPERATURE);
   /*!\brief CANTERA_SOURCE_JACOBIAN \n DESCRIPTION: Add the diagonal chemical sink Jacobian to the implicit species equations \n DEFAULT: true \ingroup Config*/
   addBoolOption("CANTERA_SOURCE_JACOBIAN", cantera_ParsedOptions.source_jacobian, true);
   /*!\brief CANTERA_DC_MIN_TEMP \n DESCRIPTION: Temperature [K] below which the chemical source terms are set to zero \n DEFAULT: 500 K \ingroup Config*/

@@ -162,4 +162,22 @@ TEST_CASE("Fluid_Cantera_SourceJacobian", "[Reacting_flow]") {
   fluid.ComputeChemicalSourceTerm();
   CHECK(fluid.GetChemicalSourceTerm(2) != 0.0);
 }
+TEST_CASE("Fluid_Cantera_Equilibrium", "[Reacting_flow]") {
+  /*--- Equilibrium of a lean (phi 0.8) CH4/air mixture at the enthalpy of the unburnt gas. ---*/
+
+  SU2_COMPONENT val_software = SU2_COMPONENT::SU2_CFD;
+  CConfig config("src/SU2/UnitTests/SU2_CFD/fluid/one_step_ch4.cfg", val_software, true);
+  CFluidCantera fluid(config.GetPressure_Thermodynamic(), &config);
+
+  su2double scalar[4] = {0.222598, 0.0, 0.044642, 0.0};
+  fluid.SetTDState_T(300.0, scalar);
+  const su2double enthalpy = fluid.GetEnthalpy();
+
+  REQUIRE(fluid.SetTDState_Equilibrium_h(enthalpy, scalar));
+  CHECK(fluid.GetEnthalpy() == Approx(enthalpy).margin(1e-3));
+  CHECK(fluid.GetTemperature() == Approx(2016.33).epsilon(1e-5));
+  CHECK(scalar[2] == Approx(0.0).margin(1e-12));
+  CHECK(scalar[3] == Approx(0.1224615).epsilon(1e-5));
+  CHECK(scalar[1] == Approx(0.1002588).epsilon(1e-5));
+}
 #endif

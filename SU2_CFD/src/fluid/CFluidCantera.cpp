@@ -279,6 +279,27 @@ bool CFluidCantera::SolveTDState_h(const su2double val_enthalpy, const su2double
   return converged;
 }
 
+bool CFluidCantera::SetTDState_Equilibrium_h(const su2double val_enthalpy, su2double* val_scalars) {
+  SetMassFractions(val_scalars);
+  double temperature = 0.0;
+  try {
+    auto& thermo = *sol->thermo();
+    thermo.setMassFractions(massFractions.data());
+    thermo.setState_HP(SU2_TYPE::GetValue(val_enthalpy), SU2_TYPE::GetValue(Pressure_Thermodynamic));
+    thermo.equilibrate("HP");
+    thermo.getMassFractions(massFractions.data());
+    temperature = thermo.temperature();
+  } catch (const CanteraError&) {
+    return false;
+  }
+  double sum = 0.0;
+  for (const auto k : speciesIndices) sum += massFractions[k];
+  for (size_t iVar = 0; iVar < n_species_mixture - 1; iVar++) {
+    val_scalars[iVar] = massFractions[speciesIndices[iVar]] / sum;
+  }
+  return SolveTDState_h(val_enthalpy, temperature, val_scalars);
+}
+
 #else
 CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* config) {
   SU2_MPI::Error(

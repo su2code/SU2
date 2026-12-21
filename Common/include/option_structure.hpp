@@ -1651,6 +1651,18 @@ struct FluidFlamelet_ParsedOptions {
 };
 
 /*!
+ * \brief State imposed inside the spark region of the Cantera detailed chemistry model.
+ */
+enum class CANTERA_SPARK {
+  TEMPERATURE, /*!< \brief Fixed temperature at the local composition, which adds enthalpy. */
+  EQUILIBRIUM, /*!< \brief Chemical equilibrium at the local enthalpy and element composition. */
+};
+static const MapType<std::string, CANTERA_SPARK> Cantera_Spark_Map = {
+  MakePair("TEMPERATURE", CANTERA_SPARK::TEMPERATURE)
+  MakePair("EQUILIBRIUM", CANTERA_SPARK::EQUILIBRIUM)
+};
+
+/*!
  * \brief Structure containing the parsed options of the Cantera detailed chemistry model (FLUID_CANTERA).
  */
 struct CanteraOptions {
@@ -1661,6 +1673,7 @@ struct CanteraOptions {
   std::string* species_names = nullptr;            /*!< \brief Names of the species, the last one is the remainder. */
   bool combustion = false;                         /*!< \brief Add the chemical source terms to the species equations. */
   su2double spark_temperature = 1000.0;            /*!< \brief Temperature inside the spark region while it is active. */
+  CANTERA_SPARK spark_mode = CANTERA_SPARK::TEMPERATURE; /*!< \brief State imposed inside the spark region. */
   bool source_jacobian = true;                     /*!< \brief Diagonal chemical sink Jacobian in the implicit species equations. */
   su2double min_temperature = 500.0;               /*!< \brief Temperature below which the chemistry is skipped. */
   bool correction_velocity = true;                 /*!< \brief Correction velocity of the species diffusion fluxes. */

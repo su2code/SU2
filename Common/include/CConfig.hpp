@@ -4184,6 +4184,11 @@ public:
   su2double GetSpark_Temperature() const { return cantera_ParsedOptions.spark_temperature; }
 
   /*!
+   * \brief Get the state imposed inside the spark region of the Cantera model.
+   */
+  CANTERA_SPARK GetSpark_Mode() const { return cantera_ParsedOptions.spark_mode; }
+
+  /*!
    * \brief Whether the fluid is a mixture of transported species with their own enthalpy diffusion
    *        (FLUID_MIXTURE or FLUID_CANTERA).
    */

@@ -69,13 +69,23 @@ CIncNSSolver::CIncNSSolver(CGeometry *geometry, CConfig *config, unsigned short 
 
 void CIncNSSolver::ApplySpark(CGeometry* geometry, CSolver** solver_container, const CConfig* config) {
   CFluidModel* fluid_model_local = solver_container[FLOW_SOL]->GetFluidModel();
+  CVariable* species_nodes = solver_container[SPECIES_SOL]->GetNodes();
+  const bool equilibrium = (config->GetSpark_Mode() == CANTERA_SPARK::EQUILIBRIUM);
+  const auto n_species = solver_container[SPECIES_SOL]->GetnVar();
   SU2_OMP_FOR_STAT(omp_chunk_size)
   for (auto i_point = 0u; i_point < nPoint; i_point++) {
     if (!InSpark(config, geometry->nodes->GetCoord(i_point))) continue;
-    const su2double* scalars = solver_container[SPECIES_SOL]->GetNodes()->GetSolution(i_point);
-    nodes->SetTemperature(i_point, config->GetSpark_Temperature(), TemperatureLimits);
-    fluid_model_local->SetTDState_T(config->GetSpark_Temperature(), scalars);
-    nodes->SetSolution(i_point, nDim + 1, fluid_model_local->GetEnthalpy());
+    if (equilibrium) {
+      su2double scalars[MAX_TRANSPORTED_SPECIES] = {};
+      for (auto i_var = 0u; i_var < n_species; i_var++) scalars[i_var] = species_nodes->GetSolution(i_point, i_var);
+      if (!fluid_model_local->SetTDState_Equilibrium_h(nodes->GetSolution(i_point, nDim + 1), scalars)) continue;
+      for (auto i_var = 0u; i_var < n_species; i_var++) species_nodes->SetSolution(i_point, i_var, scalars[i_var]);
+      nodes->SetTemperature(i_point, fluid_model_local->GetTemperature(), TemperatureLimits);
+    } else {
+      nodes->SetTemperature(i_point, config->GetSpark_Temperature(), TemperatureLimits);
+      fluid_model_local->SetTDState_T(config->GetSpark_Temperature(), species_nodes->GetSolution(i_point));
+      nodes->SetSolution(i_point, nDim + 1, fluid_model_local->GetEnthalpy());
+    }
     nodes->SetDensity(i_point, fluid_model_local->GetDensity());
     nodes->SetSpecificHeatCp(i_point, fluid_model_local->GetCp());
     nodes->SetSpecificHeatCv(i_point, fluid_model_local->GetCv());

@@ -196,5 +196,13 @@ class CFluidCantera final : public CFluidModel {
    */
   bool SolveTDState_h(su2double val_enthalpy, su2double val_temperature_guess,
                       const su2double* val_scalars) override;
+
+  /*!
+   * \brief Set the HP equilibrium state of the mechanism, renormalized to the transported species.
+   * \param[in] val_enthalpy - Enthalpy value at the point.
+   * \param[in,out] val_scalars - Scalar mass fractions, replaced by those of the equilibrium state.
+   * \return True if the equilibrium and the temperature of the renormalized state converged.
+   */
+  bool SetTDState_Equilibrium_h(su2double val_enthalpy, su2double* val_scalars) override;
 #endif
 };

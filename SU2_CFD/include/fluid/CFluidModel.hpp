@@ -450,6 +450,14 @@ class CFluidModel {
   }
 
   /*!
+   * \brief Set the chemical equilibrium state at constant enthalpy and pressure, conserving the elements of val_scalars.
+   * \param[in] val_enthalpy - Enthalpy value at the point.
+   * \param[in,out] val_scalars - Scalar mass fractions, replaced by those of the equilibrium state.
+   * \return True if a valid state was found. If false, the state of the model must not be used.
+   */
+  virtual bool SetTDState_Equilibrium_h(su2double val_enthalpy, su2double* val_scalars) { return false; }
+
+  /*!
    * \brief Set fluid eddy viscosity provided by a turbulence model needed for computing effective thermal conductivity.
    */
   void SetEddyViscosity(su2double val_Mu_Turb) { Mu_Turb = val_Mu_Turb; }
