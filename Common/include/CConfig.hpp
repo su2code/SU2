@@ -4163,10 +4163,10 @@ public:
   bool GetCanteraCombustion() const { return cantera_ParsedOptions.combustion; }
 
   /*!
-   * \brief Get whether the species block of the chemical source Jacobian is added to the implicit species equations.
+   * \brief Whether the species block of the chemical source Jacobian is added: Cantera combustion with implicit species.
    */
   bool GetChemical_Source_Jacobian() const {
-    return cantera_ParsedOptions.combustion && cantera_ParsedOptions.source_jacobian;
+    return cantera_ParsedOptions.combustion && Kind_TimeIntScheme_Species == EULER_IMPLICIT;
   }
 
   /*!
