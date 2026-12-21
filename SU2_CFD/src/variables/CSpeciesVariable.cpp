@@ -35,7 +35,6 @@ CSpeciesVariable::CSpeciesVariable(const su2double* species_inf, unsigned long n
   Diffusivity.resize(nPoint, nVar + 1) = su2double(0.0);
   if (config->GetCanteraCombustion()) {
     SpeciesSourceTerm.resize(nPoint, nVar + 1) = su2double(0.0);
-    if (config->GetChemical_Source_Jacobian()) SpeciesSourceJacobian.resize(nPoint, nVar * nVar) = su2double(0.0);
     HeatRelease.resize(nPoint) = su2double(0.0);
   }
 

@@ -87,6 +87,12 @@ class CSpeciesSolver : public CScalarSolver<CSpeciesVariable> {
   unsigned long SolveLinearSystem(CGeometry* geometry, const CConfig* config, su2double& residual) override;
 
   /*!
+   * \brief Evaluate the Cantera chemistry of a point and store its source terms and heat release.
+   * \return The species block of the chemical source Jacobian, or nullptr if it is not computed.
+   */
+  const su2double* ComputeChemistry(CFluidModel* fluid_model, const CVariable* flowNodes, unsigned long iPoint);
+
+  /*!
    * \brief Load a solution from a restart file.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] solver - Container vector with all of the solvers.

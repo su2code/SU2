@@ -144,17 +144,24 @@ void CSpeciesSolver::Initialize(CGeometry* geometry, CConfig* config, unsigned s
 
     /*--- Initialization of the structure of the whole Jacobian ---*/
 
+    /*--- Cantera species are solved one at a time, or coupled with one preconditioner per species. ---*/
+    const auto kind = static_cast<ENUM_LINEAR_SOLVER_PREC>(config->GetKind_Linear_Solver_Prec());
+    const auto solver = static_cast<ENUM_LINEAR_SOLVER>(config->GetKind_Linear_Solver());
+    const bool per_species = config->GetKind_FluidModel() == FLUID_CANTERA && nVar > 1 && !config->GetCUDA() &&
+                             (kind == ILU || kind == JACOBI || kind == LU_SGS) && solver != PASTIX_LDLT &&
+                             solver != PASTIX_LU;
+
+    /*--- The per-species preconditioners replace the block preconditioner, which is then not allocated. ---*/
+    std::optional<unsigned short> block_prec;
+    if (per_species && !config->GetDiscrete_Adjoint()) block_prec = IDENTITY;
+
     if (rank == MASTER_NODE) cout << "Initialize Jacobian structure (species transport model)." << endl;
-    Jacobian.Initialize(nPoint, nPointDomain, nVar, nVar, true, geometry, config, ReducerStrategy);
+    Jacobian.Initialize(nPoint, nPointDomain, nVar, nVar, true, geometry, config, ReducerStrategy, false, block_prec);
     LinSysSol.Initialize(nPoint, nPointDomain, nVar, 0.0);
     LinSysRes.Initialize(nPoint, nPointDomain, nVar, 0.0);
     System.SetxIsZero(true);
 
-    /*--- Cantera species are solved one at a time, or coupled with one preconditioner per species. ---*/
-    const auto kind = static_cast<ENUM_LINEAR_SOLVER_PREC>(config->GetKind_Linear_Solver_Prec());
-    const auto solver = static_cast<ENUM_LINEAR_SOLVER>(config->GetKind_Linear_Solver());
-    if (config->GetKind_FluidModel() == FLUID_CANTERA && nVar > 1 && !config->GetCUDA() &&
-        (kind == ILU || kind == JACOBI || kind == LU_SGS) && solver != PASTIX_LDLT && solver != PASTIX_LU) {
+    if (per_species) {
       std::vector<CSysMatrix<su2mixedfloat>*> matrices;
       for (auto iVar = 0u; iVar < nVar; iVar++) {
         SpeciesJacobians.push_back(std::make_unique<CSysMatrix<su2mixedfloat>>());
@@ -354,29 +361,19 @@ void CSpeciesSolver::Preprocessing(CGeometry* geometry, CSolver** solver_contain
   const bool diffusivity_from_flow = (config->GetKind_FluidModel() == FLUID_CANTERA) && config->GetEnergy_Equation();
   const CVariable* flowNodes = solver_container[FLOW_SOL]->GetNodes();
 
-  /*--- Set the laminar mass Diffusivity and chemical source term for the species solver. ---*/
+  /*--- Set the laminar mass diffusivity. Source_Residual evaluates the chemistry, here only output needs it. ---*/
   SU2_OMP_FOR_STAT(omp_chunk_size)
   for (auto iPoint = 0u; iPoint < nPoint; iPoint++) {
-    /*--- Chemical source terms are only used by the residual of the points owned by this rank. ---*/
-    const bool chemistry = combustion && (iPoint < nPointDomain);
+    const bool chemistry = combustion && Output && (iPoint < nPointDomain);
     if (diffusivity_from_flow) {
       for (auto iVar = 0u; iVar <= nVar; iVar++) nodes->SetDiffusivity(iPoint, flowNodes->GetDiffusivity(iPoint, iVar), iVar);
       if (!chemistry) continue;
     }
 
-    const su2double temperature = solver_container[FLOW_SOL]->GetNodes()->GetTemperature(iPoint);
-    const su2double* scalar = solver_container[SPECIES_SOL]->GetNodes()->GetSolution(iPoint);
-    fluid_model->SetTDState_T(temperature, scalar);
-
     if (chemistry) {
-      fluid_model->ComputeChemicalSourceTerm();
-      nodes->SetHeatRelease(iPoint, fluid_model->GetHeatRelease());
-      for (auto iVar = 0u; iVar <= nVar; iVar++) {
-        nodes->SetChemicalSourceTerm(iPoint, fluid_model->GetChemicalSourceTerm(iVar), iVar);
-      }
-      if (const su2double* block = fluid_model->GetChemicalSourceJacobianBlock()) {
-        nodes->SetChemicalSourceJacobianBlock(iPoint, block);
-      }
+      ComputeChemistry(fluid_model, flowNodes, iPoint);
+    } else {
+      fluid_model->SetTDState_T(flowNodes->GetTemperature(iPoint), nodes->GetSolution(iPoint));
     }
     if (!diffusivity_from_flow) {
       /*--- Recompute viscosity, important  to get diffusivity correct across MPI ranks. ---*/
@@ -773,14 +770,14 @@ void CSpeciesSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
   }
   
   if (combustion) {
+    const CVariable* flowNodes = solver_container[FLOW_SOL]->GetNodes();
     CNumerics* numerics = numerics_container[SOURCE_SECOND_TERM + omp_get_thread_num() * MAX_TERMS];
 
     SU2_OMP_FOR_DYN(omp_chunk_size)
     for (auto iPoint = 0u; iPoint < nPointDomain; iPoint++) {
-      /*--- Set Chemical Source Term  ---*/
-
+      const su2double* block = ComputeChemistry(solver_container[FLOW_SOL]->GetFluidModel(), flowNodes, iPoint);
       numerics->SetChemicalSourceTerm(nodes->GetChemicalSourceTerm(iPoint));
-      numerics->SetChemicalSourceJacobian(nodes->GetChemicalSourceJacobian(iPoint));
+      numerics->SetChemicalSourceJacobian(block);
 
       /*--- Set volume of the dual cell. ---*/
 
@@ -800,6 +797,17 @@ void CSpeciesSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
     }
     END_SU2_OMP_FOR
   }
+}
+
+const su2double* CSpeciesSolver::ComputeChemistry(CFluidModel* fluid_model, const CVariable* flowNodes,
+                                                 unsigned long iPoint) {
+  fluid_model->SetTDState_T(flowNodes->GetTemperature(iPoint), nodes->GetSolution(iPoint));
+  fluid_model->ComputeChemicalSourceTerm();
+  nodes->SetHeatRelease(iPoint, fluid_model->GetHeatRelease());
+  for (auto iVar = 0u; iVar <= nVar; iVar++) {
+    nodes->SetChemicalSourceTerm(iPoint, fluid_model->GetChemicalSourceTerm(iVar), iVar);
+  }
+  return fluid_model->GetChemicalSourceJacobianBlock();
 }
 
 void CSpeciesSolver::SetInitialCondition(CGeometry **geometry, CSolver ***solver_container, CConfig *config, unsigned long TimeIter) {
