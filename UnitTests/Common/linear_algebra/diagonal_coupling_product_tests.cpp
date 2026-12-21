@@ -25,7 +25,6 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
-
 #include "catch.hpp"
 #include "../../UnitQuadTestCase.hpp"
 #include "../../../Common/include/linear_algebra/CMatrixVectorProduct.hpp"

@@ -420,7 +420,7 @@ template <class ScalarType>
 class CDecoupledPreconditioner final : public CPreconditioner<ScalarType> {
  private:
   std::vector<CPreconditioner<ScalarType>*> preconditioners; /*!< \brief Preconditioner of each variable. */
-  mutable CSysVector<ScalarType> u_var, v_var;                /*!< \brief One variable of the input and output. */
+  mutable CSysVector<ScalarType> u_var, v_var;               /*!< \brief One variable of the input and output. */
   unsigned long nPoint;
 
  public:
@@ -431,10 +431,10 @@ class CDecoupledPreconditioner final : public CPreconditioner<ScalarType> {
    * \param[in] matrices - One scalar matrix per variable.
    */
   CDecoupledPreconditioner(ENUM_LINEAR_SOLVER_PREC kind, const std::vector<CSysMatrix<ScalarType>*>& matrices,
-                           unsigned long npoint, unsigned long npointdomain, CGeometry* geometry,
-                           const CConfig* config)
+                           unsigned long npoint, unsigned long npointdomain, CGeometry* geometry, const CConfig* config)
       : nPoint(npoint) {
-    for (auto* matrix : matrices) preconditioners.push_back(CPreconditioner<ScalarType>::Create(kind, *matrix, geometry, config));
+    for (auto* matrix : matrices)
+      preconditioners.push_back(CPreconditioner<ScalarType>::Create(kind, *matrix, geometry, config));
     u_var.Initialize(npoint, npointdomain, 1, 0.0);
     v_var.Initialize(npoint, npointdomain, 1, 0.0);
   }
@@ -449,7 +449,7 @@ class CDecoupledPreconditioner final : public CPreconditioner<ScalarType> {
       for (auto iPoint = 0ul; iPoint < nPoint; ++iPoint) u_var(iPoint, 0) = u(iPoint, iVar);
       END_SU2_OMP_FOR
 
-      (*preconditioners[iVar])(u_var, v_var);
+      preconditioners[iVar]->operator()(u_var, v_var);
 
       SU2_OMP_FOR_STAT(roundUpDiv(nPoint, omp_get_max_threads()))
       for (auto iPoint = 0ul; iPoint < nPoint; ++iPoint) v(iPoint, iVar) = v_var(iPoint, 0);

@@ -112,15 +112,15 @@ class CSysMatrixVectorProduct final : public CMatrixVectorProduct<ScalarType> {
 /*!
  * \class CDiagonalCouplingProduct
  * \ingroup SpLinSys
- * \brief Product with a block matrix whose blocks between points are diagonal, stored as one scalar matrix per variable.
+ * \brief Product with a block matrix whose blocks between points are diagonal, given per variable as scalar matrices.
  */
 template <class ScalarType>
 class CDiagonalCouplingProduct final : public CMatrixVectorProduct<ScalarType> {
  private:
-  const CSysMatrix<ScalarType>& matrix;                   /*!< \brief Matrix that holds the dense point blocks. */
+  const CSysMatrix<ScalarType>& matrix;                 /*!< \brief Matrix that holds the dense point blocks. */
   std::vector<const CSysMatrix<ScalarType>*> couplings; /*!< \brief Scalar matrix of each variable. */
-  CGeometry* geometry;                                   /*!< \brief geometry associated with the matrix. */
-  const CConfig* config;                                 /*!< \brief config of the problem. */
+  CGeometry* geometry;                                  /*!< \brief geometry associated with the matrix. */
+  const CConfig* config;                                /*!< \brief config of the problem. */
 
  public:
   /*!
