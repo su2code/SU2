@@ -447,22 +447,7 @@ public:
  * \ingroup ConvDiscr
  * \brief Kinetic Energy and Entropy Preserving (KEEP) central scheme with optional scalar JST dissipation.
  * \note Kuya, Okumura, Sawada, JCP 494 (2023) 112521, doi:10.1016/j.jcp.2023.112521, Eq. 18.
- *       The fluxes of mass (C), momentum (M + G), kinetic energy (K), internal energy (I) and
- *       pressure diffusion (P) are built from arithmetic averages of the nodal primitives, so that
- *       the discrete fluxes reproduce the analytical relations Eqs. 9-11 (KE from mass and momentum,
- *       KE and IE convected by the same mass flux, pressure diffusion split into pressure work and
- *       pressure dilatation). With the vertex-based (median-dual) discretization of SU2 the fluxes
- *       are evaluated at edge midpoints, which is the configuration recommended in the reference.
- *       The scheme is non-dissipative; JST_SENSOR_COEFF = (0, 0) (the default for KEEP) gives the
- *       pure scheme, non-zero values add the scalar JST dissipation (e.g. shock capturing).
- *       With KEEP_DUCROS = YES, first order Roe dissipation, 1/2 |A_roe| (U_j - U_i), is added on
- *       the edges where the Ducros sensor (Ducros et al., JCP 152, 1999)
- *       phi = H(-div u) (div u)^2 / ((div u)^2 + |curl u|^2 + eps), maximum of the two nodes, exceeds
- *       KEEP_DUCROS_THRESHOLD, as done with SLAU in Sec. 3.5 of the reference, with a linear ramp
- *       across threshold +/- 0.1 (lets steady cases converge).
- *       The sensor acts in compression only, and eps = (0.01 a / h)^2 (a speed of sound, h edge length)
- *       keeps it off where div u and curl u are both negligible.
- *       Ideal gas only (internal energy p / (rho (gamma-1))).
+ *       Ducros sensor (Ducros et al., JCP 152, 1999): phi = H(-div u) (div u)^2 / ((div u)^2 + |curl u|^2 + eps).
  */
 template<class Decorator>
 class CKEEPScheme : public CCenteredBase<CKEEPScheme<Decorator>,Decorator> {
@@ -478,17 +463,13 @@ private:
   const passivedouble ducrosThreshold;
   const su2double entropyFix;
 
-  /*--- Fraction of the acoustic scale a/h below which div u and curl u are treated as noise. ---*/
+  /*--- eps = (ducrosEpsCoeff a / h)^2. ---*/
   static constexpr passivedouble ducrosEpsCoeff = 0.01;
   /*--- Half width of the switch ramp. ---*/
   static constexpr passivedouble ducrosRampHalfWidth = 0.1;
 
   /*!
-   * \brief Ducros sensor at a node from the velocity gradient (primitive rows 1 to nDim),
-   *        active in compression only (div u < 0).
-   * \param[in] eps - Regularization, (ducrosEpsCoeff a / h)^2 on the edge: phi -> 0 where both
-   *            div u and curl u are small, e.g. irrotational nearly incompressible regions, in which
-   *            the plain ratio is noise.
+   * \brief Ducros sensor at a node.
    */
   template<class IdxType>
   FORCEINLINE Double ducrosSensor(const IdxType& iPoint, const Double& eps, const CEulerVariable& solution) const {
