@@ -260,7 +260,7 @@ public:
     const Double dissipation = roeDissipation(iPoint, jPoint, typeDissip, solution);
 
     addRoeDissipation(gamma, V, U, unitNormal, projGridVel, fmax(entropyFix, nonPhysical),
-                      (1-kappa) * area * dissipation, tke_i, tke_j, implicit, flux, jac_i, jac_j);
+                      1-kappa, area, dissipation, tke_i, tke_j, implicit, flux, jac_i, jac_j);
   }
 };
 
