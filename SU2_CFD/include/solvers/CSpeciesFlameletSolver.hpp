@@ -214,7 +214,7 @@ class CSpeciesFlameletSolver final : public CSpeciesSolver {
 
   /*!
    * \brief Impose the outlet boundary condition.
-   * With backflow prevention, backflow faces take the unburnt progress variable and an enthalpy blended toward the unburnt initial state.
+   * With backflow prevention on a strong outlet, backflow nodes take the unburnt progress variable and an enthalpy blended toward the unburnt state.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] solver_container - Container vector with all the solutions.
    * \param[in] conv_numerics - Description of the numerical method.

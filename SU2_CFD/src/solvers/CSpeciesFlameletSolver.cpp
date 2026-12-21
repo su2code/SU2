@@ -532,13 +532,13 @@ void CSpeciesFlameletSolver::BC_Outlet(CGeometry* geometry, CSolver** solver_con
                                        CNumerics* visc_numerics, CConfig* config, unsigned short val_marker) {
   SU2_ZONE_SCOPED
 
-  if (!config->GetInc_Outlet_BackflowPrevention_Active()) {
+  /*--- On weak outlets the flow solver's velocity reflection already blocks scalar inflow on backflow faces. ---*/
+  if (!config->GetInc_Outlet_BackflowPrevention_Active() ||
+      !config->GetMarker_StrongBC(config->GetMarker_All_TagBound(val_marker))) {
     CSpeciesSolver::BC_Outlet(geometry, solver_container, conv_numerics, visc_numerics, config, val_marker);
     return;
   }
 
-  const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
-  const bool strong_bc = config->GetMarker_StrongBC(config->GetMarker_All_TagBound(val_marker));
   auto* flow_solver = solver_container[FLOW_SOL];
 
   /*--- The backflow state is the unburnt initial state, INC_TEMPERATURE_INIT and SPECIES_INIT. ---*/
@@ -554,54 +554,27 @@ void CSpeciesFlameletSolver::BC_Outlet(CGeometry* geometry, CSolver** solver_con
 
     if (!geometry->nodes->GetDomain(iPoint)) continue;
 
-    su2double Normal[MAXNDIM] = {0.0};
-    for (auto iDim = 0u; iDim < nDim; iDim++) Normal[iDim] = -geometry->vertex[val_marker][iVertex]->GetNormal(iDim);
-
+    const auto* Normal = geometry->vertex[val_marker][iVertex]->GetNormal();
     const auto V_domain = flow_solver->GetNodes()->GetPrimitive(iPoint);
     const su2double Area = GeometryToolbox::Norm(nDim, Normal);
-    const su2double Vn = GeometryToolbox::DotProduct(nDim, &V_domain[prim_idx.Velocity()], Normal) / Area;
-
-    /*--- Backflow faces take the interior scalars with the enthalpy blended toward the
-     unburnt value, by the ratio of backflow to reference speed, and the unburnt progress variable. ---*/
-    su2double scalar_ghost[MAXNVAR];
-    for (auto iVar = 0u; iVar < nVar; iVar++) scalar_ghost[iVar] = nodes->GetSolution(iPoint, iVar);
+    const su2double Vn = -GeometryToolbox::DotProduct(nDim, &V_domain[prim_idx.Velocity()], Normal) / Area;
 
     if (Vn < 0.0) {
+      /*--- Interior scalars, enthalpy blended toward the unburnt value by backflow over reference speed. ---*/
+      su2double scalar_backflow[MAXNVAR];
+      for (auto iVar = 0u; iVar < nVar; iVar++) scalar_backflow[iVar] = nodes->GetSolution(iPoint, iVar);
+
       const su2double alpha = (vel_ref > EPS) ? min(-Vn / vel_ref, su2double(1.0)) : su2double(1.0);
-      scalar_ghost[I_ENTH] = (1.0 - alpha) * scalar_ghost[I_ENTH] + alpha * enth_backflow;
-      scalar_ghost[I_PROGVAR] = species_init[I_PROGVAR];
+      scalar_backflow[I_ENTH] = (1.0 - alpha) * scalar_backflow[I_ENTH] + alpha * enth_backflow;
+      scalar_backflow[I_PROGVAR] = species_init[I_PROGVAR];
+
+      nodes->SetSolution_Old(iPoint, scalar_backflow);
+    } else {
+      const auto Point_Normal = geometry->vertex[val_marker][iVertex]->GetNormal_Neighbor();
+      nodes->SetSolution_Old(iPoint, nodes->GetSolution(Point_Normal));
     }
-
-    if (strong_bc) {
-      if (Vn < 0.0) {
-        nodes->SetSolution_Old(iPoint, scalar_ghost);
-      } else {
-        const auto Point_Normal = geometry->vertex[val_marker][iVertex]->GetNormal_Neighbor();
-        nodes->SetSolution_Old(iPoint, nodes->GetSolution(Point_Normal));
-      }
-      LinSysRes.SetBlock_Zero(iPoint);
-      for (auto iVar = 0u; iVar < nVar; iVar++) Jacobian.DeleteValsRowi(iPoint, iVar);
-      continue;
-    }
-
-    const auto V_outlet = flow_solver->GetCharacPrimVar(val_marker, iVertex);
-
-    conv_numerics->SetPrimitive(V_domain, V_outlet);
-    conv_numerics->SetScalarVar(nodes->GetSolution(iPoint), scalar_ghost);
-    conv_numerics->SetNormal(Normal);
-
-    if (dynamic_grid)
-      conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint), geometry->nodes->GetGridVel(iPoint));
-
-    if (conv_numerics->GetBoundedScalar()) {
-      const su2double* velocity = &V_outlet[prim_idx.Velocity()];
-      const su2double density = flow_solver->GetNodes()->GetDensity(iPoint);
-      conv_numerics->SetMassFlux(BoundedScalarBCFlux(iPoint, implicit, density, velocity, Normal));
-    }
-
-    auto residual = conv_numerics->ComputeResidual(config);
-    LinSysRes.AddBlock(iPoint, residual);
-    if (implicit) Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
+    LinSysRes.SetBlock_Zero(iPoint);
+    for (auto iVar = 0u; iVar < nVar; iVar++) Jacobian.DeleteValsRowi(iPoint, iVar);
   }
   END_SU2_OMP_FOR
 }
