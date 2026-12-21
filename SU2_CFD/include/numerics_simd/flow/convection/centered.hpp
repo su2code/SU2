@@ -244,7 +244,7 @@ public:
     /*--- Finalize in derived class (static polymorphism). ---*/
 
     derived->finalizeFlux(flux, jac_i, jac_j, implicit, area, projVel, avgV, V,
-                          diffU, iPoint, jPoint, geometry, solution, unitNormal);
+                          diffU, iPoint, jPoint, geometry, solution, unitNormal, projGridVel);
 
     /*--- Add the contributions from the base class (static decorator). ---*/
 
@@ -503,6 +503,7 @@ private:
 
   /*!
    * \brief Adds w * 1/2 |A_roe| (U_i - U_j) to the flux (w = 0/1 Ducros switch).
+   * \param[in] projGridVel - Grid velocity projected on the (area-weighted) normal, from the base.
    */
   template<class PrimVarType>
   FORCEINLINE void addDucrosRoeDissipation(VectorDbl<nVar>& flux,
@@ -510,7 +511,7 @@ private:
                                            MatrixDbl<nVar>& jac_j,
                                            const bool implicit,
                                            const Double& area,
-                                           const Double& projVel,
+                                           const Double& projGridVel,
                                            const PrimVarType& avgV,
                                            const CPair<PrimVarType>& V,
                                            const Int& iPoint,
@@ -536,10 +537,7 @@ private:
     U.i = compressibleConservatives(V.i);
     U.j = compressibleConservatives(V.j);
 
-    /*--- Grid velocity (normal component), recovered from the projected velocity. ---*/
-    const Double projGridVel = dot(avgV.velocity(), unitNormal) - projVel / area;
-
-    addRoeDissipation(gamma, V, U, unitNormal, projGridVel, Double(entropyFix), 0.5 * area * active,
+    addRoeDissipation(gamma, V, U, unitNormal, projGridVel / area, Double(entropyFix), 0.5 * area * active,
                       gatherTke(iPoint, this->tkeVars), gatherTke(jPoint, this->tkeVars),
                       implicit, flux, jac_i, jac_j);
   }
@@ -624,13 +622,14 @@ public:
                                 const CGeometry& geometry,
                                 const CEulerVariable& solution,
                                 const VectorDbl<nDim>& unitNormal,
+                                const Double& projGridVel,
                                 Ts&...) const {
     if (dissipation) {
       Base::addJSTDissipation(kappa2, kappa4, flux, jac_i, jac_j, implicit, area, projVel,
                               avgV, V, diffU, iPoint, jPoint, geometry, solution);
     }
     if (ducros) {
-      addDucrosRoeDissipation(flux, jac_i, jac_j, implicit, area, projVel, avgV, V,
+      addDucrosRoeDissipation(flux, jac_i, jac_j, implicit, area, projGridVel, avgV, V,
                               iPoint, jPoint, geometry, solution, unitNormal);
     }
   }
