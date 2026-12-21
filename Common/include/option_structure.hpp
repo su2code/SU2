@@ -2435,6 +2435,8 @@ enum class OUTPUT_TYPE {
   SURFACE_PARAVIEW_XML,    /*!< \brief Surface Paraview XML with binary data format */
   PARAVIEW_MULTIBLOCK,     /*!< \brief Paraview XML Multiblock */
   PARAVIEW_HDF,            /*!< \brief Paraview HDF5 time series with the mesh in one master file */
+  PARAVIEW_PARALLEL,       /*!< \brief Paraview parallel XML (.pvtu), one piece per rank. */
+  SURFACE_PARAVIEW_PARALLEL, /*!< \brief Surface Paraview parallel XML (.pvtu), one piece per rank. */
   CGNS,                    /*!< \brief CGNS format. */
   SURFACE_CGNS,            /*!< \brief CGNS format. */
   STL_ASCII,               /*!< \brief STL ASCII format for surface solution output. */
@@ -2455,6 +2457,8 @@ static const MapType<std::string, OUTPUT_TYPE> Output_Map = {
   MakePair("SURFACE_PARAVIEW", OUTPUT_TYPE::SURFACE_PARAVIEW_XML)
   MakePair("PARAVIEW_MULTIBLOCK", OUTPUT_TYPE::PARAVIEW_MULTIBLOCK)
   MakePair("PARAVIEW_HDF", OUTPUT_TYPE::PARAVIEW_HDF)
+  MakePair("PARAVIEW_PARALLEL", OUTPUT_TYPE::PARAVIEW_PARALLEL)
+  MakePair("SURFACE_PARAVIEW_PARALLEL", OUTPUT_TYPE::SURFACE_PARAVIEW_PARALLEL)
   MakePair("MESH", OUTPUT_TYPE::MESH)
   MakePair("MESH_BINARY", OUTPUT_TYPE::MESH_BINARY)
   MakePair("RESTART_ASCII", OUTPUT_TYPE::RESTART_ASCII)
@@ -2478,6 +2482,8 @@ inline bool isParaview(OUTPUT_TYPE format) {
     case OUTPUT_TYPE::SURFACE_PARAVIEW_XML:
     case OUTPUT_TYPE::PARAVIEW_MULTIBLOCK:
     case OUTPUT_TYPE::PARAVIEW_HDF:
+    case OUTPUT_TYPE::PARAVIEW_PARALLEL:
+    case OUTPUT_TYPE::SURFACE_PARAVIEW_PARALLEL:
       return true;
     default:
       return false;

@@ -43,6 +43,7 @@
 #include "../../include/output/filewriter/CParaviewBinaryFileWriter.hpp"
 #include "../../include/output/filewriter/CParaviewXMLFileWriter.hpp"
 #include "../../include/output/filewriter/CParaviewHDFFileWriter.hpp"
+#include "../../include/output/filewriter/CParaviewPVTUFileWriter.hpp"
 #include "../../include/output/filewriter/CParaviewVTMFileWriter.hpp"
 #include "../../include/output/filewriter/CTecplotFileWriter.hpp"
 #include "../../include/output/filewriter/CTecplotBinaryFileWriter.hpp"
@@ -442,9 +443,14 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
       if (!config->GetWrt_Surface_Overwrite())
         filename_iter = config->GetFilename_Iter(fileName, curInnerIter, curOuterIter);
 
-      /*--- If we have compact restarts, we use only the required fields. ---*/
-      if (config->GetWrt_Restart_Compact())
-        surfaceDataSorter->SetRequiredFieldNames(requiredVolumeFieldNames);
+      /*--- With compact restarts, use the required fields only if all of them are in the volume output. ---*/
+      if (config->GetWrt_Restart_Compact()) {
+        const bool allRequired =
+            std::all_of(requiredVolumeFieldNames.begin(), requiredVolumeFieldNames.end(), [&](const string& name) {
+              return std::find(volumeFieldNames.begin(), volumeFieldNames.end(), name) != volumeFieldNames.end();
+            });
+        surfaceDataSorter->SetRequiredFieldNames(allRequired ? requiredVolumeFieldNames : volumeFieldNames);
+      }
 
       surfaceDataSorter->SortConnectivity(config, geometry);
       surfaceDataSorter->SortOutputData();
@@ -588,6 +594,48 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
 
       LogOutputFiles("Paraview");
       fileWriter = new CParaviewXMLFileWriter(volumeDataSorter, config->GetVolume_Output_Double_Precision());
+
+      break;
+
+    case OUTPUT_TYPE::PARAVIEW_PARALLEL:
+
+      extension = CParaviewPVTUFileWriter::fileExt;
+
+      if (fileName.empty())
+        fileName = config->GetFilename(volumeFilename, "", curTimeIter);
+
+      if (!config->GetWrt_Volume_Overwrite())
+        filename_iter = config->GetFilename_Iter(fileName, curInnerIter, curOuterIter);
+
+      /*--- Load the connectivity without sorting it: each rank writes the elements of its own partition.
+       A piece holds the points of these elements, so only the points on partition boundaries are written
+       in two or more pieces. The point data is split among the ranks by global index, so how much of it a
+       rank gets from other ranks depends on the mesh numbering. ---*/
+
+      volumeDataSorter->SortConnectivity(config, geometry, false);
+
+      LogOutputFiles("Paraview parallel");
+      fileWriter = new CParaviewPVTUFileWriter(volumeDataSorter, config->GetVolume_Output_Double_Precision());
+
+      break;
+
+    case OUTPUT_TYPE::SURFACE_PARAVIEW_PARALLEL:
+
+      extension = CParaviewPVTUFileWriter::fileExt;
+
+      if (fileName.empty())
+        fileName = config->GetFilename(surfaceFilename, "", curTimeIter);
+
+      if (!config->GetWrt_Surface_Overwrite())
+        filename_iter = config->GetFilename_Iter(fileName, curInnerIter, curOuterIter);
+
+      /*--- Load and sort the output data and connectivity. ---*/
+
+      surfaceDataSorter->SortConnectivity(config, geometry);
+      surfaceDataSorter->SortOutputData();
+
+      LogOutputFiles("Paraview parallel surface");
+      fileWriter = new CParaviewPVTUFileWriter(surfaceDataSorter, config->GetVolume_Output_Double_Precision());
 
       break;
 
