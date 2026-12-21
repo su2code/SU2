@@ -155,8 +155,14 @@ void CSpeciesSolver::Initialize(CGeometry* geometry, CConfig* config, unsigned s
     std::optional<unsigned short> block_prec;
     if (per_species && !config->GetDiscrete_Adjoint()) block_prec = IDENTITY;
 
+    /*--- Only the correction velocity couples species between points; it cancels for equal diffusivities. ---*/
+    const bool equal_diffusivities = config->GetTransport_Model() == "unity-Lewis-number";
+    const bool diag_couplings = block_prec && config->GetnMarker_Periodic() == 0 &&
+                                (!config->GetCantera_Correction_Velocity() || equal_diffusivities);
+
     if (rank == MASTER_NODE) cout << "Initialize Jacobian structure (species transport model)." << endl;
-    Jacobian.Initialize(nPoint, nPointDomain, nVar, nVar, true, geometry, config, ReducerStrategy, false, block_prec);
+    Jacobian.Initialize(nPoint, nPointDomain, nVar, nVar, true, geometry, config, ReducerStrategy, false, block_prec,
+                        diag_couplings);
     LinSysSol.Initialize(nPoint, nPointDomain, nVar, 0.0);
     LinSysRes.Initialize(nPoint, nPointDomain, nVar, 0.0);
     System.SetxIsZero(true);
@@ -170,8 +176,6 @@ void CSpeciesSolver::Initialize(CGeometry* geometry, CConfig* config, unsigned s
       }
       DecoupledPreconditioner = std::make_unique<CDecoupledPreconditioner<su2mixedfloat>>(
           kind, matrices, nPoint, nPointDomain, geometry, config);
-      CouplingProduct = std::make_unique<CDiagonalCouplingProduct<su2mixedfloat>>(
-          Jacobian, std::vector<const CSysMatrix<su2mixedfloat>*>(matrices.begin(), matrices.end()), geometry, config);
       ScalarLinSysSol.Initialize(nPoint, nPointDomain, 1, 0.0);
       ScalarLinSysRes.Initialize(nPoint, nPointDomain, 1, 0.0);
       ScalarSystem.SetxIsZero(true);
@@ -667,15 +671,14 @@ unsigned long CSpeciesSolver::SolveLinearSystem(CGeometry* geometry, const CConf
   if (SpeciesJacobians.empty()) return CScalarSolver::SolveLinearSystem(geometry, config, residual);
 
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
-    int diagonal[2] = {Jacobian.CouplingBlocksAreDiagonal(), 0}, all_diagonal[2] = {0, 0};
-    diagonal[1] = diagonal[0] && Jacobian.PointBlocksAreDiagonal();
-    SU2_MPI::Allreduce(diagonal, all_diagonal, 2, MPI_INT, MPI_MIN, SU2_MPI::GetComm());
-    scalarCouplings = (all_diagonal[0] != 0);
-    decoupledActive = (all_diagonal[1] != 0);
+    const int diagonal = Jacobian.CouplingBlocksAreDiagonal() && Jacobian.PointBlocksAreDiagonal();
+    int all_diagonal = 0;
+    SU2_MPI::Allreduce(&diagonal, &all_diagonal, 1, MPI_INT, MPI_MIN, SU2_MPI::GetComm());
+    decoupledActive = (all_diagonal != 0);
     if (!decoupledActive && !decoupledReported && rank == MASTER_NODE) {
       cout << "The species Jacobian has coupled blocks, the species are solved as one system with one "
               "preconditioner per species"
-           << (scalarCouplings ? " and scalar couplings between points." : ".") << endl;
+           << (Jacobian.HasDiagonalCouplings() ? " and diagonal couplings between points." : ".") << endl;
     }
     decoupledReported |= !decoupledActive;
   }
@@ -684,8 +687,7 @@ unsigned long CSpeciesSolver::SolveLinearSystem(CGeometry* geometry, const CConf
   for (auto iVar = 0u; iVar < nVar; iVar++) SpeciesJacobians[iVar]->SetDiagonalComponent(Jacobian, iVar);
 
   if (!decoupledActive) {
-    const auto iter = System.Solve(Jacobian, LinSysRes, LinSysSol, geometry, config, DecoupledPreconditioner.get(),
-                                   scalarCouplings ? CouplingProduct.get() : nullptr);
+    const auto iter = System.Solve(Jacobian, LinSysRes, LinSysSol, geometry, config, DecoupledPreconditioner.get());
     residual = System.GetResidual();
     return iter;
   }

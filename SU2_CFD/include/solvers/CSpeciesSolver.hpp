@@ -31,7 +31,6 @@
 #include "../variables/CSpeciesVariable.hpp"
 #include "CScalarSolver.hpp"
 #include "../../../Common/include/linear_algebra/CPreconditioner.hpp"
-#include "../../../Common/include/linear_algebra/CMatrixVectorProduct.hpp"
 
 #include <memory>
 
@@ -44,12 +43,10 @@ class CSpeciesSolver : public CScalarSolver<CSpeciesVariable> {
  protected:
   std::vector<std::unique_ptr<CSysMatrix<su2mixedfloat>>> SpeciesJacobians; /*!< \brief Species components of Jacobian. */
   std::unique_ptr<CPreconditioner<su2mixedfloat>> DecoupledPreconditioner; /*!< \brief Per-species preconditioner. */
-  std::unique_ptr<CDiagonalCouplingProduct<su2mixedfloat>> CouplingProduct; /*!< \brief Product with scalar couplings. */
   CSysVector<su2double> ScalarLinSysRes; /*!< \brief One species component of LinSysRes. */
   CSysVector<su2double> ScalarLinSysSol; /*!< \brief Solution of the system of one species. */
   CSysSolve<su2mixedfloat> ScalarSystem; /*!< \brief Linear solver of the system of one species. */
   bool decoupledActive = false;          /*!< \brief Whether the current linear system is solved per species. */
-  bool scalarCouplings = false;          /*!< \brief Whether the blocks between points are diagonal. */
   bool decoupledReported = false;        /*!< \brief Whether the preconditioned coupled solve was reported. */
   unsigned short Inlet_Position;             /*!< \brief Column index for scalar variables in inlet files. */
   vector<su2activematrix> Inlet_SpeciesVars; /*!< \brief Species variables at inlet profiles. */

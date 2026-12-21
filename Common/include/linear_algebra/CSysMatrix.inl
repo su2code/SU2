@@ -193,6 +193,20 @@ FORCEINLINE void CSysMatrix<ScalarType>::RowProduct(const CSysVector<ScalarType>
                                                     ScalarType* prod) const {
   for (auto iVar = 0ul; iVar < nVar; iVar++) prod[iVar] = 0.0;
 
+  if (diagonal_couplings) {
+    auto addCouplings = [&](const ScalarType* vals, const su2uint* row_ptr, const su2uint* col_ind) {
+      for (auto k = row_ptr[row_i]; k < row_ptr[row_i + 1]; k++) {
+        const ScalarType* x = &vec[col_ind[k] * nEqn];
+        SU2_OMP_SIMD
+        for (auto iVar = 0ul; iVar < nVar; iVar++) prod[iVar] += vals[k * nVar + iVar] * x[iVar];
+      }
+    };
+    addCouplings(mat.l, mat.row_ptr_l, mat.col_ind_l);
+    MatrixVectorProductAdd(&mat.d[row_i * nVar * nEqn], &vec[row_i * nEqn], prod);
+    addCouplings(mat.u, mat.row_ptr_u, mat.col_ind_u);
+    return;
+  }
+
   for (auto k = mat.row_ptr_l[row_i]; k < mat.row_ptr_l[row_i + 1]; k++) {
     MatrixVectorProductAdd(&mat.l[k * nVar * nEqn], &vec[mat.col_ind_l[k] * nEqn], prod);
   }
@@ -206,6 +220,7 @@ FORCEINLINE void CSysMatrix<ScalarType>::RowProduct(const CSysVector<ScalarType>
 template <class ScalarType>
 FORCEINLINE void CSysMatrix<ScalarType>::UpperProduct(const CSysVector<ScalarType>& vec, unsigned long row_i,
                                                       unsigned long col_ub, ScalarType* prod) const {
+  assert(!diagonal_couplings);
   for (auto iVar = 0ul; iVar < nVar; iVar++) prod[iVar] = 0.0;
 
   for (auto index = mat.row_ptr_u[row_i]; index < mat.row_ptr_u[row_i + 1]; index++) {
@@ -220,6 +235,7 @@ FORCEINLINE void CSysMatrix<ScalarType>::UpperProduct(const CSysVector<ScalarTyp
 template <class ScalarType>
 FORCEINLINE void CSysMatrix<ScalarType>::LowerProduct(const CSysVector<ScalarType>& vec, unsigned long row_i,
                                                       unsigned long col_lb, ScalarType* prod) const {
+  assert(!diagonal_couplings);
   for (auto iVar = 0ul; iVar < nVar; iVar++) prod[iVar] = 0.0;
 
   for (auto index = mat.row_ptr_l[row_i]; index < mat.row_ptr_l[row_i + 1]; index++) {

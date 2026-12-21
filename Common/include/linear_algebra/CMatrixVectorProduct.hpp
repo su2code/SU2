@@ -108,33 +108,3 @@ class CSysMatrixVectorProduct final : public CMatrixVectorProduct<ScalarType> {
     matrix.MatrixVectorProduct(u, v, geometry, config);
   }
 };
-
-/*!
- * \class CDiagonalCouplingProduct
- * \ingroup SpLinSys
- * \brief Product with a block matrix whose blocks between points are diagonal, given per variable as scalar matrices.
- */
-template <class ScalarType>
-class CDiagonalCouplingProduct final : public CMatrixVectorProduct<ScalarType> {
- private:
-  const CSysMatrix<ScalarType>& matrix;                 /*!< \brief Matrix that holds the dense point blocks. */
-  std::vector<const CSysMatrix<ScalarType>*> couplings; /*!< \brief Scalar matrix of each variable. */
-  CGeometry* geometry;                                  /*!< \brief geometry associated with the matrix. */
-  const CConfig* config;                                /*!< \brief config of the problem. */
-
- public:
-  /*!
-   * \param[in] matrix_ref - Matrix that holds the dense point blocks.
-   * \param[in] couplings_ref - Scalar matrix of each variable, see CSysMatrix::MatrixVectorProductDiagonalCouplings.
-   * \param[in] geometry_ref - geometry associated with the problem
-   * \param[in] config_ref - config of the problem
-   */
-  CDiagonalCouplingProduct(const CSysMatrix<ScalarType>& matrix_ref,
-                           std::vector<const CSysMatrix<ScalarType>*> couplings_ref, CGeometry* geometry_ref,
-                           const CConfig* config_ref)
-      : matrix(matrix_ref), couplings(std::move(couplings_ref)), geometry(geometry_ref), config(config_ref) {}
-
-  inline void operator()(const CSysVector<ScalarType>& u, CSysVector<ScalarType>& v) const override {
-    matrix.MatrixVectorProductDiagonalCouplings(couplings, u, v, geometry, config);
-  }
-};
