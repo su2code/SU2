@@ -3,7 +3,7 @@
  * \brief Declaration of the base numerics class, the
  *        implementation is in the CNumerics.cpp file.
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -62,7 +62,9 @@ protected:
   const su2double delta [3][3] = {{1.0, 0.0, 0.0},{0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}}; /*!< \brief Identity matrix. */
   const su2double
   *Diffusion_Coeff_i, /*!< \brief Species diffusion coefficients at point i. */
-  *Diffusion_Coeff_j; /*!< \brief Species diffusion coefficients at point j. */
+  *Diffusion_Coeff_j, /*!< \brief Species diffusion coefficients at point j. */
+  *Chemical_Source_Term_i,     /*!< \brief Chemical source terms of the species at the point. */
+  *Chemical_Source_Jacobian_i; /*!< \brief Derivative of the chemical source terms w.r.t. the conserved species variables. */
   su2double
   Laminar_Viscosity_i,   /*!< \brief Laminar viscosity at point i. */
   Laminar_Viscosity_j;   /*!< \brief Laminar viscosity at point j. */
@@ -140,6 +142,7 @@ protected:
   const su2double
   *TurbPsi_i,  /*!< \brief Vector of adjoint turbulent variables at point i. */
   *TurbPsi_j;  /*!< \brief Vector of adjoint turbulent variables at point j. */
+  su2double hybridLengthScale = 0.0; /*!< \brief Hybrid RANS/LES length scale. */
   CMatrixView<const su2double>
   ConsVar_Grad_i,  /*!< \brief Gradient of conservative variables at point i. */
   ConsVar_Grad_j,  /*!< \brief Gradient of conservative variables at point j. */
@@ -434,44 +437,6 @@ public:
   }
 
   /*!
-   * \brief Compute the mean rate of strain matrix.
-   * \details The parameter primvargrad can be e.g. PrimVar_Grad_i or Mean_GradPrimVar.
-   * \param[in] nDim - 2 or 3
-   * \param[out] rateofstrain - Rate of strain matrix
-   * \param[in] velgrad - A velocity gradient matrix.
-   * \tparam Mat1 - any type that supports the [][] interface
-   * \tparam Mat2 - any type that supports the [][] interface
-   */
-  template<class Mat1, class Mat2>
-  FORCEINLINE static void ComputeMeanRateOfStrainMatrix(size_t nDim, Mat1& rateofstrain, const Mat2& velgrad){
-
-    /* --- Calculate the rate of strain tensor, using mean velocity gradients --- */
-
-    if (nDim == 3) {
-      rateofstrain[0][0] = velgrad[0][0];
-      rateofstrain[1][1] = velgrad[1][1];
-      rateofstrain[2][2] = velgrad[2][2];
-      rateofstrain[0][1] = 0.5 * (velgrad[0][1] + velgrad[1][0]);
-      rateofstrain[0][2] = 0.5 * (velgrad[0][2] + velgrad[2][0]);
-      rateofstrain[1][2] = 0.5 * (velgrad[1][2] + velgrad[2][1]);
-      rateofstrain[1][0] = rateofstrain[0][1];
-      rateofstrain[2][1] = rateofstrain[1][2];
-      rateofstrain[2][0] = rateofstrain[0][2];
-    }
-    else { // nDim==2
-      rateofstrain[0][0] = velgrad[0][0];
-      rateofstrain[1][1] = velgrad[1][1];
-      rateofstrain[2][2] = 0.0;
-      rateofstrain[0][1] = 0.5 * (velgrad[0][1] + velgrad[1][0]);
-      rateofstrain[0][2] = 0.0;
-      rateofstrain[1][2] = 0.0;
-      rateofstrain[1][0] = rateofstrain[0][1];
-      rateofstrain[2][1] = rateofstrain[1][2];
-      rateofstrain[2][0] = rateofstrain[0][2];
-    }
-  }
-
-  /*!
    * \brief Compute the stress tensor from the velocity gradients.
    * \details To obtain the Reynolds stress tensor +(u_i' u_j')~, divide the result
    * of this function by (-rho). The argument density is only used if turb_ke is not 0.
@@ -519,12 +484,20 @@ public:
    * See: Spalart, P. R., "Strategies for Turbulence Modelling and Simulation",
    * International Journal of Heat and Fluid Flow, Vol. 21, 2000, pp. 252-263
    *
+   * The QCR correction applies to the turbulent (Boussinesq) stresses only.
+   * When tau is the total (laminar + turbulent) stress tensor, which is
+   * proportional to the total viscosity, the turbulent part is recovered by
+   * scaling the correction with turb_fraction = mu_t / (mu_l + mu_t); at a
+   * no-slip wall (mu_t = 0) the correction vanishes. Pass 1 only if tau is
+   * already the turbulent stress tensor.
+   *
    * \param[in] nDim: 2D or 3D.
    * \param[in] gradvel: Velocity gradients.
    * \param[in,out] tau: Shear stress tensor.
+   * \param[in] turb_fraction: Turbulent share of the viscosity in tau.
    */
-  template <class Mat1, class Mat2>
-  FORCEINLINE static void AddQCR(size_t nDim, const Mat1& gradvel, Mat2& tau) {
+  template <class Mat1, class Mat2, class Scalar2>
+  FORCEINLINE static void AddQCR(size_t nDim, const Mat1& gradvel, Mat2& tau, Scalar2 turb_fraction) {
     using Scalar = typename std::decay<decltype(gradvel[0][0])>::type;
 
     const Scalar c_cr1 = 0.3;
@@ -553,7 +526,7 @@ public:
 
     for (size_t iDim = 0; iDim < nDim; iDim++)
       for (size_t jDim = 0; jDim < nDim; jDim++)
-        tau[iDim][jDim] -= c_cr1 * tauQCR[iDim][jDim];
+        tau[iDim][jDim] -= turb_fraction * c_cr1 * tauQCR[iDim][jDim];
   }
 
   /*!
@@ -823,6 +796,18 @@ public:
   }
 
   /*!
+   * \brief Set the chemical source term of the species at the point.
+   * \param[in] val_source_term - Chemical source terms.
+   */
+  inline void SetChemicalSourceTerm(const su2double* val_source_term) { Chemical_Source_Term_i = val_source_term; }
+
+  /*!
+   * \brief Set the diagonal Jacobian of the chemical source term w.r.t. the density-weighted species variables.
+   * \param[in] val_jacobian - Derivative of each source term w.r.t. its own species variable.
+   */
+  inline void SetChemicalSourceJacobian(const su2double* val_jacobian) { Chemical_Source_Jacobian_i = val_jacobian; }
+
+  /*!
    * \brief Set the heat flux due to enthalpy diffusion
    * \param[in] val_heatfluxdiffusion - Value of the heat flux due to enthalpy diffusion.
    */
@@ -941,6 +926,9 @@ public:
     dist_i = val_dist_i;
     dist_j = val_dist_j;
   }
+
+  /*! \brief Set the hybrid RANS/LES length scale for the source term. */
+  void SetHybridLengthScale(su2double value) { hybridLengthScale = value; }
 
   /*!
    * \brief Set the stochastic source term for the Langevin equations (Backscatter Model).
@@ -1138,10 +1126,11 @@ public:
    * \param[in] val_normal - Normal vector, the norm of the vector is the area of the face.
    * \param[in] val_scale - Scale of the projection.
    * \param[out] val_Proj_Jac_tensor - Pointer to the projected inviscid Jacobian.
+   * \param[in] val_tke - Turbulent kinetic energy contained in the total energy (SST), held fixed.
    */
   void GetInviscidProjJac(const su2double *val_velocity, const su2double *val_energy,
                           const su2double *val_normal, su2double val_scale,
-                          su2double **val_Proj_Jac_tensor) const;
+                          su2double **val_Proj_Jac_tensor, su2double val_tke = 0.0) const;
 
   /*!
    * \brief Compute the projection of the inviscid Jacobian matrices (incompressible).
@@ -1214,11 +1203,12 @@ public:
    * \param[in] val_normal - Normal vector, the norm of the vector is the area of the face.
    * \param[in] val_scale - Scale of the projection.
    * \param[out] val_Proj_Jac_tensor - Pointer to the projected inviscid Jacobian.
+   * \param[in] val_tke - Turbulent kinetic energy contained in the total energy (SST), held fixed.
    */
   void GetInviscidProjJac(const su2double *val_velocity, const su2double *val_enthalphy,
                           const su2double *val_chi, const su2double *val_kappa,
                           const su2double *val_normal, su2double val_scale,
-                          su2double **val_Proj_Jac_tensor) const;
+                          su2double **val_Proj_Jac_tensor, su2double val_tke = 0.0) const;
 
   /*!
    * \brief Mapping between primitives variables P and conservatives variables C.
@@ -1245,7 +1235,7 @@ public:
   void GetPMatrix(const su2double *val_density, const su2double *val_velocity,
                   const su2double *val_soundspeed, const su2double *val_enthalpy,
                   const su2double *val_chi, const su2double *val_kappa,
-                  const su2double *val_normal, su2double **val_p_tensor) const;
+                  const su2double *val_normal, su2double **val_p_tensor, su2double val_tke = 0.0) const;
 
   /*!
    * \brief Computation of the matrix P, this matrix diagonalize the conservative Jacobians in
@@ -1259,12 +1249,13 @@ public:
   template <typename Matrix>
   void GetPMatrix(const su2double& density, const su2double* velocity,
                   const su2double& soundspeed, const su2double* normal,
-                  Matrix& p_tensor) const {
+                  Matrix& p_tensor, su2double tke = 0.0) const {
+    /*--- With SST the total energy contains k (tke): it is added to the kinetic energy of the energy row. ---*/
     const su2double rhooc = density / soundspeed;
     const su2double rhoxc = density * soundspeed;
 
     if (nDim == 2) {
-      const su2double ke = 0.5 * GeometryToolbox::SquaredNorm(2, velocity);
+      const su2double ke = 0.5 * GeometryToolbox::SquaredNorm(2, velocity) + tke;
       const su2double projvel = GeometryToolbox::DotProduct(2, velocity, normal);
 
       p_tensor[0][0] = 1.0;
@@ -1287,7 +1278,7 @@ public:
       p_tensor[3][2] = 0.5 * (ke * rhooc + density * projvel + rhoxc / Gamma_Minus_One);
       p_tensor[3][3] = 0.5 * (ke * rhooc - density * projvel + rhoxc / Gamma_Minus_One);
     } else {
-      const su2double ke = 0.5 * GeometryToolbox::SquaredNorm(3, velocity);
+      const su2double ke = 0.5 * GeometryToolbox::SquaredNorm(3, velocity) + tke;
       const su2double projvel = GeometryToolbox::DotProduct(3, velocity, normal);
 
       p_tensor[0][0] = normal[0];
@@ -1422,7 +1413,7 @@ public:
   void GetPMatrix_inv(su2double **val_invp_tensor, const su2double *val_density,
                       const su2double *val_velocity, const su2double *val_soundspeed,
                       const su2double *val_chi, const su2double *val_kappa,
-                      const su2double *val_normal) const;
+                      const su2double *val_normal, su2double val_tke = 0.0) const;
 
   /*!
    * \brief Computation of the matrix P^{-1}, this matrix diagonalize the conservative Jacobians
@@ -1436,7 +1427,8 @@ public:
   template <typename Matrix>
   void GetPMatrix_inv(const su2double& density, const su2double* velocity,
                       const su2double& soundspeed, const su2double* normal,
-                      Matrix& inv_p_tensor) const {
+                      Matrix& inv_p_tensor, su2double tke = 0.0) const {
+    /*--- With SST the total energy contains k (tke), dp/drho = (gamma-1) (|u|^2/2 - k). ---*/
     const su2double rhoxc = density * soundspeed;
     const su2double c2 = pow(soundspeed, 2);
     const su2double gm1 = Gamma_Minus_One;
@@ -1447,7 +1439,7 @@ public:
 
     if (nDim == 3) {
       const su2double k2orho = normal[2] / density;
-      const su2double ke = 0.5 * GeometryToolbox::SquaredNorm(3, velocity);
+      const su2double ke = 0.5 * GeometryToolbox::SquaredNorm(3, velocity) - tke;
       const su2double projvel_o_rho = GeometryToolbox::DotProduct(3, velocity, normal) / density;
 
       inv_p_tensor[0][0] = normal[0] + k1orho * velocity[2] - k2orho * velocity[1] - normal[0] * gm1_o_c2 * ke;
@@ -1480,7 +1472,7 @@ public:
       inv_p_tensor[4][3] = -k2orho - gm1_o_rhoxc * velocity[2];
       inv_p_tensor[4][4] = gm1_o_rhoxc;
     } else {
-      const su2double ke = 0.5 * GeometryToolbox::SquaredNorm(2, velocity);
+      const su2double ke = 0.5 * GeometryToolbox::SquaredNorm(2, velocity) - tke;
       const su2double projvel_o_rho = GeometryToolbox::DotProduct(2, velocity, normal) / density;
 
       inv_p_tensor[0][0] = 1 - gm1_o_c2 * ke;

@@ -2,7 +2,7 @@
  * \file CParallelDataSorter.hpp
  * \brief Headers fo the data sorter class.
  * \author T. Albring, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -98,9 +98,9 @@ protected:
   int *nPoint_Send;                    //!< Number of points this processor has to send to other processors
   int *nPoint_Recv;                    //!< Number of points this processor receives from other processors
   int *nElem_Send;                     //!< Number of elements this processor has to send to other processors
-  int *nElem_Cum;                      //!< Cumulative number of elements
-  int *nElemConn_Send;                 //!< Number of element connectivity this processor has to send to other processors
-  int *nElemConn_Cum;                  //!< Cumulative number of element connectivity entries
+  int *nElem_Cum;                      //!< Cumulative element counts during the connectivity exchange
+  unsigned long *nElemOffsets;         //!< Cumulative element offsets across ranks in the output
+  unsigned long *nElemConn_Cum;        //!< Cumulative number of element connectivity entries
   unsigned long *Index;                //!< Index each point has in the send buffer
   passivedouble *connSend;             //!< Send buffer holding the data that will be send to other processors
   passivedouble *dataBuffer;           //!< Buffer holding the sorted, partitioned data as passivedouble types
@@ -121,7 +121,29 @@ protected:
    */
   void PrepareSendBuffers(std::vector<unsigned long>& globalID);
 
+  /*!
+   * \brief Turn per-rank counts into cumulative counts, stopping with an error if a sum does not fit in an int.
+   * \param[in,out] counts - Array of size+1 counts, counts[0] is the start value.
+   * \param[in] entries - Number of entries per counted item.
+   */
+  template <class T>
+  void MakeCumulative(T* counts, unsigned long entries = 1) const {
+    for (int ii = 0; ii < size; ii++) {
+      CheckIntCount(static_cast<unsigned long>(counts[ii]) + counts[ii + 1], entries);
+      counts[ii + 1] += counts[ii];
+    }
+  }
+
 public:
+  /*!
+   * \brief Check whether the product of the item count and the entries per item fits in a 32-bit MPI count.
+   */
+  static bool FitsIntCount(unsigned long count, unsigned long entries = 1);
+
+  /*!
+   * \brief Stop with an error if count * entries does not fit in an int (node IDs and MPI counts are int).
+   */
+  static void CheckIntCount(unsigned long count, unsigned long entries = 1);
 
   /*!
    * \brief Constructor
@@ -227,8 +249,8 @@ public:
    * \input rank - the processor rank.
    * \return The cumulated number of elements
    */
-  unsigned long GetnElemCumulative(unsigned short rank) const {
-    return nElem_Cum[rank];
+  unsigned long GetnElemCumulative(int rank) const {
+    return nElemOffsets[rank];
   }
 
   /*!
@@ -236,7 +258,7 @@ public:
    * \input rank - the processor rank.
    * \return The cumulated number of entries of the connectivity array
    */
-  unsigned long GetnElemConnCumulative(unsigned short rank) const {
+  unsigned long GetnElemConnCumulative(int rank) const {
     return nElemConn_Cum[rank];
   }
 
@@ -254,7 +276,7 @@ public:
    * \input rank - the processor rank.
    * \return The beginning node ID.
    */
-  virtual unsigned long GetNodeBegin(unsigned short rank) const {
+  virtual unsigned long GetNodeBegin(int rank) const {
     return linearPartitioner.GetFirstIndexOnRank(rank);
   }
 
@@ -263,7 +285,7 @@ public:
    * \param rank - the processor rank.
    * \return The ending node ID.
    */
-  unsigned long GetNodeEnd(unsigned short rank) const {
+  unsigned long GetNodeEnd(int rank) const {
     return linearPartitioner.GetLastIndexOnRank(rank);
   }
 
@@ -293,14 +315,14 @@ public:
    * \input rank - the processor rank.
    * \return The cumulated number of points up to certain processor rank.
    */
-  virtual unsigned long GetnPointCumulative(unsigned short rank) const {return linearPartitioner.GetCumulativeSizeBeforeRank(rank);}
+  virtual unsigned long GetnPointCumulative(int rank) const {return linearPartitioner.GetCumulativeSizeBeforeRank(rank);}
 
   /*!
    * \brief Get the linear number of points
    * \input rank - the processor rank.
    * \return The linear number of points up to certain processor rank.
    */
-  unsigned long GetnPointLinear(unsigned short rank) const {return linearPartitioner.GetSizeOnRank(rank);}
+  unsigned long GetnPointLinear(int rank) const {return linearPartitioner.GetSizeOnRank(rank);}
 
   /*!
    * \brief Check whether the current connectivity is sorted (i.e. if SortConnectivity has been called)
@@ -329,7 +351,7 @@ public:
    * \param[in] iPoint - global renumbered ID of the point
    * \return The rank/processor number.
    */
-  virtual unsigned short FindProcessor(unsigned long iPoint) const {
+  virtual int FindProcessor(unsigned long iPoint) const {
     return linearPartitioner.GetRankContainingIndex(iPoint);
   }
 

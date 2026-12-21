@@ -2,7 +2,7 @@
  * \file COutput.cpp
  * \brief Main subroutines for output solver information
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -42,6 +42,7 @@
 #include "../../include/output/filewriter/CSTLFileWriter.hpp"
 #include "../../include/output/filewriter/CParaviewBinaryFileWriter.hpp"
 #include "../../include/output/filewriter/CParaviewXMLFileWriter.hpp"
+#include "../../include/output/filewriter/CParaviewPVTUFileWriter.hpp"
 #include "../../include/output/filewriter/CParaviewVTMFileWriter.hpp"
 #include "../../include/output/filewriter/CTecplotFileWriter.hpp"
 #include "../../include/output/filewriter/CTecplotBinaryFileWriter.hpp"
@@ -49,6 +50,7 @@
 #include "../../include/output/filewriter/CSU2FileWriter.hpp"
 #include "../../include/output/filewriter/CSU2BinaryFileWriter.hpp"
 #include "../../include/output/filewriter/CSU2MeshFileWriter.hpp"
+#include "../../include/output/filewriter/CSU2MeshBinaryFileWriter.hpp"
 
 namespace {
 volatile sig_atomic_t STOP;
@@ -56,6 +58,36 @@ volatile sig_atomic_t STOP;
 void signalHandler(int signum) {
    std::cout << "Interrupt signal (" << signum << ") received, saving files and exiting.\n";
    STOP = 1;
+}
+
+/*!
+ * \brief Read the column names and the last row of an existing history file.
+ * \param[in] filename - Name of the history file.
+ * \param[in] tecplot - Whether the header is preceded by the Tecplot "VARIABLES" line.
+ * \param[in] sep - Column separator.
+ * \param[out] columns - Column names, empty if the file does not exist or is empty.
+ * \param[out] lastRow - Values of the last row, empty if the file has no rows below the header.
+ */
+void ReadHistoryFile(const string& filename, bool tecplot, char sep, vector<string>& columns, vector<string>& lastRow) {
+  columns.clear();
+  lastRow.clear();
+
+  ifstream file(filename);
+  string line;
+  if (tecplot) getline(file, line);
+  if (!getline(file, line)) return;
+
+  for (auto& column : PrintingToolbox::split(line, sep)) {
+    columns.push_back(PrintingToolbox::trim(column));
+  }
+
+  string lastLine;
+  while (getline(file, line)) {
+    if (line.find_first_not_of(PrintingToolbox::ws) != string::npos) lastLine = line;
+  }
+  for (auto& value : PrintingToolbox::split(lastLine, sep)) {
+    lastRow.push_back(PrintingToolbox::trim(value));
+  }
 }
 }
 
@@ -129,6 +161,7 @@ COutput::COutput(const CConfig *config, unsigned short ndim, bool fem_output):
   cauchySerie = vector<vector<su2double>>(convFields.size(), vector<su2double>(nCauchy_Elems, 0.0));
   cauchyValue = 0.0;
   convergence = false;
+  convergenceInterrupted = false;
 
   /*--- Initialize time convergence monitoring structure ---*/
 
@@ -230,7 +263,11 @@ void COutput::SetHistoryOutput(CGeometry *geometry,
 
 }
 
-void COutput::SetHistoryOutput(CGeometry ****geometry, CSolver *****solver, CConfig **config, std::shared_ptr<CTurbomachineryStagePerformance>(TurboStagePerf), std::shared_ptr<CTurboOutput> TurboPerf, unsigned short val_iZone, unsigned long TimeIter, unsigned long OuterIter, unsigned long InnerIter, unsigned short val_iInst){
+void COutput::SetObjectiveFunctionValues(CGeometry *geometry, CSolver **solver_container, CConfig *config) {
+  LoadCustomAndComboObjectiveFunctions(config, geometry, solver_container);
+}
+
+void COutput::SetHistoryOutput(CGeometry ****geometry, CSolver *****solver, CConfig **config, std::shared_ptr<CTurbomachineryStagePerformance>(TurboStagePerf), su2vector<std::shared_ptr<CTurboOutput>> TurboBladePerfs, unsigned short val_iZone, unsigned long TimeIter, unsigned long OuterIter, unsigned long InnerIter, unsigned short val_iInst){
 
   unsigned long Iter= InnerIter;
 
@@ -239,19 +276,19 @@ void COutput::SetHistoryOutput(CGeometry ****geometry, CSolver *****solver, CCon
 
   /*--- Turbomachinery Performance Screen summary output---*/
   if (Iter%100 == 0 && rank == MASTER_NODE) {
-    SetTurboPerformance_Output(TurboPerf, config[val_iZone], TimeIter, OuterIter, InnerIter);
-    SetTurboMultiZonePerformance_Output(TurboStagePerf, TurboPerf, config[val_iZone]);
+    SetTurboPerformance_Output(TurboBladePerfs, config[val_iZone], TimeIter, OuterIter, InnerIter); //Blade-row index scree
+    SetTurboMultiZonePerformance_Output(TurboStagePerf, TurboBladePerfs, config[val_iZone]); //Stage performance screen
   }
 
   for (int iZone = 0; iZone < config[ZONE_0]->GetnZone(); iZone ++){
     if (rank == MASTER_NODE) {
-      WriteTurboSpanwisePerformance(TurboPerf, geometry[iZone][val_iInst][MESH_0], config, iZone);
+      WriteTurboSpanwisePerformance(TurboBladePerfs, geometry[iZone][val_iInst][MESH_0], config, iZone); //Spanwise files
     }
   }
 
   /*--- Update turboperformance history file*/
   if (rank == MASTER_NODE){
-    LoadTurboHistoryData(TurboStagePerf, TurboPerf, config[val_iZone]);
+    LoadTurboHistoryData(TurboStagePerf, TurboBladePerfs, config[val_iZone]); //History files
   }
 
 }
@@ -405,9 +442,14 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
       if (!config->GetWrt_Surface_Overwrite())
         filename_iter = config->GetFilename_Iter(fileName, curInnerIter, curOuterIter);
 
-      /*--- If we have compact restarts, we use only the required fields. ---*/
-      if (config->GetWrt_Restart_Compact())
-        surfaceDataSorter->SetRequiredFieldNames(requiredVolumeFieldNames);
+      /*--- With compact restarts, use the required fields only if all of them are in the volume output. ---*/
+      if (config->GetWrt_Restart_Compact()) {
+        const bool allRequired =
+            std::all_of(requiredVolumeFieldNames.begin(), requiredVolumeFieldNames.end(), [&](const string& name) {
+              return std::find(volumeFieldNames.begin(), volumeFieldNames.end(), name) != volumeFieldNames.end();
+            });
+        surfaceDataSorter->SetRequiredFieldNames(allRequired ? requiredVolumeFieldNames : volumeFieldNames);
+      }
 
       surfaceDataSorter->SortConnectivity(config, geometry);
       surfaceDataSorter->SortOutputData();
@@ -427,12 +469,15 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
       if (!config->GetWrt_Restart_Overwrite())
         filename_iter = config->GetFilename_Iter(fileName, curInnerIter, curOuterIter);
 
-      /*--- If we have compact restarts, we use only the required fields. ---*/
-      if (config->GetWrt_Restart_Compact())
-        volumeDataSorter->SetRequiredFieldNames(requiredVolumeFieldNames);
-
       LogOutputFiles("SU2 ASCII restart");
-      fileWriter = new CSU2FileWriter(volumeDataSorter);
+
+      if (config->GetWrt_Restart_Compact()) {
+        /*--- If we have compact restarts, we use only the required fields. ---*/
+        volumeDataSorterCompact->SetRequiredFieldNames(requiredVolumeFieldNames);
+        fileWriter = new CSU2FileWriter(volumeDataSorterCompact);
+      } else {
+        fileWriter = new CSU2FileWriter(volumeDataSorter);
+      }
 
       break;
 
@@ -472,6 +517,25 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
 
       LogOutputFiles("SU2 mesh");
       fileWriter = new CSU2MeshFileWriter(volumeDataSorter, config->GetiZone(), config->GetnZone());
+
+      break;
+
+    case OUTPUT_TYPE::MESH_BINARY:
+
+      extension = CSU2MeshBinaryFileWriter::fileExt;
+
+      if (fileName.empty())
+        fileName = config->GetFilename(volumeFilename, "", curTimeIter);
+
+      if (!config->GetWrt_Volume_Overwrite())
+        filename_iter = config->GetFilename_Iter(fileName, curInnerIter, curOuterIter);
+
+      /*--- Load and sort the output data and connectivity. ---*/
+
+      volumeDataSorter->SortConnectivity(config, geometry, true);
+
+      LogOutputFiles("SU2 binary mesh");
+      fileWriter = new CSU2MeshBinaryFileWriter(volumeDataSorter, config->GetiZone(), config->GetnZone());
 
       break;
 
@@ -528,7 +592,49 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
       volumeDataSorter->SortConnectivity(config, geometry, true);
 
       LogOutputFiles("Paraview");
-      fileWriter = new CParaviewXMLFileWriter(volumeDataSorter);
+      fileWriter = new CParaviewXMLFileWriter(volumeDataSorter, config->GetVolume_Output_Double_Precision());
+
+      break;
+
+    case OUTPUT_TYPE::PARAVIEW_PARALLEL:
+
+      extension = CParaviewPVTUFileWriter::fileExt;
+
+      if (fileName.empty())
+        fileName = config->GetFilename(volumeFilename, "", curTimeIter);
+
+      if (!config->GetWrt_Volume_Overwrite())
+        filename_iter = config->GetFilename_Iter(fileName, curInnerIter, curOuterIter);
+
+      /*--- Load the connectivity without sorting it: each rank writes the elements of its own partition.
+       A piece holds the points of these elements, so only the points on partition boundaries are written
+       in two or more pieces. The point data is split among the ranks by global index, so how much of it a
+       rank gets from other ranks depends on the mesh numbering. ---*/
+
+      volumeDataSorter->SortConnectivity(config, geometry, false);
+
+      LogOutputFiles("Paraview parallel");
+      fileWriter = new CParaviewPVTUFileWriter(volumeDataSorter, config->GetVolume_Output_Double_Precision());
+
+      break;
+
+    case OUTPUT_TYPE::SURFACE_PARAVIEW_PARALLEL:
+
+      extension = CParaviewPVTUFileWriter::fileExt;
+
+      if (fileName.empty())
+        fileName = config->GetFilename(surfaceFilename, "", curTimeIter);
+
+      if (!config->GetWrt_Surface_Overwrite())
+        filename_iter = config->GetFilename_Iter(fileName, curInnerIter, curOuterIter);
+
+      /*--- Load and sort the output data and connectivity. ---*/
+
+      surfaceDataSorter->SortConnectivity(config, geometry);
+      surfaceDataSorter->SortOutputData();
+
+      LogOutputFiles("Paraview parallel surface");
+      fileWriter = new CParaviewPVTUFileWriter(surfaceDataSorter, config->GetVolume_Output_Double_Precision());
 
       break;
 
@@ -566,10 +672,9 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
         volumeDataSorter->SortConnectivity(config, geometry, true);
 
         LogOutputFiles("Paraview Multiblock");
-        fileWriter = new CParaviewVTMFileWriter(GetHistoryFieldValue("CUR_TIME"), config->GetiZone(), config->GetnZone());
-
-        /*--- We cast the pointer to its true type, to avoid virtual functions ---*/
-        auto* vtmWriter = dynamic_cast<CParaviewVTMFileWriter*>(fileWriter);
+        auto* vtmWriter =
+            new CParaviewVTMFileWriter(GetHistoryFieldValue("CUR_TIME"), config->GetiZone(), config->GetnZone());
+        fileWriter = vtmWriter;
 
         /*--- then we write the data into the folder---*/
         vtmWriter->WriteFolderData(fileName, config, multiZoneHeaderString, volumeDataSorter, surfaceDataSorter, geometry);
@@ -655,7 +760,7 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
       surfaceDataSorter->SortOutputData();
 
       LogOutputFiles("Paraview surface");
-      fileWriter = new CParaviewXMLFileWriter(surfaceDataSorter);
+      fileWriter = new CParaviewXMLFileWriter(surfaceDataSorter, config->GetVolume_Output_Double_Precision());
 
       break;
 
@@ -732,8 +837,16 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
       volumeDataSorter->SortConnectivity(config, geometry, true);
 
       LogOutputFiles("CGNS");
-      fileWriter = new CCGNSFileWriter(volumeDataSorter);
+      {
+        auto* cgnsWriter = new CCGNSFileWriter(volumeDataSorter, false, config->GetVolume_Output_Double_Precision());
 
+        /*--- Write the boundaries, named as the markers. This needs to know which boundary elements are halo copies,
+         which only the finite volume data sorter knows: the files of the FEM solver have no boundaries. ---*/
+        if (!femOutput)
+          cgnsWriter->SetBoundaryMarkers(config, geometry, static_cast<const CFVMDataSorter*>(volumeDataSorter));
+
+        fileWriter = cgnsWriter;
+      }
       break;
 
     case OUTPUT_TYPE::SURFACE_CGNS:
@@ -751,8 +864,14 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
       surfaceDataSorter->SortOutputData();
 
       LogOutputFiles("CGNS surface");
-      fileWriter = new CCGNSFileWriter(surfaceDataSorter, true);
+      {
+        auto* cgnsWriter = new CCGNSFileWriter(surfaceDataSorter, true, config->GetVolume_Output_Double_Precision());
 
+        /*--- One zone per plotted marker, named as the marker. ---*/
+        cgnsWriter->SetSurfaceMarkers(config, geometry);
+
+        fileWriter = cgnsWriter;
+      }
       break;
 
     default:
@@ -804,14 +923,14 @@ bool COutput::GetCauchyCorrectedTimeConvergence(const CConfig *config){
   else if(cauchyTimeConverged){
     TimeConvergence = cauchyTimeConverged;
   }
-  
+
   // Handle max time delay for 2nd order time stepping
   // Delay stopping at max_time to ensure both timestep N and N-1 are written for proper restart
   if(config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND){
     const su2double cur_time = GetHistoryFieldValue("CUR_TIME");
     const su2double max_time = config->GetMax_Time();
     const bool final_time_reached = (cur_time >= max_time);
-    
+
     // If max_time is reached on first detection, delay the stop
     if(final_time_reached && !maxTimeDelayActive){
       maxTimeDelayActive = true;
@@ -822,7 +941,7 @@ bool COutput::GetCauchyCorrectedTimeConvergence(const CConfig *config){
       maxTimeDelayActive = false;   // Reset for next run
     }
   }
-  
+
   return TimeConvergence;
 }
 
@@ -915,6 +1034,11 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
 
   convergence = true;
 
+  /*--- Count from wherever the history was last restarted. ---*/
+
+  if (Iteration >= convergenceStartIter) Iteration -= convergenceStartIter;
+  else Iteration = 0;
+
   for (auto iField_Conv = 0ul; iField_Conv < convFields.size(); iField_Conv++) {
 
     const auto& convField = convFields[iField_Conv];
@@ -989,15 +1113,24 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
 
   if (convFields.empty() || Iteration < config->GetStartConv_Iter()) convergence = false;
 
-  /*--- If a SIGTERM signal is sent to one of the processes, we set convergence to true. ---*/
-  if (STOP) convergence = true;
+  /*--- If a SIGTERM signal is sent to one of the processes, we set convergence to true so the
+   *    solver stops and saves the solution, but remember that the exit was forced by the signal
+   *    rather than by the convergence criteria so the exit message stays truthful. ---*/
+  if (STOP) {
+    if (!convergence) convergenceInterrupted = true;
+    convergence = true;
+  }
 
-  /*--- Apply the same convergence criteria to all processors. ---*/
+  /*--- Apply the same convergence criteria to all processors, and propagate an
+   *    interrupt received on any rank. ---*/
 
-  unsigned short local = convergence, global = 0;
+  unsigned short local[2] = {static_cast<unsigned short>(convergence),
+                             static_cast<unsigned short>(convergenceInterrupted)};
+  unsigned short global[2] = {0, 0};
 
-  SU2_MPI::Allreduce(&local, &global, 1, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
-  convergence = global > 0;
+  SU2_MPI::Allreduce(local, global, 2, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
+  convergence = global[0] > 0;
+  convergenceInterrupted = global[1] > 0;
 
   return convergence;
 }
@@ -1073,7 +1206,7 @@ bool COutput::MonitorTimeConvergence(CConfig *config, unsigned long TimeIteratio
   return TimeConvergence;
 }
 
-void COutput::SetHistoryFileHeader(const CConfig *config) {
+void COutput::SetHistoryFileHeader(const CConfig *config, bool printHeader) {
 
   unsigned short iField_Output = 0,
       iReqField = 0,
@@ -1108,6 +1241,10 @@ void COutput::SetHistoryFileHeader(const CConfig *config) {
       }
     }
   }
+
+  /*--- When appending to an existing history file, the header is already there. ---*/
+
+  if (!printHeader) return;
 
   if (config->GetTabular_FileFormat() == TAB_OUTPUT::TAB_TECPLOT) {
     histFile << "VARIABLES = \\" << endl;
@@ -1227,6 +1364,8 @@ void COutput::PreprocessHistoryOutput(CConfig *config, bool wrt){
 
   CheckHistoryOutput(config->GetnZone());
 
+  CheckFullMG_Startup(config);
+
   if (rank == MASTER_NODE && !noWriting){
 
     /*--- Open history file and print the header ---*/
@@ -1294,11 +1433,76 @@ void COutput::PreprocessMultizoneHistoryOutput(COutput **output, CConfig **confi
 
 }
 
+void COutput::CheckFullMG_Startup(const CConfig *config) const {
+
+  if (config->GetMGCycle() != MG_CYCLE::FULL) return;
+
+  /*--- With a residual to monitor the startup always has MG_STARTUP_CONVERGENCE to promote on. ---*/
+
+  if (!GetResidualConvFields().empty()) return;
+
+  const auto& mgOpts = config->GetMGOptions();
+  const bool stagnation_on = (mgOpts.MG_Startup_Stagnation > 0.0) && (mgOpts.MG_Startup_Stagnation_Iter > 0);
+
+  if ((mgOpts.MG_Startup_Iter == 0) && !stagnation_on) {
+    SU2_MPI::Error("The Full-MG startup has no criterion left to promote on and would stay on the "
+                   "coarsest grid: MG_STARTUP_ITER is 0, MG_STARTUP_STAGNATION is off, and "
+                   "CONV_FIELD holds no residual field for MG_STARTUP_CONVERGENCE to use.",
+                   CURRENT_FUNCTION);
+  }
+
+  if (rank == MASTER_NODE) {
+    cout << "WARNING: no residual CONV_FIELD to monitor, the Full-MG startup advances on "
+         << (stagnation_on ? "MG_STARTUP_STAGNATION and MG_STARTUP_ITER" : "MG_STARTUP_ITER")
+         << " alone." << endl;
+  }
+}
+
 void COutput::PrepareHistoryFile(CConfig *config){
+
+  const bool tecplot = (config->GetTabular_FileFormat() == TAB_OUTPUT::TAB_TECPLOT);
+  vector<string> existingColumns, lastRow;
+
+  /*--- With WRT_HISTORY_OVERWRITE= NO, a restart writes to a new history file named after the
+   * iteration the run starts from, e.g. history_000100.csv. Steady restarts count the iterations
+   * from 0 again, so the starting iteration is found by going through the history files of the
+   * previous runs and adding up their last iterations. ---*/
+
+  if (!config->GetWrt_History_Overwrite() && config->GetRestart()) {
+    const string ext = tecplot ? ".dat" : ".csv";
+    const string iterColumn = config->GetMultizone_Problem() ? "\"Outer_Iter\"" : "\"Inner_Iter\"";
+
+    string baseName = historyFilename;
+    PrintingToolbox::TrimExtension(ext, baseName);
+
+    unsigned long startIter = 0;
+    ReadHistoryFile(historyFilename, tecplot, historySep[0], existingColumns, lastRow);
+
+    while (!lastRow.empty()) {
+      const auto iterPos = find(existingColumns.begin(), existingColumns.end(), iterColumn);
+      unsigned long lastIter = 0;
+      if (iterPos == existingColumns.end() || lastRow.size() != existingColumns.size() ||
+          !(istringstream(lastRow[iterPos - existingColumns.begin()]) >> lastIter)) {
+        SU2_MPI::Error("Could not read the last iteration from the history file " + historyFilename + ".\n"
+                       "The ITER group must be part of HISTORY_OUTPUT, or set WRT_HISTORY_OVERWRITE= YES.",
+                       CURRENT_FUNCTION);
+      }
+      startIter += lastIter + 1;
+      historyFilename = config->GetFilename_Iter(baseName, startIter, startIter) + ext;
+      ReadHistoryFile(historyFilename, tecplot, historySep[0], existingColumns, lastRow);
+    }
+  }
+
+  /*--- With APPEND_HISTORY= YES, new rows are added to the end of an existing history file. ---*/
+
+  if (config->GetAppend_History()) {
+    ReadHistoryFile(historyFilename, tecplot, historySep[0], existingColumns, lastRow);
+  }
+  const bool appendToFile = config->GetAppend_History() && !existingColumns.empty();
 
   /*--- Open the history file ---*/
 
-  histFile.open(historyFilename, ios::out);
+  histFile.open(historyFilename, appendToFile ? ios::app : ios::out);
 
   /*--- Create and format the history file table ---*/
 
@@ -1308,9 +1512,18 @@ void COutput::PrepareHistoryFile(CConfig *config){
   historyFileTable->SetPrintHeaderBottomLine(false);
   historyFileTable->SetPrecision(config->GetOutput_Precision());
 
-  /*--- Add the header to the history file. ---*/
+  /*--- Set up the columns, and write the header unless it is already in the file. ---*/
 
-  SetHistoryFileHeader(config);
+  SetHistoryFileHeader(config, !appendToFile);
+
+  /*--- When appending, the columns of the existing file must match the requested HISTORY_OUTPUT. ---*/
+
+  if (appendToFile && existingColumns != historyFileTable->GetColumnHeaders()) {
+    SU2_MPI::Error("The columns of the existing history file " + historyFilename +
+                   " do not match the requested HISTORY_OUTPUT.\n"
+                   "Use the same HISTORY_OUTPUT as the previous run, or set APPEND_HISTORY= NO.",
+                   CURRENT_FUNCTION);
+  }
 
 }
 
@@ -1464,6 +1677,21 @@ void COutput::CheckHistoryOutput(unsigned short nZone) {
   FieldsToRemove.clear();
   for (unsigned short iField_Conv = 0; iField_Conv < convFields.size(); iField_Conv++){
     if (historyOutput_Map.count(convFields[iField_Conv]) == 0){
+      /*--- NEMO density residuals now identify each species explicitly. Do not
+       * discard an obsolete selector, which could weaken a mixed stopping criterion.
+       * Check the registered replacement so other solvers and zones are unaffected. ---*/
+      const auto& field = convFields[iField_Conv];
+      const auto zonePos = field.find('[');
+      const auto base = field.substr(0, zonePos);
+      if (base == "MAX_DENSITY" || base == "BGS_DENSITY" ||
+          base == "REL_MAX_DENSITY" || base == "REL_BGS_DENSITY") {
+        const auto replacement = base + "_0" + (zonePos == string::npos ? "" : field.substr(zonePos));
+        if (historyOutput_Map.count(replacement) != 0) {
+          SU2_MPI::Error("Obsolete NEMO CONV_FIELD '" + field + "': select explicit species density residuals, "
+                         "for example '" + replacement + "' for species 0. List every species that must meet "
+                         "CONV_RESIDUAL_MINVAL; the obsolete field cannot be ignored.", CURRENT_FUNCTION);
+        }
+      }
       if (!removedField) {
         if(rank == MASTER_NODE) cout << "Ignoring Convergence Field(s): ";
         removedField = true;
@@ -1819,7 +2047,8 @@ void COutput::PostprocessHistoryData(CConfig *config){
     const HistoryOutputField &currentField = historyOutput_Map.at(fieldIdentifier);
     if (currentField.fieldType == HistoryFieldType::RESIDUAL){
       if ( SetInitResiduals(config) || (currentField.value > initialResiduals[fieldIdentifier]) ) {
-        initialResiduals[fieldIdentifier] = currentField.value;
+        /*--- Store the passive value, the initial residual persists across tape recordings. ---*/
+        initialResiduals[fieldIdentifier] = SU2_TYPE::GetValue(currentField.value);
       }
       SetHistoryOutputValue("REL_" + fieldIdentifier,
                             currentField.value - initialResiduals[fieldIdentifier]);

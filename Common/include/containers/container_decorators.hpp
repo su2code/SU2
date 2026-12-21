@@ -3,7 +3,7 @@
  * \brief Collection of small classes that decorate C2DContainer to
  * augment its functionality, e.g. give it extra dimensions.
  * \author P. Gomes
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -62,6 +62,33 @@ class CMatrixView {
   const Scalar* operator[](Index i) const noexcept { return &m_ptr[i * m_cols]; }
   const Scalar& operator()(Index i, Index j) const noexcept { return m_ptr[i * m_cols + j]; }
 
+  /*!
+   * \brief Return copy of data in a static size container (see C2DContainer::get).
+   * \param[in] i - Row of the view (e.g. point index, whole-mesh usage).
+   * \param[in] start - Starting column to copy the data (amount determined by container size).
+   */
+  template <class StaticContainer>
+  StaticContainer get(Index i, Index start = 0) const noexcept {
+    constexpr size_t Size = StaticContainer::StaticSize;
+    static_assert(Size, "This method requires a static output type.");
+    StaticContainer ret;
+    for (size_t k = 0; k < Size; ++k) ret.data()[k] = m_ptr[i * m_cols + start + k];
+    return ret;
+  }
+
+  /*!
+   * \brief SIMD gather version of get, one row per lane.
+   */
+  template <class StaticContainer, class U, size_t N>
+  StaticContainer get(simd::Array<U, N> i, Index start = 0) const noexcept {
+    constexpr size_t Size = StaticContainer::StaticSize;
+    static_assert(Size, "This method requires a static output type.");
+    StaticContainer ret;
+    for (size_t lane = 0; lane < N; ++lane)
+      for (size_t k = 0; k < Size; ++k) ret.data()[k][lane] = m_ptr[i[lane] * m_cols + start + k];
+    return ret;
+  }
+
   template <class U = T, su2enable_if<!std::is_const<U>::value> = 0>
   Scalar* operator[](Index i) noexcept {
     return &m_ptr[i * m_cols];
@@ -99,7 +126,7 @@ class C3DContainerDecorator {
 
  private:
   Storage m_storage;
-  Index m_innerSz;
+  Index m_innerSz = 0;
 
  public:
   C3DContainerDecorator() = default;
@@ -118,7 +145,7 @@ class C3DContainerDecorator {
    */
   Index size() const noexcept { return m_storage.size(); }
   Index length() const noexcept { return m_storage.rows(); }
-  Index rows() const noexcept { return m_storage.cols() / m_innerSz; }
+  Index rows() const noexcept { return m_innerSz ? m_storage.cols() / m_innerSz : 0; }
   Index cols() const noexcept { return m_innerSz; }
 
   /*!
@@ -177,6 +204,7 @@ class C3DContainerDecorator {
  */
 using C3DIntMatrix = C3DContainerDecorator<su2matrix<unsigned long> >;
 using C3DDoubleMatrix = C3DContainerDecorator<su2activematrix>;
+using C3DPassiveMatrix = C3DContainerDecorator<su2passivematrix>;
 using CVectorOfMatrix = C3DDoubleMatrix;
 
 /*!

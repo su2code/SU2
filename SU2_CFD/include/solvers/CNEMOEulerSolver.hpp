@@ -2,7 +2,7 @@
  * \file CNEMOEulerSolver.hpp
  * \brief Headers of the CNEMOEulerSolver class
  * \author S. R. Copeland, F. Palacios, W. Maier.
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -36,7 +36,7 @@
  * \brief Main class for defining the NEMO Euler's flow solver.
  * \ingroup Euler_Equations
  * \author S. R. Copeland, F. Palacios, W. Maier.
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  */
 class CNEMOEulerSolver : public CFVMFlowSolverBase<CNEMOEulerVariable, ENUM_REGIME::COMPRESSIBLE> {
 protected:
@@ -59,6 +59,60 @@ protected:
   CNEMOGas  *FluidModel;          /*!< \brief fluid model used in the solver */
 
   CNEMOEulerVariable* node_infty = nullptr;
+
+  /*!
+   * \brief Pass the thermodynamic derivatives, the vib.-el. quantities and the ratio of specific heats
+   *        of two points to a numerics object.
+   * \param[in,out] numerics - Numerics object that receives the data.
+   * \param[in] nodes_i - Variable container of point i.
+   * \param[in] iPoint - Index of point i in its container.
+   * \param[in] nodes_j - Variable container of point j.
+   * \param[in] jPoint - Index of point j in its container.
+   */
+  static void SetNumericsThermoState(CNumerics* numerics, CNEMOEulerVariable* nodes_i, unsigned long iPoint,
+                                     CNEMOEulerVariable* nodes_j, unsigned long jPoint) {
+    numerics->SetdPdU  (nodes_i->GetdPdU(iPoint),   nodes_j->GetdPdU(jPoint));
+    numerics->SetdTdU  (nodes_i->GetdTdU(iPoint),   nodes_j->GetdTdU(jPoint));
+    numerics->SetdTvedU(nodes_i->GetdTvedU(iPoint), nodes_j->GetdTvedU(jPoint));
+    numerics->SetEve   (nodes_i->GetEve(iPoint),    nodes_j->GetEve(jPoint));
+    numerics->SetCvve  (nodes_i->GetCvve(iPoint),   nodes_j->GetCvve(jPoint));
+    numerics->SetGamma (nodes_i->GetGamma(iPoint),  nodes_j->GetGamma(jPoint));
+  }
+
+  /*!
+   * \brief Pass the transport properties of two points to a viscous numerics object.
+   * \param[in,out] numerics - Numerics object that receives the data.
+   * \param[in] nodes_i - Variable container of point i.
+   * \param[in] iPoint - Index of point i in its container.
+   * \param[in] nodes_j - Variable container of point j.
+   * \param[in] jPoint - Index of point j in its container.
+   */
+  static void SetNumericsTransportState(CNumerics* numerics, CNEMOEulerVariable* nodes_i, unsigned long iPoint,
+                                        CNEMOEulerVariable* nodes_j, unsigned long jPoint) {
+    numerics->SetDiffusionCoeff(nodes_i->GetDiffusionCoeff(iPoint), nodes_j->GetDiffusionCoeff(jPoint));
+    numerics->SetLaminarViscosity(nodes_i->GetLaminarViscosity(iPoint), nodes_j->GetLaminarViscosity(jPoint));
+    numerics->SetEddyViscosity(nodes_i->GetEddyViscosity(iPoint), nodes_j->GetEddyViscosity(jPoint));
+    numerics->SetThermalConductivity(nodes_i->GetThermalConductivity(iPoint),
+                                     nodes_j->GetThermalConductivity(jPoint));
+    numerics->SetThermalConductivity_ve(nodes_i->GetThermalConductivity_ve(iPoint),
+                                        nodes_j->GetThermalConductivity_ve(jPoint));
+  }
+
+  /*!
+   * \brief Compute the viscous flux between a boundary point and a prescribed boundary state,
+   *        and add it to the residual and to the Jacobian.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] visc_numerics - Description of the numerical method for viscous terms.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iPoint - Index of the boundary point.
+   * \param[in] Point_Normal - Index of the closest interior neighbor of the boundary point.
+   * \param[in] Normal - Normal vector of the boundary face, the same that is passed to the convective numerics.
+   * \param[in] nodes_bound - Variable container that holds the boundary state.
+   * \param[in] iPoint_bound - Index of the boundary state in its container.
+   */
+  void AddViscousBoundaryResidual(CGeometry *geometry, CNumerics *visc_numerics, const CConfig *config,
+                                  unsigned long iPoint, unsigned long Point_Normal, const su2double *Normal,
+                                  CNEMOEulerVariable *nodes_bound, unsigned long iPoint_bound);
 
   /*!
    * \brief Set the maximum value of the eigenvalue.
@@ -196,8 +250,22 @@ public:
    * \brief Compute a suitable under-relaxation parameter to limit the change in the solution variables over
    * a nonlinear iteration for stability.
    * \param[in] config - Definition of the particular problem.
+   * \param[in] solver_container - Container vector with all the solutions.
    */
-  void ComputeUnderRelaxationFactor(const CConfig *config) final;
+  void ComputeUnderRelaxationFactor(const CConfig *config, CSolver **solver_container) final;
+
+  /*!
+   * \brief Limit the species and total-energy updates at one point.
+   * \param[in] nSpecies - Number of species.
+   * \param[in] nVar - Number of conserved variables.
+   * \param[in] solution - Conserved variables at the point.
+   * \param[in] update - Proposed change in the conserved variables.
+   * \param[in] allowableRatio - Maximum allowed relative update.
+   * \return Under-relaxation factor for the point.
+   */
+  static su2double ComputeUnderRelaxationFactor(unsigned short nSpecies, unsigned short nVar,
+                                               const su2double* solution, const su2double* update,
+                                               su2double allowableRatio);
 
   /*!
    * \brief Set the fluid solver nondimensionalization.
@@ -246,6 +314,12 @@ public:
    */
   void BC_Sym_Plane(CGeometry *geometry, CSolver **solver_container, CNumerics *conv_numerics,
                     CNumerics *visc_numerics, CConfig *config, unsigned short val_marker) final;
+
+  /*!
+   * \brief NEMO imposes Euler walls weakly through the pressure flux, so skip the multigrid velocity projection.
+   */
+  inline void MultigridProjectEulerWall(CGeometry* /*geometry*/, const CConfig* /*config*/,
+                                        bool /*use_solution_old*/) final {}
 
   /*!
    * \brief Impose a subsonic inlet boundary condition.
@@ -328,13 +402,6 @@ public:
    * \param[in] config - Definition of the particular problem.
    */
   void PrepareImplicitIteration(CGeometry *geometry, CSolver**, CConfig *config) final;
-
-  /*!
-   * \brief Complete an implicit iteration.
-   * \param[in] geometry - Geometrical definition of the problem.
-   * \param[in] config - Definition of the particular problem.
-   */
-  void CompleteImplicitIteration(CGeometry *geometry, CSolver**, CConfig *config) final;
 
   /*!
    * \brief Print verification error to screen.

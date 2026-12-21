@@ -2,7 +2,7 @@
  * \file CConfig.cpp
  * \brief Main file for managing the config file
  * \author F. Palacios, T. Economon, B. Tracey, H. Kline
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -37,6 +37,8 @@
 
 #include "../include/basic_types/ad_structure.hpp"
 #include "../include/toolboxes/printing_toolbox.hpp"
+#include "../include/toolboxes/geometry_toolbox.hpp"
+#include "../include/toolboxes/SwapBytes.hpp"
 
 using namespace PrintingToolbox;
 
@@ -179,6 +181,11 @@ CConfig::CConfig(CConfig* config, char case_filename[MAX_STRING_SIZE], SU2_COMPO
     SetOutput(val_software, val_iZone);
 
   Multizone_Problem = config->GetMultizone_Problem();
+
+  /*--- See the adaptive metric checks in SetPostprocessing. ---*/
+  if (adaptiveMetric_ParsedOptions.compute && Multizone_Problem) {
+    SU2_MPI::Error("COMPUTE_ADAPTIVE_METRIC does not yet support multizone problems.", CURRENT_FUNCTION);
+  }
 
 }
 
@@ -378,6 +385,13 @@ void CConfig::addDoubleListOption(const string& name, unsigned short & size, su2
   assert(option_map.find(name) == option_map.end());
   all_options.insert(pair<string, bool>(name, true));
   COptionBase* val = new COptionDoubleList(name, size, option_field);
+  option_map.insert(pair<string, COptionBase *>(name, val));
+}
+
+void CConfig::addDoubleVectorOption(const string& name, vector<su2double>& option_field) {
+  assert(option_map.find(name) == option_map.end());
+  all_options.insert(pair<string, bool>(name, true));
+  COptionBase* val = new COptionDoubleVector(name, option_field);
   option_map.insert(pair<string, COptionBase *>(name, val));
 }
 
@@ -598,12 +612,60 @@ void CConfig::addPythonOption(const string& name) {
   option_map.insert(pair<string, COptionBase *>(name, val));
 }
 
+unsigned short CConfig::CheckOpenSU2BinFile(const string& val_mesh_filename, bool readnDim) {
+  /*--- Check if the mesh file can be opened for binary reading. ---*/
+  FILE *mesh_file = fopen(val_mesh_filename.c_str(), "rb");
+  if ( !mesh_file )
+    SU2_MPI::Error("There is no geometry file called " + val_mesh_filename,
+                   CURRENT_FUNCTION);
+
+  /*--- Read the size of the connectivity type and determine whether
+        or not byte swapping must be applied. The size of the connectivity
+        type must be either 4 or 8. ---*/
+  int size_conn_type;
+  auto ret = fread(&size_conn_type, sizeof(int), 1, mesh_file);
+  if (ret != 1)
+    SU2_MPI::Error("Error while reading the file " + val_mesh_filename,
+                   CURRENT_FUNCTION);
+
+  bool swap_bytes = false;
+  if ((size_conn_type != 4) && (size_conn_type != 8)) {
+    SwapBytes((char *) &size_conn_type, sizeof(int), 1);
+    swap_bytes = true;
+  }
+
+  if ((size_conn_type != 4) && (size_conn_type != 8))
+    SU2_MPI::Error("The file " + val_mesh_filename +
+                   " is not a valid SU2 binary file", CURRENT_FUNCTION);
+
+  /*--- Skip the number of zones and the zone ID,
+        if the number of dimensions must be read. ---*/
+  if( readnDim ) {
+    if( fseek(mesh_file, 2*sizeof(int), SEEK_CUR) )
+      SU2_MPI::Error("Failed to jump forward in the file" + val_mesh_filename,
+                     CURRENT_FUNCTION);
+  }
+
+  /*--- Read the information to be returned. ---*/
+  int info;
+  ret = fread(&info, sizeof(int), 1, mesh_file);
+  if (ret != 1)
+    SU2_MPI::Error("Error while reading the file " + val_mesh_filename,
+                   CURRENT_FUNCTION);
+  if ( swap_bytes)
+    SwapBytes((char *) &info, sizeof(int), 1);
+
+  fclose(mesh_file);
+
+  return (unsigned short) info;
+}
+
 unsigned short CConfig::GetnZone(const string& val_mesh_filename, unsigned short val_format) {
 
   int nZone = 1; /* Default value if nothing is specified. */
 
   switch (val_format) {
-    case SU2: {
+    case ENUM_GRID::SU2: {
 
       /*--- Local variables for reading the SU2 file. ---*/
       string text_line;
@@ -612,8 +674,8 @@ unsigned short CConfig::GetnZone(const string& val_mesh_filename, unsigned short
       /*--- Check if the mesh file can be opened for reading. ---*/
       mesh_file.open(val_mesh_filename.c_str(), ios::in);
       if (mesh_file.fail())
-        SU2_MPI::Error(string("There is no geometry file called ") + val_mesh_filename,
-                              CURRENT_FUNCTION);
+        SU2_MPI::Error("There is no geometry file called " + val_mesh_filename,
+                       CURRENT_FUNCTION);
 
       /*--- Read the SU2 mesh file until the zone data is reached or
             when it can be decided that it is not present. ---*/
@@ -639,7 +701,15 @@ unsigned short CConfig::GetnZone(const string& val_mesh_filename, unsigned short
 
     }
 
-    case CGNS_GRID: {
+    case ENUM_GRID::SU2_BIN: {
+
+      /*--- Open and check the grid file and read the number of zones
+            at the correct location. */
+      nZone = CheckOpenSU2BinFile(val_mesh_filename, false);
+      break;
+    }
+
+    case ENUM_GRID::CGNS_GRID: {
 
 #ifdef HAVE_CGNS
 
@@ -706,11 +776,11 @@ unsigned short CConfig::GetnZone(const string& val_mesh_filename, unsigned short
 
       break;
     }
-    case RECTANGLE: {
+    case ENUM_GRID::RECTANGLE: {
       nZone = 1;
       break;
     }
-    case BOX: {
+    case ENUM_GRID::BOX: {
       nZone = 1;
       break;
     }
@@ -722,10 +792,10 @@ unsigned short CConfig::GetnZone(const string& val_mesh_filename, unsigned short
 
 unsigned short CConfig::GetnDim(const string& val_mesh_filename, unsigned short val_format) {
 
-  short nDim = -1;
+  int nDim = -1;
 
   switch (val_format) {
-    case SU2: {
+    case ENUM_GRID::SU2: {
 
       /*--- Local variables for reading the SU2 file. ---*/
       string text_line;
@@ -734,7 +804,7 @@ unsigned short CConfig::GetnDim(const string& val_mesh_filename, unsigned short 
       /*--- Open grid file ---*/
       mesh_file.open(val_mesh_filename.c_str(), ios::in);
       if (mesh_file.fail()) {
-        SU2_MPI::Error(string("The SU2 mesh file named ") + val_mesh_filename + string(" was not found."), CURRENT_FUNCTION);
+        SU2_MPI::Error("The SU2 mesh file named " + val_mesh_filename + " was not found.", CURRENT_FUNCTION);
       }
 
       /*--- Read the SU2 mesh file until the dimension data is reached
@@ -760,14 +830,22 @@ unsigned short CConfig::GetnDim(const string& val_mesh_filename, unsigned short 
 
       /*--- Throw an error if the dimension was not found. ---*/
       if (nDim == -1) {
-        SU2_MPI::Error(val_mesh_filename + string(" is not an SU2 mesh file or has the wrong format \n ('NDIME=' not found). Please check."),
+        SU2_MPI::Error(val_mesh_filename + " is not an SU2 mesh file or has the wrong format \n ('NDIME=' not found). Please check.",
                        CURRENT_FUNCTION);
       }
 
       break;
     }
 
-    case CGNS_GRID: {
+    case ENUM_GRID::SU2_BIN: {
+
+      /*--- Open and check the grid file and read the number of dimensions
+            at the correct location. */
+      nDim = CheckOpenSU2BinFile(val_mesh_filename, true);
+      break;
+    }
+
+    case ENUM_GRID::CGNS_GRID: {
 
 #ifdef HAVE_CGNS
 
@@ -816,11 +894,11 @@ unsigned short CConfig::GetnDim(const string& val_mesh_filename, unsigned short 
 
       break;
     }
-    case RECTANGLE: {
+    case ENUM_GRID::RECTANGLE: {
       nDim = 2;
       break;
     }
-    case BOX: {
+    case ENUM_GRID::BOX: {
       nDim = 3;
       break;
     }
@@ -1137,6 +1215,18 @@ void CConfig::SetConfig_Options() {
   /*!\brief SST_OPTIONS \n DESCRIPTION: Specify SA turbulence model options/corrections. \n Options: see \link SA_Options_Map \endlink \n DEFAULT: NONE \ingroup Config*/
   addEnumListOption("SA_OPTIONS", nSA_Options, SA_Options, SA_Options_Map);
 
+  /*!\brief SST_DOMAIN_LENGTH \n DESCRIPTION: Domain length L of SST_OPTIONS= TMR_FREESTREAM, free-stream omega = 10 U / L (m). \ingroup Config*/
+  addDoubleOption("SST_DOMAIN_LENGTH", sstDomainLength, 1.0);
+  /*!\brief SST_SUST_TKE_AMB \n DESCRIPTION: Ambient and free-stream k of SST_OPTIONS= SUSTAINING (m^2/s^2). \ingroup Config*/
+  addDoubleOption("SST_SUST_TKE_AMB", sstSustTkeAmb, 0.0);
+  /*!\brief SST_SUST_OMEGA_AMB \n DESCRIPTION: Ambient and free-stream omega of SST_OPTIONS= SUSTAINING (1/s). \ingroup Config*/
+  addDoubleOption("SST_SUST_OMEGA_AMB", sstSustOmegaAmb, 0.0);
+
+  /*!\brief KIND_INCOMP_SYSTEM \n DESCRIPTION: Incomp type \n OPTIONS: see \link Incomp_Map \endlink DEFAULT: NONE \ingroup Config*/
+  addEnumOption("KIND_INCOMP_SYSTEM", Kind_Incomp_System, Incomp_Map, INCOMP_SYSTEM::DENSITY_BASED);
+  /*!\brief KIND_PB_ITER \n  DESCRIPTION: Kind_PBIter \n OPTIONS: see \link PBIter_Map \endlink \ingroup Config*/
+  addEnumOption("KIND_PB_ITER", Kind_PBIter, PBIter_Map, PBITER::SIMPLE);
+
   /*!\brief ROUGHSST_OPTIONS \n DESCRIPTION: Specify type of boundary condition for rough walls for SST turbulence model. \n Options: see \link ROUGHSST_Options_Map \endlink \n DEFAULT: wilcox1998 \ingroup Config*/
   addEnumOption("KIND_ROUGHSST_MODEL", Kind_RoughSST_Model, RoughSST_Model_Map, ROUGHSST_MODEL::WILCOX1998);
   /*!\brief KIND_TRANS_MODEL \n DESCRIPTION: Specify transition model OPTIONS: see \link Trans_Model_Map \endlink \n DEFAULT: NONE \ingroup Config*/
@@ -1193,6 +1283,11 @@ void CConfig::SetConfig_Options() {
   addBoolOption("RESTART_SOL", Restart, false);
   /*!\brief WRT_RESTART_COMPACT \n DESCRIPTION: Minimize the size of restart files \n Options: NO, YES \ingroup Config */
   addBoolOption("WRT_RESTART_COMPACT", Wrt_Restart_Compact, true);
+  /*!\brief VOLUME_OUTPUT_PRECISION \n DESCRIPTION: Floating-point type of the fields of the volume and surface files
+   (CGNS and Paraview XML), the coordinates are always written in double precision by the CGNS writer.
+   \n Options: SINGLE, DOUBLE \ingroup Config */
+  addEnumOption("VOLUME_OUTPUT_PRECISION", Volume_Output_Precision, VolumeOutputPrecision_Map,
+                VOLUME_OUTPUT_PRECISION::SINGLE);
   /*!\brief BINARY_RESTART \n DESCRIPTION: Read binary SU2 native restart files. \n Options: YES, NO \ingroup Config */
   addBoolOption("READ_BINARY_RESTART", Read_Binary_Restart, true);
   /*!\brief WRT_RESTART_OVERWRITE \n DESCRIPTION: overwrite restart files or append iteration number. \n Options: YES, NO \ingroup Config */
@@ -1201,6 +1296,10 @@ void CConfig::SetConfig_Options() {
   addBoolOption("WRT_SURFACE_OVERWRITE", Wrt_Surface_Overwrite, true);
   /*!\brief WRT_VOLUME_OVERWRITE \n DESCRIPTION: overwrite visualisation files or append iteration number. \n Options: YES, NO \ingroup Config */
   addBoolOption("WRT_VOLUME_OVERWRITE", Wrt_Volume_Overwrite, true);
+  /*!\brief WRT_HISTORY_OVERWRITE \n DESCRIPTION: overwrite the history file on a restart or append the restart iteration to its name. \n Options: YES, NO \ingroup Config */
+  addBoolOption("WRT_HISTORY_OVERWRITE", Wrt_History_Overwrite, true);
+  /*!\brief APPEND_HISTORY \n DESCRIPTION: append new rows to an existing history file instead of overwriting it. \n Options: YES, NO \ingroup Config */
+  addBoolOption("APPEND_HISTORY", Append_History, false);
   /*!\brief SYSTEM_MEASUREMENTS \n DESCRIPTION: System of measurements \n OPTIONS: see \link Measurements_Map \endlink \n DEFAULT: SI \ingroup Config*/
   addEnumOption("SYSTEM_MEASUREMENTS", SystemMeasurements, Measurements_Map, SI);
   /*!\brief MULTIZONE_ADAPT_FILENAME \n DESCRIPTION: Append zone number to restart and solution filenames. \ingroup Config*/
@@ -1211,6 +1310,26 @@ void CConfig::SetConfig_Options() {
   addEnumOption("FLUID_MODEL", Kind_FluidModel, FluidModel_Map, STANDARD_AIR);
   /*!\brief FLUID_NAME \n DESCRIPTION: Fluid name \n OPTIONS: see coolprop homepage \n DEFAULT: nitrogen \ingroup Config*/
   addStringOption("FLUID_NAME", FluidName, string("nitrogen"));
+
+  /*!\par CONFIG_CATEGORY: Cantera fluid model \ingroup Config*/
+  /*!\brief CANTERA_MECHANISM_FILE \n DESCRIPTION: Chemical reaction mechanism file (YAML) \n OPTIONS: see Cantera homepage \n DEFAULT: none, required \ingroup Config*/
+  addStringOption("CANTERA_MECHANISM_FILE", cantera_ParsedOptions.mechanism_file, string(""));
+  /*!\brief CANTERA_PHASE_NAME \n DESCRIPTION: Name of the phase in the chemical mechanism file \n OPTIONS: see Cantera homepage \n DEFAULT: none, required \ingroup Config*/
+  addStringOption("CANTERA_PHASE_NAME", cantera_ParsedOptions.phase_name, string(""));
+  /*!\brief CANTERA_TRANSPORT_MODEL \n DESCRIPTION: Transport model \n OPTIONS: see Cantera homepage \n DEFAULT: mixture-averaged \ingroup Config*/
+  addStringOption("CANTERA_TRANSPORT_MODEL", cantera_ParsedOptions.transport_model, string("mixture-averaged"));
+  /*!\brief CANTERA_SPECIES_NAMES \n DESCRIPTION: Names of the transported species, the last one is the remainder \n DEFAULT: all species of the mechanism \ingroup Config*/
+  addStringListOption("CANTERA_SPECIES_NAMES", cantera_ParsedOptions.n_species_names, cantera_ParsedOptions.species_names);
+  /*!\brief CANTERA_COMBUSTION \n DESCRIPTION: Add the chemical source terms of the detailed chemistry to the species equations \n DEFAULT: false \ingroup Config*/
+  addBoolOption("CANTERA_COMBUSTION", cantera_ParsedOptions.combustion, false);
+  /*!\brief CANTERA_SPARK_TEMPERATURE \n DESCRIPTION: Temperature [K] inside the spark region while the spark is active \n DEFAULT: 1000 K \ingroup Config*/
+  addDoubleOption("CANTERA_SPARK_TEMPERATURE", cantera_ParsedOptions.spark_temperature, 1000.0);
+  /*!\brief CANTERA_SOURCE_JACOBIAN \n DESCRIPTION: Add the diagonal chemical sink Jacobian to the implicit species equations \n DEFAULT: true \ingroup Config*/
+  addBoolOption("CANTERA_SOURCE_JACOBIAN", cantera_ParsedOptions.source_jacobian, true);
+  /*!\brief CANTERA_DC_MIN_TEMP \n DESCRIPTION: Temperature [K] below which the chemical source terms are set to zero \n DEFAULT: 500 K \ingroup Config*/
+  addDoubleOption("CANTERA_DC_MIN_TEMP", cantera_ParsedOptions.min_temperature, 500.0);
+  /*!\brief CANTERA_CORRECTION_VELOCITY \n DESCRIPTION: Correct the species diffusion fluxes so that they sum to zero \n DEFAULT: true \ingroup Config*/
+  addBoolOption("CANTERA_CORRECTION_VELOCITY", cantera_ParsedOptions.correction_velocity, true);
 
   /*!\par CONFIG_CATEGORY: Data-driven fluid model parameters \ingroup Config*/
   /*!\brief INTERPOLATION_METHOD \n DESCRIPTION: Interpolation method used to determine the thermodynamic state of the fluid. \n OPTIONS: See \link DataDrivenMethod_Map \endlink DEFAULT: MLP \ingroup Config*/
@@ -1320,10 +1439,12 @@ void CConfig::SetConfig_Options() {
 
   /* DESCRIPTION: Definition of the temperature polynomial coefficients for specific heat Cp. */
   addDoubleArrayOption("CP_POLYCOEFFS", N_POLY_COEFFS, false, cp_polycoeffs.data());
-  /* DESCRIPTION: Definition of the temperature polynomial coefficients for specific heat Cp. */
-  addDoubleArrayOption("MU_POLYCOEFFS", N_POLY_COEFFS, false, mu_polycoeffs.data());
-  /* DESCRIPTION: Definition of the temperature polynomial coefficients for specific heat Cp. */
-  addDoubleArrayOption("KT_POLYCOEFFS", N_POLY_COEFFS, false, kt_polycoeffs.data());
+  /* DESCRIPTION: Definition of the temperature polynomial coefficients for viscosity,
+   * N_POLY_COEFFS values, or N_POLY_COEFFS per species for FLUID_MIXTURE. */
+  addDoubleVectorOption("MU_POLYCOEFFS", MuPolyCoeffs.dim);
+  /* DESCRIPTION: Definition of the temperature polynomial coefficients for thermal conductivity,
+   * N_POLY_COEFFS values, or N_POLY_COEFFS per species for FLUID_MIXTURE. */
+  addDoubleVectorOption("KT_POLYCOEFFS", KtPolyCoeffs.dim);
 
   /*!\brief REYNOLDS_NUMBER \n DESCRIPTION: Reynolds number (non-dimensional, based on the free-stream values). Needed for viscous solvers. For incompressible solvers the Reynolds length will always be 1.0 \n DEFAULT: 0.0 \ingroup Config */
   addDoubleOption("REYNOLDS_NUMBER", Reynolds, 0.0);
@@ -1355,6 +1476,10 @@ void CConfig::SetConfig_Options() {
   addDoubleOption("MACH_NUMBER", Mach, 0.0);
   /*!\brief INIT_OPTION \n DESCRIPTION: Init option to choose between Reynolds or thermodynamics quantities for initializing the solution \n OPTIONS: see \link InitOption_Map \endlink \n DEFAULT REYNOLDS \ingroup Config*/
   addEnumOption("INIT_OPTION", Kind_InitOption, InitOption_Map, REYNOLDS);
+  /*!\brief INIT_OPTION_INC \n DESCRIPTION: Init option for the incompressible solver to choose between the initial
+   * density and the operating pressure for initializing the solution \n OPTIONS: see \link InitOptionInc_Map \endlink
+   * \n DEFAULT: fluid model dependent \ingroup Config*/
+  addEnumOption("INIT_OPTION_INC", Kind_InitOption_Inc, InitOptionInc_Map, INIT_OPTION_INC::DENSITY_INIT);
   /* DESCRIPTION: Free-stream option to choose between density and temperature for initializing the solution */
   addEnumOption("FREESTREAM_OPTION", Kind_FreeStreamOption, FreeStreamOption_Map, FREESTREAM_OPTION::TEMPERATURE_FS);
   /*!\brief FREESTREAM_PRESSURE\n DESCRIPTION: Free-stream pressure (101325.0 N/m^2 by default) \ingroup Config*/
@@ -1419,13 +1544,16 @@ void CConfig::SetConfig_Options() {
    scalars taken directly from MARKER_WALL_SPECIES or the Python wrapper (SetMarkerCustomScalar). \n DEFAULT: FLOW_MARKERS \ingroup Config */
   addEnumOption("FLAME_ENTHALPY_BC", flamelet_ParsedOptions.enthalpy_bc, Flamelet_Enthalpy_BC_Map, FLAMELET_ENTHALPY_BC::FLOW_MARKERS);
   /*!\brief FLAME_INIT \n DESCRIPTION: flame front initialization using the flamelet model \ingroup Config*/
-  addDoubleArrayOption("FLAME_INIT", flamelet_ParsedOptions.flame_init.size(), false, flamelet_ParsedOptions.flame_init.begin());
+  addDoubleArrayOption("FLAME_INIT", flamelet_ParsedOptions.flame_init.size(), false, flamelet_ParsedOptions.flame_init.data());
 
   /*!\brief SPARK_INIT \n DESCRIPTION: spark initialization using the flamelet model \ingroup Config*/
-  addDoubleArrayOption("SPARK_INIT", flamelet_ParsedOptions.spark_init.size(), false, flamelet_ParsedOptions.spark_init.begin());
+  addDoubleArrayOption("SPARK_INIT", flamelet_ParsedOptions.spark_init.size(), false, flamelet_ParsedOptions.spark_init.data());
 
   /*!\brief SPARK_REACTION_RATES \n DESCRIPTION: Net source term values applied to species within spark area during spark ignition. \ingroup Config*/
   addDoubleListOption("SPARK_REACTION_RATES", flamelet_ParsedOptions.nspark, flamelet_ParsedOptions.spark_reaction_rates);
+
+  /*!\brief THICKENED_FLAME_CORRECTION \n DESCRIPTION: Coarse grid correction for source terms and diffusive fluxes in reacting flows. \ingroup Config*/
+  addBoolOption("THICKENED_FLAME_CORRECTION", flamelet_ParsedOptions.thickenedflame_correction, true);
 
   /*!\brief FLAME_INIT_IGNITION \n DESCRIPTION: Ignition temperature for the flame initialization \ingroup Config*/
   addDoubleOption("FLAME_INIT_IGNITION", flamelet_ParsedOptions.Flame_T_ignition, 5000.0);
@@ -1683,6 +1811,8 @@ void CConfig::SetConfig_Options() {
   addStringListOption("MARKER_MIXINGPLANE_INTERFACE", nMarker_MixingPlaneInterface, Marker_MixingPlaneInterface);
   /*!\brief TURBULENT_MIXINGPLANE \n DESCRIPTION: Activate mixing plane also for turbulent quantities \ingroup Config*/
   addBoolOption("TURBULENT_MIXINGPLANE", turbMixingPlane, false);
+  /*!\brief RELATIVE_FRAME_SLIDINGPLANE \n DESCRIPTION: Activate sliding plane for relative frame \ingroup Config*/
+  addBoolOption("RELATIVE_FRAME_SLIDINGPLANE", RelFrame_SlidingPlane, false);
   /*!\brief MARKER_TURBOMACHINERY \n DESCRIPTION: Identify the boundaries for which the turbomachinery settings are  applied. \ingroup Config*/
   addTurboPerfOption("MARKER_TURBOMACHINERY", nMarker_Turbomachinery, Marker_TurboBoundIn, Marker_TurboBoundOut, Marker_Turbomachinery);
   /*!\brief NUM_SPANWISE_SECTIONS \n DESCRIPTION: Integer number of spanwise sections to compute 3D turbo BC and Performance for turbomachinery */
@@ -1823,6 +1953,11 @@ void CConfig::SetConfig_Options() {
   addDoubleOption("CFL_NUMBER", CFLFineGrid, 1.25);
   /* DESCRIPTION:  Max time step in local time stepping simulations */
   addDoubleOption("MAX_DELTA_TIME", Max_DeltaTime, 1000000);
+  /* !\brief OUTLIER_MITIGATION_PARAM
+   * DESCRIPTION: Parameters of the outlier mitigation strategy: start iteration, update frequency, print frequency,
+   * and number of standard deviations (N * sigma) to identify outliers statistically. \ingroup Config*/
+  outlierMitigationParam[0] = 999999; outlierMitigationParam[1] = 5; outlierMitigationParam[2] = 2; outlierMitigationParam[3] = 5;
+  addULongArrayOption("OUTLIER_MITIGATION_PARAM", 4, true, outlierMitigationParam);
   /* DESCRIPTION: Activate The adaptive CFL number. */
   addBoolOption("CFL_ADAPT", CFL_Adapt, false);
   /* !\brief CFL_ADAPT_PARAM
@@ -1902,10 +2037,22 @@ void CConfig::SetConfig_Options() {
   addDoubleOption("LINEAR_SOLVER_ERROR", Linear_Solver_Error, 1E-6);
   /* DESCRIPTION: Maximum number of iterations of the linear solver for the implicit formulation */
   addUnsignedLongOption("LINEAR_SOLVER_ITER", Linear_Solver_Iter, 10);
+  /*!\brief LINEAR_SOLVER
+   *  \n DESCRIPTION: Linear solver for the poisson system \n OPTIONS: see \link Linear_Solver_Map \endlink \n DEFAULT: FGMRES \ingroup Config*/
+  addEnumOption("POISSON_LINEAR_SOLVER", Kind_Poisson_Linear_Solver, Linear_Solver_Map, FGMRES);
+  /*!\brief LINEAR_SOLVER_PREC
+   *  \n DESCRIPTION: Preconditioner for the Krylov linear solvers \n OPTIONS: see \link Linear_Solver_Prec_Map \endlink \n DEFAULT: LU_SGS \ingroup Config*/
+  addEnumOption("POISSON_LINEAR_SOLVER_PREC", Kind_Poisson_Linear_Solver_Prec, Linear_Solver_Prec_Map, ILU);
+  /* DESCRIPTION: Minimum error threshold for the poisson linear solver */
+  addDoubleOption("POISSON_LINEAR_SOLVER_ERROR", Poisson_Linear_Solver_Error, 1E-6);
+  /* DESCRIPTION: Maximum number of iterations of the poisson linear solver */
+  addUnsignedLongOption("POISSON_LINEAR_SOLVER_ITER", Poisson_Linear_Solver_Iter, 10);
   /* DESCRIPTION: Fill in level for the ILU preconditioner */
-  addUnsignedShortOption("LINEAR_SOLVER_ILU_FILL_IN", Linear_Solver_ILU_n, 0);
+  addUnsignedShortOption("LINEAR_SOLVER_ILU_FILL_IN", IluOptions.FillIn, 0);
   /* DESCRIPTION: Use level scheduling for OMP parallelization of the ILU preconditioner */
-  addBoolOption("LINEAR_SOLVER_ILU_LEVEL_SCHEDULING", Linear_Solver_ILU_levels, false);
+  addBoolOption("LINEAR_SOLVER_ILU_LEVEL_SCHEDULING", IluOptions.LevelScheduling, false);
+  /* DESCRIPTION: Number of colored Gauss-Seidel sweeps used to build the GPU ILU factorization */
+  addUnsignedShortOption("LINEAR_SOLVER_ILU_GPU_SWEEPS", IluOptions.GPUSweeps, 2);
   /* DESCRIPTION: Maximum number of iterations of the linear solver for the implicit formulation */
   addUnsignedLongOption("LINEAR_SOLVER_RESTART_FREQUENCY", Linear_Solver_Restart_Frequency, 10);
   /* DESCRIPTION: Number of vectors used for deflated restarts */
@@ -1916,6 +2063,14 @@ void CConfig::SetConfig_Options() {
   addUnsignedLongOption("LINEAR_SOLVER_PREC_THREADS", Linear_Solver_Prec_Threads, 0);
   /* DESCRIPTION: Use an inner linear solver. */
   addEnumOption("LINEAR_SOLVER_INNER", Kind_Linear_Solver_Inner, Inner_Linear_Solver_Map, LINEAR_SOLVER_INNER::NONE);
+  /* DESCRIPTION: Relaxation of the pressure corrections for the SIMPLE algorithm */
+  addDoubleOption("RELAXATION_FACTOR_PRESSURE", SIMPLE_Options.Relaxation_Factor_Pressure, 1.0);
+  /* DESCRIPTION: Removal factor for the transient term in the momentum coefficients for the poisson solver. */
+  addDoubleOption("TRANSIENT_TERM_REMOVAL_FACTOR", SIMPLE_Options.Transient_Term_Removal_Factor, 0.0);
+  /*!\DESCRIPTION: Automatically compute relaxation factors for flow corrections in the SIMPLE algorithm */
+  addBoolOption("USE_AUTOMATIC_RELAXATION_FACTORS", SIMPLE_Options.AutomaticRelaxationFactors, false);
+  /* DESCRIPTION: Number of corrections in the PISO algorithm (pressure based). */
+  addUnsignedShortOption("PISO_CORRECTIONS", SIMPLE_Options.nCorrections_PISO, 1);
   /* DESCRIPTION: Relaxation factor for updates of adjoint variables. */
   addDoubleOption("RELAXATION_FACTOR_ADJOINT", Relaxation_Factor_Adjoint, 1.0);
   /* DESCRIPTION: Relaxation of the CHT coupling */
@@ -1989,16 +2144,38 @@ void CConfig::SetConfig_Options() {
   addDoubleOption("MG_DAMP_PROLONGATION", Damp_Correc_Prolong, 0.5);
   /*!\brief MG_SMOOTH_EARLY_EXIT\n DESCRIPTION: Enable early exit for MG smoothing when RMS drops below threshold. DEFAULT: NO \ingroup Config*/
   addBoolOption("MG_SMOOTH_EARLY_EXIT", MGOptions.MG_Smooth_EarlyExit, true);
-  /*!\brief MG_SMOOTH_RES_THRESHOLD\n DESCRIPTION: Smoothing stops when current_rms < threshold * initial_rms. DEFAULT: 0.1 \ingroup Config*/
-  addDoubleOption("MG_SMOOTH_RES_THRESHOLD", MGOptions.MG_Smooth_Res_Threshold, 0.5);
+  /*!\brief MG_SMOOTH_RES_THRESHOLD\n DESCRIPTION: Early exit smoothing when current_rms drops below threshold * initial_rms. DEFAULT: 0.9 \ingroup Config*/
+  addDoubleOption("MG_SMOOTH_RES_THRESHOLD", MGOptions.MG_Smooth_Res_Threshold, 0.9);
   /*!\brief MG_SMOOTH_OUTPUT\n DESCRIPTION: Print compact per-cycle smoothing iteration summary. DEFAULT: NO \ingroup Config*/
   addBoolOption("MG_SMOOTH_OUTPUT", MGOptions.MG_Smooth_Output, false);
+  /*!\brief MG_SMOOTH_STAGNATION_TOL\n DESCRIPTION: Stop smoothing if current_rms >= previous_rms * this value.
+   * Values < 1.0 enable early exit on stagnation, 1.0 only exits on defect growth. DEFAULT: 0.99 \ingroup Config*/
+  addDoubleOption("MG_SMOOTH_STAGNATION_TOL", MGOptions.MG_Smooth_StagnationTol, 0.99);
   /*!\brief MG_SMOOTH_COEFF\n DESCRIPTION: Smoothing coefficient for the correction prolongation Jacobi smoother. DEFAULT: 1.25 \ingroup Config*/
   addDoubleOption("MG_SMOOTH_COEFF", MGOptions.MG_Smooth_Coeff, 1.25);
-  /*!\brief MG_MIN_MESHSIZE\n DESCRIPTION: Minimum number of CVs on the coarsest multigrid level. Levels that would produce fewer CVs are not created. DEFAULT: 50 \ingroup Config*/
+  /*!\brief MG_MIN_MESHSIZE\n DESCRIPTION: Minimum number of CVs on the coarsest multigrid level, counted over the
+   * whole level rather than per rank, so the hierarchy does not change with the number of ranks. DEFAULT: 500 \ingroup Config*/
   addUnsignedLongOption("MG_MIN_MESHSIZE", MGOptions.MG_Min_MeshSize, 500);
-  /*!\brief MG_IMPLICIT_LINES\n DESCRIPTION: Enable agglomeration along implicit lines from wall seeds. DEFAULT: NO \ingroup Config*/
+  /*!\brief MG_IMPLICIT_LINES\n DESCRIPTION: Pave the coarse grid with advancing fronts raised from boundaries
+   * that carry a stretched layer normal to themselves. DEFAULT: NO \ingroup Config*/
   addBoolOption("MG_IMPLICIT_LINES", MGOptions.MG_Implicit_Lines, false);
+  /*!\brief MG_STARTUP_ITER\n DESCRIPTION: Max number of iterations spent on each mesh during the Full
+   * Multigrid (FMG) startup phase. DEFAULT: 100 \ingroup Config*/
+  addUnsignedLongOption("MG_STARTUP_ITER", MGOptions.MG_Startup_Iter, 100);
+  /*!\brief MG_STARTUP_CONVERGENCE\n DESCRIPTION: During the startup phase of Full-MG, leave the current level once
+   * CONV_FIELD has dropped by this many orders of magnitude relative to its value when the level became active.
+   * DEFAULT: -2 \ingroup Config*/
+  addDoubleOption("MG_STARTUP_CONVERGENCE", MGOptions.MG_Startup_Convergence, -2.0);
+  /*!\brief MG_STARTUP_STAGNATION\n DESCRIPTION: Full-MG promotion on stagnation. If the active level's residual ratio
+   * between successive iterations exceeds this value for MG_STARTUP_STAGNATION_ITER consecutive iterations, promote to
+   * the next finer level without waiting out MG_STARTUP_ITER. 0 disables it. DEFAULT: 0.99 \ingroup Config*/
+  addDoubleOption("MG_STARTUP_STAGNATION", MGOptions.MG_Startup_Stagnation, 0.99);
+  /*!\brief MG_STARTUP_STAGNATION_ITER\n DESCRIPTION: Consecutive stalled iterations required before Full-MG promotes
+   * on stagnation. 0 disables it, as MG_STARTUP_STAGNATION= 0 does. DEFAULT: 5 \ingroup Config*/
+  addUnsignedLongOption("MG_STARTUP_STAGNATION_ITER", MGOptions.MG_Startup_Stagnation_Iter, 5);
+  /*!\brief MG_CFL_SCALING\n DESCRIPTION: Per-level CFL scaling factors for coarse MG levels. Entry i is the ratio CFL(i+1)/CFL(i).
+   * If fewer values than nMGLevels are given, the last value is repeated. DEFAULT: 0.25 (i.e., 1/4 per level) \ingroup Config*/
+  addDoubleListOption("MG_CFL_SCALING", nMG_CflScaling_p, MG_CflScaling_p);
 
   /*!\par CONFIG_CATEGORY: Spatial Discretization \ingroup Config*/
   /*--- Options related to the spatial discretization ---*/
@@ -2033,7 +2210,7 @@ void CConfig::SetConfig_Options() {
   addDoubleOption("MUSCL_KAPPA_FLOW", MUSCL_Kappa_Flow, 0.0);
   /*!\brief RAMP_MUSCL \n DESCRIPTION: Enable ramping of the MUSCL scheme from 1st to 2nd order using specified method*/
   addBoolOption("RAMP_MUSCL", RampMUSCL, false);
-  /*! brief RAMP_OUTLET_COEFF \n DESCRIPTION: the 1st coeff is the ramp start iteration,
+  /*! brief RAMP_MUSCL_COEFF \n DESCRIPTION: the 1st coeff is the ramp start iteration,
    * the 2nd coeff is the iteration update frequenct, 3rd coeff is the total number of iterations */
   RampMUSCLParam.rampMUSCLCoeff[0] = 0.0; RampMUSCLParam.rampMUSCLCoeff[1] = 1.0; RampMUSCLParam.rampMUSCLCoeff[2] = 500.0;
   addULongArrayOption("RAMP_MUSCL_COEFF", 3, false, RampMUSCLParam.rampMUSCLCoeff);
@@ -2051,6 +2228,8 @@ void CConfig::SetConfig_Options() {
   addDoubleOption("LAX_SENSOR_COEFF", Kappa_1st_Flow, 0.15);
   /*!\brief USE_ACCURATE_FLUX_JACOBIANS \n DESCRIPTION: Use numerically computed Jacobians for AUSM+up(2) and SLAU(2) \ingroup Config*/
   addBoolOption("USE_ACCURATE_FLUX_JACOBIANS", Use_Accurate_Jacobians, false);
+  /*!\brief USE_EXACT_HLLC_JACOBIANS \n DESCRIPTION: Exact HLLC Jacobians with wave speeds held fixed \ingroup Config*/
+  addBoolOption("USE_EXACT_HLLC_JACOBIANS", Use_Exact_HLLC_Jacobians, false);
   /*!\brief CENTRAL_JACOBIAN_FIX_FACTOR \n DESCRIPTION: Improve the numerical properties (diagonal dominance) of the global Jacobian matrix, 3 to 4 is "optimum" (central schemes) \ingroup Config*/
   addDoubleOption("CENTRAL_JACOBIAN_FIX_FACTOR", Cent_Jac_Fix_Factor, 4.0);
   /*!\brief CENTRAL_JACOBIAN_FIX_FACTOR \n DESCRIPTION: Control numerical properties of the global Jacobian matrix using a multiplication factor for incompressible central schemes \ingroup Config*/
@@ -2215,14 +2394,20 @@ void CConfig::SetConfig_Options() {
 
   /*!\brief OUTPUT_FORMAT \n DESCRIPTION: I/O format for output plots. \n OPTIONS: see \link TabOutput_Map \endlink \n DEFAULT: TECPLOT \ingroup Config */
   addEnumOption("TABULAR_FORMAT", Tab_FileFormat, TabOutput_Map, TAB_OUTPUT::TAB_CSV);
-  /*!\brief OUTPUT_PRECISION \n DESCRIPTION: Set <ofstream>.precision(value) to specified value for SU2_DOT and HISTORY output. Useful for exact gradient validation. \n DEFAULT: 6 \ingroup Config */
+  /*!\brief OUTPUT_PRECISION \n DESCRIPTION: Number of digits of the text outputs (SU2_DOT, HISTORY and screen).
+   Useful for exact gradient validation. It does not change the volume and surface files, see VOLUME_OUTPUT_PRECISION.
+   \n DEFAULT: 10 \ingroup Config */
   addUnsignedShortOption("OUTPUT_PRECISION", output_precision, 10);
   /*!\brief ACTDISK_JUMP \n DESCRIPTION: The jump is given by the difference in values or a ratio */
   addEnumOption("ACTDISK_JUMP", ActDisk_Jump, Jump_Map, DIFFERENCE);
   /*!\brief MESH_FORMAT \n DESCRIPTION: Mesh input file format \n OPTIONS: see \link Input_Map \endlink \n DEFAULT: SU2 \ingroup Config*/
-  addEnumOption("MESH_FORMAT", Mesh_FileFormat, Input_Map, SU2);
+  addEnumOption("MESH_FORMAT", Mesh_FileFormat, Input_Map, ENUM_GRID::SU2);
+  /*!\brief CGNS_MARKER_NAMES \n DESCRIPTION: Source of the marker names of a CGNS mesh \n OPTIONS: see \link CGNS_Marker_Names_Map \endlink \n DEFAULT: SECTION \ingroup Config*/
+  addEnumOption("CGNS_MARKER_NAMES", CGNS_MarkerNames, CGNS_Marker_Names_Map, CGNS_MARKER_NAMES::SECTION);
   /* DESCRIPTION:  Mesh input file */
   addStringOption("MESH_FILENAME", Mesh_FileName, string("mesh"));
+  /*!\brief MESH_OUT_FORMAT \n DESCRIPTION: Mesh output file format \n OPTIONS: see \link OutputMesh_Map \endlink \n DEFAULT: SU2 \ingroup Config*/
+  addEnumOption("MESH_OUT_FORMAT", Mesh_Out_FileFormat, OutputMesh_Map, ENUM_GRID::SU2);
   /*!\brief MESH_OUT_FILENAME \n DESCRIPTION: Mesh output file name. Used when converting, scaling, or deforming a mesh. \n DEFAULT: mesh_out \ingroup Config*/
   addStringOption("MESH_OUT_FILENAME", Mesh_Out_FileName, string("mesh_out"));
 
@@ -2766,19 +2951,6 @@ void CConfig::SetConfig_Options() {
   /* DESCRIPTION: Scattering coefficient */
   addDoubleOption("SCATTERING_COEFF", Scattering_Coeff, 0.0);
 
-  /* DESCRIPTION: Apply a volumetric heat source as a source term (NO, YES) in the form of an ellipsoid*/
-  addBoolOption("HEAT_SOURCE", HeatSource, false);
-  /* DESCRIPTION: Value of the volumetric heat source */
-  addDoubleOption("HEAT_SOURCE_VAL", ValHeatSource, 0.0);
-  /* DESCRIPTION: Rotation of the volumetric heat source respect to Z axis */
-  addDoubleOption("HEAT_SOURCE_ROTATION_Z", Heat_Source_Rot_Z, 0.0);
-  /* DESCRIPTION: Position of heat source center (Heat_Source_Center_X, Heat_Source_Center_Y, Heat_Source_Center_Z) */
-  hs_center[0] = 0.0; hs_center[1] = 0.0; hs_center[2] = 0.0;
-  addDoubleArrayOption("HEAT_SOURCE_CENTER", 3, false, hs_center);
-  /* DESCRIPTION: Vector of heat source radii (Heat_Source_Axes_A, Heat_Source_Axes_B, Heat_Source_Axes_C) */
-  hs_axes[0] = 1.0; hs_axes[1] = 1.0; hs_axes[2] = 1.0;
-  addDoubleArrayOption("HEAT_SOURCE_AXES", 3, false, hs_axes);
-
   /*!\brief MARKER_EMISSIVITY DESCRIPTION: Wall emissivity of the marker for radiation purposes \n
    * Format: ( marker, emissivity of the marker, ... ) \ingroup Config  */
   addStringDoubleListOption("MARKER_EMISSIVITY", nMarker_Emissivity, Marker_Emissivity, Wall_Emissivity);
@@ -2973,7 +3145,7 @@ void CConfig::SetConfig_Options() {
   /* DESCRIPTION: Window (weight) function for the cost-functional in the reverse sweep */
   addEnumOption("WINDOW_FUNCTION", Kind_WindowFct, Window_Map, WINDOW_FUNCTION::SQUARE);
 
-  /* DESCRIPTION: DES Constant */
+  /* DESCRIPTION: DES Constant of the SA hybrid models. The SST hybrid models blend their own constants with F1. */
   addDoubleOption("DES_CONST", Const_DES, 0.65);
 
   /* DESCRIPTION: SBS lengthscale coefficient */
@@ -2994,7 +3166,7 @@ void CConfig::SetConfig_Options() {
   /* DESCRIPTION: Specify if the Stochastic Backscatter Model must be activated */
   addBoolOption("STOCHASTIC_BACKSCATTER", SBSParam.StochasticBackscatter, false);
 
-  /* DESCRIPTION: Specify if the LES mode must be enforced */
+  /* DESCRIPTION: Specify if the LES mode must be enforced (SA hybrid models only) */
   addBoolOption("ENFORCE_LES", enforceLES, false);
 
   /* DESCRIPTION: Specify if the stochastic source term must be included in the turbulence model equation */
@@ -3015,7 +3187,7 @@ void CConfig::SetConfig_Options() {
   /* DESCRIPTION: Shielding function lower threshold for application of Stochastic Backscatter Model */
   addDoubleOption("SBS_FD_LOWER_THRESHOLD", SBSParam.stochFdThreshold, 0.9);
 
-  /* DESCRIPTION: Filter width for LES (if negative, it is computed based on the local cell size) */
+  /* DESCRIPTION: Filter width for LES (if negative, it is computed based on the local cell size, SA hybrid models only) */
   addDoubleOption("LES_FILTER_WIDTH", LES_FilterWidth, -1.0);
 
   /* DESCRIPTION: Roe with low dissipation for unsteady flows */
@@ -3110,6 +3282,9 @@ void CConfig::SetConfig_Options() {
   /* DESCRIPTION: Allow fallback to smaller edge color group sizes for the discrete adjoint and allow more colors. */
   addBoolOption("EDGE_COLORING_RELAX_DISC_ADJ", edgeColoringRelaxDiscAdj, true);
 
+  /* DESCRIPTION: Number of concurrent BFS fronts used to build the RCM reordering (1 is standard single-seed RCM). */
+  addUnsignedShortOption("RCM_NUM_SEEDS", rcmNumSeeds, 1);
+
   /*--- options that are used for libROM ---*/
   /*!\par CONFIG_CATEGORY:libROM options \ingroup Config*/
 
@@ -3127,6 +3302,64 @@ void CConfig::SetConfig_Options() {
 
   /*!\brief ROM_SAVE_FREQ \n DESCRIPTION: How often to save snapshots for unsteady problems.*/
   addUnsignedShortOption("ROM_SAVE_FREQ", rom_save_freq, 1);
+
+  /*--- options that are used for mesh adaptation ---*/
+  /*!\par CONFIG_CATEGORY:Adaptation Options \ingroup Config*/
+
+  /*!\brief COMPUTE_ADAPTIVE_METRIC \n DESCRIPTION: Compute the adaptive metric field for anisotropic mesh adaptation */
+  addBoolOption("COMPUTE_ADAPTIVE_METRIC", adaptiveMetric_ParsedOptions.compute, false);
+  /*!\brief NORMALIZE_ADAPTIVE_METRIC \n DESCRIPTION: Perform the Lp-norm normalization of the adaptive metric */
+  addBoolOption("NORMALIZE_ADAPTIVE_METRIC", adaptiveMetric_ParsedOptions.normalize, true);
+  /*!\brief NUM_METHOD_HESS
+   *  \n DESCRIPTION: Numerical method for Hessian computation \n OPTIONS: See \link Gradient_Map \endlink. \n DEFAULT: GREEN_GAUSS. \ingroup Config*/
+  addEnumOption("NUM_METHOD_HESS", adaptiveMetric_ParsedOptions.kind_hessian_method, Gradient_Map, GREEN_GAUSS);
+
+  /*!\brief ADAPTIVE_METRIC_SENSOR \n DESCRIPTION: Sensors for the adaptive metric field */
+  addStringListOption("ADAPTIVE_METRIC_SENSOR", adaptiveMetric_ParsedOptions.n_sensors,
+                      adaptiveMetric_ParsedOptions.sensor_names);
+  /*!\brief ADAPTIVE_METRIC_CUSTOM_SENSOR \n DESCRIPTION: Sensors of ADAPTIVE_METRIC_SENSOR filled through the Python wrapper */
+  addStringListOption("ADAPTIVE_METRIC_CUSTOM_SENSOR", adaptiveMetric_ParsedOptions.n_custom_sensors,
+                      adaptiveMetric_ParsedOptions.custom_sensor_names);
+  /*!\brief ADAPTIVE_METRIC_NORM \n DESCRIPTION: Lp-norm for the adaptive metric normalization */
+  addUnsignedShortOption("ADAPTIVE_METRIC_NORM", adaptiveMetric_ParsedOptions.norm, 2);
+  /*!\brief ADAPTIVE_METRIC_COMPLEXITY \n DESCRIPTION: Target mesh complexity */
+  addUnsignedLongOption("ADAPTIVE_METRIC_COMPLEXITY", adaptiveMetric_ParsedOptions.complexity, 10000);
+  /*!\brief ADAP_TIME_SUBINTERVAL \n DESCRIPTION: Number of time subintervals in unsteady mesh adaptation */
+  addUnsignedShortOption("ADAP_TIME_SUBINTERVAL", adaptiveMetric_ParsedOptions.n_time_subintervals, 1);
+
+  /*!\brief ADAPTIVE_METRIC_HMAX \n DESCRIPTION: Constraint maximum cell size, one value for all sensors or one per sensor (default 100) */
+  addDoubleListOption("ADAPTIVE_METRIC_HMAX", adaptiveMetric_ParsedOptions.n_hmax, adaptiveMetric_ParsedOptions.hmax_list);
+  /*!\brief ADAPTIVE_METRIC_HMIN \n DESCRIPTION: Constraint minimum cell size, one value for all sensors or one per sensor (default 1e-8) */
+  addDoubleListOption("ADAPTIVE_METRIC_HMIN", adaptiveMetric_ParsedOptions.n_hmin, adaptiveMetric_ParsedOptions.hmin_list);
+  /*!\brief ADAPTIVE_METRIC_ARMAX \n DESCRIPTION: Constraint maximum cell aspect ratio, one value for all sensors or one per sensor (default 1e6) */
+  addDoubleListOption("ADAPTIVE_METRIC_ARMAX", adaptiveMetric_ParsedOptions.n_armax, adaptiveMetric_ParsedOptions.armax_list);
+  /*!\brief ADAPTIVE_METRIC_HGRAD \n DESCRIPTION: Size gradation smoothing parameter */
+  addPythonOption("ADAPTIVE_METRIC_HGRAD");
+
+  /*!\brief ADAP_ITER \n DESCRIPTION: Mesh adaptation inner iterations per complexity */
+  addPythonOption("ADAP_ITER");
+  /*!\brief ADAP_COMPLEXITIES \n DESCRIPTION: List of constraint (target) mesh complexities for mesh convergence study */
+  addPythonOption("ADAP_COMPLEXITIES");
+  /*!\brief ADAP_FLOW_ITERS \n DESCRIPTION: Primal solver iterations at each target complexity */
+  addPythonOption("ADAP_FLOW_ITERS");
+  /*!\brief ADAP_ADJ_ITERS \n DESCRIPTION: Adjoint solver iterations at each target complexity */
+  addPythonOption("ADAP_ADJ_ITERS");
+  /*!\brief ADAP_FLOW_CFLS \n DESCRIPTION: Primal solver CFL number at each target complexity */
+  addPythonOption("ADAP_FLOW_CFLS");
+  /*!\brief ADAP_ADJ_CFLS \n DESCRIPTION: Adjoint solver CFL number at each target complexity */
+  addPythonOption("ADAP_ADJ_CFLS");
+  /*!\brief ADAP_RESIDUAL_REDUCTIONS \n DESCRIPTION: Residual reduction at each target complexity */
+  addPythonOption("ADAP_RESIDUAL_REDUCTIONS");
+  /*!\brief ADAP_HMAXS \n DESCRIPTION: Maximum cell size at each target complexity */
+  addPythonOption("ADAP_HMAXS");
+  /*!\brief ADAP_HMINS \n DESCRIPTION: Minimum cell size at each target complexity */
+  addPythonOption("ADAP_HMINS");
+  /*!\brief ADAP_HGRAD \n DESCRIPTION: Size gradation smoothing parameter */
+  addPythonOption("ADAP_HGRAD");
+  /*!\brief ADAP_HAUSD \n DESCRIPTION: Hausdorff distance parameter for surface remeshing */
+  addPythonOption("ADAP_HAUSD");
+  /*!\brief ADAP_ANGLE \n DESCRIPTION: Sharp angle detection parameter for surface remeshing */
+  addPythonOption("ADAP_ANGLE");
 
   /* END_CONFIG_OPTIONS */
 
@@ -3230,6 +3463,8 @@ void CConfig::SetConfig_Parsing(istream& config_buffer){
             newString.append("INC_INLET_USENORMAL is deprecated. Use INLET_USE_NORMAL instead (compatible with all solvers).\n\n");
           else if (!option_name.compare("DATADRIVEN_INITIAL_ENERGY") || !option_name.compare("DATADRIVEN_INITIAL_DENSITY"))
             newString.append("DATADRIVEN_INITIAL_ENERGY and DATADRIVEN_INITIAL_DENSITY are deprecated, there are no replacements.\n\n");
+          else if (option_name.rfind("HEAT_SOURCE", 0) == 0)
+            newString.append("HEAT_SOURCE options were removed. Use PYTHON_CUSTOM_SOURCE to apply a volumetric heat source with the python wrapper, see TestCases/py_wrapper/custom_heat_source_steady.\n\n");
           else {
             /*--- Find the most likely candidate for the unrecognized option, based on the length
              of start and end character sequences shared by candidates and the option. ---*/
@@ -3438,7 +3673,7 @@ void CConfig::SetHeader(SU2_COMPONENT val_software) const{
     cout << "\n";
     cout << "-------------------------------------------------------------------------\n";
     cout << "|    ___ _   _ ___                                                      |\n";
-    cout << "|   / __| | | |_  )   Release 8.5.0 \"Harrier\"                           |\n";
+    cout << "|   / __| | | |_  )   Release 8.6.0 \"Harrier\"                           |\n";
     cout << "|   \\__ \\ |_| |/ /                                                      |\n";
     switch (val_software) {
     case SU2_COMPONENT::SU2_CFD: cout << "|   |___/\\___//___|   Suite (Computational Fluid Dynamics Code)         |\n"; break;
@@ -3542,7 +3777,8 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                     (Kind_FluidModel == FLUID_MIXTURE) ||
                     (Kind_FluidModel == FLUID_FLAMELET) ||
                     (Kind_FluidModel == INC_IDEAL_GAS_POLY) ||
-                    (Kind_FluidModel == CONSTANT_DENSITY));
+                    (Kind_FluidModel == CONSTANT_DENSITY)||
+                    (Kind_FluidModel == FLUID_CANTERA));
   bool noneq_gas = ((Kind_FluidModel == MUTATIONPP) ||
                     (Kind_FluidModel == SU2_NONEQ));
   bool standard_air = ((Kind_FluidModel == STANDARD_AIR));
@@ -3550,6 +3786,31 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
 
   if (nZone > 1){
     Multizone_Problem = YES;
+  }
+
+  /*--- The solver vectors stay on the device but the halo exchange is host-side, so more than
+   * one rank would use stale halos. Use OpenMP for the host parts instead. ---*/
+  if (Enable_Cuda && size > 1) {
+    SU2_MPI::Error("ENABLE_CUDA= YES is not supported with more than one MPI rank,\n"
+                   "       the halo exchange only happens on the host.\n"
+                   "       Use a single rank with OpenMP threads, e.g. 'SU2_CFD -t <threads> config.cfg'.",
+                   CURRENT_FUNCTION);
+  }
+
+  /*--- nvcc cannot compile the CoDiPack types, so the kernels are only built into the primal
+   * solver (see SU2_ENABLE_CUDA_KERNELS). Catch it here, not minutes into the run. ---*/
+  if (Enable_Cuda) {
+#ifndef SU2_ENABLE_CUDA_KERNELS
+#ifdef HAVE_CUDA
+    SU2_MPI::Error("ENABLE_CUDA= YES is not available in the AD and direct differentiation solvers,\n"
+                   "       the CUDA kernels are only built into SU2_CFD.",
+                   CURRENT_FUNCTION);
+#else
+    SU2_MPI::Error("ENABLE_CUDA= YES but SU2 was not compiled with CUDA support,\n"
+                   "       reconfigure the build with -Denable-cuda=true.",
+                   CURRENT_FUNCTION);
+#endif
+#endif
   }
 
   /*--- Set the default output files ---*/
@@ -3673,6 +3934,25 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   /*--- Postprocess SST_OPTIONS into structure. ---*/
   if (Kind_Turb_Model == TURB_MODEL::SST) {
     sstParsedOptions = ParseSSTOptions(SST_Options, nSST_Options, rank);
+
+    /*--- Options that set the free-stream k and omega instead of the turbulence intensity and viscosity ratio. ---*/
+    if (sstSustTkeAmb < 0.0 || sstSustOmegaAmb < 0.0) {
+      SU2_MPI::Error("SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB must be positive (0 means not set).", CURRENT_FUNCTION);
+    }
+    if ((sstSustTkeAmb > 0.0) != (sstSustOmegaAmb > 0.0)) {
+      SU2_MPI::Error("Set both SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB, or neither.", CURRENT_FUNCTION);
+    }
+    sstSustAmbient = (sstSustTkeAmb > 0.0) && (sstSustOmegaAmb > 0.0);
+    if (sstSustAmbient && !sstParsedOptions.sust) {
+      SU2_MPI::Error("SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB need SST_OPTIONS= SUSTAINING.", CURRENT_FUNCTION);
+    }
+    if (sstParsedOptions.tmrFreeStream && !(sstDomainLength > 0.0)) {
+      SU2_MPI::Error("SST_DOMAIN_LENGTH must be positive with SST_OPTIONS= TMR_FREESTREAM.", CURRENT_FUNCTION);
+    }
+    if (sstParsedOptions.tmrFreeStream && sstSustAmbient) {
+      SU2_MPI::Error("SST_OPTIONS= TMR_FREESTREAM and SST_SUST_TKE_AMB, SST_SUST_OMEGA_AMB both set the free-stream\n"
+                     "k and omega. Use only one of them.", CURRENT_FUNCTION);
+    }
   } else if (Kind_Turb_Model == TURB_MODEL::SA) {
     saParsedOptions = ParseSAOptions(SA_Options, nSA_Options, rank);
   }
@@ -3818,6 +4098,27 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   if (!MUSCL_Flow || (Kind_ConvNumScheme_Flow == SPACE_CENTERED)) Kind_SlopeLimit_Flow = LIMITER::NONE;
   if (!MUSCL_AdjFlow || (Kind_ConvNumScheme_AdjFlow == SPACE_CENTERED)) Kind_SlopeLimit_AdjFlow = LIMITER::NONE;
   if (!MUSCL_AdjTurb || (Kind_ConvNumScheme_AdjTurb == SPACE_CENTERED)) Kind_SlopeLimit_AdjTurb = LIMITER::NONE;
+
+  /*--- The SHARP_EDGES and WALL_DISTANCE limiters are first order within a distance proportional to
+   * VENKAT_LIMITER_COEFF * ADJ_SHARP_LIMITER_COEFF, with a zero width they are first order everywhere.
+   * Only the limiters of the active equations are checked. ---*/
+  const bool turb = Kind_Turb_Model != TURB_MODEL::NONE;
+  const bool heat =
+      Weakly_Coupled_Heat || Kind_Solver == MAIN_SOLVER::HEAT_EQUATION || Kind_Solver == MAIN_SOLVER::DISC_ADJ_HEAT;
+  vector<LIMITER> activeLimiters = {Kind_SlopeLimit_Flow};
+  if (turb) activeLimiters.push_back(Kind_SlopeLimit_Turb);
+  if (Kind_Species_Model != SPECIES_MODEL::NONE) activeLimiters.push_back(Kind_SlopeLimit_Species);
+  if (heat) activeLimiters.push_back(Kind_SlopeLimit_Heat);
+  if (ContinuousAdjoint) activeLimiters.push_back(Kind_SlopeLimit_AdjFlow);
+  if (ContinuousAdjoint && turb) activeLimiters.push_back(Kind_SlopeLimit_AdjTurb);
+  for (const auto kind : activeLimiters) {
+    if ((kind == LIMITER::SHARP_EDGES || kind == LIMITER::WALL_DISTANCE) &&
+        !(Venkat_LimiterCoeff > 0.0 && AdjSharp_LimiterCoeff > 0.0)) {
+      SU2_MPI::Error("The SHARP_EDGES and WALL_DISTANCE slope limiters need VENKAT_LIMITER_COEFF > 0 and\n"
+                     "ADJ_SHARP_LIMITER_COEFF > 0 (they set the width of the region limited to first order).",
+                     CURRENT_FUNCTION);
+    }
+  }
 
   /*--- Set the default for thrust in ActDisk ---*/
 
@@ -3969,6 +4270,59 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                    "TIME_STEPPING, DUAL_TIME_STEPPING-1ST_ORDER or DUAL_TIME_STEPPING-2ND_ORDER", CURRENT_FUNCTION);
   }
 
+  if (Kind_SU2 == SU2_COMPONENT::SU2_CFD && Kind_HybridRANSLES != NO_HYBRIDRANSLES && !Time_Domain) {
+    SU2_MPI::Error("Hybrid RANS/LES models (HYBRID_RANSLES) require an unsteady simulation, set TIME_DOMAIN= YES.",
+                   CURRENT_FUNCTION);
+  }
+
+  /*--- The SA_* hybrid models are built on the SA model and the SST_* ones on the SST model. ---*/
+  const bool hybridSA = Kind_HybridRANSLES == SA_DES || Kind_HybridRANSLES == SA_DDES ||
+                        Kind_HybridRANSLES == SA_ZDES || Kind_HybridRANSLES == SA_EDDES;
+  const bool hybridSST = IsHybridSST();
+  if ((hybridSA && Kind_Turb_Model != TURB_MODEL::SA) || (hybridSST && Kind_Turb_Model != TURB_MODEL::SST)) {
+    SU2_MPI::Error(string("The hybrid RANS/LES model (HYBRID_RANSLES) must match the turbulence model (KIND_TURB_MODEL): ") +
+                   "SA_* options require SA, SST_* options require SST.", CURRENT_FUNCTION);
+  }
+
+  /*--- The stochastic backscatter model adds the Langevin equations to the SA model (turbulence variables 1 to 3). ---*/
+  if (SBSParam.StochasticBackscatter && hybridSST) {
+    SU2_MPI::Error(string("The stochastic backscatter model (STOCHASTIC_BACKSCATTER= YES) is only available with the SA ") +
+                   "hybrid RANS/LES models (HYBRID_RANSLES= SA_DES, SA_DDES, SA_ZDES or SA_EDDES).", CURRENT_FUNCTION);
+  }
+
+  /*--- How the SST compressibility corrections should act in the LES region of the hybrid models is not validated yet
+   (e.g. Forsythe et al. 2002 keep them only in the RANS length scale). Stop rather than give unvalidated results. ---*/
+  if (hybridSST && (sstParsedOptions.compWilcox || sstParsedOptions.compSarkar)) {
+    SU2_MPI::Error(string("The SST compressibility corrections (COMPRESSIBILITY-WILCOX, COMPRESSIBILITY-SARKAR) are not ") +
+                   "supported yet with the SST hybrid RANS/LES models (HYBRID_RANSLES= SST_*).", CURRENT_FUNCTION);
+  }
+
+  /*--- The transition models were calibrated for RANS. With a hybrid model the intermittency also scales the
+   turbulence destruction in the LES region, which is not validated. ---*/
+  if (Kind_HybridRANSLES != NO_HYBRIDRANSLES && Kind_Trans_Model != TURB_TRANS_MODEL::NONE && rank == MASTER_NODE) {
+    cout << "WARNING: The transition model (KIND_TRANS_MODEL) is not validated with hybrid RANS/LES models\n"
+            "(HYBRID_RANSLES). The intermittency also scales the turbulence destruction in the LES region." << endl;
+  }
+
+  /*--- The SST hybrid models compute their length scale from the grid with the constant C_DES = 0.78 F1 + 0.61 (1 - F1)
+   (Gritskevich et al. 2012), they do not use these options of the SA hybrid models. ---*/
+  if (hybridSST) {
+    if (enforceLES) {
+      SU2_MPI::Error("ENFORCE_LES= YES is only available with the SA hybrid RANS/LES models (HYBRID_RANSLES= SA_*).",
+                     CURRENT_FUNCTION);
+    }
+    if (LES_FilterWidth > 0.0) {
+      SU2_MPI::Error(string("A user-specified LES_FILTER_WIDTH is only available with the SA hybrid RANS/LES models ") +
+                     "(HYBRID_RANSLES= SA_*). The SST hybrid models compute the filter width from the grid.", CURRENT_FUNCTION);
+    }
+    if (OptionIsSet("DES_CONST")) {
+      if (rank == MASTER_NODE) {
+        cout << "WARNING: DES_CONST is ignored by SST hybrid RANS/LES models, which use "
+                "C_DES = 0.78 F1 + 0.61 (1 - F1)." << endl;
+      }
+    }
+  }
+
   if (Time_Domain){
     Delta_UnstTime = Time_Step;
 
@@ -4016,6 +4370,14 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   if (Time_Domain && !GetWrt_Volume_Overwrite()){
     SU2_MPI::Error("Appending iterations to the filename (WRT_VOLUME_OVERWRITE=NO) is incompatible with transient problems.", CURRENT_FUNCTION);
   }
+  if (Time_Domain && !GetWrt_History_Overwrite()){
+    SU2_MPI::Error("WRT_HISTORY_OVERWRITE= NO is only available for steady problems.\n"
+                   "A transient restart already writes a new history file named after RESTART_ITER, e.g. history_00100.csv.",
+                   CURRENT_FUNCTION);
+  }
+  if (GetAppend_History() && !GetWrt_History_Overwrite()){
+    SU2_MPI::Error("APPEND_HISTORY=YES and WRT_HISTORY_OVERWRITE=NO cannot be used together.", CURRENT_FUNCTION);
+  }
 
 
   /*--- Ensure that Discard_InFiles is false, owerwise the gradient could be wrong ---*/
@@ -4061,8 +4423,13 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     nMGLevels = 0;
     if (!OptionIsSet("LINEAR_SOLVER_ILU_LEVEL_SCHEDULING")) {
       /*--- Different default behavior for this solver type. ---*/
-      Linear_Solver_ILU_levels = true;
+      IluOptions.LevelScheduling = true;
     }
+  }
+
+  if (IluOptions.GPUSweeps == 0) {
+    SU2_MPI::Error("LINEAR_SOLVER_ILU_GPU_SWEEPS must be at least 1; 0 sweeps never factorizes the preconditioner.",
+                   CURRENT_FUNCTION);
   }
 
   Radiation = (Kind_Radiation != RADIATION_MODEL::NONE);
@@ -4071,6 +4438,41 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
 
   if ((Kind_Solver != MAIN_SOLVER::EULER && Kind_Solver != MAIN_SOLVER::NAVIER_STOKES && Kind_Solver != MAIN_SOLVER::RANS) && (TimeMarching == TIME_MARCHING::HARMONIC_BALANCE)){
     SU2_MPI::Error("Harmonic Balance not yet implemented for the incompressible solver.", CURRENT_FUNCTION);
+  }
+
+  /*--- The pressure-based solver's Poisson equation only runs on the finest grid, its Rhie-Chow
+   * mass flux has no pseudo-transient term, it has no adjoint, and its marker switches have no
+   * PERIODIC_BOUNDARY case. Fail here instead of silently ignoring the option or erroring deep
+   * inside the first iteration. Gated on the incompressible regime (not just the option's raw
+   * value) since KIND_INCOMP_SYSTEM is read regardless of solver family, and a compressible or
+   * SU2_DEF config that happens to carry a leftover PRESSURE_BASED line (e.g. copied from
+   * config_template.cfg before it defaulted to DENSITY_BASED) must not hard-error here. ---*/
+  if (Kind_Regime == ENUM_REGIME::INCOMPRESSIBLE && Kind_Incomp_System == INCOMP_SYSTEM::PRESSURE_BASED) {
+    if (nMGLevels > 0) {
+      SU2_MPI::Error("KIND_INCOMP_SYSTEM= PRESSURE_BASED does not support MGLEVEL > 0,\n"
+                     "       the Poisson solver is single-grid only.", CURRENT_FUNCTION);
+    }
+    if (DiscreteAdjoint || ContinuousAdjoint) {
+      SU2_MPI::Error("KIND_INCOMP_SYSTEM= PRESSURE_BASED has no adjoint formulation.", CURRENT_FUNCTION);
+    }
+    if (nMarker_PerBound > 0) {
+      SU2_MPI::Error("KIND_INCOMP_SYSTEM= PRESSURE_BASED does not support MARKER_PERIODIC.", CURRENT_FUNCTION);
+    }
+    if (Kind_Streamwise_Periodic != ENUM_STREAMWISE_PERIODIC::NONE) {
+      SU2_MPI::Error("KIND_INCOMP_SYSTEM= PRESSURE_BASED does not support streamwise periodicity.",
+                     CURRENT_FUNCTION);
+    }
+    /*--- The solution of the previous time step is only stored with dual time stepping. ---*/
+    if (TimeMarching == TIME_MARCHING::TIME_STEPPING) {
+      SU2_MPI::Error("KIND_INCOMP_SYSTEM= PRESSURE_BASED does not support TIME_MARCHING= TIME_STEPPING,\n"
+                     "       use DUAL_TIME_STEPPING-1ST_ORDER or DUAL_TIME_STEPPING-2ND_ORDER.", CURRENT_FUNCTION);
+    }
+
+    /*--- With SIMPLEC the momentum coefficient a_P - sum(a_nb) is the pseudo-time term alone, removing
+     * it leaves nothing. ---*/
+    if (Kind_PBIter == PBITER::SIMPLEC && SIMPLE_Options.Transient_Term_Removal_Factor != 0.0) {
+      SU2_MPI::Error("KIND_PB_ITER= SIMPLEC requires TRANSIENT_TERM_REMOVAL_FACTOR= 0.", CURRENT_FUNCTION);
+    }
   }
 
   /*--- Check for Fluid model consistency ---*/
@@ -4117,6 +4519,19 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   SetDefaultIfEmpty(Prandtl_Turb, nPrandtl_Turb, Prandtl_Turb_Default);
   SetDefaultIfEmpty(Constant_Lewis_Number, nConstant_Lewis_Number, Lewis_Number_Default);
 
+  /*--- Without MU_POLYCOEFFS or KT_POLYCOEFFS the polynomial is one set of zeros. A single fluid takes one set of
+   * N_POLY_COEFFS coefficients, the size for FLUID_MIXTURE is checked with the other mixture inputs below. ---*/
+  auto SetPolyCoeffs = [&](const string& name, CPolyCoeffs& coeffs) {
+    if (coeffs.dim.empty()) coeffs.dim.assign(N_POLY_COEFFS, 0.0);
+    if ((Kind_FluidModel != FLUID_MIXTURE) && (coeffs.dim.size() != N_POLY_COEFFS)) {
+      SU2_MPI::Error(name + ": wrong number of arguments: " + to_string(N_POLY_COEFFS) + " expected, " +
+                     to_string(coeffs.dim.size()) + " found", CURRENT_FUNCTION);
+    }
+    coeffs.nondim.assign(coeffs.dim.size(), 0.0);
+  };
+  SetPolyCoeffs("MU_POLYCOEFFS", MuPolyCoeffs);
+  SetPolyCoeffs("KT_POLYCOEFFS", KtPolyCoeffs);
+
   Variable_Density = ((Kind_DensityModel == INC_DENSITYMODEL::VARIABLE) || (Kind_DensityModel == INC_DENSITYMODEL::FLAMELET));
 
   /*--- Check whether inputs for FLUID_MIXTURE are correctly specified. ---*/
@@ -4130,6 +4545,15 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
             "The use of FLUID_MIXTURE requires the number of entries for MOLECULAR_WEIGHT and SPECIFIC_HEAT_CP,\n"
             "to be equal to the number of entries of SPECIES_INIT + 1",
             CURRENT_FUNCTION);
+      }
+      for (unsigned short i = 0; i < cantera_ParsedOptions.n_species_names; i++) {
+        for (unsigned short j = 0; j < i; j++) {
+          if (cantera_ParsedOptions.species_names[i] == cantera_ParsedOptions.species_names[j]) {
+            SU2_MPI::Error("Species '" + cantera_ParsedOptions.species_names[i] +
+                               "' appears more than once in CANTERA_SPECIES_NAMES.",
+                           CURRENT_FUNCTION);
+          }
+        }
       }
       /*--- Check whether the density model used is correct, in the case of FLUID_MIXTURE the density model must be
        VARIABLE. Otherwise, if the density model is CONSTANT, the scalars will not have influence the mixture density
@@ -4165,8 +4589,21 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                 CURRENT_FUNCTION);
           }
           break;
+        case VISCOSITYMODEL::POLYNOMIAL:
+          if (MuPolyCoeffs.dim.size() != N_POLY_COEFFS * (nSpecies_Init + 1ul)) {
+            SU2_MPI::Error(
+                "The use of FLUID_MIXTURE requires the number of entries for MU_POLYCOEFFS\n"
+                "to be " + to_string(N_POLY_COEFFS) + " times the number of entries of SPECIES_INIT + 1\n"
+                "(" + to_string(N_POLY_COEFFS) + " coefficients for each species, in the order of the species)",
+                CURRENT_FUNCTION);
+          }
+          break;
         default:
-          if (nSpecies_Init + 1 != 1) SU2_MPI::Error("Fluid mixture: viscosity model not available.", CURRENT_FUNCTION);
+          if (nSpecies_Init + 1 != 1)
+            SU2_MPI::Error(
+                "Fluid mixture: viscosity model not available.\n"
+                "Use CONSTANT_VISCOSITY, SUTHERLAND or POLYNOMIAL_VISCOSITY with FLUID_MIXTURE.",
+                CURRENT_FUNCTION);
           break;
       }
 
@@ -4207,9 +4644,102 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
             }
           }
           break;
-        default:
-          if (nSpecies_Init + 1 != 1) SU2_MPI::Error("Conductivity model not available.", CURRENT_FUNCTION);
+        case CONDUCTIVITYMODEL::POLYNOMIAL:
+          if (KtPolyCoeffs.dim.size() != N_POLY_COEFFS * (nSpecies_Init + 1ul)) {
+            SU2_MPI::Error(
+                "The use of FLUID_MIXTURE requires the number of entries for KT_POLYCOEFFS\n"
+                "to be " + to_string(N_POLY_COEFFS) + " times the number of entries of SPECIES_INIT + 1\n"
+                "(" + to_string(N_POLY_COEFFS) + " coefficients for each species, in the order of the species)",
+                CURRENT_FUNCTION);
+          }
+          if ((Kind_ConductivityModel_Turb == CONDUCTIVITYMODEL_TURB::CONSTANT_PRANDTL) &&
+              (nPrandtl_Turb != nSpecies_Init + 1)) {
+            SU2_MPI::Error(
+                "The use of FLUID_MIXTURE requires the number of entries for PRANDTL_TURB,\n"
+                "to be equal to the number of entries of SPECIES_INIT + 1",
+                CURRENT_FUNCTION);
+          }
           break;
+        default:
+          if (nSpecies_Init + 1 != 1)
+            SU2_MPI::Error(
+                "Fluid mixture: conductivity model not available.\n"
+                "Use CONSTANT_CONDUCTIVITY, CONSTANT_PRANDTL or POLYNOMIAL_CONDUCTIVITY with FLUID_MIXTURE.",
+                CURRENT_FUNCTION);
+          break;
+      }
+    }
+
+    if ((Kind_FluidModel != FLUID_CANTERA) && cantera_ParsedOptions.combustion) {
+      SU2_MPI::Error(
+          "The use of CANTERA_COMBUSTION=YES requires the use of FLUID_MODEL=FLUID_CANTERA,\n"
+          "detailed chemistry cannot be performed with other fluid models",
+          CURRENT_FUNCTION);
+    }
+
+    if ((flamelet_ParsedOptions.ignition_method != FLAMELET_INIT_TYPE::SPARK) && cantera_ParsedOptions.combustion) {
+      SU2_MPI::Error(
+          "The use of CANTERA_COMBUSTION=YES requires the use of FLAME_INIT_METHOD=SPARK,\n"
+          "Other ignition methods are not currently available",
+          CURRENT_FUNCTION);
+    }
+
+    if (Kind_FluidModel == FLUID_CANTERA) {
+      if (Kind_Regime != ENUM_REGIME::INCOMPRESSIBLE || Kind_Solver == MAIN_SOLVER::INC_EULER) {
+        SU2_MPI::Error(
+            "FLUID_CANTERA is only available for the incompressible viscous solvers, "
+            "SOLVER= INC_NAVIER_STOKES or INC_RANS.",
+            CURRENT_FUNCTION);
+      }
+      if (cantera_ParsedOptions.mechanism_file.empty() || cantera_ParsedOptions.phase_name.empty()) {
+        SU2_MPI::Error(
+            "The use of FLUID_CANTERA requires CANTERA_MECHANISM_FILE and CANTERA_PHASE_NAME to be set,\n"
+            "there are no default values.",
+            CURRENT_FUNCTION);
+      }
+      /*--- Without CANTERA_SPECIES_NAMES all species of the mechanism are used, otherwise the number of names must
+       equal the number of transported scalar equations solved + 1.--- */
+      if (cantera_ParsedOptions.n_species_names != 0 && cantera_ParsedOptions.n_species_names != nSpecies_Init + 1) {
+        SU2_MPI::Error(
+            "The use of FLUID_CANTERA requires the number of entries for CANTERA_SPECIES_NAMES,\n"
+            "to be equal to the number of entries of SPECIES_INIT + 1 (or CANTERA_SPECIES_NAMES to be omitted).",
+            CURRENT_FUNCTION);
+      }
+      /*--- Check whether the density model used is correct, in the case of FLUID_CANTERA the density model must be
+       VARIABLE. Otherwise, if the density model is CONSTANT, the scalars will not have influence the mixture density
+       and it will remain constant through the complete domain. --- */
+      if (Kind_DensityModel != INC_DENSITYMODEL::VARIABLE) {
+        SU2_MPI::Error("The use of FLUID_CANTERA requires the INC_DENSITY_MODEL option to be VARIABLE",
+                       CURRENT_FUNCTION);
+      }
+      /*--- Check whether the Kind scalar model used is correct, in the case of FLUID_CANTERA the kind scalar model must
+       be SPECIES_TRANSPORT. Otherwise, if the scalar model is NONE, the species transport equations will not be solved.
+       --- */
+      if (Kind_Species_Model != SPECIES_MODEL::SPECIES_TRANSPORT) {
+        SU2_MPI::Error("The use of FLUID_CANTERA requires the KIND_SCALAR_MODEL option to be SPECIES_TRANSPORT",
+                       CURRENT_FUNCTION);
+      }
+
+      if (Ref_Inc_NonDim != DIMENSIONAL) {
+        SU2_MPI::Error(
+            "The use of FLUID_CANTERA requires the option INC_NONDIM= DIMENSIONAL, the nondimensionalization is "
+            "currently unavailable.",
+            CURRENT_FUNCTION);
+      }
+
+      if (Kind_ConductivityModel != CONDUCTIVITYMODEL::CANTERA) {
+        SU2_MPI::Error("The use of FLUID_CANTERA requires the CONDUCTIVITY_MODEL option to be CANTERA",
+                       CURRENT_FUNCTION);
+      }
+
+      if (Kind_ViscosityModel != VISCOSITYMODEL::CANTERA) {
+        SU2_MPI::Error("The use of FLUID_CANTERA requires the VISCOSITY_MODEL option to be CANTERA",
+                       CURRENT_FUNCTION);
+      }
+
+      if (Kind_Diffusivity_Model != DIFFUSIVITYMODEL::CANTERA) {
+        SU2_MPI::Error("The use of FLUID_CANTERA requires the DIFFUSIVITY_MODEL option to be CANTERA",
+                       CURRENT_FUNCTION);
       }
     }
 
@@ -4254,6 +4784,10 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     }
 
     /* --- Check for NEMO compatibility issues ---*/
+    if (nemo && Kind_Turb_Model != TURB_MODEL::NONE) {
+      SU2_MPI::Error("A turbulence model is not yet available for the NEMO solver.", CURRENT_FUNCTION);
+    }
+
     if (Kind_FluidModel == SU2_NONEQ && (Kind_TransCoeffModel != TRANSCOEFFMODEL::WILKE && Kind_TransCoeffModel != TRANSCOEFFMODEL::SUTHERLAND && Kind_TransCoeffModel != TRANSCOEFFMODEL::GUPTAYOS) ) {
       SU2_MPI::Error("Transport model not available for NEMO solver using SU2TCLIB. Please use the WILKE, SUTHERLAND or GUPTAYOS transport model instead.", CURRENT_FUNCTION);
     }
@@ -4269,8 +4803,45 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                      CURRENT_FUNCTION);
     }
 
+    if (nemo && !noneq_gas) {
+      SU2_MPI::Error("The NEMO solver requires FLUID_MODEL= SU2_NONEQ or MUTATIONPP.", CURRENT_FUNCTION);
+    }
+
+    /*--- NEMO fluid models take unscaled dimensional values. ---*/
+    if (nemo && Ref_NonDim != DIMENSIONAL) {
+      SU2_MPI::Error("The NEMO solver requires REF_DIMENSIONALIZATION= DIMENSIONAL.", CURRENT_FUNCTION);
+    }
+
+    /*--- SU2TCLIB has no collision integrals for argon. Only viscous runs use them. ---*/
+    if (Kind_Solver == MAIN_SOLVER::NEMO_NAVIER_STOKES && Kind_FluidModel == SU2_NONEQ && GasModel == "ARGON" &&
+        Kind_TransCoeffModel == TRANSCOEFFMODEL::GUPTAYOS) {
+      SU2_MPI::Error("The Gupta-Yos transport model is not available for GAS_MODEL= ARGON using SU2TCLIB.\n"
+                     "Please use the WILKE or SUTHERLAND transport model instead.", CURRENT_FUNCTION);
+    }
+
+    /*--- The NEMO solver reads one mass fraction per species from these lists. ---*/
+    if (nemo && nMarker_Supersonic_Inlet != 0 && nSpecies_inlet != nSpecies) {
+      SU2_MPI::Error("INLET_GAS_COMPOSITION must have one mass fraction per species, as GAS_COMPOSITION.", CURRENT_FUNCTION);
+    }
+
+    if (nemo && Supercatalytic_Wall && nWall_Catalytic != 0 && nSpecies_Cat_Wall != nSpecies) {
+      SU2_MPI::Error("SUPERCATALYTIC_WALL_COMPOSITION must have one mass fraction per species, as GAS_COMPOSITION.", CURRENT_FUNCTION);
+    }
+
     if (Kind_FluidModel == SU2_NONEQ && GasModel == "AIR-7" && nWall_Catalytic != 0) {
       SU2_MPI::Error("Catalytic wall recombination is not yet available for ionized flows in SU2_NEMO.", CURRENT_FUNCTION);
+    }
+
+    /*--- NEMO supports catalytic species fluxes only on isothermal walls. ---*/
+    for (unsigned short iCat = 0; iCat < nWall_Catalytic; iCat++) {
+      bool found = false;
+      for (unsigned short iWall = 0; iWall < nMarker_Isothermal; iWall++)
+        found = found || (Wall_Catalytic[iCat] == Marker_Isothermal[iWall]);
+      if (!found) {
+        SU2_MPI::Error("CATALYTIC_WALL: the marker " + Wall_Catalytic[iCat] + " is not in MARKER_ISOTHERMAL.\n"
+                       "NEMO does not support catalytic heat-flux walls. Marker names are case-sensitive.",
+                       CURRENT_FUNCTION);
+      }
     }
 
     if (!ideal_gas && !nemo) {
@@ -4396,6 +4967,40 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   /*--- Set the boolean flag if we are in a rotating frame (source term). ---*/
 
   Rotating_Frame = (Kind_GridMovement == ROTATING_FRAME);
+
+  /*--- The finite volume flow solvers apply these source terms with a single numerics object, which is built
+   for only one of them: combinations would apply one source several times and ignore the others. Only these
+   solvers (and their discrete adjoints) are checked: e.g. elasticity uses BODY_FORCE and GRAVITY_FORCE together. ---*/
+
+  if (GetFluidProblem() && !GetNEMOProblem()) {
+    const bool inc = (Kind_Regime == ENUM_REGIME::INCOMPRESSIBLE);
+    const int nSources = int(Body_Force) + int(Rotating_Frame) + int(Axisymmetric) + int(GravityForce && !inc) +
+                         int(inc && Kind_DensityModel == INC_DENSITYMODEL::BOUSSINESQ) +
+                         int(inc && Kind_Streamwise_Periodic != ENUM_STREAMWISE_PERIODIC::NONE);
+    if (nSources > 1) {
+      SU2_MPI::Error("Only one of BODY_FORCE, GRID_MOVEMENT= ROTATING_FRAME, AXISYMMETRIC, GRAVITY_FORCE (compressible), "
+                     "INC_DENSITY_MODEL= BOUSSINESQ and KIND_STREAMWISE_PERIODIC (incompressible) can be used at a time.",
+                     CURRENT_FUNCTION);
+    }
+  }
+
+  if (GetNEMOProblem() && GravityForce) {
+    SU2_MPI::Error("GRAVITY_FORCE is not available for NEMO problems.", CURRENT_FUNCTION);
+  }
+
+  /*--- The second source object, for radiation, the energy correction of incompressible streamwise periodic flow
+   (without periodic temperature) or vorticity confinement, is also built for only one of them. ---*/
+
+  if (GetFluidProblem() && !GetNEMOProblem()) {
+    const bool inc = (Kind_Regime == ENUM_REGIME::INCOMPRESSIBLE);
+    const bool periodicOutlet = inc && Kind_Streamwise_Periodic != ENUM_STREAMWISE_PERIODIC::NONE && Energy_Equation &&
+                                !Streamwise_Periodic_Temperature;
+    if (int(Radiation) + int(periodicOutlet) + int(VorticityConfinement) > 1) {
+      SU2_MPI::Error("Only one of RADIATION, the energy correction of KIND_STREAMWISE_PERIODIC (incompressible, "
+                     "STREAMWISE_PERIODIC_TEMPERATURE= NO) and VORTICITY_CONFINEMENT can be used at a time.",
+                     CURRENT_FUNCTION);
+    }
+  }
 
   /*--- In case the grid movement parameters have not been declared in the
    config file, set them equal to zero for safety. Also check to make sure
@@ -4751,6 +5356,16 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     }
   }
 
+  /*--- Only the direct problem promotes a Full-MG startup. Downgrade before FinestMesh is
+   *    derived from the cycle, or it stays on the coarsest level for the entire run. ---*/
+
+  if (Restart || ((Kind_MGCycle == MG_CYCLE::FULL) && ContinuousAdjoint)) Kind_MGCycle = MG_CYCLE::V;
+
+  /*--- The multigrid arrays hold at most 10 coarse levels (CMultiGridIntegration::MAX_MG_LEVELS). ---*/
+  if (nMGLevels > 10) {
+    SU2_MPI::Error("MGLEVEL must be between 0 and 10; larger multigrid hierarchies are not supported.", CURRENT_FUNCTION);
+  }
+
   FinestMesh = MESH_0;
   if (Kind_MGCycle == MG_CYCLE::FULL) FinestMesh = nMGLevels;
 
@@ -4767,6 +5382,23 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       Kind_Solver == MAIN_SOLVER::NEMO_EULER ||
       Kind_Solver == MAIN_SOLVER::FEM_EULER)
     Kind_Turb_Model = TURB_MODEL::NONE;
+
+  /*--- SST has no engine or actuator-disk boundary conditions: the faces would get no turbulence flux at all.
+   Checked after the turbulence model of Euler zones is cleared (multizone). ---*/
+  if (Kind_Turb_Model == TURB_MODEL::SST &&
+      (nMarker_EngineInflow + nMarker_EngineExhaust + nMarker_ActDiskInlet + nMarker_ActDiskOutlet) > 0) {
+    SU2_MPI::Error("MARKER_ENGINE_INFLOW, MARKER_ENGINE_EXHAUST and MARKER_ACTDISK are not supported with the SST model.",
+                   CURRENT_FUNCTION);
+  }
+
+  /*--- JST_MAT and the low-Mach (Roe-Turkel) preconditioner recover rho*k from the total energy with the
+   ideal-gas equation of state (CEulerVariable::GetRhoTke). ---*/
+  if (Kind_Turb_Model == TURB_MODEL::SST && Kind_Regime == ENUM_REGIME::COMPRESSIBLE && !nemo &&
+      Kind_FluidModel != STANDARD_AIR && Kind_FluidModel != IDEAL_GAS &&
+      (Kind_Centered_Flow == CENTERED::JST_MAT || Kind_Upwind_Flow == UPWIND::TURKEL || Low_Mach_Precon)) {
+    SU2_MPI::Error("With the SST model, CONV_NUM_METHOD_FLOW= JST_MAT, TURKEL_PREC and LOW_MACH_PREC= YES\n"
+                   "require FLUID_MODEL= STANDARD_AIR or IDEAL_GAS.", CURRENT_FUNCTION);
+  }
 
   Kappa_2nd_Flow = jst_coeff[0];
   Kappa_4th_Flow = jst_coeff[1];
@@ -4793,6 +5425,16 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                [](unsigned short  ) { return (unsigned short)0; });
     fillSmooth(nMG_CorrecSmooth_p, MG_CorrecSmooth_p, MGOptions.MG_CorrecSmooth,
                [](unsigned short  ) { return (unsigned short)0; });
+
+    /*--- Fill MG_CflScaling to size nMGLevels (one entry per coarse level transition). ---*/
+    MGOptions.MG_CflScaling.resize(nMGLevels);
+    if (nMG_CflScaling_p != 0) {
+      for (unsigned short i = 0; i < nMGLevels; ++i)
+        MGOptions.MG_CflScaling[i] = (i < nMG_CflScaling_p) ? MG_CflScaling_p[i] : MG_CflScaling_p[nMG_CflScaling_p - 1];
+    } else {
+      for (unsigned short i = 0; i < nMGLevels; ++i)
+        MGOptions.MG_CflScaling[i] = 0.25;
+    }
   }
 
   /*--- Override MG Smooth parameters ---*/
@@ -4801,8 +5443,6 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   MGOptions.MG_PostSmooth[MESH_0] = 0;
   MGOptions.MG_PostSmooth[nMGLevels] = 0;
   MGOptions.MG_CorrecSmooth[nMGLevels] = 0;
-
-  if (Restart) Kind_MGCycle = MG_CYCLE::V;
 
   if (ContinuousAdjoint) {
     if (Kind_Solver == MAIN_SOLVER::EULER) Kind_Solver = MAIN_SOLVER::ADJ_EULER;
@@ -5185,9 +5825,21 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   }
 
   if (Kind_DensityModel == INC_DENSITYMODEL::VARIABLE) {
-    if (Kind_FluidModel != INC_IDEAL_GAS && Kind_FluidModel != INC_IDEAL_GAS_POLY && Kind_FluidModel != FLUID_MIXTURE && Kind_FluidModel != FLUID_FLAMELET) {
+    if (Kind_FluidModel != INC_IDEAL_GAS && Kind_FluidModel != INC_IDEAL_GAS_POLY && Kind_FluidModel != FLUID_MIXTURE && Kind_FluidModel != FLUID_FLAMELET && Kind_FluidModel != FLUID_CANTERA) {
       SU2_MPI::Error("Variable density incompressible solver limited to ideal gases.\n Check the fluid model options (use INC_IDEAL_GAS, INC_IDEAL_GAS_POLY).", CURRENT_FUNCTION);
     }
+  }
+
+  /*--- Without an explicit INIT_OPTION_INC each fluid model keeps the density it used before the option existed. ---*/
+
+  if (!OptionIsSet("INIT_OPTION_INC")) {
+    if (Kind_FluidModel == FLUID_MIXTURE || Kind_FluidModel == FLUID_FLAMELET) {
+      Kind_InitOption_Inc = INIT_OPTION_INC::OPERATING_PRESSURE;
+    } else {
+      Kind_InitOption_Inc = INIT_OPTION_INC::DENSITY_INIT;
+    }
+  } else if (Kind_FluidModel == CONSTANT_DENSITY && Kind_InitOption_Inc == INIT_OPTION_INC::OPERATING_PRESSURE) {
+    SU2_MPI::Error("CONSTANT_DENSITY fluid model can only be used with INIT_OPTION_INC= DENSITY_INIT.", CURRENT_FUNCTION);
   }
 
   if (Kind_Solver != MAIN_SOLVER::INC_EULER && Kind_Solver != MAIN_SOLVER::INC_NAVIER_STOKES && Kind_Solver != MAIN_SOLVER::INC_RANS) {
@@ -5251,21 +5903,26 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   }
 
   if (((Kind_Solver == MAIN_SOLVER::INC_EULER || Kind_Solver == MAIN_SOLVER::INC_NAVIER_STOKES || Kind_Solver == MAIN_SOLVER::INC_RANS)) && (Kind_ViscosityModel == VISCOSITYMODEL::POLYNOMIAL)) {
-    su2double sum = 0.0;
-    for (unsigned short iVar = 0; iVar < N_POLY_COEFFS; iVar++) {
-      sum += GetMu_PolyCoeff(iVar);
+    for (unsigned short iSpecies = 0; iSpecies < GetnMu_PolyCoeffSets(); iSpecies++) {
+      su2double sum = 0.0;
+      for (unsigned short iVar = 0; iVar < N_POLY_COEFFS; iVar++) {
+        sum += GetMu_PolyCoeff(iVar, iSpecies);
+      }
+      if (sum == 0.0)
+        SU2_MPI::Error(string("MU_POLYCOEFFS not set for viscosity model POLYNOMIAL_VISCOSITY. \n"), CURRENT_FUNCTION);
     }
-    if ((N_POLY_COEFFS < 1) || (sum == 0.0))
-      SU2_MPI::Error(string("MU_POLYCOEFFS not set for viscosity model POLYNOMIAL_VISCOSITY. \n"), CURRENT_FUNCTION);
   }
 
   if ((Kind_Solver == MAIN_SOLVER::INC_EULER || Kind_Solver == MAIN_SOLVER::INC_NAVIER_STOKES || Kind_Solver == MAIN_SOLVER::INC_RANS) && (Kind_ConductivityModel == CONDUCTIVITYMODEL::POLYNOMIAL)) {
-    su2double sum = 0.0;
-    for (unsigned short iVar = 0; iVar < N_POLY_COEFFS; iVar++) {
-      sum += GetKt_PolyCoeff(iVar);
+    for (unsigned short iSpecies = 0; iSpecies < GetnKt_PolyCoeffSets(); iSpecies++) {
+      su2double sum = 0.0;
+      for (unsigned short iVar = 0; iVar < N_POLY_COEFFS; iVar++) {
+        sum += GetKt_PolyCoeff(iVar, iSpecies);
+      }
+      if (sum == 0.0)
+        SU2_MPI::Error(string("KT_POLYCOEFFS not set for conductivity model POLYNOMIAL_CONDUCTIVITY. \n"),
+                       CURRENT_FUNCTION);
     }
-    if ((N_POLY_COEFFS < 1) || (sum == 0.0))
-      SU2_MPI::Error(string("KT_POLYCOEFFS not set for conductivity model POLYNOMIAL_CONDUCTIVITY. \n"), CURRENT_FUNCTION);
   }
 
   /*--- Incompressible solver currently limited to SI units. ---*/
@@ -5325,12 +5982,24 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       SU2_MPI::Error("Streamwise Periodic Flow + Incompressible Euler: Not tested yet.", CURRENT_FUNCTION);
     if (nMarker_PerBound == 0)
       SU2_MPI::Error("A MARKER_PERIODIC pair has to be set with KIND_STREAMWISE_PERIODIC != NONE.", CURRENT_FUNCTION);
+    /*--- The first pair defines the streamwise direction used by every source. ---*/
+    const auto* translation = GetPeriodic_Translation(0);
+    if (GeometryToolbox::SquaredNorm(3, translation) == 0)
+      SU2_MPI::Error("The first streamwise periodic pair must have a nonzero translation.", CURRENT_FUNCTION);
+    const auto* angles = GetPeriodicRotAngles(Marker_PerBound[0]);
+    if (GeometryToolbox::HasRotation(angles))
+      SU2_MPI::Error("The first streamwise periodic pair must be purely translational.", CURRENT_FUNCTION);
+    if (Energy_Equation && Streamwise_Periodic_Temperature && (nMarker_HeatTransfer || nMarker_CHTInterface))
+      SU2_MPI::Error("STREAMWISE_PERIODIC_TEMPERATURE requires prescribed MARKER_HEATFLUX walls; "
+                     "MARKER_HEATTRANSFER and MARKER_CHT_INTERFACE are unsupported.", CURRENT_FUNCTION);
     if (Energy_Equation && Streamwise_Periodic_Temperature && nMarker_Isothermal != 0)
       SU2_MPI::Error("No MARKER_ISOTHERMAL marker allowed with STREAMWISE_PERIODIC_TEMPERATURE= YES, only MARKER_HEATFLUX & MARKER_SYM.", CURRENT_FUNCTION);
     if (Ref_Inc_NonDim != DIMENSIONAL)
       SU2_MPI::Error("Streamwise Periodicity only works with \"INC_NONDIM= DIMENSIONAL\", the nondimensionalization with source terms doesn;t work in general.", CURRENT_FUNCTION);
     if (Axisymmetric)
       SU2_MPI::Error("Streamwise Periodicity terms does not not have axisymmetric corrections.", CURRENT_FUNCTION);
+    if (nMGLevels != 0)
+      SU2_MPI::Error("Streamwise Periodicity does not support multigrid, use MGLEVEL= 0.", CURRENT_FUNCTION);
     if (!Energy_Equation) Streamwise_Periodic_Temperature = false;
   } else {
     /*--- Safety measure ---*/
@@ -5670,6 +6339,14 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
         Kind_Solver != MAIN_SOLVER::MULTIPHYSICS)
       SU2_MPI::Error("Species transport currently only available for compressible and incompressible flow.", CURRENT_FUNCTION);
 
+    /*--- The dual-time density history is recomputed via the fluid model, which needs the species
+          solution; the species solver only exists on the finest grid. ---*/
+    if ((Kind_Regime == ENUM_REGIME::INCOMPRESSIBLE) && (Kind_DensityModel != INC_DENSITYMODEL::CONSTANT) &&
+        (TimeMarching == TIME_MARCHING::DT_STEPPING_1ST || TimeMarching == TIME_MARCHING::DT_STEPPING_2ND) &&
+        (nMGLevels > 0))
+      SU2_MPI::Error("Dual-time stepping with species-dependent variable density does not support MGLEVEL > 0.",
+                     CURRENT_FUNCTION);
+
     /*--- Species specific OF currently can only handle one entry in Marker_Analyze. ---*/
     for (unsigned short iObj = 0; iObj < nObj; iObj++) {
       if ((Kind_ObjFunc[iObj] == SURFACE_SPECIES_0 ||
@@ -5729,6 +6406,17 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     /*--- Once consistency is checked set the var that is used throughout the code. ---*/
     nSpecies = nSpecies_Init;
 
+    if (nSpecies > MAX_TRANSPORTED_SPECIES) {
+      SU2_MPI::Error(
+          "The species model supports at most " + to_string(MAX_TRANSPORTED_SPECIES) +
+              " transported species equations (the number of SPECIES_INIT entries, one less than the species of a\n"
+              "mixture), but " + to_string(nSpecies) + " were given.\n"
+              "To run more species, increase MAX_TRANSPORTED_SPECIES in Common/include/option_structure.hpp and\n"
+              "recompile. If the compiler then reports a failed static_assert, raise the limit it names as well\n"
+              "(for example MAXNVAR of CSysMatrix in Common/include/linear_algebra/CSysMatrix.hpp).",
+          CURRENT_FUNCTION);
+    }
+
     /*--- Check whether some variables (or their sums) are in physical bounds. [0,1] for species related quantities. ---*/
     /*--- Note, only for species transport, not for flamelet model ---*/
     if (Kind_Species_Model == SPECIES_MODEL::SPECIES_TRANSPORT) {
@@ -5780,8 +6468,93 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     }
   }
 
-  if (Kind_Regime == ENUM_REGIME::COMPRESSIBLE && GetBounded_Scalar()) {
-    SU2_MPI::Error("BOUNDED_SCALAR discretization can only be used for incompressible problems.", CURRENT_FUNCTION);
+  /*--- Checks for the adaptive metric (mesh adaptation) ---*/
+  auto& adapt = adaptiveMetric_ParsedOptions;
+  if (adapt.compute) {
+    /*--- Sensor names are case-insensitive ---*/
+    auto upper = [](string name) {
+      PrintingToolbox::StringToUpperCase(name);
+      return name;
+    };
+
+    if (adapt.n_sensors == 0) {
+      SU2_MPI::Error("COMPUTE_ADAPTIVE_METRIC requires at least one ADAPTIVE_METRIC_SENSOR.", CURRENT_FUNCTION);
+    }
+
+    /*--- TODO: periodic communication of the sensor gradients and Hessians ---*/
+    if (nMarker_PerBound > 0) {
+      SU2_MPI::Error("COMPUTE_ADAPTIVE_METRIC does not yet support periodic boundaries.", CURRENT_FUNCTION);
+    }
+
+    /*--- The metric is only computed by the single-zone primal driver (CSinglezoneDriver). Zone configs
+     *    inherit the multizone flag after this check, so it is repeated in the zone constructor. ---*/
+    if (Multizone_Problem || nZone > 1) {
+      SU2_MPI::Error("COMPUTE_ADAPTIVE_METRIC does not yet support multizone problems.", CURRENT_FUNCTION);
+    }
+    if (TimeMarching == TIME_MARCHING::HARMONIC_BALANCE) {
+      SU2_MPI::Error("COMPUTE_ADAPTIVE_METRIC does not yet support harmonic balance.", CURRENT_FUNCTION);
+    }
+    if (DiscreteAdjoint) {
+      SU2_MPI::Error("COMPUTE_ADAPTIVE_METRIC does not yet support the discrete adjoint.", CURRENT_FUNCTION);
+    }
+
+    /*--- Check that config is valid for requested sensor ---*/
+    for (auto iSensor = 0u; iSensor < adapt.n_sensors; iSensor++) {
+      /*--- If using GOAL, it must be the only sensor and the discrete adjoint must be used ---*/
+      /*--- TODO: goal-oriented adaptation ---*/
+      if (upper(adapt.sensor_names[iSensor]) == "GOAL") {
+        SU2_MPI::Error("Adaptation sensor GOAL not yet supported.", CURRENT_FUNCTION);
+      }
+    }
+
+    /*--- Every custom sensor must also be listed in ADAPTIVE_METRIC_SENSOR ---*/
+    for (auto iCustom = 0u; iCustom < adapt.n_custom_sensors; iCustom++) {
+      bool listed = false;
+      for (auto iSensor = 0u; iSensor < adapt.n_sensors; iSensor++) {
+        listed = listed || (upper(adapt.custom_sensor_names[iCustom]) == upper(adapt.sensor_names[iSensor]));
+      }
+      if (!listed) {
+        SU2_MPI::Error("ADAPTIVE_METRIC_CUSTOM_SENSOR entry " + adapt.custom_sensor_names[iCustom] +
+                       " is not listed in ADAPTIVE_METRIC_SENSOR.", CURRENT_FUNCTION);
+      }
+    }
+
+    /*--- Size and aspect ratio constraints: default, one value for all sensors, or one per sensor ---*/
+    auto perSensor = [&](const string& option, unsigned short nValues, const su2double* values,
+                         passivedouble defaultValue) {
+      if (nValues == 0) return vector<su2double>(adapt.n_sensors, defaultValue);
+      if (nValues == 1) return vector<su2double>(adapt.n_sensors, values[0]);
+      if (nValues != adapt.n_sensors) {
+        SU2_MPI::Error(option + " must have one value, or one value per ADAPTIVE_METRIC_SENSOR entry (" +
+                       to_string(adapt.n_sensors) + ").", CURRENT_FUNCTION);
+      }
+      return vector<su2double>(values, values + nValues);
+    };
+    adapt.hmax = perSensor("ADAPTIVE_METRIC_HMAX", adapt.n_hmax, adapt.hmax_list, adapt.default_hmax);
+    adapt.hmin = perSensor("ADAPTIVE_METRIC_HMIN", adapt.n_hmin, adapt.hmin_list, adapt.default_hmin);
+    adapt.armax = perSensor("ADAPTIVE_METRIC_ARMAX", adapt.n_armax, adapt.armax_list, adapt.default_armax);
+
+    for (auto iSensor = 0u; iSensor < adapt.n_sensors; iSensor++) {
+      if (!(adapt.hmin[iSensor] > 0.0) || adapt.hmax[iSensor] < adapt.hmin[iSensor]) {
+        SU2_MPI::Error("ADAPTIVE_METRIC_HMIN must be positive and not larger than ADAPTIVE_METRIC_HMAX (sensor " +
+                       adapt.sensor_names[iSensor] + ").", CURRENT_FUNCTION);
+      }
+      if (adapt.armax[iSensor] < 1.0) {
+        SU2_MPI::Error("ADAPTIVE_METRIC_ARMAX must be at least 1 (sensor " + adapt.sensor_names[iSensor] + ").",
+                       CURRENT_FUNCTION);
+      }
+    }
+
+    /*--- Only GG Hessians for now ---*/
+    if (adapt.kind_hessian_method != GREEN_GAUSS) {
+      SU2_MPI::Error("NUM_METHOD_HESS must be GREEN_GAUSS.", CURRENT_FUNCTION);
+    }
+
+    /*--- Make sure only using single adaptation sub-interval for steady problems ---*/
+    if(TimeMarching == TIME_MARCHING::STEADY)
+      adapt.n_time_subintervals = 1;
+    if (adapt.n_time_subintervals != 1)
+      SU2_MPI::Error("Adaptation sub-intervals not yet supported. Set ADAP_TIME_SUBINTERVAL = 1 or remove from config.", CURRENT_FUNCTION);
   }
 
 }
@@ -6446,22 +7219,23 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
                 cout << "\nperturbing the Reynold's Stress Matrix towards " << eig_val_comp << " component turbulence";
                 if (uq_permute) cout << " (permuting eigenvectors)";
                 break;
-              case SST_OPTIONS::COMP_Wilcox:
-                cout << " with compressibility correction of Wilcox";
-                break;
-              case SST_OPTIONS::COMP_Sarkar:
-                cout << " with compressibility correction of Sarkar";
-                break;
               default:
                 cout << " with no production modification";
                 break;
             }
+            if (sstParsedOptions.compWilcox) cout << ", with compressibility correction of Wilcox";
+            if (sstParsedOptions.compSarkar) cout << ", with compressibility correction of Sarkar";
 
             if (sstParsedOptions.dll){
               cout << "\nusing non dimensional lower limits relative to infinity values clipping by Coefficients:" ;
               cout << " C_w= " << OmegaFactor_LowerLimit << " and C_k= " <<KFactor_LowerLimit ;
             }
             else cout << "\nusing default hard coded lower limit clipping";
+
+            if (sstParsedOptions.tmrFreeStream)
+              cout << ",\nwith the NASA TMR free-stream k and omega (SST_DOMAIN_LENGTH= " << sstDomainLength << ")";
+            if (sstSustAmbient)
+              cout << ",\nwith free-stream and ambient k= " << sstSustTkeAmb << " and omega= " << sstSustOmegaAmb;
 
             cout << "." << endl;
             break;
@@ -6501,13 +7275,21 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
         cout << "Hybrid RANS/LES: ";
         switch (Kind_HybridRANSLES) {
           case NO_HYBRIDRANSLES: cout << "No Hybrid RANS/LES" << endl; break;
-          case SA_DES:   cout << "Detached Eddy Simulation (DES97) " << endl; break;
-          case SA_DDES:  cout << "Delayed Detached Eddy Simulation (DDES) with Standard SGS" << endl; break;
-          case SA_ZDES:  cout << "Delayed Detached Eddy Simulation (DDES) with Vorticity-based SGS" << endl; break;
-          case SA_EDDES: cout << "Delayed Detached Eddy Simulation (DDES) with Shear-layer Adapted SGS" << endl; break;
+          case SA_DES:         cout << "Detached Eddy Simulation (DES97) " << endl; break;
+          case SA_DDES:        cout << "Delayed Detached Eddy Simulation (DDES) with Standard SGS" << endl; break;
+          case SA_ZDES:        cout << "Delayed Detached Eddy Simulation (DDES) with Vorticity-based SGS" << endl; break;
+          case SA_EDDES:       cout << "Delayed Detached Eddy Simulation (DDES) with Shear-layer Adapted SGS" << endl; break;
+          case SST_DDES:       cout << "Delayed Detached Eddy Simulation (DDES)" << endl; break;
+          case SST_IDDES:      cout << "Improved Delayed Detached Eddy Simulation (IDDES)" << endl; break;
+          case SST_SIDDES:     cout << "Simplified Improved Delayed Detached Eddy Simulation (SIDDES)" << endl; break;
+          case SST_EDDES:      cout << "Delayed Detached Eddy Simulation (DDES) with Shear-layer Adapted SGS" << endl; break;
         }
         if (Kind_HybridRANSLES != NO_HYBRIDRANSLES) {
           if (LES_FilterWidth > 0.0) cout << "User-specified LES filter width: " << LES_FilterWidth << endl;
+          if (IsHybridSST())
+            cout << "DES constant blended with F1: C_DES = 0.78 F1 + 0.61 (1 - F1)." << endl;
+          else
+            cout << "DES constant: " << Const_DES << endl;
           cout << "Stochastic Backscatter: ";
           if (SBSParam.StochasticBackscatter) {
             cout << "ON" << endl;
@@ -7042,6 +7824,7 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
         case TOPOL_DISCRETENESS:         cout << "Topology discreteness objective function." << endl; break;
         case TOPOL_COMPLIANCE:           cout << "Topology compliance objective function." << endl; break;
         case STRESS_PENALTY:             cout << "Stress penalty objective function." << endl; break;
+        case ENTROPY_GENERATION:         cout << "Entropy generation objective function." << endl; break;
       }
     }
     else {
@@ -7378,18 +8161,22 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
                 }
               }
               switch (Kind_Linear_Solver_Prec) {
-                case ILU: cout << "Using a ILU("<< Linear_Solver_ILU_n <<") preconditioning."<< endl; break;
-                case LINELET: cout << "Using a linelet preconditioning."<< endl; break;
-                case LU_SGS:  cout << "Using a LU-SGS preconditioning."<< endl; break;
-                case JACOBI:  cout << "Using a Jacobi preconditioning."<< endl; break;
+                case ILU: cout << "Using ILU("<< IluOptions.FillIn <<") preconditioning."<< endl; break;
+                case LINELET: cout << "Using linelet preconditioning."<< endl; break;
+                case LU_SGS:  cout << "Using LU-SGS preconditioning."<< endl; break;
+                case Q_LU_SGS:  cout << "Using LU-SGS preconditioning with matrix quantization."<< endl; break;
+                case JACOBI:  cout << "Using Jacobi preconditioning."<< endl; break;
+                case Q_JACOBI:  cout << "Using Jacobi preconditioning with matrix quantization."<< endl; break;
               }
               break;
             case SMOOTHER:
               switch (Kind_Linear_Solver_Prec) {
-                case ILU:     cout << "A ILU(" << Linear_Solver_ILU_n << ")"; break;
+                case ILU:     cout << "A ILU(" << IluOptions.FillIn << ")"; break;
                 case LINELET: cout << "A Linelet"; break;
                 case LU_SGS:  cout << "A LU-SGS"; break;
+                case Q_LU_SGS:  cout << "A quantized LU-SGS"; break;
                 case JACOBI:  cout << "A Jacobi"; break;
+                case Q_JACOBI:  cout << "A quantized Jacobi"; break;
               }
               cout << " method is used for smoothing the linear system." << endl;
               break;
@@ -7538,10 +8325,12 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
         MGTable.AddColumn("Presmooth",     10);
         MGTable.AddColumn("PostSmooth",    10);
         MGTable.AddColumn("CorrectSmooth", 10);
+        MGTable.AddColumn("CFL Scaling",   12);
         MGTable.SetAlign(PrintingToolbox::CTablePrinter::RIGHT);
         MGTable.PrintHeader();
         for (unsigned short iLevel = 0; iLevel < nMGLevels+1; iLevel++) {
-          MGTable << iLevel << MGOptions.MG_PreSmooth[iLevel] << MGOptions.MG_PostSmooth[iLevel] << MGOptions.MG_CorrecSmooth[iLevel];
+          const string cflStr = (iLevel == 0) ? "-" : std::to_string(MGOptions.MG_CflScaling[iLevel-1]).substr(0,6);
+          MGTable << iLevel << MGOptions.MG_PreSmooth[iLevel] << MGOptions.MG_PostSmooth[iLevel] << MGOptions.MG_CorrecSmooth[iLevel] << cflStr;
         }
         MGTable.PrintFooter();
       }
@@ -7663,7 +8452,7 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
   }
 
   if (val_software == SU2_COMPONENT::SU2_DEF) {
-    cout << "Output mesh file name: " << GetMesh_Out_FileName() << ".su2. " << endl;
+    cout << "Output mesh file name: " << GetMesh_Out_FileName() << GetMesh_Out_FileExtension() << ". " << endl;
     switch (GetDeform_Stiffness_Type()) {
       case INVERSE_VOLUME:
         cout << "Cell stiffness scaled by inverse of the cell volume." << endl;
@@ -8046,6 +8835,42 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
     if (GetKind_ActDisk() == BLADE_ELEMENT) {
       cout << endl << "Actuator disk with blade element momentum (BEM) method." << endl;
       cout << "Actuator disk BEM method propeller data read from file: " << GetBEM_prop_filename() << endl;
+    }
+  }
+
+  if (val_software == SU2_COMPONENT::SU2_CFD || val_software == SU2_COMPONENT::SU2_SOL) {
+    const auto& adapt = adaptiveMetric_ParsedOptions;
+    if (adapt.compute) {
+      cout << endl <<"---------------- Mesh Adaptation Information ( Zone "  << iZone << " ) -----------------" << endl;
+      cout << "Adaptive metric sensor(s): ";
+      for (auto iSensor = 0u; iSensor < adapt.n_sensors; iSensor++) {
+        cout << adapt.sensor_names[iSensor];
+        if (iSensor + 1u < adapt.n_sensors) cout << ", ";
+      }
+      cout << endl;
+      cout << "Hessian for adaptive metric: Green-Gauss." << endl;
+      if (adapt.normalize) {
+        cout << "Target complexity: " << adapt.complexity << endl;
+        if (TimeMarching != TIME_MARCHING::STEADY) {
+          cout << "  Unsteady adaptation sub-intervals: " << adapt.n_time_subintervals << endl;
+          cout << "  Target space-time complexity: " << adapt.complexity * adapt.n_time_subintervals << endl;
+        }
+        cout << "Lp norm: " << adapt.norm << endl;
+        auto printPerSensor = [&](const string& label, const vector<su2double>& values) {
+          cout << label;
+          for (auto iSensor = 0u; iSensor < values.size(); iSensor++) {
+            cout << values[iSensor];
+            if (iSensor + 1u < values.size()) cout << ", ";
+          }
+          cout << endl;
+        };
+        printPerSensor("Min. edge length: ", adapt.hmin);
+        printPerSensor("Max. edge length: ", adapt.hmax);
+        printPerSensor("Max. aspect ratio: ", adapt.armax);
+      }
+      else {
+        cout << "Output unnormalized adaptive metric field." << endl;
+      }
     }
   }
 }
@@ -8644,6 +9469,7 @@ CConfig::~CConfig() {
 
   delete [] nBlades;
   delete [] FreeStreamTurboNormal;
+
 }
 
 /*--- Input is the filename base, output is the completed filename. ---*/
@@ -8787,6 +9613,9 @@ string CConfig::GetObjFunc_Extension(string val_filename) const {
         case TOPOL_DISCRETENESS:          AdjExt = "_topdisc";  break;
         case TOPOL_COMPLIANCE:            AdjExt = "_topcomp";  break;
         case STRESS_PENALTY:              AdjExt = "_stress";   break;
+        case ENTROPY_GENERATION:          AdjExt = "_entg";     break;
+        case TOTAL_PRESSURE_LOSS:         AdjExt = "_tot_press_loss"; break;
+        case KINETIC_ENERGY_LOSS:         AdjExt = "_kin_en_loss"; break;
       }
     }
     else{
@@ -8813,6 +9642,7 @@ unsigned short CConfig::GetContainerPosition(unsigned short val_eqsystem) {
     case RUNTIME_ADJSPECIES_SYS:return ADJSPECIES_SOL;
     case RUNTIME_ADJFEA_SYS:    return ADJFEA_SOL;
     case RUNTIME_RADIATION_SYS: return RAD_SOL;
+    case RUNTIME_POISSON_SYS:   return POISSON_SOL;
     case RUNTIME_MULTIGRID_SYS: return 0;
   }
   return 0;
@@ -8950,6 +9780,13 @@ void CConfig::SetGlobalParam(MAIN_SOLVER val_solver,
         SetKind_TimeIntScheme(Kind_TimeIntScheme_Heat);
       }
       break;
+
+    case MAIN_SOLVER::POISSON_EQUATION:
+    if (val_system == RUNTIME_POISSON_SYS) {
+      SetKind_ConvNumScheme(NONE, CENTERED::NONE, UPWIND::NONE, LIMITER::NONE, NONE, 0.0, NONE);
+      SetKind_TimeIntScheme(EULER_IMPLICIT);
+    }
+    break;
 
     case MAIN_SOLVER::FEM_ELASTICITY:
     case MAIN_SOLVER::DISC_ADJ_FEM:
@@ -9385,6 +10222,35 @@ const su2double* CConfig::GetInlet_TurbVal(const string& val_marker) const {
     return TurbIntensityAndViscRatioFreeStream;
   }
   return &NuFactor_FreeStream;
+}
+
+std::array<su2double, 2> CConfig::GetSSTFreeStreamTurbVars(su2double velMag, su2double density, su2double lamVisc,
+                                                           su2double viscRatio, bool nonDim) const {
+  su2double tke = sstSustTkeAmb, omega = sstSustOmegaAmb;
+
+  if (sstParsedOptions.tmrFreeStream) {
+    su2double length = sstDomainLength;
+    if (nonDim) length /= Length_Ref;
+    omega = 10 * velMag / length;
+    tke = omega * (lamVisc * viscRatio) / density;
+  } else if (nonDim) {
+    tke /= Velocity_Ref * Velocity_Ref;
+    omega /= Omega_Ref;
+  }
+  return {tke, omega};
+}
+
+void CConfig::SetSSTFreeStreamFromOptions(su2double velMag, su2double density, su2double lamVisc,
+                                          su2double velMagND, su2double densityND, su2double lamViscND) {
+  if (!GetSSTFreeStreamFromOptions()) return;
+
+  const su2double viscRatio = GetTurb2LamViscRatio_FreeStream();
+  const auto turbVars = GetSSTFreeStreamTurbVars(velMag, density, lamVisc, viscRatio, false);
+  const auto turbVarsND = GetSSTFreeStreamTurbVars(velMagND, densityND, lamViscND, viscRatio, true);
+  Tke_FreeStream = turbVars[0];
+  Omega_FreeStream = turbVars[1];
+  Tke_FreeStreamND = turbVarsND[0];
+  Omega_FreeStreamND = turbVarsND[1];
 }
 
 su2double CConfig::GetOutlet_Pressure(const string& val_marker) const {
@@ -10085,6 +10951,23 @@ short CConfig::FindInterfaceMarker(unsigned short iInterface) const {
     if ((tag == sideA) || (tag == sideB)) return iMarker;
   }
   return -1;
+}
+
+short CConfig::FindMixingPlaneInterfaceMarker(unsigned short nMarker, unsigned short iMarkerInt) const {
+  short mark;
+  for (auto iMarker = 0; iMarker < nMarker; iMarker++){
+      /*--- If the tag GetMarker_All_MixingPlaneInterface equals the index we are looping at ---*/
+      if (GetMarker_All_MixingPlaneInterface(iMarker) == iMarkerInt){
+          /*--- We have identified the local index of the marker ---*/
+          /*--- Store the identifier for the marker ---*/
+          mark = iMarker;
+          /*--- Exit the for loop: we have found the local index for Mixing-Plane interface ---*/
+          return mark;
+      }
+      /*--- If the tag hasn't matched any tag within the donor markers ---*/
+      mark = -1;
+  }
+  return mark;
 }
 
 void CConfig::GEMM_Tick(double *val_start_time) const {

@@ -2,7 +2,7 @@
  * \file centered.hpp
  * \brief Centered convective schemes.
  * \author P. Gomes, F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -52,22 +52,25 @@ protected:
   const su2double fixFactor;
   const bool dynamicGrid;
   const su2double stretchParam = 0.3;
+  const CVariable* const tkeVars; /*!< \brief SST turbulence variables (k is part of the total energy), else nullptr. */
 
   /*!
-   * \brief Constructor, store some constants and forward args to base.
+   * \brief Constructor, store some constants and pass the arguments to base.
+   * \param[in] turbVars - Variables of the turbulence solver, or nullptr.
    */
-  template<class... Ts>
-  CCenteredBase(const CConfig& config, Ts&... args) : Base(config, args...),
+  CCenteredBase(const CConfig& config, int iMesh, const CVariable* turbVars = nullptr) :
+    Base(config, iMesh, turbVars),
     gamma(config.GetGamma()),
     fixFactor(config.GetCent_Jac_Fix_Factor()),
-    dynamicGrid(config.GetDynamic_Grid()) {
+    dynamicGrid(config.GetDynamic_Grid()),
+    tkeVars(config.GetKind_Turb_Model() == TURB_MODEL::SST ? turbVars : nullptr) {
   }
 
   /*!
    * \brief Special treatment needed to fetch integer data.
    */
   template<class T, size_t N>
-  FORCEINLINE static Double numNeighbor(simd::Array<T,N> idx, const CGeometry& geometry) {
+  FORCEINLINE static Double numNeighbor(const simd::Array<T,N>& idx, const CGeometry& geometry) {
     Double n;
     for (size_t k=0; k<N; ++k) n[k] = geometry.nodes->GetnNeighbor(idx[k]);
     return n;
@@ -80,14 +83,15 @@ public:
   /*!
    * \brief Implementation of the base centered flux.
    */
-  void ComputeFlux(Int iEdge,
+  void ComputeFlux(const Int iEdge,
                    const CConfig& config,
                    const CGeometry& geometry,
                    const CVariable& solution_,
-                   UpdateType updateType,
-                   Double updateMask,
+                   const UpdateType updateType,
+                   const Double updateMask,
                    CSysVector<su2double>& vector,
-                   SparseMatrixType& matrix) const final {
+                   SparseMatrixType& matrix,
+                   su2activevector* edgeMassFluxes) const final {
 
     /*--- Start preaccumulation, inputs are registered
      *    automatically in "gatherVariables". ---*/
@@ -139,8 +143,11 @@ public:
 
     MatrixDbl<nVar> jac_i, jac_j;
     if (implicit) {
-      jac_i = inviscidProjJac(gamma, V.i.velocity(), U.i.energy(), normal, 0.5);
-      jac_j = inviscidProjJac(gamma, V.j.velocity(), U.j.energy(), normal, 0.5);
+      /*--- With SST the total energy contains k, held fixed in the Jacobian. ---*/
+      const Double tke_i = gatherTke(iPoint, tkeVars);
+      const Double tke_j = gatherTke(jPoint, tkeVars);
+      jac_i = inviscidProjJac(gamma, V.i.velocity(), U.i.energy(), normal, 0.5, tke_i);
+      jac_j = inviscidProjJac(gamma, V.j.velocity(), U.j.energy(), normal, 0.5, tke_j);
     }
 
     /*--- Grid motion. ---*/
@@ -182,6 +189,10 @@ public:
 
     updateLinearSystem(iEdge, iPoint, jPoint, implicit, updateType,
                        updateMask, flux, jac_i, jac_j, vector, matrix);
+
+    /*--- Store the mass flux (density-equation flux) for bounded-scalar transport. ---*/
+
+    updateEdgeMassFlux(iEdge, flux(0), edgeMassFluxes);
   }
 };
 
@@ -199,6 +210,7 @@ private:
   using Base::gamma;
   using Base::fixFactor;
   using Base::stretchParam;
+  using Base::tkeVars;
   const su2double kappa2;
   const su2double kappa4;
 
@@ -220,14 +232,14 @@ public:
   FORCEINLINE void finalizeFlux(VectorDbl<nVar>& flux,
                                 MatrixDbl<nVar>& jac_i,
                                 MatrixDbl<nVar>& jac_j,
-                                bool implicit,
-                                Double area,
-                                Double projVel,
+                                const bool implicit,
+                                const Double& area,
+                                const Double& projVel,
                                 const PrimVarType& avgV,
                                 const CPair<PrimVarType>& V,
                                 const VectorDbl<nVar>& diffU,
-                                Int iPoint,
-                                Int jPoint,
+                                const Int& iPoint,
+                                const Int& jPoint,
                                 const CGeometry& geometry,
                                 const CEulerVariable& solution,
                                 Ts&...) const {
@@ -259,8 +271,8 @@ public:
     if (implicit) {
       const Double dissip_i = fixFactor * (eps2 + eps4*(ni+1)) * lambda;
       const Double dissip_j = -fixFactor * (eps2 + eps4*(nj+1)) * lambda;
-      scalarDissipationJacobian(V.i, gamma, dissip_i, jac_i);
-      scalarDissipationJacobian(V.j, gamma, dissip_j, jac_j);
+      scalarDissipationJacobian(V.i, gamma, dissip_i, jac_i, gatherTke(iPoint, tkeVars));
+      scalarDissipationJacobian(V.j, gamma, dissip_j, jac_j, gatherTke(jPoint, tkeVars));
     }
   }
 };
@@ -278,6 +290,7 @@ private:
   using Base::nVar;
   using Base::gamma;
   using Base::fixFactor;
+  using Base::tkeVars;
   const su2double kappa2;
   const su2double kappa4;
   const su2double entropyFix;
@@ -301,14 +314,14 @@ public:
   FORCEINLINE void finalizeFlux(VectorDbl<nVar>& flux,
                                 MatrixDbl<nVar>& jac_i,
                                 MatrixDbl<nVar>& jac_j,
-                                bool implicit,
-                                Double area,
-                                Double projVel,
+                                const bool implicit,
+                                const Double& area,
+                                const Double& projVel,
                                 const PrimVarType& avgV,
                                 const CPair<PrimVarType>& V,
                                 const VectorDbl<nVar>& diffU,
-                                Int iPoint,
-                                Int jPoint,
+                                const Int& iPoint,
+                                const Int& jPoint,
                                 const CGeometry& geometry,
                                 const CEulerVariable& solution,
                                 const VectorDbl<nDim>& unitNormal,
@@ -334,22 +347,36 @@ public:
       scalarDissip(iVar) = eps2*diffU(iVar) - eps4*(lapl_i(iVar)-lapl_j(iVar));
     }
 
+    const Double tke_i = gatherTke(iPoint, tkeVars);
+    const Double tke_j = gatherTke(jPoint, tkeVars);
+    const Double avgTke = 0.5 * (tke_i + tke_j);
+
     MatrixDbl<nVar> scalarJac;
     if (implicit) {
       scalarJac = Double(0.0);
       Double factor = fixFactor * (eps2 + 0.5*eps4*(ni+nj+2));
-      scalarDissipationJacobian(avgV, gamma, factor, scalarJac);
+      scalarDissipationJacobian(avgV, gamma, factor, scalarJac, avgTke);
     }
 
     /*--- Compute matrix dissipation terms. ---*/
 
     const auto unitProjVel = dot(avgV.velocity(), unitNormal);
 
+    /*--- With SST, the part of the rho*E dissipation due to the jump of k (2nd and 4th order) is not an
+     * acoustic jump: remove it before the projection and add it back with the velocity eigenvalue. ---*/
+    Double rhoDeltaTke = eps2 * avgV.density() * (tke_i - tke_j);
+    if (tkeVars) {
+      const auto lapK_i = gatherVariables(iPoint, solution.GetUndivided_Laplacian(), nVar);
+      const auto lapK_j = gatherVariables(jPoint, solution.GetUndivided_Laplacian(), nVar);
+      rhoDeltaTke -= eps4 * (lapK_i - lapK_j - avgTke * (lapl_i(0) - lapl_j(0)));
+    }
+    scalarDissip(nVar-1) -= rhoDeltaTke;
+
     auto pMat = pMatrix(gamma, avgV.density(), avgV.velocity(),
-                        unitProjVel, avgV.speedSound(), unitNormal);
+                        unitProjVel, avgV.speedSound(), unitNormal, avgTke);
 
     auto pMatInv = pMatrixInv(gamma, avgV.density(), avgV.velocity(),
-                              unitProjVel, avgV.speedSound(), unitNormal);
+                              unitProjVel, avgV.speedSound(), unitNormal, avgTke);
 
     /*--- Compute limited absolute eigenvalues (times area). ---*/
 
@@ -389,6 +416,7 @@ public:
         }
       }
     }
+    flux(nVar-1) += lambda(0) * rhoDeltaTke;
   }
 };
 
@@ -406,6 +434,7 @@ private:
   using Base::gamma;
   using Base::fixFactor;
   using Base::stretchParam;
+  using Base::tkeVars;
   const su2double kappa2;
 
 public:
@@ -425,14 +454,14 @@ public:
   FORCEINLINE void finalizeFlux(VectorDbl<nVar>& flux,
                                 MatrixDbl<nVar>& jac_i,
                                 MatrixDbl<nVar>& jac_j,
-                                bool implicit,
-                                Double area,
-                                Double projVel,
+                                const bool implicit,
+                                const Double& area,
+                                const Double& projVel,
                                 const PrimVarType& avgV,
                                 const CPair<PrimVarType>& V,
                                 const VectorDbl<nVar>& diffU,
-                                Int iPoint,
-                                Int jPoint,
+                                const Int& iPoint,
+                                const Int& jPoint,
                                 const CGeometry& geometry,
                                 const CEulerVariable& solution,
                                 Ts&...) const {
@@ -457,8 +486,8 @@ public:
     }
 
     if (implicit) {
-      scalarDissipationJacobian(V.i, gamma, fixFactor*dissip, jac_i);
-      scalarDissipationJacobian(V.j, gamma, -fixFactor*dissip, jac_j);
+      scalarDissipationJacobian(V.i, gamma, fixFactor*dissip, jac_i, gatherTke(iPoint, tkeVars));
+      scalarDissipationJacobian(V.j, gamma, -fixFactor*dissip, jac_j, gatherTke(jPoint, tkeVars));
     }
   }
 };
@@ -477,6 +506,7 @@ private:
   using Base::gamma;
   using Base::fixFactor;
   using Base::stretchParam;
+  using Base::tkeVars;
   const su2double kappa0;
 
 public:
@@ -496,14 +526,14 @@ public:
   FORCEINLINE void finalizeFlux(VectorDbl<nVar>& flux,
                                 MatrixDbl<nVar>& jac_i,
                                 MatrixDbl<nVar>& jac_j,
-                                bool implicit,
-                                Double area,
-                                Double projVel,
+                                const bool implicit,
+                                const Double& area,
+                                const Double& projVel,
                                 const PrimVarType& avgV,
                                 const CPair<PrimVarType>& V,
                                 const VectorDbl<nVar>& diffU,
-                                Int iPoint,
-                                Int jPoint,
+                                const Int& iPoint,
+                                const Int& jPoint,
                                 const CGeometry& geometry,
                                 const CEulerVariable& solution,
                                 Ts&...) const {
@@ -524,8 +554,8 @@ public:
     }
 
     if (implicit) {
-      scalarDissipationJacobian(V.i, gamma, fixFactor*dissip, jac_i);
-      scalarDissipationJacobian(V.j, gamma, -fixFactor*dissip, jac_j);
+      scalarDissipationJacobian(V.i, gamma, fixFactor*dissip, jac_i, gatherTke(iPoint, tkeVars));
+      scalarDissipationJacobian(V.j, gamma, -fixFactor*dissip, jac_j, gatherTke(jPoint, tkeVars));
     }
   }
 };

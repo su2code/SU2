@@ -2,7 +2,7 @@
  * \file CEulerSolver.hpp
  * \brief Headers of the CEulerSolver class
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -29,6 +29,7 @@
 
 #include "CFVMFlowSolverBase.hpp"
 #include "../variables/CEulerVariable.hpp"
+#include "../output/CTurboOutput.hpp"
 
 /*!
  * \class CEulerSolver
@@ -116,6 +117,9 @@ protected:
 
   vector<CFluidModel*> FluidModel;   /*!< \brief fluid model used in the solver. */
 
+  /*!< \brief Variables for outlier detection. */
+  su2double MeanTemperature, StdDevTemperature;
+
   /*--- Turbomachinery Solver Variables ---*/
 
   vector<su2activematrix> AverageFlux;
@@ -123,21 +127,16 @@ protected:
   vector<su2activematrix> AverageVelocity;
   vector<su2activematrix> AverageTurboVelocity;
   vector<su2activematrix> OldAverageTurboVelocity;
-  vector<su2activematrix> ExtAverageTurboVelocity;
   su2activematrix AveragePressure;
   su2activematrix OldAveragePressure;
   su2activematrix RadialEquilibriumPressure;
-  su2activematrix ExtAveragePressure;
   su2activematrix AverageDensity;
   su2activematrix OldAverageDensity;
-  su2activematrix ExtAverageDensity;
   su2activematrix AverageNu;
   su2activematrix AverageKine;
   su2activematrix AverageOmega;
-  su2activematrix ExtAverageNu;
-  su2activematrix ExtAverageKine;
-  su2activematrix ExtAverageOmega;
   su2activevector AverageMassFlowRate;
+  su2activematrix AverageRelTangVelocity;
 
   su2activematrix DensityIn;
   su2activematrix PressureIn;
@@ -151,10 +150,71 @@ protected:
   su2activematrix KineOut;
   su2activematrix OmegaOut;
   su2activematrix NuOut;
+  su2activematrix RelTangVelocityIn;
+  su2activematrix RelTangVelocityOut;
+
+  su2double ExtAverageDensity;
+  su2double ExtAveragePressure;
+  su2activevector ExtAverageTurboVelocity;
 
   vector<su2matrix<complex<su2double> > > CkInflow, CkOutflow1, CkOutflow2;
 
+  static constexpr unsigned short nMixingStateVars = 8; /*!< \brief Number of averaged variables transferred across mixing plane interfaces. */
+  vector<su2activematrix> MixingState; /*<! \brief Donor-side averaged state recieved at each mixing plane interface */
+
   /*--- End of Turbomachinery Solver Variables ---*/
+
+  /*--- Fallback states of static-pressure outlets in steady runs ---*/
+
+  /*! \brief Kinds of fallback states, counted per configuration-file marker. */
+  enum OUTLET_FALLBACK : unsigned short {
+    OUTLET_SONIC_BACKFLOW = 0,
+    OUTLET_INTERIOR_STATE = 1,
+    N_OUTLET_FALLBACKS = 2
+  };
+
+  bool outletFallbacks = false;                    /*!< \brief Steady run: fallback states instead of errors. */
+  vector<unsigned long> OutletFallbackCount;       /*!< \brief Local vertex evaluations per marker and kind. */
+  vector<unsigned long> OutletFallbackCountGlobal; /*!< \brief Same, summed over ranks at the last monitor call. */
+  vector<unsigned long> OutletFallbackLastWarning; /*!< \brief Inner iteration + 1 of the last warning (0: none). */
+  vector<unsigned long> OutletFallbackLastActive;  /*!< \brief Inner iteration + 1 of the last fallback (0: none). */
+
+  inline su2double GetTangGridVelIn(unsigned short val_blade, unsigned long val_span) {
+    return TurboVelocityIn[val_blade][val_span][1] - RelTangVelocityIn[val_blade][val_span];
+  }
+
+  inline su2double GetTangGridVelOut(unsigned short val_blade, unsigned long val_span) {
+    return TurboVelocityOut[val_blade][val_span][1] - RelTangVelocityOut[val_blade][val_span];
+  }
+
+  /*!
+  * \brief Get a component of the donor-side averaged state at a mixing plane interface
+  * \param[in] val_marker - marker index
+  * \param[in] val_span - span index
+  * \param[in] val_state  - requested state component
+  */
+  inline su2double GetMixingState(unsigned short val_marker,
+                                   unsigned long val_span,
+                                   unsigned short val_state
+                                  //  unsigned long donor_index
+                                  ) const final {
+    return MixingState[val_marker][val_span][val_state];
+  }
+
+  /*!
+   * \brief Set a component of the donor-side averaged state at a mixing plane interface nodes.
+   * \param[in] val_marker   - marker index
+   * \param[in] val_span   - span index
+   * \param[in] val_state    - state component to set
+   * \param[in] component    - value to set
+   */
+  inline void SetMixingState(unsigned short val_marker,
+                              unsigned long val_span,
+                              unsigned short val_state,
+                              // unsigned long donor_index,
+                              su2double component) final {
+    MixingState[val_marker][val_span][val_state] = component;
+  }
 
   /*!
    * \brief Preprocessing actions common to the Euler and NS solvers.
@@ -262,7 +322,7 @@ protected:
    * \param[in] geometry - Geometrical definition.
    * \param[in] config - Definition of the particular problem.
    */
-  inline virtual void SetRoe_Dissipation(CGeometry *geometry, CConfig *config) { }
+  inline virtual void SetRoe_Dissipation(CGeometry *geometry, CConfig *config, CSolver** solver_container) { }
 
   /*!
    * \brief Compute the velocity^2, SoundSpeed, Pressure, Enthalpy, Viscosity.
@@ -298,7 +358,26 @@ protected:
    */
   void SetReferenceValues(const CConfig& config) final;
 
-public:
+  /*!
+   * \brief Boundary state of a static-pressure outlet (see ComputePressureOutletState).
+   * \details If the state cannot be built, steady runs use a fallback and count it: the sonic backflow state
+   *          (ComputeSonicBackflowState) for flow that enters through every characteristic, otherwise the interior
+   *          state. Unsteady and harmonic-balance runs stop with an error instead.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] val_marker - Marker index.
+   * \param[in] interior - Interior conservative state.
+   * \param[in] unitNormal - Outward unit normal.
+   * \param[in] gridNormal - Grid velocity along the normal.
+   * \param[in] pressure - Imposed static pressure (nondimensional).
+   * \param[in] tke - Turbulent kinetic energy contained in the total energy.
+   * \param[in] idealGas - Use the closed form of an ideal gas.
+   * \param[out] boundary - Conservative boundary state.
+   */
+  void BuildPressureOutletState(const CConfig* config, unsigned short val_marker, const su2double* interior,
+                                const su2double* unitNormal, su2double gridNormal, su2double pressure, su2double tke,
+                                bool idealGas, su2double* boundary);
+
+ public:
   CEulerSolver() = delete;
 
   /*!
@@ -320,6 +399,18 @@ public:
    * \return Value of the pressure at the infinity.
    */
   inline CFluidModel* GetFluidModel(void) const final { return FluidModel[omp_get_thread_num()]; }
+
+  /*!
+   * \brief Sum the fallback states of static-pressure outlets over ranks, warn when they start or stop, and reset.
+   * \note Call once per inner iteration, outside OpenMP parallel regions, on every rank.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void MonitorPressureOutletFallbacks(const CConfig* config);
+
+  /*!
+   * \brief Number of static-pressure outlet vertex evaluations that used a fallback state, at the last monitor call.
+   */
+  unsigned long GetPressureOutletFallbacks() const;
 
   /*!
    * \brief Compute the time step for solving the Euler equations.
@@ -366,6 +457,33 @@ public:
                        unsigned short iMesh) final;
 
   /*!
+   * \brief Get the turbulent kinetic energy of a node, which the total energy contains with SST.
+   * \note Add or subtract it only inside if (tkeNeeded), so runs without SST keep their rounding.
+   * \param[in] solver_container - Container vector with all the solutions.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iPoint - Index of the node.
+   * \return k of the node with SST, zero otherwise.
+   */
+  static inline su2double GetNodeTke(CSolver **solver_container, const CConfig *config, unsigned long iPoint) {
+    if (config->GetKind_Turb_Model() != TURB_MODEL::SST) return 0.0;
+    return solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
+  }
+
+  /*!
+   * \brief Hydrostatic factor for the pressure specified on inlet, outlet and Riemann boundaries with GRAVITY_FORCE.
+   * \details The boundary value is taken at z = 0 and follows an isothermal column at the free-stream state,
+   *          p(z) = p(0) * exp(-rho_inf * g * z / p_inf). For small heights this is p(0) - rho_inf * g * z.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] iPoint - Index of the node.
+   * \return Factor p(z) / p(0).
+   */
+  static inline su2double HydrostaticFactor(const CConfig *config, const CGeometry *geometry, unsigned long iPoint) {
+    const su2double z = geometry->nodes->GetCoord(iPoint, geometry->GetnDim() - 1);
+    return exp(-config->GetDensity_FreeStream() * STANDARD_GRAVITY * z / config->GetPressure_FreeStream());
+  }
+
+  /*!
    * \brief Recompute the extrapolated quantities, after MUSCL reconstruction,
    *        in a more thermodynamically consistent way.
    * \note This method is static to improve the chances of it being used in a
@@ -374,11 +492,13 @@ public:
    * \param[in] nDim - Number of physical dimensions.
    * \param[in,out] primitive - Primitive variables.
    * \param[out] secondary - Secondary variables.
+   * \param[in] tke - Turbulent kinetic energy included in the total enthalpy (SST), zero otherwise.
    */
   static void ComputeConsistentExtrapolation(CFluidModel *fluidModel,
                                              unsigned short nDim,
                                              su2double *primitive,
-                                             su2double *secondary);
+                                             su2double *secondary,
+                                             su2double tke = 0.0);
 
   /*!
    * \brief Apply low Mach number correction to the primitives at two points,
@@ -389,11 +509,79 @@ public:
    * \param[in] nDim - Number of physical dimensions.
    * \param[in,out] primitive_i - Primitive variables at point i.
    * \param[in,out] primitive_j - Primitive variables at point j.
+   * \param[in] tke_i - Turbulent kinetic energy included in the total enthalpy at point i (SST), zero otherwise.
+   * \param[in] tke_j - Same at point j.
    */
   static void LowMachPrimitiveCorrection(CFluidModel *fluidModel,
                                          unsigned short nDim,
                                          su2double *primitive_i,
-                                         su2double *primitive_j);
+                                         su2double *primitive_j,
+                                         su2double tke_i = 0.0,
+                                         su2double tke_j = 0.0);
+
+  /*!
+   * \brief Outcome of ComputePressureOutletState.
+   */
+  enum class PressureOutletStatus {
+    Valid,        /*!< \brief The boundary state is set. */
+    InvalidState, /*!< \brief Invalid input, or the EOS or the integration along the isentrope failed. */
+    Backflow      /*!< \brief Flow enters through every characteristic, which needs inlet data. */
+  };
+
+  /*!
+   * \brief Boundary state of a static-pressure outlet (ordinary, Riemann and TurboRiemann markers).
+   * \details The interior entropy, tangential velocity and outgoing acoustic invariant are kept, and the pressure
+   *          is imposed along the isentrope of the fluid model (closed form for an ideal gas, integration in log(p)
+   *          otherwise). The normal velocity is relative to the grid. If the imposed pressure would accelerate the
+   *          outflow past sonic, the sonic state is used. Supersonic outflow keeps the interior state, and subsonic
+   *          reverse flow uses the same closure. Characteristic boundary conditions: K. W. Thompson,
+   *          J. Comput. Phys. 68 (1987) 1-24; T. J. Poinsot and S. K. Lele, J. Comput. Phys. 101 (1992) 104-129.
+   * \note This method is static to improve the chances of it being used in a thread-safe manner.
+   *       It overwrites the thermodynamic state of the fluid model.
+   * \param[in,out] fluidModel - The fluid model.
+   * \param[in] nDim - Number of physical dimensions.
+   * \param[in] interior - Interior conservative state.
+   * \param[in] normal - Outward unit normal.
+   * \param[in] gridNormal - Grid velocity along the normal.
+   * \param[in] targetPressure - Imposed static pressure.
+   * \param[in] turbulentK - Turbulent kinetic energy contained in the total energy; it is held fixed.
+   * \param[in] idealGas - Use the closed form of an ideal gas with the given gamma.
+   * \param[in] gamma - Ratio of specific heats, used only if idealGas is true.
+   * \param[out] boundary - Conservative boundary state, set only if the result is Valid.
+   * \return Valid, InvalidState or Backflow.
+   */
+  static PressureOutletStatus ComputePressureOutletState(CFluidModel* fluidModel, unsigned short nDim,
+                                                         const su2double* interior, const su2double* normal,
+                                                         su2double gridNormal, su2double targetPressure,
+                                                         su2double turbulentK, bool idealGas, su2double gamma,
+                                                         su2double* boundary);
+
+  /*!
+   * \brief Fallback state of a static-pressure outlet when the flow enters through every characteristic (Backflow
+   *        from ComputePressureOutletState), used in steady runs.
+   * \details The interior outgoing acoustic invariant is followed to the imposed pressure, as for subsonic reverse
+   *          flow. If that gives supersonic inflow, the boundary keeps the imposed pressure and the interior entropy
+   * and tangential velocity, and the inward normal velocity relative to the grid is limited to the sound speed. The
+   * state is therefore continuous with subsonic reverse flow. Same parameters as ComputePressureOutletState. \return
+   * Valid or InvalidState.
+   */
+  static PressureOutletStatus ComputeSonicBackflowState(CFluidModel* fluidModel, unsigned short nDim,
+                                                        const su2double* interior, const su2double* normal,
+                                                        su2double gridNormal, su2double targetPressure,
+                                                        su2double turbulentK, bool idealGas, su2double gamma,
+                                                        su2double* boundary);
+
+  /*!
+   * \brief Projection onto the outgoing waves, I - sum over lambda_k < 0 of P(:,k) invP(k,:).
+   * \note Used by the characteristic outlets as the approximate derivative of the boundary state.
+   * \param[in] nVar - Number of variables.
+   * \param[in] P - Right eigenvectors (columns).
+   * \param[in] invP - Left eigenvectors (rows).
+   * \param[in] lambda - Wave speeds relative to the grid, in the order of the eigenvectors.
+   * \param[out] projection - Projection matrix.
+   */
+  static void OutgoingWaveProjection(unsigned short nVar, const su2double* const* P, const su2double* const* invP,
+                                     const su2double* lambda, su2double** projection);
 
   /*!
    * \brief Source term integration.
@@ -782,11 +970,18 @@ public:
   void PrepareImplicitIteration(CGeometry *geometry, CSolver**, CConfig *config) final;
 
   /*!
-   * \brief Complete an implicit iteration.
-   * \param[in] geometry - Geometrical definition of the problem.
+   * \brief Compute a suitable under-relaxation parameter to limit the change in the solution variables over
+   * a nonlinear iteration for stability.
    * \param[in] config - Definition of the particular problem.
+   * \param[in] solver_container - Container vector with all the solutions.
    */
-  void CompleteImplicitIteration(CGeometry *geometry, CSolver**, CConfig *config) final;
+  void ComputeUnderRelaxationFactor(const CConfig *config, CSolver **solver_container) final;
+
+  /*!
+   * \brief Identify points where the static temperature is an outlier to treat them
+   *        as non-physical, e.g. force the reconstruction to be 1st order.
+   */
+  void IdentifySolutionOutliers(const CConfig *config, unsigned long iter) final;
 
   /*!
    * \brief Provide the mass flow rate.
@@ -1036,7 +1231,7 @@ public:
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] config - Definition of the particular problem.
    */
-  void InitTurboContainers(CGeometry *geometry, CConfig *config) final;
+  void InitTurboContainers(CGeometry *geometry, CConfig **config, unsigned short iZone) final;
 
   /*!
    * \brief Get Primal variables for turbo performance computation
@@ -1093,6 +1288,8 @@ public:
                            CConfig *config,
                            unsigned short marker_flag) final;
 
+  void ComputeTurboBladePerformance(CGeometry* geometry, CConfig* config, unsigned short iBlade) final;
+
   /*!
    * \brief it performs a mixed out average of the nodes of a boundary.
    * \param[in] val_init_pressure -  initial pressure value
@@ -1127,22 +1324,25 @@ public:
                                    unsigned short marker_flag,
                                    TURBOMACHINERY_TYPE kind_turb){
 
-    if ((kind_turb == TURBOMACHINERY_TYPE::AXIAL && nDim == 3) || (kind_turb == TURBOMACHINERY_TYPE::CENTRIPETAL_AXIAL && marker_flag == OUTFLOW) || (kind_turb == TURBOMACHINERY_TYPE::AXIAL_CENTRIFUGAL && marker_flag == INFLOW) ){
-      turboVelocity[2] =  turboNormal[0]*cartesianVelocity[0] + cartesianVelocity[1]*turboNormal[1];
-      turboVelocity[1] =  turboNormal[0]*cartesianVelocity[1] - turboNormal[1]*cartesianVelocity[0];
+    if ((kind_turb == TURBOMACHINERY_TYPE::AXIAL && nDim == 3) ||
+        (kind_turb == TURBOMACHINERY_TYPE::CENTRIPETAL_AXIAL && marker_flag == OUTFLOW) ||
+        (kind_turb == TURBOMACHINERY_TYPE::AXIAL_CENTRIFUGAL && marker_flag == INFLOW)) {
+      turboVelocity[2] = turboNormal[0]*cartesianVelocity[0] + cartesianVelocity[1]*turboNormal[1];
+      turboVelocity[1] = turboNormal[0]*cartesianVelocity[1] - turboNormal[1]*cartesianVelocity[0];
       turboVelocity[0] = cartesianVelocity[2];
-    }
-    else{
-      turboVelocity[0] =  turboNormal[0]*cartesianVelocity[0] + cartesianVelocity[1]*turboNormal[1];
-      turboVelocity[1] =  turboNormal[0]*cartesianVelocity[1] - turboNormal[1]*cartesianVelocity[0];
-      if (marker_flag == INFLOW){
+    } else {
+      turboVelocity[0] = turboNormal[0]*cartesianVelocity[0] + cartesianVelocity[1]*turboNormal[1];
+      turboVelocity[1] = turboNormal[0]*cartesianVelocity[1] - turboNormal[1]*cartesianVelocity[0];
+
+      if (marker_flag == INFLOW) {
         turboVelocity[0] *= -1.0;
         turboVelocity[1] *= -1.0;
       }
-      if(nDim == 3)
-        turboVelocity[2] = cartesianVelocity[2];
+      if (nDim == 3) turboVelocity[2] = cartesianVelocity[2];
     }
   }
+
+  inline std::shared_ptr<CTurboOutput> GetTurboBladePerformance() const final { return TurbomachineryPerformance; }
 
   /*!
    * \brief it take a velocity in the cartesian reference of framework and transform into the turbomachinery frame of reference.
@@ -1156,22 +1356,21 @@ public:
                                   unsigned short marker_flag,
                                   TURBOMACHINERY_TYPE kind_turb){
 
-    if ((kind_turb == TURBOMACHINERY_TYPE::AXIAL && nDim == 3) || (kind_turb == TURBOMACHINERY_TYPE::CENTRIPETAL_AXIAL && marker_flag == OUTFLOW) || (kind_turb == TURBOMACHINERY_TYPE::AXIAL_CENTRIFUGAL && marker_flag == INFLOW)){
+    if ((kind_turb == TURBOMACHINERY_TYPE::AXIAL && nDim == 3) ||
+        (kind_turb == TURBOMACHINERY_TYPE::CENTRIPETAL_AXIAL && marker_flag == OUTFLOW) ||
+        (kind_turb == TURBOMACHINERY_TYPE::AXIAL_CENTRIFUGAL && marker_flag == INFLOW)) {
       cartesianVelocity[0] = turboVelocity[2]*turboNormal[0] - turboVelocity[1]*turboNormal[1];
       cartesianVelocity[1] = turboVelocity[2]*turboNormal[1] + turboVelocity[1]*turboNormal[0];
       cartesianVelocity[2] = turboVelocity[0];
-    }
-    else{
-      cartesianVelocity[0] =  turboVelocity[0]*turboNormal[0] - turboVelocity[1]*turboNormal[1];
-      cartesianVelocity[1] =  turboVelocity[0]*turboNormal[1] + turboVelocity[1]*turboNormal[0];
+    } else {
+      cartesianVelocity[0] = turboVelocity[0]*turboNormal[0] - turboVelocity[1]*turboNormal[1];
+      cartesianVelocity[1] = turboVelocity[0]*turboNormal[1] + turboVelocity[1]*turboNormal[0];
 
-      if (marker_flag == INFLOW){
+      if (marker_flag == INFLOW) {
         cartesianVelocity[0] *= -1.0;
         cartesianVelocity[1] *= -1.0;
       }
-
-      if(nDim == 3)
-        cartesianVelocity[2] = turboVelocity[2];
+      if (nDim == 3) cartesianVelocity[2] = turboVelocity[2];
     }
   }
 
@@ -1227,105 +1426,6 @@ public:
    */
   inline su2double GetAverageOmega(unsigned short valMarker, unsigned short valSpan) const final {
     return AverageOmega[valMarker][valSpan];
-  }
-
-  /*!
-   * \brief Provide the average density at the boundary of interest.
-   * \param[in] val_marker - bound marker.
-   * \return Value of the Average turbulent Nu on the surface <i>val_marker</i>.
-   */
-  inline su2double GetExtAverageNu(unsigned short valMarker, unsigned short valSpan) const final {
-    return ExtAverageNu[valMarker][valSpan];
-  }
-
-  /*!
-   * \brief Provide the average density at the boundary of interest.
-   * \param[in] val_marker - bound marker.
-   * \return Value of the Average turbulent Kine on the surface <i>val_marker</i>.
-   */
-  inline su2double GetExtAverageKine(unsigned short valMarker, unsigned short valSpan) const final {
-    return ExtAverageKine[valMarker][valSpan];
-  }
-
-  /*!
-   * \brief Provide the average density at the boundary of interest.
-   * \param[in] val_marker - bound marker.
-   * \return Value of the Average turbulent Omega on the surface <i>val_marker</i>.
-   */
-  inline su2double GetExtAverageOmega(unsigned short valMarker, unsigned short valSpan) const final {
-    return ExtAverageOmega[valMarker][valSpan];
-  }
-
-  /*!
-   * \brief Set the external average density at the boundary of interest.
-   * \param[in] val_marker - bound marker.
-   * \param[in] val_Span   - value of the Span.
-   * \param[in] valDensity - value to set.
-   */
-  inline void SetExtAverageDensity(unsigned short valMarker,
-                                   unsigned short valSpan,
-                                   su2double valDensity) final {
-    ExtAverageDensity[valMarker][valSpan] = valDensity;
-  }
-
-  /*!
-   * \brief Set the external average density at the boundary of interest.
-   * \param[in] val_marker - bound marker.
-   * \param[in] val_Span   - value of the Span.
-   * \param[in] valPressure - value to set.
-   */
-  inline void SetExtAveragePressure(unsigned short valMarker,
-                                    unsigned short valSpan,
-                                    su2double valPressure) final {
-    ExtAveragePressure[valMarker][valSpan] = valPressure;
-  }
-
-  /*!
-   * \brief Set the external the average turbo velocity average at the boundary of interest.
-   * \param[in] val_marker - bound marker.
-   * \return Value of the Average Total Pressure on the surface <i>val_marker</i>.
-   */
-  inline void SetExtAverageTurboVelocity(unsigned short valMarker,
-                                         unsigned short valSpan,
-                                         unsigned short valIndex,
-                                         su2double valTurboVelocity) final {
-    ExtAverageTurboVelocity[valMarker][valSpan][valIndex] = valTurboVelocity;
-  }
-
-  /*!
-   * \brief Set the external average turbulent Nu at the boundary of interest.
-   * \param[in] val_marker - bound marker.
-   * \param[in] val_Span   - value of the Span.
-   * \param[in] valNu - value to set.
-   */
-  inline void SetExtAverageNu(unsigned short valMarker,
-                              unsigned short valSpan,
-                              su2double valNu) final {
-    ExtAverageNu[valMarker][valSpan] = valNu;
-  }
-
-  /*!
-   * \brief Set the external average turbulent Kine at the boundary of interest.
-   * \param[in] val_marker - bound marker.
-   * \param[in] val_Span   - value of the Span.
-   * \param[in] valKine - value to set.
-   */
-  inline void SetExtAverageKine(unsigned short valMarker,
-                                unsigned short valSpan,
-                                su2double valKine) final {
-    ExtAverageKine[valMarker][valSpan] = valKine;
-  }
-
-  /*!
-   * \brief Set the external average turbulent Omega at the boundary of interest.
-   * \param[in] val_marker - bound marker.
-   * \param[in] val_Span   - value of the Span.
-   * \param[in] valOmega - value to set.
-   */
-  inline void SetExtAverageOmega(unsigned short valMarker,
-                                 unsigned short valSpan,
-                                 su2double valOmega) final {
-    ExtAverageOmega[valMarker][valSpan] = valOmega;
   }
 
   /*!

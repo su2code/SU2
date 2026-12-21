@@ -2,7 +2,7 @@
  * \file CFlowOutput.hpp
  * \brief  Headers of the flow output.
  * \author F. Palacios, T. Economon, M. Colonno
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -44,7 +44,7 @@ protected:
    */
   CFlowOutput(const CConfig *config, unsigned short nDim, bool femOutput);
 
-  /*
+  /*!
    * \brief Add turboperformance outputs as history field
    * \param[in] nZone - Number of zones in problem
   */
@@ -115,6 +115,14 @@ protected:
    * \brief Set all scalar (turbulence/species) history field values.
    */
   void LoadHistoryDataScalar(const CConfig* config, const CSolver* const* solver);
+
+  /*!
+   * \brief Recompute history output field values that can be used as objective functions in the (multiphysics) discrete adjoint solver.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] solver - The container holding all solution data.
+   */
+  void LoadCustomAndComboObjectiveFunctions(CConfig *config, CGeometry *geometry, CSolver **solver) override;
 
   /*!
    * \brief Add scalar (turbulence/species) volume solution fields for a point (FVMComp, FVMInc, FVMNEMO).
@@ -355,6 +363,22 @@ protected:
    * \param[in] config - Definition of the particular problem per zone.
    */
   void SetFixedCLScreenOutput(const CConfig *config);
+
+  /*!
+   * \brief Add mesh adaptation outputs.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void AddMeshAdaptationOutputs(const CConfig* config);
+
+  /*!
+   * \brief Load mesh adaptation outputs.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] solver - The container holding all solution data.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] iPoint - Index of the point.
+   */
+  void LoadMeshAdaptationOutputs(const CConfig* config, const CSolver* const* solver, const CGeometry* geometry,
+                                 unsigned long iPoint);
 
   /*!
    * \brief Compute the ratio of the stochastic energy backscatter to the turbulent energy dissipation.

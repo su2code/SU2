@@ -3,7 +3,7 @@
  * \brief Declaration of the point class that stores geometric and adjacency
  *        information for dual control volumes.
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -99,6 +99,7 @@ class CPoint {
   su2vector<unsigned short> nNeighbor; /*!< \brief Number of neighbors, needed by some numerical methods. */
 
   /*--- Closest element on a viscous wall, and distance to it. ---*/
+  su2activematrix WallNormal;                 /*!< \brief Unit normal of the nearest wall element. */
   su2activevector Wall_Distance;              /*!< \brief Distance to the nearest wall. */
   su2vector<int> ClosestWall_Rank;            /*!< \brief Rank of process holding the closest wall element. */
   su2vector<unsigned short> ClosestWall_Zone; /*!< \brief Zone index of closest wall element. */
@@ -657,6 +658,15 @@ class CPoint {
   }
 
   /*!
+   * \brief Set all the children control volumes of an agglomerated control volume at once.
+   * \param[in] iPoint - Index of the point.
+   * \param[in] children_CV - Indices of the children control volumes.
+   */
+  inline void SetChildren_CV(unsigned long iPoint, const vector<unsigned long>& children_CV) {
+    Children_CV[iPoint] = children_CV;
+  }
+
+  /*!
    * \brief Get the parent control volume of an agglomerated control volume.
    * \param[in] iPoint - Index of the point.
    * \return Index of the parent control volume.
@@ -672,6 +682,14 @@ class CPoint {
   inline unsigned long GetChildren_CV(unsigned long iPoint, unsigned short nchildren_CV) const {
     return Children_CV[iPoint][nchildren_CV];
   }
+
+  /*!
+   * \brief Get the children control volumes of an agglomerated control volume. Only the first
+   *        GetnChildren_CV entries are meaningful, the storage may be longer.
+   * \param[in] iPoint - Index of the point.
+   * \return Indices of the children control volumes.
+   */
+  inline const vector<unsigned long>& GetChildren_CV(unsigned long iPoint) const { return Children_CV[iPoint]; }
 
   /*!
    * \brief Get information about if a control volume has been agglomerated.
@@ -868,6 +886,23 @@ class CPoint {
         AD::SetIndex(AD_OutputIndex(iPoint, iDim), Coord(iPoint, iDim));
       }
     }
+  }
+
+  /*! \brief Gather the nearest wall-element normal for each point. */
+  template <typename NormalsType>
+  void SetWallNormals(const NormalsType& normals) {
+    WallNormal.resize(GlobalIndex.size(), nDim) = su2double(0.0);
+    for (unsigned long iPoint = 0; iPoint < GlobalIndex.size(); ++iPoint) {
+      const auto rank = ClosestWall_Rank[iPoint];
+      if (rank < 0) continue;
+      const auto& normal =
+          normals[rank][ClosestWall_Zone[iPoint]][ClosestWall_Marker[iPoint]][ClosestWall_Elem[iPoint]];
+      for (auto iDim = 0u; iDim < nDim; ++iDim) WallNormal(iPoint, iDim) = normal[iDim];
+    }
+  }
+
+  inline const su2double* GetWallNormal(unsigned long iPoint) const {
+    return WallNormal.empty() ? nullptr : WallNormal[iPoint];
   }
 
   /*!

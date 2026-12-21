@@ -2,7 +2,7 @@
  * \file CTurbVariable.hpp
  * \brief Base class for defining the variables of the turbulence model.
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -37,12 +37,15 @@
  */
 class CTurbVariable : public CScalarVariable {
 protected:
-  VectorType muT; /*!< \brief Eddy viscosity. */
+  VectorType muT;             /*!< \brief Eddy viscosity. */
+  VectorType DES_LengthScale; /*!< \brief DES Length scale. */
+  VectorType lesMode;         /*!< \brief LES sensor of the hybrid RANS/LES models (only allocated for them). */
+  VectorType Vortex_Tilting;  /*!< \brief Vortex tilting measure for EDDES models. */
 
 public:
   static constexpr size_t MAXNVAR = 4;
-  VectorType turb_index;
-  VectorType intermittency;         /*!< \brief Value of the intermittency for the trans. model. */
+  VectorType turb_index;            /*!< \brief Value of the turbulence index for transition simulations. */
+  VectorType intermittency;         /*!< \brief Value of the intermittency for the transition model. */
 
   /*!
    * \brief Constructor of the class.
@@ -101,6 +104,47 @@ public:
   inline void SetIntermittency(unsigned long iPoint, su2double val_intermittency) final { intermittency(iPoint) = val_intermittency; }
 
   /*!
+   * \brief Get the DES length scale
+   * \param[in] iPoint - Point index.
+   * \return Value of the DES length Scale.
+   */
+  inline su2double GetDES_LengthScale(unsigned long iPoint) const override { return DES_LengthScale(iPoint); }
+
+  /*!
+   * \brief Set the DES Length Scale.
+   * \param[in] iPoint - Point index.
+   */
+  inline void SetDES_LengthScale(unsigned long iPoint, su2double val_des_lengthscale) override { DES_LengthScale(iPoint) = val_des_lengthscale; }
+
+  /*!
+   * \brief Set the LES sensor of the hybrid RANS/LES models.
+   * \param[in] iPoint - Point index.
+   * \param[in] val_les_mode - Value of the LES sensor.
+   */
+  inline void SetLES_Mode(unsigned long iPoint, su2double val_les_mode) override { lesMode(iPoint) = val_les_mode; }
+
+  /*!
+   * \brief Get the LES sensor of the hybrid RANS/LES models.
+   * \param[in] iPoint - Point index.
+   * \return Value of the LES sensor.
+   */
+  inline su2double GetLES_Mode(unsigned long iPoint) const override { return lesMode(iPoint); }
+
+  /*!
+   * \brief Set the vortex tilting measure for computation of the EDDES length scale
+   * \param[in] iPoint - Point index.
+   * \param[in] VelGrad - Velocity gradient, starting at the first velocity component.
+   */
+  void SetVortex_Tilting(unsigned long iPoint, CMatrixView<const su2double> VelGrad,
+                         const su2double* Vorticity, su2double LaminarViscosity) override;
+
+  /*!
+   * \brief Get the vortex tilting measure for computation of the EDDES length scale
+   * \param[in] iPoint - Point index.
+   * \return Value of the DES length Scale
+   */
+  inline su2double GetVortex_Tilting(unsigned long iPoint) const override { return Vortex_Tilting(iPoint); }
+  /*!
    * \brief Set the Diffusion Coefficients of TKE and omega equations.
    * \param[in] iPoint - Point index.
    * \param[in] val_DC_kw - diffusion coefficient value
@@ -139,4 +183,21 @@ public:
    * \param[in] val_sbsInBox - 1.0 if the Stochastic Backscatter Model must be applied only in a confined box.
    */
   inline virtual void SetSbsInBox(unsigned long iPoint, int8_t val_sbsInBox) {}
+
+  /*!
+   * \brief Write the first blending function of the SST model, for a ghost row: SetBlendingFunc
+   *        derives F1 from the wall distance and viscous state, neither of which a ghost point
+   *        has, so its ghost row is written directly with the interior point's own F1 instead.
+   */
+  inline virtual void SetF1blending(unsigned long iPoint, su2double val) {}
+
+  /*!
+   * \brief Container backing GetF1blending/SetF1blending, for the edge-flux kernels to read
+   *        through gatherVariables the way they do GetSolution and GetGradient, rather than one
+   *        virtual call per point.
+   * \note Not an overload of the per-point CVariable::GetF1blending: brought back into scope so
+   *       that name is not hidden here.
+   */
+  using CVariable::GetF1blending;
+  inline virtual const VectorType& GetF1blending() const { return EmptyVector; }
 };

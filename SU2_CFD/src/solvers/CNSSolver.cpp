@@ -2,7 +2,7 @@
  * \file CNSSolver.cpp
  * \brief Main subroutines for solving Finite-Volume Navier-Stokes flow problems.
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -53,7 +53,6 @@ CNSSolver::CNSSolver(CGeometry *geometry, CConfig *config, unsigned short iMesh)
 
   Viscosity_Inf   = config->GetViscosity_FreeStreamND();
   Prandtl_Turb    = config->GetPrandtl_Turb();
-  Tke_Inf         = config->GetTke_FreeStreamND();
 
   /*--- Initialize the seed values for forward mode differentiation. ---*/
 
@@ -117,7 +116,9 @@ void CNSSolver::Preprocessing(CGeometry *geometry, CSolver **solver_container, C
     SetPrimitive_Limiter(geometry, config);
   }
 
-  ComputeVorticityAndStrainMag(*config, geometry, iMesh);
+  if (Output || config->GetVorticityConfinement()) {
+    ComputeVorticityAndStrainMag(*config, geometry, iMesh);
+  }
 
   /*--- Compute the TauWall from the wall functions ---*/
 
@@ -176,11 +177,10 @@ unsigned long CNSSolver::SetPrimitive_Variables(CSolver **solver_container, cons
   return nonPhysicalPoints;
 }
 
-void CNSSolver::Viscous_Residual(unsigned long iEdge, CGeometry *geometry, CSolver **solver_container,
-                                 CNumerics *numerics, CConfig *config) {
-  SU2_ZONE_SCOPED
-
-  Viscous_Residual_impl(iEdge, geometry, solver_container, numerics, config);
+CNumerics::ResidualType<> CNSSolver::Viscous_Residual(unsigned long iEdge, CGeometry *geometry,
+                                                      CSolver **solver_container, CNumerics *numerics,
+                                                      CConfig *config) {
+  return Viscous_Residual_impl(iEdge, geometry, solver_container, numerics, config);
 }
 
 void CNSSolver::Buffet_Monitoring(const CGeometry *geometry, const CConfig *config) {
@@ -300,7 +300,7 @@ void CNSSolver::Evaluate_ObjFunc(const CConfig *config, CSolver**) {
 
 }
 
-void CNSSolver::SetRoe_Dissipation(CGeometry *geometry, CConfig *config){
+void CNSSolver::SetRoe_Dissipation(CGeometry *geometry, CConfig *config, CSolver** solver_container){
   SU2_ZONE_SCOPED
 
   const unsigned short kind_roe_dissipation = config->GetKind_RoeLowDiss();
@@ -318,7 +318,12 @@ void CNSSolver::SetRoe_Dissipation(CGeometry *geometry, CConfig *config){
 
       const su2double delta = geometry->nodes->GetMaxLength(iPoint);
       assert(delta > 0 && "Delta must be initialized and non-negative");
-      nodes->SetRoe_Dissipation_NTS(iPoint, delta, config->GetConst_DES());
+      su2double cDES = config->GetConst_DES();
+      if (config->GetKind_HybridRANSLES() != NO_HYBRIDRANSLES && config->GetKind_Turb_Model() == TURB_MODEL::SST) {
+        const auto f1 = solver_container[TURB_SOL]->GetNodes()->GetF1blending(iPoint);
+        cDES = 0.78 * f1 + 0.61 * (1.0 - f1);
+      }
+      nodes->SetRoe_Dissipation_NTS(iPoint, delta, cDES);
     }
   }
   END_SU2_OMP_FOR
@@ -715,8 +720,8 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
     const su2double There = nodes->GetTemperature(Point_Normal);
 
     if (cht_mode) {
-      Twall = GetCHTWallTemperature(config, val_marker, iVertex, dist_ij,
-                                    thermal_conductivity, There, Temperature_Ref);
+      Twall = GetCHTWallTemperature(config, val_marker, iVertex, thermal_conductivity,
+                                    dist_ij, There, Temperature_Ref);
     } else if (config->GetMarker_All_PyCustom(val_marker)) {
       Twall = geometry->GetCustomBoundaryTemperature(val_marker, iVertex) / Temperature_Ref;
     }

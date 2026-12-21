@@ -2,7 +2,7 @@
  * \file printing_toolbox.hpp
  * \brief Header file for the printing toolbox.
  * \author T. Albring
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -82,6 +82,12 @@ class CTablePrinter {
    * \return Number of columns.
    */
   int GetNumColumns() const;
+
+  /*!
+   * \brief Get the header names of all columns added so far.
+   * \return Vector of column header names.
+   */
+  const std::vector<std::string>& GetColumnHeaders() const { return column_headers_; }
 
   /*!
    * \brief Get total width of the table.

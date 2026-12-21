@@ -2,7 +2,7 @@
  * \file CSurfaceFVMDataSorter.hpp
  * \brief Headers for the surface FVM data sorter class.
  * \author T. Albring
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -86,7 +86,7 @@ public:
    * \param[in] rank - the processor rank.
    * \return The beginning global renumbered node ID.
    */
-  unsigned long GetNodeBegin(unsigned short rank) const override {
+  unsigned long GetNodeBegin(int rank) const override {
     return nPoint_Recv[rank];
   }
 
@@ -95,9 +95,9 @@ public:
    * \param[in] iPoint - global renumbered ID of the point
    * \return The rank/processor number.
    */
-  unsigned short FindProcessor(unsigned long iPoint) const override {
+  int FindProcessor(unsigned long iPoint) const override {
 
-    for (unsigned short iRank = 1; iRank < size; iRank++){
+    for (int iRank = 1; iRank < size; iRank++){
       if (nPoint_Recv[iRank] > static_cast<int>(iPoint)){
         return iRank - 1;
       }
@@ -110,7 +110,7 @@ public:
    * \input rank - the processor rank.
    * \return The cumulated number of points up to certain processor rank.
    */
-  unsigned long GetnPointCumulative(unsigned short rank) const override {
+  unsigned long GetnPointCumulative(int rank) const override {
     return GetNodeBegin(rank);
   }
 

@@ -2,7 +2,7 @@
  * \file CSolver.cpp
  * \brief Main subroutines for CSolver class.
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -27,9 +27,13 @@
 
 
 #include "../../include/solvers/CSolver.hpp"
+
+#include <limits>
+
 #include "../../include/gradients/computeGradientsGreenGauss.hpp"
 #include "../../include/gradients/computeGradientsLeastSquares.hpp"
 #include "../../include/limiters/computeLimiters.hpp"
+#include "../../include/adaptive_metric/computeAdaptiveMetric.hpp"
 #include "../../../Common/include/toolboxes/MMS/CIncTGVSolution.hpp"
 #include "../../../Common/include/toolboxes/MMS/CInviscidVortexSolution.hpp"
 #include "../../../Common/include/toolboxes/MMS/CMMSIncEulerSolution.hpp"
@@ -89,7 +93,7 @@ CSolver::CSolver(LINEAR_SOLVER_MODE linear_solver_mode) : System(linear_solver_m
   Jacobian_jj        = nullptr;
   base_nodes         = nullptr;
   nOutputVariables   = 0;
-  ResLinSolver       = 0.0;
+  ResLinSolver       = EPS;
 
   /*--- Variable initialization to avoid valgrid warnings when not used. ---*/
 
@@ -211,11 +215,12 @@ void CSolver::GetPeriodicCommCountAndType(const CConfig* config,
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case PERIODIC_IMPLICIT:
-      COUNT_PER_POINT  = nVar;
+      COUNT_PER_POINT  = 2*nVar;
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case PERIODIC_LAPLACIAN:
-      COUNT_PER_POINT  = nVar;
+      /*--- With SST and JST_MAT the Laplacian has an extra column for rho*k. ---*/
+      COUNT_PER_POINT  = base_nodes->GetUndivided_Laplacian().cols();
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case PERIODIC_MAX_EIG:
@@ -225,6 +230,12 @@ void CSolver::GetPeriodicCommCountAndType(const CConfig* config,
     case PERIODIC_SENSOR:
       COUNT_PER_POINT  = 2;
       MPI_TYPE         = COMM_TYPE::DOUBLE;
+      break;
+    case PERIODIC_AUXVAR_GG:
+      COUNT_PER_POINT  = base_nodes->GetnAuxVar()*nDim;
+      MPI_TYPE         = COMM_TYPE::DOUBLE;
+      ICOUNT           = base_nodes->GetnAuxVar();
+      JCOUNT           = nDim;
       break;
     case PERIODIC_SOL_GG:
     case PERIODIC_SOL_GG_R:
@@ -239,6 +250,12 @@ void CSolver::GetPeriodicCommCountAndType(const CConfig* config,
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       ICOUNT           = nPrimVarGrad;
       JCOUNT           = nDim;
+      break;
+    case PERIODIC_AUXVAR_LS:
+      COUNT_PER_POINT = static_cast<unsigned long>(nDim)*nDim + base_nodes->GetnAuxVar()*nDim;
+      MPI_TYPE = COMM_TYPE::DOUBLE;
+      ICOUNT = base_nodes->GetnAuxVar();
+      JCOUNT = nDim;
       break;
     case PERIODIC_SOL_LS:
     case PERIODIC_SOL_ULS:
@@ -259,7 +276,8 @@ void CSolver::GetPeriodicCommCountAndType(const CConfig* config,
       JCOUNT           = nDim;
       break;
     case PERIODIC_LIM_PRIM_1:
-      COUNT_PER_POINT  = nPrimVarGrad*2;
+      /*--- Min and max of the solution, min and max of the reconstruction increments. ---*/
+      COUNT_PER_POINT  = nPrimVarGrad * (HasPeriodicRotation(*config) ? 4 : 2);
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       ICOUNT           = nPrimVarGrad;
       break;
@@ -286,6 +304,27 @@ void CSolver::GetPeriodicCommCountAndType(const CConfig* config,
 }
 
 namespace PeriodicCommHelpers {
+  /*--- B = Ql*B*Qr^T on the momentum rows and columns of B, a null matrix leaves that side alone. ---*/
+  template <class Matrix, class Scalar>
+  void RotateMomentumBlock(const Matrix* Ql, const Matrix* Qr, unsigned short nDim, unsigned short nVar,
+                           su2matrix<Scalar>& B) {
+    auto rotate = [nDim](const Matrix& Q, auto&& component) {
+      Scalar vec[3];
+      for (auto iDim = 0u; iDim < nDim; iDim++) vec[iDim] = component(iDim);
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        Scalar sum = 0.0;
+        for (auto jDim = 0u; jDim < nDim; jDim++) sum += Q[iDim][jDim] * vec[jDim];
+        component(iDim) = sum;
+      }
+    };
+    if (Ql)
+      for (auto jVar = 0u; jVar < nVar; jVar++)
+        rotate(*Ql, [&](unsigned iDim) -> Scalar& { return B(1 + iDim, jVar); });
+    if (Qr)
+      for (auto iVar = 0u; iVar < nVar; iVar++)
+        rotate(*Qr, [&](unsigned iDim) -> Scalar& { return B(iVar, 1 + iDim); });
+  }
+
   CVectorOfMatrix& selectGradient(CVariable* nodes, unsigned short commType) {
     switch(commType) {
       case PERIODIC_PRIM_GG:
@@ -293,6 +332,9 @@ namespace PeriodicCommHelpers {
       case PERIODIC_PRIM_ULS:
         return nodes->GetGradient_Primitive();
         break;
+      case PERIODIC_AUXVAR_LS:
+      case PERIODIC_AUXVAR_GG:
+        return nodes->GetAuxVarGradient();
       case PERIODIC_SOL_GG:
       case PERIODIC_SOL_LS:
       case PERIODIC_SOL_ULS:
@@ -306,6 +348,9 @@ namespace PeriodicCommHelpers {
 
   const su2activematrix& selectField(CVariable* nodes, unsigned short commType) {
     switch(commType) {
+      case PERIODIC_AUXVAR_LS:
+      case PERIODIC_AUXVAR_GG:
+        return nodes->GetAuxVar();
       case PERIODIC_PRIM_GG:
       case PERIODIC_PRIM_LS:
       case PERIODIC_PRIM_ULS:
@@ -333,6 +378,51 @@ namespace PeriodicCommHelpers {
         break;
     }
   }
+
+  /*--- Replaces a rotation matrix by the matrix that applies the same rotation nRot times. ---*/
+  void applyRotationNTimes(unsigned long nRot, su2double rotMatrix[3][3]) {
+    su2double rotOnce[3][3], rotPrev[3][3];
+    for (auto iDim = 0u; iDim < 3; iDim++)
+      for (auto jDim = 0u; jDim < 3; jDim++)
+        rotOnce[iDim][jDim] = rotMatrix[iDim][jDim];
+
+    for (auto iRot = 1ul; iRot < nRot; iRot++) {
+      for (auto iDim = 0u; iDim < 3; iDim++)
+        for (auto jDim = 0u; jDim < 3; jDim++)
+          rotPrev[iDim][jDim] = rotMatrix[iDim][jDim];
+
+      for (auto iDim = 0u; iDim < 3; iDim++)
+        for (auto jDim = 0u; jDim < 3; jDim++)
+          rotMatrix[iDim][jDim] = rotOnce[iDim][0]*rotPrev[0][jDim] + rotOnce[iDim][1]*rotPrev[1][jDim] +
+                                  rotOnce[iDim][2]*rotPrev[2][jDim];
+    }
+  }
+}
+
+bool CSolver::HasPeriodicRotation(const CConfig& config) const {
+  if (!rotate_periodic) return false;
+  // Use the global marker configuration so every MPI rank selects the same packet size.
+  for (auto iMarker = 0u; iMarker < config.GetnMarker_Periodic(); ++iMarker) {
+    if (GeometryToolbox::HasRotation(config.GetPeriodicRotAngles(config.GetMarker_PerBound(iMarker)))) return true;
+  }
+  return false;
+}
+
+su2activematrix* CSolver::GetPeriodicProjections(const CGeometry& geometry, const CConfig& config) {
+
+  if (!HasPeriodicRotation(config)) return nullptr;
+
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
+  {
+    if (PeriodicProj.empty() && geometry.nPeriodicRecv > 0) {
+      for (auto iRecv = 0; iRecv < geometry.nPoint_PeriodicRecv[geometry.nPeriodicRecv]; ++iRecv)
+        PeriodicProjIndex.emplace(geometry.Local_Point_PeriodicRecv[iRecv], PeriodicProjIndex.size());
+      PeriodicProj.resize(PeriodicProjIndex.size(), 2*nPrimVarGrad);
+    }
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+
+  return &PeriodicProj;
 }
 
 void CSolver::InitiatePeriodicComms(CGeometry *geometry,
@@ -353,6 +443,8 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
   bool boundary_i, boundary_j;
   bool weighted = true;
+  const bool auxiliary = commType == PERIODIC_AUXVAR_GG || commType == PERIODIC_AUXVAR_LS;
+  const auto nRotVars = max<unsigned long>(max(nVar, nPrimVar), base_nodes->GetnAuxVar());
 
   unsigned short iVar, jVar, iDim;
   unsigned short nNeighbor       = 0;
@@ -365,12 +457,12 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
   unsigned long iPoint, msg_offset, buf_offset, iPeriodic;
 
-  auto *Diff      = new su2double[nVar];
-  auto *Und_Lapl  = new su2double[nVar];
-  auto *Sol_Min   = new su2double[nPrimVarGrad];
-  auto *Sol_Max   = new su2double[nPrimVarGrad];
-  auto *rotPrim_i = new su2double[nPrimVar];
-  auto *rotPrim_j = new su2double[nPrimVar];
+  auto *Diff      = new su2double[nVar + 1];
+  auto *Und_Lapl  = new su2double[nVar + 1];
+  auto *Sol_Min   = new su2double[std::max(nVar, nPrimVarGrad)];
+  auto *Sol_Max   = new su2double[std::max(nVar, nPrimVarGrad)];
+  auto *rotPrim_i = new su2double[nRotVars];
+  auto *rotPrim_j = new su2double[nRotVars];
 
   su2double Sensor_i = 0.0, Sensor_j = 0.0, Pressure_i, Pressure_j;
   const su2double *Coord_i, *Coord_j;
@@ -386,6 +478,13 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
   auto Rotate = [&](const su2double* origin, const su2double* direction, su2double* rotated) {
     if(nDim==2) GeometryToolbox::Rotate(rotMatrix2D, origin, direction, rotated);
     else GeometryToolbox::Rotate(rotMatrix3D, origin, direction, rotated);
+  };
+
+  /*--- Rotates, in place, the range [vMin, vMax] of each component of a vector: each term
+   of the product with the rotation matrix takes its smallest and its largest value. ---*/
+  auto RotateBox = [&](su2double* vMin, su2double* vMax) {
+    if (nDim == 2) GeometryToolbox::RotateBox(rotMatrix2D, vMin, vMax);
+    else GeometryToolbox::RotateBox(rotMatrix3D, vMin, vMax);
   };
 
   string Marker_Tag;
@@ -417,6 +516,37 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
   auto& gradient = PeriodicCommHelpers::selectGradient(base_nodes, commType);
   auto& limiter = PeriodicCommHelpers::selectLimiter(base_nodes, commType);
   auto& field = PeriodicCommHelpers::selectField(base_nodes, commType);
+
+  /*--- Updates the range [Sol_Min, Sol_Max] of each variable with the values of a neighbor,
+   the velocity of the neighbor (variables 1 to nDim) is rotated first if requested. ---*/
+  auto UpdateMinMax = [&](const su2double* values, bool rotateVelocity) {
+    if (rotateVelocity) {
+      for (auto iField = 0u; iField < ICOUNT; iField++) rotPrim_j[iField] = values[iField];
+      Rotate(zeros, &values[1], &rotPrim_j[1]);
+      values = rotPrim_j;
+    }
+    for (auto iField = 0u; iField < ICOUNT; iField++) {
+      Sol_Min[iField] = min(Sol_Min[iField], values[iField]);
+      Sol_Max[iField] = max(Sol_Max[iField], values[iField]);
+    }
+  };
+
+  /*--- Reconstruction increments of all variables from a point to the middle
+   of the edge to one of its neighbors, computed as in computeLimiters_impl. ---*/
+  auto ReconstructionIncrements = [&](unsigned long point_i, unsigned long point_j, su2double* increments) {
+    const su2double kappa = config->GetMUSCL_Kappa_Flow();
+    const auto* coord_i = geometry->nodes->GetCoord(point_i);
+    const auto* coord_j = geometry->nodes->GetCoord(point_j);
+
+    su2double dist_ij[3] = {0.0};
+    for (auto iCoordinate = 0u; iCoordinate < nDim; ++iCoordinate)
+      dist_ij[iCoordinate] = 0.5 * (coord_j[iCoordinate] - coord_i[iCoordinate]);
+
+    for (auto iField = 0u; iField < ICOUNT; iField++) {
+      increments[iField] = LimiterHelpers<>::reconstructionIncrement(nDim, dist_ij,
+                           gradient[point_i][iField], field(point_i, iField), field(point_j, iField), kappa);
+    }
+  };
 
   /*--- Load the specified quantity from the solver into the generic
    communication buffer in the geometry class. ---*/
@@ -476,6 +606,36 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
           GeometryToolbox::RotationMatrix(Theta, Phi, Psi, rotMatrix3D);
         }
 
+        /*--- Points on a rotation axis are their own periodic match, they send once for every
+         other copy of their control volume, i.e. with the rotation applied more than once. ---*/
+
+        const auto nRot = geometry->Local_Copy_PeriodicSend[msg_offset + iSend];
+
+        if (nRot > 1) {
+          if (nDim==2) {
+            const su2double PsiTotal = nRot*Psi;
+            GeometryToolbox::RotationMatrix(PsiTotal, rotMatrix2D);
+          } else {
+            PeriodicCommHelpers::applyRotationNTimes(nRot, rotMatrix3D);
+          }
+        }
+
+        /*--- The neighbors on periodic faces are skipped where edges must be counted once, because
+         the periodic match also has these edges. From the second copy of a point on a rotation
+         axis onwards, the edges on the face of this marker (not along the axis) are new. ---*/
+
+        const auto donorMarker = (nRot > 1) ? config->GetMarker_Periodic_Donor(Marker_Tag) : 0;
+
+        auto sharedEdge = [&](unsigned long jPoint) {
+          if (!geometry->nodes->GetPeriodicBoundary(jPoint)) return false;
+          return (nRot < 2) || (geometry->nodes->GetVertex(jPoint, iPeriodic) < 0) ||
+                 (geometry->nodes->GetVertex(jPoint, donorMarker) >= 0);
+        };
+
+        /*--- Whether the vector components of the solution are rotated for this marker. ---*/
+
+        const bool rotation = rotate_periodic && GeometryToolbox::HasRotation(angles);
+
         /*--- Compute the offset in the recv buffer for this point. ---*/
 
         buf_offset = (msg_offset + iSend)*COUNT_PER_POINT;
@@ -505,7 +665,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
                that we avoid double counting neighbors on both sides. If
                not, increment the count of neighbors for the donor. ---*/
 
-              if (!geometry->nodes->GetPeriodicBoundary(jPoint))
+              if (!sharedEdge(jPoint))
                 nNeighbor++;
             }
 
@@ -542,34 +702,19 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
             if (implicit_periodic) {
 
+              const auto block = Jacobian.GetBlockView(iPoint, iPoint);
+
               for (iVar = 0; iVar < nVar; iVar++) {
                 for (jVar = 0; jVar < nVar; jVar++) {
-                  jacBlock[iVar][jVar] = Jacobian.GetBlock(iPoint, iPoint, iVar, jVar);
+                  jacBlock[iVar][jVar] = block(iVar, jVar);
                 }
               }
 
-              /*--- Rotate the momentum columns of the Jacobian. ---*/
+              /*--- The residual of the periodic match is Q*R(Q^T*U), so its Jacobian is Q*J*Q^T. ---*/
 
               if (rotate_periodic) {
-                for (iVar = 0; iVar < nVar; iVar++) {
-                  if (nDim == 2) {
-                    jacBlock[1][iVar] = (rotMatrix2D[0][0]*Jacobian.GetBlock(iPoint, iPoint, 1, iVar) +
-                                         rotMatrix2D[0][1]*Jacobian.GetBlock(iPoint, iPoint, 2, iVar));
-                    jacBlock[2][iVar] = (rotMatrix2D[1][0]*Jacobian.GetBlock(iPoint, iPoint, 1, iVar) +
-                                         rotMatrix2D[1][1]*Jacobian.GetBlock(iPoint, iPoint, 2, iVar));
-                  } else {
-
-                    jacBlock[1][iVar] = (rotMatrix3D[0][0]*Jacobian.GetBlock(iPoint, iPoint, 1, iVar) +
-                                         rotMatrix3D[0][1]*Jacobian.GetBlock(iPoint, iPoint, 2, iVar) +
-                                         rotMatrix3D[0][2]*Jacobian.GetBlock(iPoint, iPoint, 3, iVar));
-                    jacBlock[2][iVar] = (rotMatrix3D[1][0]*Jacobian.GetBlock(iPoint, iPoint, 1, iVar) +
-                                         rotMatrix3D[1][1]*Jacobian.GetBlock(iPoint, iPoint, 2, iVar) +
-                                         rotMatrix3D[1][2]*Jacobian.GetBlock(iPoint, iPoint, 3, iVar));
-                    jacBlock[3][iVar] = (rotMatrix3D[2][0]*Jacobian.GetBlock(iPoint, iPoint, 1, iVar) +
-                                         rotMatrix3D[2][1]*Jacobian.GetBlock(iPoint, iPoint, 2, iVar) +
-                                         rotMatrix3D[2][2]*Jacobian.GetBlock(iPoint, iPoint, 3, iVar));
-                  }
-                }
+                if (nDim == 2) PeriodicCommHelpers::RotateMomentumBlock(&rotMatrix2D, &rotMatrix2D, nDim, nVar, jacBlock);
+                else PeriodicCommHelpers::RotateMomentumBlock(&rotMatrix3D, &rotMatrix3D, nDim, nVar, jacBlock);
               }
 
               /*--- Load the Jacobian terms into the buffer for sending. ---*/
@@ -594,12 +739,14 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
             for (iVar = 0; iVar < nVar; iVar++) {
               bufDSend[buf_offset+iVar] = base_nodes->GetSolution(iPoint, iVar);
+              bufDSend[buf_offset+nVar+iVar] = LinSysRes(iPoint, iVar);
             }
 
-            /*--- Rotate the momentum components of the solution array. ---*/
+            /*--- Rotate the momentum components of the solution and of the residual. ---*/
 
             if (rotate_periodic) {
               Rotate(zeros, &base_nodes->GetSolution(iPoint)[1], &bufDSend[buf_offset+1]);
+              Rotate(zeros, &LinSysRes(iPoint, 1), &bufDSend[buf_offset+nVar+1]);
             }
 
             break;
@@ -610,7 +757,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
              consistently by using the complete control volume info
              from both sides of the periodic face. ---*/
 
-            for (iVar = 0; iVar < nVar; iVar++)
+            for (iVar = 0; iVar < COUNT_PER_POINT; iVar++)
               Und_Lapl[iVar] = 0.0;
 
             for (auto jPoint : geometry->nodes->GetPoints(iPoint)) {
@@ -618,7 +765,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
               /*--- Avoid periodic boundary points so that we do not
                duplicate edges on both sides of the periodic BC. ---*/
 
-              if (!geometry->nodes->GetPeriodicBoundary(jPoint)) {
+              if (!sharedEdge(jPoint)) {
 
                 /*--- Solution differences ---*/
 
@@ -635,6 +782,11 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
                                   (base_nodes->GetSolution(jPoint,nVar-1) + Pressure_j));
                 }
 
+                /*--- Extra column (SST with JST_MAT): rho*k. ---*/
+
+                if (COUNT_PER_POINT > nVar)
+                  Diff[nVar] = base_nodes->GetRhoTke(iPoint) - base_nodes->GetRhoTke(jPoint);
+
                 boundary_i = geometry->nodes->GetPhysicalBoundary(iPoint);
                 boundary_j = geometry->nodes->GetPhysicalBoundary(jPoint);
 
@@ -643,7 +795,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
                 if (!boundary_i || boundary_j) {
                   if (geometry->nodes->GetDomain(iPoint)){
-                    for (iVar = 0; iVar< nVar; iVar++)
+                    for (iVar = 0; iVar< COUNT_PER_POINT; iVar++)
                     Und_Lapl[iVar] -= Diff[iVar];
                   }
                 }
@@ -652,7 +804,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
             /*--- Store the components to be communicated in the buffer. ---*/
 
-            for (iVar = 0; iVar < nVar; iVar++)
+            for (iVar = 0; iVar < COUNT_PER_POINT; iVar++)
               bufDSend[buf_offset+iVar] = Und_Lapl[iVar];
 
             /*--- Rotate the momentum components of the Laplacian. ---*/
@@ -684,7 +836,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
               /*--- Avoid halos and boundary points so that we don't
                duplicate edges on both sides of the periodic BC. ---*/
 
-              if (geometry->nodes->GetPeriodicBoundary(jPoint)) continue;
+              if (sharedEdge(jPoint)) continue;
 
               /*--- Use density instead of pressure for incomp. flows. ---*/
 
@@ -726,6 +878,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
           case PERIODIC_SOL_GG_R:
           case PERIODIC_PRIM_GG:
           case PERIODIC_PRIM_GG_R:
+          case PERIODIC_AUXVAR_GG:
 
             /*--- Access and rotate the partial G-G gradient. These will be
              summed on both sides of the periodic faces before dividing
@@ -743,9 +896,9 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
               Rotate(zeros, jacBlock[iVar], rotBlock[iVar]);
             }
 
-            /*--- Rotate the vector components of the solution. ---*/
+            /*--- Auxiliary fields are scalars: rotate their spatial gradients only. ---*/
 
-            if (rotate_periodic) {
+            if (rotate_periodic && !auxiliary) {
               for (iDim = 0; iDim < nDim; iDim++) {
                 su2double d_diDim[3] = {0.0};
                 for (iVar = 1; iVar < 1+nDim; ++iVar) {
@@ -769,6 +922,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
 
             break;
 
+          case PERIODIC_AUXVAR_LS:
           case PERIODIC_SOL_LS: case PERIODIC_SOL_ULS:
           case PERIODIC_SOL_LS_R: case PERIODIC_SOL_ULS_R:
           case PERIODIC_PRIM_LS: case PERIODIC_PRIM_ULS:
@@ -811,7 +965,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
             for (iVar = 0; iVar < ICOUNT; iVar++)
               rotPrim_i[iVar] = field(iPoint, iVar);
 
-            if (rotate_periodic) {
+            if (rotate_periodic && !auxiliary) {
               Rotate(zeros, &field(iPoint,1), &rotPrim_i[1]);
             }
 
@@ -827,7 +981,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
               /*--- Avoid periodic boundary points so that we do not
                duplicate edges on both sides of the periodic BC. ---*/
 
-              if (!geometry->nodes->GetPeriodicBoundary(jPoint)) {
+              if (!sharedEdge(jPoint)) {
 
                 /*--- Get coordinates for the neighbor point. ---*/
 
@@ -846,7 +1000,7 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
                 for (iVar = 0; iVar < ICOUNT; iVar++)
                   rotPrim_j[iVar] = field(jPoint,iVar);
 
-                if (rotate_periodic) {
+                if (rotate_periodic && !auxiliary) {
                   Rotate(zeros, &field(jPoint,1), &rotPrim_j[1]);
                 }
 
@@ -937,11 +1091,15 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
               Sol_Max[iVar] = base_nodes->GetSolution_Max()(iPoint, iVar);
             }
 
+            /*--- The velocity of each neighbour is rotated before taking the min and max of its
+             components (the rotated min and max vectors do not bound the rotated components).
+             The min/max stored so far (the value of the point, or what was accumulated from
+             other periodic pairs) are a range for each component, which is rotated as a box. ---*/
+
+            if (rotation) RotateBox(&Sol_Min[1], &Sol_Max[1]);
+
             for (auto jPoint : geometry->nodes->GetPoints(iPoint)) {
-              for (iVar = 0; iVar < ICOUNT; iVar++) {
-                Sol_Min[iVar] = min(Sol_Min[iVar], field(jPoint, iVar));
-                Sol_Max[iVar] = max(Sol_Max[iVar], field(jPoint, iVar));
-              }
+              UpdateMinMax(field[jPoint], rotation);
             }
 
             for (iVar = 0; iVar < ICOUNT; iVar++) {
@@ -949,11 +1107,34 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
               bufDSend[buf_offset+ICOUNT+iVar] = Sol_Max[iVar];
             }
 
-            /*--- Rotate the momentum components of the min/max. ---*/
-
-            if (rotate_periodic) {
+            /*--- Preserve the original arithmetic for translational periodicity, including its AD recording. ---*/
+            if (rotate_periodic && !rotation) {
               Rotate(zeros, &Sol_Min[1], &bufDSend[buf_offset+1]);
               Rotate(zeros, &Sol_Max[1], &bufDSend[buf_offset+ICOUNT+1]);
+            }
+
+            /*--- The limiters of the velocity components cannot be compared across a rotation
+             (second phase). Instead, we also send the min and max, over "our" edges, of the
+             reconstruction increments (computed as in computeLimiters_impl) with the velocity
+             part rotated, the periodic match then computes its limiters with the complete
+             stencil. Without rotation these are zero, i.e. they have no effect. ---*/
+
+            if ((commType == PERIODIC_LIM_PRIM_1) && (COUNT_PER_POINT == 4*ICOUNT)) {
+
+              for (auto iField = 0u; iField < ICOUNT; iField++)
+                Sol_Min[iField] = Sol_Max[iField] = 0.0;
+
+              if (rotation) {
+                for (auto jPoint : geometry->nodes->GetPoints(iPoint)) {
+                  ReconstructionIncrements(iPoint, jPoint, rotPrim_i);
+                  UpdateMinMax(rotPrim_i, true);
+                }
+              }
+
+              for (auto iField = 0u; iField < ICOUNT; iField++) {
+                bufDSend[buf_offset+2*ICOUNT+iField] = Sol_Min[iField];
+                bufDSend[buf_offset+3*ICOUNT+iField] = Sol_Max[iField];
+              }
             }
 
             break;
@@ -969,7 +1150,14 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
               bufDSend[buf_offset+iVar] = limiter(iPoint, iVar);
             }
 
-            if (rotate_periodic) {
+            /*--- The limiters of the velocity components cannot be compared across a rotation,
+             they were computed with the complete stencil (see the first phase), we send
+             a value that is never the minimum. ---*/
+
+            if (rotation) {
+              for (auto iCoordinate = 0u; iCoordinate < nDim; iCoordinate++)
+                bufDSend[buf_offset+1+iCoordinate] = std::numeric_limits<passivedouble>::max();
+            } else if (rotate_periodic) {
               Rotate(zeros, &limiter(iPoint,1), &bufDSend[buf_offset+1]);
             }
 
@@ -1083,13 +1271,20 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
       nRecv = (geometry->nPoint_PeriodicRecv[jRecv+1] -
                geometry->nPoint_PeriodicRecv[jRecv]);
 
-      SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
+      /*--- Points on a rotation axis receive more than once, in that case
+       the loop is not shared by the threads (one chunk). ---*/
+
+      SU2_OMP_FOR_STAT(geometry->PeriodicAxisPoints ? nRecv + 1 : size_t(OMP_MIN_SIZE))
       for (iRecv = 0; iRecv < nRecv; iRecv++) {
 
         /*--- Get the local index for this communicated data. ---*/
 
         iPoint    = geometry->Local_Point_PeriodicRecv[msg_offset  + iRecv];
         iPeriodic = geometry->Local_Marker_PeriodicRecv[msg_offset + iRecv];
+
+        /*--- For points on a rotation axis, which copy of the control volume this is (0 otherwise). ---*/
+
+        const auto iCopy = geometry->Local_Copy_PeriodicRecv[msg_offset + iRecv];
 
         /*--- While all periodic face data was accumulated, we only store
          the values for the current pair of periodic faces. This is slightly
@@ -1143,7 +1338,7 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
                 base_nodes->SetDelta_Time(iPoint,bufDRecv[buf_offset]);
               buf_offset++;
 
-              /*--- For implicit integration, we choose the first
+              /*--- For implicit integration, we choose the second
                periodic face of each pair to be the master/owner of
                the solution for the linear system while fixing the
                solution at the matching face during the solve. Here,
@@ -1162,6 +1357,18 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
 
                 Jacobian.AddBlock2Diag(iPoint, Jacobian_i);
 
+                /*--- A point on a rotation axis accumulates the residual and the diagonal block of all
+                 the copies of its control volume, the blocks of its neighbors (which are the same in
+                 all copies, up to the rotation) need the same factor, iCopy+1 after this copy. ---*/
+
+                if (iCopy > 0) {
+                  const passivedouble factor = (iCopy + 1.0) / iCopy;
+                  for (auto jPoint : geometry->nodes->GetPoints(iPoint)) {
+                    auto* block = Jacobian.GetBlock(iPoint, jPoint);
+                    for (auto iEntry = 0; iEntry < nVar*nVar; iEntry++) block[iEntry] *= factor;
+                  }
+                }
+
                 if (iPeriodic == val_periodic_index + nPeriodic/2) {
                   for (iVar = 0; iVar < nVar; iVar++) {
                     LinSysRes(iPoint, iVar) = 0.0;
@@ -1175,7 +1382,7 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
 
             case PERIODIC_IMPLICIT:
 
-              /*--- For implicit integration, we choose the first
+              /*--- For implicit integration, we choose the second
                periodic face of each pair to be the master/owner of
                the solution for the linear system while fixing the
                solution at the matching face during the solve. Here,
@@ -1194,6 +1401,29 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
                   buf_offset++;
                 }
 
+                /*--- The passive point shows the residual of the combined control volume of its master. ---*/
+
+                for (iVar = 0; iVar < nVar; iVar++) {
+                  LinSysRes(iPoint, iVar) = bufDRecv[buf_offset];
+                  buf_offset++;
+                }
+
+              }
+
+              /*--- A point on a rotation axis takes the average over all the copies of its control
+               volume (running average over the copies received), which removes the velocity
+               normal to the axis: a vector that is the same in all the copies is along the axis. ---*/
+
+              else if (iCopy > 0) {
+
+                for (auto iField = 0u; iField < nVar; iField++) {
+                  const su2double average = base_nodes->GetSolution(iPoint, iField) +
+                    (bufDRecv[buf_offset] - base_nodes->GetSolution(iPoint, iField)) / su2double(iCopy + 1);
+                  base_nodes->SetSolution(iPoint, iField, average);
+                  base_nodes->SetSolution_Old(iPoint, iField, average);
+                  buf_offset++;
+                }
+
               }
 
               break;
@@ -1203,8 +1433,8 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
               /*--- Adjust the undivided Laplacian. The accumulation was
                with a subtraction before communicating, so now just add. ---*/
 
-              for (iVar = 0; iVar < nVar; iVar++)
-                base_nodes->AddUnd_Lapl(iPoint, iVar, bufDRecv[buf_offset+iVar]);
+              for (auto iField = 0u; iField < COUNT_PER_POINT; iField++)
+                base_nodes->AddUnd_Lapl(iPoint, iField, bufDRecv[buf_offset+iField]);
 
               break;
 
@@ -1234,6 +1464,7 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
             case PERIODIC_SOL_GG_R:
             case PERIODIC_PRIM_GG:
             case PERIODIC_PRIM_GG_R:
+            case PERIODIC_AUXVAR_GG:
 
               /*--- For G-G, we accumulate partial gradients then compute
                the final value using the entire volume of the periodic cell. ---*/
@@ -1244,6 +1475,7 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
 
               break;
 
+            case PERIODIC_AUXVAR_LS:
             case PERIODIC_SOL_LS: case PERIODIC_SOL_ULS:
             case PERIODIC_SOL_LS_R: case PERIODIC_SOL_ULS_R:
             case PERIODIC_PRIM_LS: case PERIODIC_PRIM_ULS:
@@ -1288,6 +1520,19 @@ void CSolver::CompletePeriodicComms(CGeometry *geometry,
                 su2double Solution_Max = max(base_nodes->GetSolution_Max()(iPoint, iVar),
                                              bufDRecv[buf_offset+ICOUNT+iVar]);
                 base_nodes->GetSolution_Max()(iPoint, iVar) = Solution_Max;
+              }
+
+              /*--- Min/max reconstruction increments over the edges of the periodic match,
+               used to start the search over "our" edges (only with rotation). ---*/
+
+              if ((commType == PERIODIC_LIM_PRIM_1) && (COUNT_PER_POINT == 4*ICOUNT) && !PeriodicProj.empty()) {
+                auto* projections = GetPeriodicProjection(iPoint);
+                assert(projections != nullptr);
+                for (auto iField = 0u; iField < ICOUNT; iField++) {
+                  projections[iField] = min(projections[iField], bufDRecv[buf_offset+2*ICOUNT+iField]);
+                  projections[ICOUNT+iField] = max(projections[ICOUNT+iField],
+                                                   bufDRecv[buf_offset+3*ICOUNT+iField]);
+                }
               }
 
               break;
@@ -1341,9 +1586,13 @@ void CSolver::GetCommCountAndType(const CConfig* config,
   switch (commType) {
     case MPI_QUANTITIES::SOLUTION:
     case MPI_QUANTITIES::SOLUTION_OLD:
-    case MPI_QUANTITIES::UNDIVIDED_LAPLACIAN:
     case MPI_QUANTITIES::SOLUTION_LIMITER:
       COUNT_PER_POINT  = nVar;
+      MPI_TYPE         = COMM_TYPE::DOUBLE;
+      break;
+    case MPI_QUANTITIES::UNDIVIDED_LAPLACIAN:
+      /*--- With SST and JST_MAT the Laplacian has an extra column for rho*k. ---*/
+      COUNT_PER_POINT  = base_nodes->GetUndivided_Laplacian().cols();
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
     case MPI_QUANTITIES::MAX_EIGENVALUE:
@@ -1400,6 +1649,30 @@ void CSolver::GetCommCountAndType(const CConfig* config,
       COUNT_PER_POINT  = nVar;
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
+    case MPI_QUANTITIES::MOM_COEFF:
+      COUNT_PER_POINT  = 1;
+      MPI_TYPE         = COMM_TYPE::DOUBLE;
+      break;
+    case MPI_QUANTITIES::MOM_CORRECTION:
+      COUNT_PER_POINT  = nDim;
+      MPI_TYPE         = COMM_TYPE::DOUBLE;
+      break;
+    case MPI_QUANTITIES::HBYA_CORRECTION:
+      COUNT_PER_POINT  = nDim;
+      MPI_TYPE         = COMM_TYPE::DOUBLE;
+      break;
+    case MPI_QUANTITIES::SENSOR_ADAPT:
+      COUNT_PER_POINT  = GetnAdaptiveMetricSensor();
+      MPI_TYPE         = COMM_TYPE::DOUBLE;
+      break;
+    case MPI_QUANTITIES::GRADIENT_ADAPT:
+      COUNT_PER_POINT  = GetnAdaptiveMetricSensor()*nDim;
+      MPI_TYPE         = COMM_TYPE::DOUBLE;
+      break;
+    case MPI_QUANTITIES::HESSIAN:
+      COUNT_PER_POINT  = GetnAdaptiveMetricSensor()*nSymMat;
+      MPI_TYPE         = COMM_TYPE::DOUBLE;
+      break;
     default:
       SU2_MPI::Error("Unrecognized quantity for point-to-point MPI comms.",
                      CURRENT_FUNCTION);
@@ -1414,6 +1687,8 @@ namespace CommHelpers {
       case MPI_QUANTITIES::PRIMITIVE_GRADIENT: return nodes->GetGradient_Primitive();
       case MPI_QUANTITIES::PRIMITIVE_GRAD_REC: return nodes->GetGradient_Reconstruction();
       case MPI_QUANTITIES::AUXVAR_GRADIENT: return nodes->GetAuxVarGradient();
+      case MPI_QUANTITIES::GRADIENT_ADAPT: return nodes->GetGradient_Adapt();
+      case MPI_QUANTITIES::HESSIAN: return nodes->GetHessian();
       default: return nodes->GetGradient();
     }
   }
@@ -1431,7 +1706,7 @@ void CSolver::InitiateComms(CGeometry *geometry,
 
   /*--- Local variables ---*/
 
-  unsigned short iVar, iDim;
+  unsigned short iVar, iDim, iMat;
   unsigned short COUNT_PER_POINT = 0;
   COMM_TYPE MPI_TYPE{};
 
@@ -1456,7 +1731,7 @@ void CSolver::InitiateComms(CGeometry *geometry,
 
   /*--- Handle the different types of gradient and limiter. ---*/
 
-  const auto nVarGrad = COUNT_PER_POINT / nDim;
+  const unsigned short nVarGrad = COUNT_PER_POINT / nDim;
   auto& gradient = CommHelpers::selectGradient(base_nodes, commType);
   auto& limiter = CommHelpers::selectLimiter(base_nodes, commType);
 
@@ -1513,7 +1788,7 @@ void CSolver::InitiateComms(CGeometry *geometry,
             bufDSend[buf_offset] = base_nodes->GetDES_LengthScale(iPoint);
             break;
           case MPI_QUANTITIES::UNDIVIDED_LAPLACIAN:
-            for (iVar = 0; iVar < nVar; iVar++)
+            for (iVar = 0; iVar < COUNT_PER_POINT; iVar++)
               bufDSend[buf_offset+iVar] = base_nodes->GetUndivided_Laplacian(iPoint, iVar);
             break;
           case MPI_QUANTITIES::SOLUTION_LIMITER:
@@ -1527,14 +1802,26 @@ void CSolver::InitiateComms(CGeometry *geometry,
           case MPI_QUANTITIES::SENSOR:
             bufDSend[buf_offset] = base_nodes->GetSensor(iPoint);
             break;
+          case MPI_QUANTITIES::SENSOR_ADAPT:
+            for (iVar = 0; iVar < GetnAdaptiveMetricSensor(); iVar++)
+              bufDSend[buf_offset+iVar] = base_nodes->GetSensor_Adapt(iPoint, iVar);
+            break;
           case MPI_QUANTITIES::SOLUTION_GRADIENT:
           case MPI_QUANTITIES::PRIMITIVE_GRADIENT:
           case MPI_QUANTITIES::SOLUTION_GRAD_REC:
           case MPI_QUANTITIES::PRIMITIVE_GRAD_REC:
           case MPI_QUANTITIES::AUXVAR_GRADIENT:
+          case MPI_QUANTITIES::GRADIENT_ADAPT:
             for (iVar = 0; iVar < nVarGrad; iVar++)
               for (iDim = 0; iDim < nDim; iDim++)
                 bufDSend[buf_offset+iVar*nDim+iDim] = gradient(iPoint, iVar, iDim);
+            break;
+          case MPI_QUANTITIES::HESSIAN:
+            for (iVar = 0; iVar < GetnAdaptiveMetricSensor(); iVar++)
+              for (iMat = 0; iMat < nSymMat; iMat++) {
+                const auto buf_idx = buf_offset + static_cast<unsigned long>(iVar)*nSymMat + iMat;
+                bufDSend[buf_idx] = gradient(iPoint, iVar, iMat);
+              }
             break;
           case MPI_QUANTITIES::SOLUTION_FEA:
             for (iVar = 0; iVar < nVar; iVar++) {
@@ -1557,6 +1844,17 @@ void CSolver::InitiateComms(CGeometry *geometry,
             for (iVar = 0; iVar < nVar; iVar++)
               bufDSend[buf_offset+iVar] = base_nodes->GetSolution_time_n1(iPoint, iVar);
             break;
+          case MPI_QUANTITIES::MOM_COEFF:
+            bufDSend[buf_offset] = base_nodes->GetMomCoeff(iPoint);
+            break;
+          case MPI_QUANTITIES::MOM_CORRECTION:
+            for (iDim = 0; iDim < nDim; iDim++)
+              bufDSend[buf_offset+iDim] = base_nodes->GetMomentumCorrection(iPoint, iDim);
+            break; 
+          case MPI_QUANTITIES::HBYA_CORRECTION:
+            for (iDim = 0; iDim < nDim; iDim++)
+              bufDSend[buf_offset+iDim] = base_nodes->GetHbyACorrection(iPoint, iDim);
+            break; 
           default:
             SU2_MPI::Error("Unrecognized quantity for point-to-point MPI comms.",
                            CURRENT_FUNCTION);
@@ -1581,7 +1879,7 @@ void CSolver::CompleteComms(CGeometry *geometry,
 
   /*--- Local variables ---*/
 
-  unsigned short iDim, iVar;
+  unsigned short iDim, iVar, iMat;
   unsigned long iPoint, iRecv, nRecv, msg_offset, buf_offset;
   unsigned short COUNT_PER_POINT = 0;
   COMM_TYPE MPI_TYPE{};
@@ -1601,7 +1899,7 @@ void CSolver::CompleteComms(CGeometry *geometry,
 
   /*--- Handle the different types of gradient and limiter. ---*/
 
-  const auto nVarGrad = COUNT_PER_POINT / nDim;
+  const unsigned short nVarGrad = COUNT_PER_POINT / nDim;
   auto& gradient = CommHelpers::selectGradient(base_nodes, commType);
   auto& limiter = CommHelpers::selectLimiter(base_nodes, commType);
 
@@ -1669,7 +1967,7 @@ void CSolver::CompleteComms(CGeometry *geometry,
             base_nodes->SetDES_LengthScale(iPoint, bufDRecv[buf_offset]);
             break;
           case MPI_QUANTITIES::UNDIVIDED_LAPLACIAN:
-            for (iVar = 0; iVar < nVar; iVar++)
+            for (iVar = 0; iVar < COUNT_PER_POINT; iVar++)
               base_nodes->SetUnd_Lapl(iPoint, iVar, bufDRecv[buf_offset+iVar]);
             break;
           case MPI_QUANTITIES::SOLUTION_LIMITER:
@@ -1683,14 +1981,26 @@ void CSolver::CompleteComms(CGeometry *geometry,
           case MPI_QUANTITIES::SENSOR:
             base_nodes->SetSensor(iPoint,bufDRecv[buf_offset]);
             break;
+          case MPI_QUANTITIES::SENSOR_ADAPT:
+            for (iVar = 0; iVar < GetnAdaptiveMetricSensor(); iVar++)
+               base_nodes->SetSensor_Adapt(iPoint, iVar, bufDRecv[buf_offset+iVar]);
+            break;
           case MPI_QUANTITIES::SOLUTION_GRADIENT:
           case MPI_QUANTITIES::PRIMITIVE_GRADIENT:
           case MPI_QUANTITIES::SOLUTION_GRAD_REC:
           case MPI_QUANTITIES::PRIMITIVE_GRAD_REC:
           case MPI_QUANTITIES::AUXVAR_GRADIENT:
+          case MPI_QUANTITIES::GRADIENT_ADAPT:
             for (iVar = 0; iVar < nVarGrad; iVar++)
               for (iDim = 0; iDim < nDim; iDim++)
                 gradient(iPoint,iVar,iDim) = bufDRecv[buf_offset+iVar*nDim+iDim];
+            break;
+          case MPI_QUANTITIES::HESSIAN:
+            for (iVar = 0; iVar < GetnAdaptiveMetricSensor(); iVar++)
+              for (iMat = 0; iMat < nSymMat; iMat++) {
+                const auto buf_idx = buf_offset + static_cast<unsigned long>(iVar)*nSymMat + iMat;
+                gradient(iPoint, iVar, iMat) = bufDRecv[buf_idx];
+              }
             break;
           case MPI_QUANTITIES::SOLUTION_FEA:
             for (iVar = 0; iVar < nVar; iVar++) {
@@ -1712,6 +2022,17 @@ void CSolver::CompleteComms(CGeometry *geometry,
           case MPI_QUANTITIES::SOLUTION_TIME_N1:
             for (iVar = 0; iVar < nVar; iVar++)
               base_nodes->Set_Solution_time_n1(iPoint, iVar, bufDRecv[buf_offset+iVar]);
+            break;
+          case MPI_QUANTITIES::MOM_COEFF:
+            base_nodes->SetMomCoeff(iPoint, bufDRecv[buf_offset]);
+            break;
+          case MPI_QUANTITIES::MOM_CORRECTION:
+            for (iDim = 0; iDim < nDim; iDim++)
+              base_nodes->SetMomentumCorrection(iPoint, iDim, bufDRecv[buf_offset+iDim]);
+            break;
+          case MPI_QUANTITIES::HBYA_CORRECTION:
+            for (iDim = 0; iDim < nDim; iDim++)
+              base_nodes->SetHbyACorrection(iPoint, iDim, bufDRecv[buf_offset+iDim]);
             break;
           default:
             SU2_MPI::Error("Unrecognized quantity for point-to-point MPI comms.",
@@ -1746,6 +2067,8 @@ void CSolver::AdaptCFLNumber(CGeometry **geometry,
                              CSolver   ***solver_container,
                              CConfig   *config) {
   SU2_ZONE_SCOPED
+
+  if (config->GetCFL_Adapt() != YES) return;
 
   /* Adapt the CFL number on all multigrid levels using an
    exponential progression with under-relaxation approach. */
@@ -1811,7 +2134,10 @@ void CSolver::AdaptCFLNumber(CGeometry **geometry,
 
     canIncrease = (linRes < linTol) && (iter >= startingIter);
 
-    if ((iMesh == MESH_0) && (Res_Count > 0)) {
+    /* Do not use the residual flip-flop criteria when we are mitigating outliers
+     * because the former was never very reliable for large cases where monotonic
+     * residual reduction is impossible to achieve. */
+    if (!config->OptionIsSet("OUTLIER_MITIGATION_PARAM") && iMesh == MESH_0 && Res_Count > 0) {
       Old_Func = New_Func;
       if (NonLinRes_Series.empty()) NonLinRes_Series.resize(Res_Count,0.0);
 
@@ -1983,16 +2309,18 @@ void CSolver::AdaptCFLNumber(CGeometry **geometry,
 
 }
 
-void CSolver::SetResidual_RMS(const CGeometry *geometry, const CConfig *config) {
+void CSolver::SetResidual_RMS(const CGeometry *geometry, const CConfig *config, bool force) {
   SU2_ZONE_SCOPED
 
-  if (geometry->GetMGLevel() != MESH_0) return;
+  /*--- On coarse levels the reduction is skipped for performance, unless MG_Smooth_EarlyExit
+   *    needs it or the caller asks for it. ---*/
+  if (!force && geometry->GetMGLevel() != MESH_0 && !config->GetMGOptions().MG_Smooth_EarlyExit) return;
 
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
 
   /*--- Set the L2 Norm residual in all the processors. ---*/
 
-  vector<su2double> rbuf_res(nVar);
+  vector<su2double> rbuf_res(nVar * nDim);
   unsigned long Global_nPointDomain = 0;
 
   if (config->GetComm_Level() == COMM_FULL) {
@@ -2023,23 +2351,30 @@ void CSolver::SetResidual_RMS(const CGeometry *geometry, const CConfig *config) 
   /*--- Set the Maximum residual in all the processors. ---*/
 
   if (config->GetComm_Level() == COMM_FULL) {
-
-    const unsigned long nProcessor = size;
-
-    su2activematrix rbuf_residual(nProcessor,nVar);
-    su2matrix<unsigned long> rbuf_point(nProcessor,nVar);
-    su2activematrix rbuf_coord(nProcessor*nVar, nDim);
-
-    SU2_MPI::Allgather(Residual_Max.data(), nVar, MPI_DOUBLE, rbuf_residual.data(), nVar, MPI_DOUBLE, SU2_MPI::GetComm());
-    SU2_MPI::Allgather(Point_Max.data(), nVar, MPI_UNSIGNED_LONG, rbuf_point.data(), nVar, MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
-    SU2_MPI::Allgather(Point_Max_Coord.data(), nVar*nDim, MPI_DOUBLE, rbuf_coord.data(), nVar*nDim, MPI_DOUBLE, SU2_MPI::GetComm());
-
+    SU2_MPI::Allreduce(Residual_Max.data(), rbuf_res.data(), nVar, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
     for (unsigned short iVar = 0; iVar < nVar; iVar++) {
-      for (auto iProcessor = 0ul; iProcessor < nProcessor; iProcessor++) {
-        AddRes_Max(iVar, rbuf_residual(iProcessor,iVar), rbuf_point(iProcessor,iVar), rbuf_coord[iProcessor*nVar+iVar]);
+      if (Residual_Max[iVar] < rbuf_res[iVar]) {
+        Point_Max[iVar] = 0;
+        for (unsigned short iDim = 0; iDim < nDim; iDim++) {
+          Point_Max_Coord(iVar, iDim) = std::numeric_limits<su2double>::lowest();
+        }
       }
+      Residual_Max[iVar] = rbuf_res[iVar];
+    }
+    vector<unsigned long> rbuf_point(nVar);
+    SU2_MPI::Allreduce(Point_Max.data(), rbuf_point.data(), nVar, MPI_UNSIGNED_LONG, MPI_MAX, SU2_MPI::GetComm());
+    SU2_MPI::Allreduce(Point_Max_Coord.data(), rbuf_res.data(), nVar*nDim, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+    Point_Max = std::move(rbuf_point);
+    for (unsigned short iVar = 0; iVar < nVar * nDim; iVar++) {
+      Point_Max_Coord.data()[iVar] = rbuf_res[iVar];
     }
   }
+
+  /*--- Floor the maximum residual like the RMS residual above, so an
+   *    exactly-zero residual (e.g. an inert species at a cold start)
+   *    cannot become a nonfinite log10 in screen or history output. ---*/
+
+  for (auto& residual : Residual_Max) residual = max(EPS*EPS, residual);
 
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
@@ -2157,19 +2492,19 @@ void CSolver::SetAuxVar_Gradient_GG(CGeometry *geometry, const CConfig *config) 
   const auto& solution = base_nodes->GetAuxVar();
   auto& gradient = base_nodes->GetAuxVarGradient();
 
-  computeGradientsGreenGauss(this, MPI_QUANTITIES::AUXVAR_GRADIENT, PERIODIC_NONE, *geometry,
+  computeGradientsGreenGauss(this, MPI_QUANTITIES::AUXVAR_GRADIENT, PERIODIC_AUXVAR_GG, *geometry,
                              *config, solution, 0, base_nodes->GetnAuxVar(), -1, gradient);
 }
 
 void CSolver::SetAuxVar_Gradient_LS(CGeometry *geometry, const CConfig *config) {
   SU2_ZONE_SCOPED
 
-  bool weighted = true;
+  const bool weighted = true;
   const auto& solution = base_nodes->GetAuxVar();
   auto& gradient = base_nodes->GetAuxVarGradient();
   auto& rmatrix  = base_nodes->GetRmatrix();
 
-  computeGradientsLeastSquares(this, MPI_QUANTITIES::AUXVAR_GRADIENT, PERIODIC_NONE, *geometry, *config,
+  computeGradientsLeastSquares(this, MPI_QUANTITIES::AUXVAR_GRADIENT, PERIODIC_AUXVAR_LS, *geometry, *config,
                                weighted, solution, 0, base_nodes->GetnAuxVar(), -1, gradient, rmatrix);
 }
 
@@ -2205,6 +2540,71 @@ void CSolver::SetSolution_Gradient_LS(CGeometry *geometry, const CConfig *config
   const auto comm = reconstruction? MPI_QUANTITIES::SOLUTION_GRAD_REC : MPI_QUANTITIES::SOLUTION_GRADIENT;
 
   computeGradientsLeastSquares(this, comm, commPer, *geometry, *config, weighted, solution, 0, nVar, idxVel, gradient, rmatrix);
+}
+
+void CSolver::AllocateAdaptiveMetricArrays(unsigned short nSensors) {
+  if (base_nodes == nullptr || nSensors == 0) return;
+  base_nodes->AllocateAdaptiveMetricArrays(nSensors);
+}
+
+void CSolver::SetPrimitive_SensorAdapt(CGeometry *geometry, const CConfig *config) {
+  /*--- Copy PRIMITIVE sensor values from primitive variable array into Sensor_Adapt.
+   *    Other sensor types are skipped here. ---*/
+  for (auto iSensor = 0ul; iSensor < AdaptiveMetricSensors.size(); ++iSensor) {
+    if (AdaptiveMetricSensors[iSensor].type != SensorType::PRIMITIVE) continue;
+
+    const auto var_idx = AdaptiveMetricSensors[iSensor].var_idx;
+    SU2_OMP_FOR_DYN(256)
+    for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
+      base_nodes->SetSensor_Adapt(iPoint, iSensor, base_nodes->GetPrimitive(iPoint, var_idx));
+    }
+    END_SU2_OMP_FOR
+  }
+}
+
+void CSolver::SetSolverField_SensorAdapt(CSolver **solver, CGeometry *geometry, const CConfig *config) {
+  /*--- Copy SOLVER_FIELD sensor values from the solution of their source solver into Sensor_Adapt.
+   *    All solvers share the mesh, so point indices coincide. ---*/
+  for (auto iSensor = 0ul; iSensor < AdaptiveMetricSensors.size(); ++iSensor) {
+    if (AdaptiveMetricSensors[iSensor].type != SensorType::SOLVER_FIELD) continue;
+
+    const auto var_idx = AdaptiveMetricSensors[iSensor].var_idx;
+    const auto* source_nodes = solver[AdaptiveMetricSensors[iSensor].iSol]->GetNodes();
+    SU2_OMP_FOR_DYN(256)
+    for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
+      base_nodes->SetSensor_Adapt(iPoint, iSensor, source_nodes->GetSolution(iPoint, var_idx));
+    }
+    END_SU2_OMP_FOR
+  }
+}
+
+void CSolver::SetComputed_SensorAdapt(CGeometry *geometry, const CConfig *config) {
+  /*--- Evaluate COMPUTED sensors via their stored lambdas (e.g. Mach number).
+   *    Each lambda receives a pointer to the full primitive row for the point. ---*/
+  for (auto iSensor = 0ul; iSensor < AdaptiveMetricSensors.size(); ++iSensor) {
+    if (AdaptiveMetricSensors[iSensor].type != SensorType::COMPUTED) continue;
+
+    const auto& fn = AdaptiveMetricSensors[iSensor].fn;
+    SU2_OMP_FOR_DYN(256)
+    for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
+      base_nodes->SetSensor_Adapt(iPoint, iSensor, fn(base_nodes->GetPrimitive(iPoint)));
+    }
+    END_SU2_OMP_FOR
+  }
+}
+
+void CSolver::SetHessian_GG(CGeometry *geometry, const CConfig *config, short idxVel, const unsigned short Kind_Solver) {
+  const auto& solution = base_nodes->GetSensor_Adapt();
+  auto& gradient = base_nodes->GetGradient_Adapt();
+  auto nHess = GetnAdaptiveMetricSensor();
+
+  computeGradientsGreenGauss(this, MPI_QUANTITIES::GRADIENT_ADAPT, PERIODIC_GRAD_ADAPT,
+                             *geometry, *config, solution, 0, nHess, idxVel, gradient);
+
+  auto& hessian = base_nodes->GetHessian();
+
+  computeHessiansGreenGauss(this, MPI_QUANTITIES::HESSIAN, PERIODIC_HESSIAN,
+                            *geometry, *config, gradient, 0, nHess, idxVel, hessian);
 }
 
 void CSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *config) {
@@ -2323,10 +2723,11 @@ void CSolver::SetSolution_Limiter(CGeometry *geometry, const CConfig *config) {
   auto& limiter = base_nodes->GetLimiter();
 
   computeLimiters(kindLimiter, this, MPI_QUANTITIES::SOLUTION_LIMITER, PERIODIC_LIM_SOL_1, PERIODIC_LIM_SOL_2,
-                  *geometry, *config, 0, nVar, umusclKappa, solution, gradient, solMin, solMax, limiter);
+                  *geometry, *config, 0, nVar, umusclKappa, solution, gradient, solMin, solMax, limiter,
+                  GetLimiterReference());
 }
 
-void CSolver::Gauss_Elimination(su2double** A, su2double* rhs, unsigned short nVar) {
+void CSolver::GaussElimination(su2double** A, su2double* rhs, unsigned short nVar) {
   SU2_ZONE_SCOPED
 
   short iVar, jVar, kVar;
@@ -2821,8 +3222,7 @@ void CSolver::Read_SU2_Restart_ASCII(CGeometry *geometry, const CConfig *config,
 
   /*--- First, check that this is not a binary restart file. ---*/
 
-  char fname[100];
-  strcpy(fname, val_filename.c_str());
+  const char* fname = val_filename.c_str();
   int magic_number;
 
 #ifndef HAVE_MPI
@@ -2849,7 +3249,7 @@ void CSolver::Read_SU2_Restart_ASCII(CGeometry *geometry, const CConfig *config,
   /*--- Check that this is an SU2 binary file. SU2 binary files
    have the hex representation of "SU2" as the first int in the file. ---*/
 
-  if (magic_number == 535532) {
+  if (magic_number == SU2_RESTART_MAGIC_NUMBER) {
     SU2_MPI::Error(string("File ") + string(fname) + string(" is a binary SU2 restart file, expected ASCII.\n") +
                    string("SU2 reads/writes binary restart files by default.\n") +
                    string("Note that backward compatibility for ASCII restart files is\n") +
@@ -2888,7 +3288,7 @@ void CSolver::Read_SU2_Restart_ASCII(CGeometry *geometry, const CConfig *config,
   /*--- Check that this is an SU2 binary file. SU2 binary files
    have the hex representation of "SU2" as the first int in the file. ---*/
 
-  if (magic_number == 535532) {
+  if (magic_number == SU2_RESTART_MAGIC_NUMBER) {
     SU2_MPI::Error(string("File ") + string(fname) + string(" is a binary SU2 restart file, expected ASCII.\n") +
                    string("SU2 reads/writes binary restart files by default.\n") +
                    string("Note that backward compatibility for ASCII restart files is\n") +
@@ -2970,9 +3370,9 @@ void CSolver::Read_SU2_Restart_ASCII(CGeometry *geometry, const CConfig *config,
 void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config, string val_filename) {
   SU2_ZONE_SCOPED
 
-  char str_buf[CGNS_STRING_SIZE], fname[100];
-  strcpy(fname, val_filename.c_str());
-  const int nRestart_Vars = 5;
+  char str_buf[CGNS_STRING_SIZE];
+  const char* fname = val_filename.c_str();
+  const int nRestart_Vars = SU2_RESTART_HEADER_SIZE;
   Restart_Vars.resize(nRestart_Vars);
   fields.clear();
 
@@ -3000,17 +3400,20 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
   /*--- Check that this is an SU2 binary file. SU2 binary files
    have the hex representation of "SU2" as the first int in the file. ---*/
 
-  if (Restart_Vars[0] != 535532) {
+  if (Restart_Vars[0] != SU2_RESTART_MAGIC_NUMBER) {
     SU2_MPI::Error(string("File ") + string(fname) + string(" is not a binary SU2 restart file.\n") +
                    string("SU2 reads/writes binary restart files by default.\n") +
                    string("Note that backward compatibility for ASCII restart files is\n") +
                    string("possible with the READ_BINARY_RESTART option."), CURRENT_FUNCTION);
   }
 
-  /*--- Store the number of fields and points to be read for clarity. ---*/
+  /*--- Store the number of fields and points to be read for clarity. The file may
+   have been written by a build of different precision, in which case the data needs
+   to be converted after reading it. ---*/
 
   const unsigned long nFields = Restart_Vars[1];
   const unsigned long nPointFile = Restart_Vars[2];
+  const int scalarSize = GetSU2BinaryScalarSize(Restart_Vars[SU2_RESTART_PRECISION_IDX]);
 
   /*--- Read the variable names from the file. Note that we are adopting a
    fixed length of 33 for the string length to match with CGNS. This is
@@ -3032,7 +3435,13 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
 
   /*--- Read in the data for the restart at all local points. ---*/
 
-  ret = fread(Restart_Data.data(), sizeof(passivedouble), nFields*nPointFile, fhw);
+  if (scalarSize == static_cast<int>(sizeof(passivedouble))) {
+    ret = fread(Restart_Data.data(), scalarSize, nFields*nPointFile, fhw);
+  } else {
+    vector<char> buffer(nFields*nPointFile*scalarSize);
+    ret = fread(buffer.data(), scalarSize, nFields*nPointFile, fhw);
+    SU2BinaryDataToPassive(buffer.data(), scalarSize, nFields*nPointFile, Restart_Data.data());
+  }
   if (ret != nFields*nPointFile) {
     SU2_MPI::Error("Error reading restart file.", CURRENT_FUNCTION);
   }
@@ -3070,17 +3479,20 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
   /*--- Check that this is an SU2 binary file. SU2 binary files
    have the hex representation of "SU2" as the first int in the file. ---*/
 
-  if (Restart_Vars[0] != 535532) {
+  if (Restart_Vars[0] != SU2_RESTART_MAGIC_NUMBER) {
     SU2_MPI::Error(string("File ") + string(fname) + string(" is not a binary SU2 restart file.\n") +
                    string("SU2 reads/writes binary restart files by default.\n") +
                    string("Note that backward compatibility for ASCII restart files is\n") +
                    string("possible with the READ_BINARY_RESTART option."), CURRENT_FUNCTION);
   }
 
-  /*--- Store the number of fields and points to be read for clarity. ---*/
+  /*--- Store the number of fields and points to be read for clarity. The file may
+   have been written by a build of different precision, in which case the data needs
+   to be converted after reading it. ---*/
 
   const unsigned long nFields = Restart_Vars[1];
   const unsigned long nPointFile = Restart_Vars[2];
+  const int scalarSize = GetSU2BinaryScalarSize(Restart_Vars[SU2_RESTART_PRECISION_IDX]);
 
   /*--- Read the variable names from the file. Note that we are adopting a
    fixed length of 33 for the string length to match with CGNS. This is
@@ -3117,9 +3529,12 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
 
   delete [] mpi_str_buf;
 
-  /*--- We're writing only su2doubles in the data portion of the file. ---*/
+  /*--- The data portion of the file holds scalars of the precision recorded in the
+   header, which is not necessarily that of this build. Describe them as opaque
+   blocks of bytes so that the file views do not depend on the build precision. ---*/
 
-  etype = MPI_DOUBLE;
+  MPI_Type_contiguous(scalarSize, MPI_BYTE, &etype);
+  MPI_Type_commit(&etype);
 
   /*--- We need to ignore the 4 ints describing the nVar_Restart and nPoints,
    along with the string names of the variables. ---*/
@@ -3145,7 +3560,7 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
     for (auto iPoint_Global = 0ul; iPoint_Global < geometry->GetGlobal_nPointDomain(); ++iPoint_Global) {
       if (geometry->GetGlobal_to_Local_Point(iPoint_Global) > -1) {
         blocklen[counter] = nFields;
-        displace[counter] = iPoint_Global*nFields*sizeof(passivedouble);
+        displace[counter] = iPoint_Global*nFields*scalarSize;
         counter++;
       }
     }
@@ -3160,10 +3575,10 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
     const auto partitioner = CLinearPartitioner(nPointFile,0);
 
     blocklen[0] = nFields*partitioner.GetSizeOnRank(rank);
-    displace[0] = nFields*partitioner.GetFirstIndexOnRank(rank)*sizeof(passivedouble);;
+    displace[0] = nFields*partitioner.GetFirstIndexOnRank(rank)*scalarSize;
   }
 
-  MPI_Type_create_hindexed(nBlock, blocklen, displace, MPI_DOUBLE, &filetype);
+  MPI_Type_create_hindexed(nBlock, blocklen, displace, etype, &filetype);
   MPI_Type_commit(&filetype);
 
   /*--- Set the view for the MPI file write, i.e., describe the location in
@@ -3176,17 +3591,25 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
   const int bufSize = nBlock*blocklen[0];
   Restart_Data.resize(bufSize);
 
-  /*--- Collective call for all ranks to read from their view simultaneously. ---*/
+  /*--- Collective call for all ranks to read from their view simultaneously,
+   converting the data if the file precision does not match this build. ---*/
 
-  MPI_File_read_all(fhw, Restart_Data.data(), bufSize, MPI_DOUBLE, &status);
+  if (scalarSize == static_cast<int>(sizeof(passivedouble))) {
+    MPI_File_read_all(fhw, Restart_Data.data(), bufSize, etype, &status);
+  } else {
+    vector<char> buffer(static_cast<unsigned long>(bufSize)*scalarSize);
+    MPI_File_read_all(fhw, buffer.data(), bufSize, etype, &status);
+    SU2BinaryDataToPassive(buffer.data(), scalarSize, bufSize, Restart_Data.data());
+  }
 
   /*--- All ranks close the file after writing. ---*/
 
   MPI_File_close(&fhw);
 
-  /*--- Free the derived datatype and release temp memory. ---*/
+  /*--- Free the derived datatypes and release temp memory. ---*/
 
   MPI_Type_free(&filetype);
+  MPI_Type_free(&etype);
 
   delete [] blocklen;
   delete [] displace;
@@ -4410,4 +4833,214 @@ void CSolver::SavelibROM(CGeometry *geometry, CConfig *config, bool converged) {
   SU2_MPI::Error("SU2 was not compiled with libROM support.", CURRENT_FUNCTION);
 #endif
 
+}
+
+void CSolver::CommunicatePeriodicVolume(CGeometry *geometry, const CConfig *config) {
+  for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); iPoint++) geometry->nodes->SetPeriodicVolume(iPoint, 0.0);
+  for (unsigned short iPeriodic = 1; iPeriodic <= config->GetnMarker_Periodic() / 2; iPeriodic++) {
+    InitiatePeriodicComms(geometry, config, iPeriodic, PERIODIC_VOLUME);
+    CompletePeriodicComms(geometry, config, iPeriodic, PERIODIC_VOLUME);
+  }
+}
+
+void CSolver::SetPeriodicMaster(CGeometry *geometry, const CConfig *config) {
+  const auto nPeriodic = config->GetnMarker_Periodic();
+
+  PeriodicMaster.assign(nPoint, -1);
+  PeriodicMasterMarker.assign(nPoint, 0);
+  vector<unsigned short> nPeriodicMarker(nPoint, 0);
+  vector<bool> passive(nPoint, false);
+
+  for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
+    if (config->GetMarker_All_KindBC(iMarker) != PERIODIC_BOUNDARY) continue;
+    /*--- Points receiving from the second marker of a pair have their rows removed (CompletePeriodicComms). ---*/
+    const bool isPassive = config->GetMarker_All_PerBound(iMarker) <= nPeriodic / 2;
+    for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; iVertex++) {
+      const auto* vertex = geometry->vertex[iMarker][iVertex];
+      const auto iPoint = vertex->GetNode();
+      nPeriodicMarker[iPoint]++;
+      if (!isPassive) continue;
+      passive[iPoint] = true;
+      if (vertex->GetDonorProcessor() == rank && vertex->GetDonorPoint() >= 0) {
+        PeriodicMaster[iPoint] = vertex->GetDonorPoint();
+        PeriodicMasterMarker[iPoint] = iMarker;
+      }
+    }
+  }
+
+  /*--- Points on several periodic markers keep the treatment of the comms only. ---*/
+  for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
+    const auto master = PeriodicMaster[iPoint];
+    if (master < 0) continue;
+    if (nPeriodicMarker[iPoint] != 1 || nPeriodicMarker[master] != 1 || passive[master]) PeriodicMaster[iPoint] = -1;
+  }
+
+  /*--- A point is coupled only if all its blocks fit in the sparsity pattern of its master. Columns of passive
+   * points without a master are ignored, their increment is zero in the linear system. ---*/
+  for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
+    const auto master = PeriodicMaster[iPoint];
+    if (master < 0) continue;
+    const bool ownRow = iPoint < nPointDomain;
+    bool fits = true;
+    for (const auto kPoint : geometry->nodes->GetPoints(iPoint)) {
+      const bool kCoupled = PeriodicMaster[kPoint] >= 0;
+      if (ownRow && (!passive[kPoint] || kCoupled)) {
+        const unsigned long col = kCoupled ? PeriodicMaster[kPoint] : kPoint;
+        fits = fits && Jacobian.GetBlockView(master, col);
+      }
+      if (kPoint < nPointDomain && !passive[kPoint]) fits = fits && Jacobian.GetBlockView(kPoint, master);
+    }
+    if (!fits) PeriodicMaster[iPoint] = -1;
+  }
+
+  PeriodicPassive.clear();
+  for (auto iPoint = 0ul; iPoint < nPoint; iPoint++)
+    if (PeriodicMaster[iPoint] >= 0) PeriodicPassive.push_back(iPoint);
+
+  /*--- Rotation from the frame of each periodic marker to the frame of its match, empty if none. ---*/
+  PeriodicRotation.assign(config->GetnMarker_All(), su2passivematrix());
+  for (auto iMarker = 0u; iMarker < config->GetnMarker_All() && rotate_periodic; iMarker++) {
+    if (config->GetMarker_All_KindBC(iMarker) != PERIODIC_BOUNDARY) continue;
+    const auto* angles = config->GetPeriodicRotAngles(config->GetMarker_All_TagBound(iMarker));
+    if (!GeometryToolbox::HasRotation(angles)) continue;
+    auto& rotation = PeriodicRotation[iMarker];
+    rotation.resize(3, 3) = passivedouble(0.0);
+    const auto theta = SU2_TYPE::GetValue(angles[0]);
+    const auto phi = SU2_TYPE::GetValue(angles[1]);
+    const auto psi = SU2_TYPE::GetValue(angles[2]);
+    if (nDim == 2) GeometryToolbox::RotationMatrix(psi, rotation);
+    else GeometryToolbox::RotationMatrix(theta, phi, psi, rotation);
+  }
+}
+
+void CSolver::CouplePeriodicJacobian(CGeometry *geometry, const CConfig *config) {
+  SU2_ZONE_SCOPED
+  if (!implicit_periodic || config->GetnMarker_Periodic() == 0) return;
+
+  /*--- The table is built on the first call, the sparsity pattern of the Jacobian is fixed by then. ---*/
+  const bool built = PeriodicMaster.size() == nPoint;
+  if (built && PeriodicPassive.empty()) return;
+
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+
+  if (!built) SetPeriodicMaster(geometry, config);
+
+  auto Rotation = [&](unsigned long iPoint) -> const su2passivematrix* {
+    if (PeriodicMaster[iPoint] < 0) return nullptr;
+    const auto& rotation = PeriodicRotation[PeriodicMasterMarker[iPoint]];
+    return rotation.size() ? &rotation : nullptr;
+  };
+
+  /*--- Blocks are passive, except in forward AD where the Jacobian itself is active. ---*/
+  using BlockScalar = std::conditional_t<std::is_same<su2mixedfloat, su2double>::value, su2double, passivedouble>;
+  su2matrix<BlockScalar> block(nVar, nVar), zero(nVar, nVar);
+  zero = BlockScalar(0.0);
+  auto ReadBlock = [&](unsigned long iRow, unsigned long iCol) {
+    const auto view = Jacobian.GetBlockView(iRow, iCol);
+    for (auto iVar = 0u; iVar < nVar; iVar++)
+      for (auto jVar = 0u; jVar < nVar; jVar++) block(iVar, jVar) = view(iVar, jVar);
+  };
+
+  /*--- Rows of passive points go to the rows of their masters. ---*/
+  for (const auto iPoint : PeriodicPassive) {
+    if (iPoint >= nPointDomain) continue;
+    const auto master = PeriodicMaster[iPoint];
+    for (const auto kPoint : geometry->nodes->GetPoints(iPoint)) {
+      const unsigned long col = PeriodicMaster[kPoint] >= 0 ? PeriodicMaster[kPoint] : kPoint;
+      if (!Jacobian.GetBlockView(master, col)) continue;
+      ReadBlock(iPoint, kPoint);
+      PeriodicCommHelpers::RotateMomentumBlock(Rotation(iPoint), Rotation(kPoint), nDim, nVar, block);
+      Jacobian.AddBlock(master, col, block);
+    }
+  }
+
+  /*--- Columns of passive points go to the columns of their masters. ---*/
+  for (const auto iPoint : PeriodicPassive) {
+    const auto master = PeriodicMaster[iPoint];
+    for (const auto jPoint : geometry->nodes->GetPoints(iPoint)) {
+      if (jPoint >= nPointDomain || PeriodicMaster[jPoint] >= 0) continue;
+      if (!Jacobian.GetBlockView(jPoint, master)) continue;
+      ReadBlock(jPoint, iPoint);
+      PeriodicCommHelpers::RotateMomentumBlock<su2passivematrix>(nullptr, Rotation(iPoint), nDim, nVar, block);
+      Jacobian.AddBlock(jPoint, master, block);
+      Jacobian.SetBlock(jPoint, iPoint, zero);
+    }
+  }
+
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+}
+
+void CSolver::ComputeAdaptiveMetric(CGeometry *geometry, const CConfig *config, bool restartMetric) {
+  /*--- TODO: - goal-oriented metric ---*/
+  /*---       - metric intersection  ---*/
+  auto& metric = base_nodes->GetAdaptiveMetric();
+  const auto& hessian = base_nodes->GetHessian();
+
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
+  {
+  if (!config->GetTime_Domain()) {
+    /*--- Steady: the metric is the absolute value of the current Hessian ---*/
+    resetAdaptiveMetric(metric);
+    accumulateAdaptiveMetric(*geometry, hessian, 1.0, metric);
+    IntegrateAndNormalizeAdaptiveMetric(geometry, config);
+  }
+  else {
+    /*--- Unsteady: trapezoidal time integration of |H| over the samples (one per time step, plus the
+     *    restart solution on an unsteady restart), which also holds for a time step that changes
+     *    (e.g. UNST_CFL_NUMBER). Each interval of length dt between the previous sample and this one
+     *    adds dt/2 (|H_prev| + |H|), so the first and last samples get half weight without knowing
+     *    in advance which sample is the last (e.g. MAX_TIME or time convergence). ---*/
+    if (restartMetric || nAdaptiveMetricSamples == 0) {
+      resetAdaptiveMetric(metric);
+      nAdaptiveMetricSamples = 0;
+    }
+    else {
+      /*--- Length of the time step that led from the previous sample to this one. ---*/
+      const passivedouble dt = SU2_TYPE::GetValue(config->GetDelta_UnstTimeND());
+      accumulateAdaptiveMetric(*geometry, AdaptiveMetricPrevHessian, 0.5 * dt, metric);
+      accumulateAdaptiveMetric(*geometry, hessian, 0.5 * dt, metric);
+    }
+    AdaptiveMetricPrevHessian = hessian;
+    nAdaptiveMetricSamples++;
+  }
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+}
+
+void CSolver::FinalizeAdaptiveMetric(CGeometry *geometry, const CConfig *config) {
+  if (!config->GetTime_Domain() || nAdaptiveMetricSamples == 0) return;
+
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
+  {
+  if (nAdaptiveMetricSamples == 1 && rank == MASTER_NODE) {
+    cout << "WARNING: the unsteady adaptive metric has a single sample (no time interval), so it is zero." << endl;
+  }
+
+  /*--- The next sample starts a new time interval. ---*/
+  nAdaptiveMetricSamples = 0;
+
+  IntegrateAndNormalizeAdaptiveMetric(geometry, config);
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+}
+
+void CSolver::IntegrateAndNormalizeAdaptiveMetric(CGeometry *geometry, const CConfig *config) {
+  auto& metric = base_nodes->GetAdaptiveMetric();
+
+  /*--- The integrals are printed even without normalization, since a normalization
+   *    over several unsteady sub-intervals needs them. ---*/
+  const auto integrals = integrateAdaptiveMetric(*geometry, *config, metric);
+
+  vector<string> names;
+  for (const auto& sensor : AdaptiveMetricSensors) names.push_back(sensor.name);
+
+  if (rank == MASTER_NODE) {
+    for (auto iSensor = 0ul; iSensor < names.size(); ++iSensor)
+      cout << "Global adaptive metric normalization integral for sensor " << names[iSensor] << ": "
+           << integrals[iSensor] << endl;
+  }
+
+  if (config->GetAdaptiveMetricParsedOptions().normalize)
+    normalizeAdaptiveMetric(*geometry, *config, integrals, names, metric);
 }

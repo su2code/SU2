@@ -13,7 +13,7 @@
  *       defined here with suitable fallback versions to limit the spread of
  *       compiler tricks in other areas of the code.
  * \author P. Gomes, J. Blühdorn
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -59,7 +59,7 @@
 #define SU2_OMP(ARGS) PRAGMIZE(omp ARGS)
 
 #else  // Compile without OpenMP
-#include <ctime>
+#include <chrono>
 
 /*--- Disable pragmas to quiet compilation warnings. ---*/
 #define SU2_OMP(ARGS)
@@ -92,7 +92,9 @@ inline constexpr bool omp_in_parallel() { return false; }
 /*!
  * \brief Return the wall time.
  */
-inline passivedouble omp_get_wtime() { return passivedouble(clock()) / CLOCKS_PER_SEC; }
+inline passivedouble omp_get_wtime() {
+  return std::chrono::duration<passivedouble>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 /*!
  * \brief Dummy lock type and associated functions.
@@ -134,6 +136,7 @@ void omp_finalize();
 /*--- Convenience macros (do not use excessive nesting). ---*/
 
 #define SU2_OMP_ATOMIC SU2_OMP(atomic)
+#define SU2_OMP_ATOMIC_WRITE SU2_OMP(atomic write)
 
 #ifndef HAVE_OPDI
 
@@ -283,7 +286,10 @@ inline void atomicAdd(T rhs, T& lhs) {
 #define ATOMIC_COMPARE_FALLBACK
 
 /*--- Atomic max, shared = max(shared, local). ---*/
-#ifdef _OPENMP
+/*--- nvcc's host pass drops the clause from "#pragma omp atomic compare", which the host
+ * compiler then rejects. The .cu sources do not use these functions, so they simply get
+ * the critical section fallback below. ---*/
+#if defined(_OPENMP) && !defined(__CUDACC__)
 #if _OPENMP >= ATOMIC_COMPARE_SINCE
 /*--- Atomic min/max are supported for arithmetic types. ---*/
 template <class T, su2enable_if<std::is_arithmetic<T>::value> = 0>
@@ -305,7 +311,7 @@ inline void atomicMax(const T& local, T& shared) {
 }
 
 /*--- Atomic min, shared = min(shared, local). ---*/
-#ifdef _OPENMP
+#if defined(_OPENMP) && !defined(__CUDACC__)
 #if _OPENMP >= ATOMIC_COMPARE_SINCE
 template <class T, su2enable_if<std::is_arithmetic<T>::value> = 0>
 inline void atomicMin(const T& local, T& shared) {

@@ -2,7 +2,7 @@
  * \file CTurbSolver.hpp
  * \brief Headers of the CTurbSolver class
  * \author A. Bueno.
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -42,6 +42,30 @@ protected:
 
   vector<su2activematrix> Inlet_TurbVars;  /*!< \brief Turbulence variables at inlet profiles */
 
+  /*!
+   * \brief Work space of ShearLayerAdaptedLengthScale. Declare one per thread outside the loop over points, so that
+   *        its capacity is reused and no memory is allocated per point.
+   */
+  struct ShearLayerWorkspace {
+    vector<array<su2double, MAXNDIM>> projected;                /*!< \brief Projected control volume vertices. */
+    vector<array<unsigned long, N_POINTS_QUADRILATERAL>> faces; /*!< \brief Sorted nodes of the visited faces. */
+  };
+
+  /*!
+   * \brief Shear-layer-adapted subgrid length-scale of the EDDES models, Delta_SLA = Delta_omega * F_KH(<VTM>).
+   * \note Shur et al., An Enhanced Version of DES with Rapid Transition from RANS to LES in Separated Flows,
+   *       Flow Turbulence Combust 95, 2015, Eqs. (1)-(6). Delta_omega is computed on the vertices of the median-dual
+   *       control volume of the point, so it applies to any type of grid.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] iPoint - Point index.
+   * \param[in] vorticity - Vorticity vector at the point.
+   * \param[in] shielded - True in the RANS region (f_d < 0.99), where F_KH is set to 1 (Eq. 6).
+   * \param[in,out] workspace - Reusable work space of the calling thread.
+   * \return Delta_SLA, or the maximum edge length where the vorticity vanishes.
+   */
+  su2double ShearLayerAdaptedLengthScale(const CGeometry* geometry, unsigned long iPoint, const su2double* vorticity,
+                                         bool shielded, ShearLayerWorkspace& workspace) const;
+
 public:
   /*!
    * \brief Destructor of the class.
@@ -52,23 +76,16 @@ public:
    * \brief Constructor of the class.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] config - Definition of the particular problem.
+   * \param[in] flow_solver - Flow solver the boundary ghost states mirror.
    */
-  CTurbSolver(CGeometry* geometry, CConfig *config, bool conservative);
+  CTurbSolver(CGeometry* geometry, CConfig *config, const CSolver* flow_solver, bool conservative);
 
   /*!
-   * \brief Impose via the residual the Euler wall boundary condition.
-   * \param[in] geometry - Geometrical definition of the problem.
-   * \param[in] solver_container - Container vector with all the solutions.
-   * \param[in] numerics - Description of the numerical method.
-   * \param[in] config - Definition of the particular problem.
-   * \param[in] val_marker - Surface marker where the boundary condition is applied.
+   * \brief The turbulence (and transition) variables span orders of magnitude and have units, so their limiters
+   *        use an epsilon relative to the free-stream values.
    */
-  void BC_Riemann(CGeometry *geometry,
-                  CSolver **solver_container,
-                  CNumerics *conv_numerics,
-                  CNumerics *visc_numerics,
-                  CConfig *config,
-                  unsigned short val_marker) final;
+  inline const su2double* GetLimiterReference() const override { return Solution_Inf; }
+
 
   /*!
    * \brief Impose via the residual the Euler wall boundary condition.
@@ -147,7 +164,7 @@ public:
    * \returns The number of extra variables.
    */
   unsigned long RegisterSolutionExtra(bool input, const CConfig* config) final;
-  
+
   /*!
    * \brief Compute a suitable under-relaxation parameter to limit the change in the solution variables over
    * a nonlinear iteration for stability.

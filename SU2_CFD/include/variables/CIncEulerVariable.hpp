@@ -2,7 +2,7 @@
  * \file CIncEulerVariable.hpp
  * \brief Class for defining the variables of the incompressible Euler solver.
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -71,7 +71,23 @@ public:
 
   VectorType Streamwise_Periodic_RecoveredPressure,    /*!< \brief Recovered/Physical pressure [Pa] for streamwise periodic flow. */
              Streamwise_Periodic_RecoveredTemperature; /*!< \brief Recovered/Physical temperature [K] for streamwise periodic flow. */
+  VectorType Density_time_n,                           /*!< \brief Density at time n for dual-time stepping. */
+             Density_time_n1;                          /*!< \brief Density at time n-1 for dual-time stepping. */
   su2double TemperatureLimits[2];                      /*!< \brief Temperature limits [K]. */
+  
+  using BoolVectorType = C2DContainer<unsigned long, bool, StorageType::ColumnMajor, 64, DynamicSize, 1>;
+  BoolVectorType strongBC;    /*!< \brief Flag for boundary conditions to indicate if a strong BC has been applied, currently only used to keep track of farfield.  */
+
+  /*!
+   * \brief Set the pressure, temperature and density of a point from its solution. If the temperature cannot be
+   *        found or the state is not physical, the solution is reverted to the old one.
+   * \param[in] iPoint - Point index.
+   * \param[in] FluidModel - Fluid model.
+   * \param[in] scalar - Scalar mass fractions, nullptr if there are none.
+   * \return False if the solution was reverted.
+   */
+  bool SetThermodynamicState(unsigned long iPoint, CFluidModel* FluidModel, const su2double* scalar);
+
  public:
   /*!
    * \brief Constructor of the class.
@@ -291,4 +307,55 @@ public:
     for (unsigned long iDim = 0; iDim < nDim; iDim++) Solution(iPoint, iDim+1) = val_vector[iDim];
   }
 
+  /*!
+   * \brief Get the density at time level n for dual-time stepping.
+   * \param[in] iPoint - Point index.
+   * \return Density at time level n.
+   */
+  inline su2double GetDensity_time_n(unsigned long iPoint) const final {
+    return Density_time_n.size() > 0 ? Density_time_n(iPoint) : GetDensity(iPoint);
+  }
+
+  /*!
+   * \brief Get the density at time level n-1 for dual-time stepping.
+   * \param[in] iPoint - Point index.
+   * \return Density at time level n-1.
+   */
+  inline su2double GetDensity_time_n1(unsigned long iPoint) const final {
+    return Density_time_n1.size() > 0 ? Density_time_n1(iPoint) : GetDensity(iPoint);
+  }
+
+  /*!
+   * \brief Set the density at time level n for dual-time stepping.
+   * \param[in] iPoint - Point index.
+   * \param[in] val_density - Density value.
+   */
+  inline void SetDensity_time_n(unsigned long iPoint, su2double val_density) { Density_time_n(iPoint) = val_density; }
+
+  /*!
+   * \brief Set the density at time level n-1 for dual-time stepping.
+   * \param[in] iPoint - Point index.
+   * \param[in] val_density - Density value.
+   */
+  inline void SetDensity_time_n1(unsigned long iPoint, su2double val_density) { Density_time_n1(iPoint) = val_density; }
+
+    /*!
+   * \brief Set the BC flag to true of the point.
+   * \param[in] iPoint - Point index.
+   */
+  inline void SetStrongBC(unsigned long iPoint) { strongBC(iPoint) = true; }
+  
+  /*!
+   * \brief Get the BC flag of the point
+   * \param[in] iPoint - Point index.
+   * \return The boolean flag of the strong boundary condition.
+   */
+  inline bool GetStrongBC(unsigned long iPoint) const final { return strongBC(iPoint); }
+  
+  /*!
+   * \brief Set the BC flag to false of the point.
+   * \param[in] iPoint - Point index.
+   */
+  inline void ResetStrongBC(unsigned long iPoint) { strongBC(iPoint) = false; }
+  
 };

@@ -2,7 +2,7 @@
  * \file common.hpp
  * \brief Common convection-related methods.
  * \author P. Gomes, F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -33,149 +33,6 @@
 #include "../../../variables/CNSVariable.hpp"
 
 /*!
- * \brief Blended difference for U-MUSCL reconstruction.
- * \param[in] gradProj - Gradient projection at point i: dot(grad_i, vector_ij).
- * \param[in] delta - Centered difference: V_j - V_i.
- * \param[in] kappa - Blending parameter.
- * \return Blended difference for reconstruction from point i.
- */
-FORCEINLINE Double umusclProjection(Double gradProj,
-                                    Double delta,
-                                    Double kappa) {
-  /*-------------------------------------------------------------------*/
-  /*--- The MUSCL kappa-scheme reconstruction is typically written: ---*/
-  /*---     V_L = V_i + 0.25 * dV_ij^kap, where                     ---*/
-  /*---     dV_ij^kap = (1-kappa) dV_ij^upw + (1+kappa) dV_ij^cen,  ---*/
-  /*---     dV_ij^cen = V_j - V_i,                                  ---*/
-  /*---     dV_ij^upw = 2 grad(Vi) dot vector_ij - dV_ij^cen.       ---*/
-  /*--- To maintain proper scaling for edge limiters, the result of ---*/
-  /*--- this function is 0.5 * dV_ij^kap.                           ---*/
-  /*-------------------------------------------------------------------*/
-  return (1.0 - kappa) * gradProj + kappa * delta;
-}
-
-/*!
- * \brief MUSCL reconstruction of the specified variable.
- * \note The result should be halved when added to i (or subtracted from j).
- * \param[in] grad_i - Gradient vector at point i.
- * \param[in] vector_ij - Distance vector from i to j.
- * \param[in] delta - Centered difference: V_j - V_i.
- * \param[in] iVar - Variable index.
- * \param[in] kappa - Blending coefficient.
- * \param[in] umusclRamp - MUSCL 1st-2nd order ramp times Newton-Krylov relaxation.
- * \return Variable reconstructed from point i.
- */
-template<class GradType, size_t nDim>
-FORCEINLINE Double musclReconstruction(const GradType& grad,
-                                       const VectorDbl<nDim>& vector_ij,
-                                       const Double delta,
-                                       size_t iVar,
-                                       Double kappa,
-                                       Double umusclRamp) {
-  const Double proj = dot(grad[iVar], vector_ij);
-  return umusclRamp * umusclProjection(proj, delta, kappa);
-}
-
-/*!
- * \brief Unlimited reconstruction.
- */
-template<size_t nVarGrad_ = 0, size_t nDim, class VarType, class Gradient_t>
-FORCEINLINE void musclUnlimited(Int iPoint,
-                                Int jPoint,
-                                const VectorDbl<nDim>& vector_ij,
-                                const Gradient_t& gradient,
-                                CPair<VarType>& V,
-                                Double kappa,
-                                Double umusclRamp) {
-  constexpr auto nVarGrad = nVarGrad_ > 0 ? nVarGrad_ : VarType::nVar;
-
-  auto grad_i = gatherVariables<nVarGrad,nDim>(iPoint, gradient);
-  auto grad_j = gatherVariables<nVarGrad,nDim>(jPoint, gradient);
-
-  for (size_t iVar = 0; iVar < nVarGrad; ++iVar) {
-    /*--- Centered difference, needed for U-MUSCL projection ---*/
-    const Double delta_ij = V.j.all(iVar) - V.i.all(iVar);
-
-    /*--- U-MUSCL reconstructed variables ---*/
-    const Double proj_i = musclReconstruction(grad_i, vector_ij, delta_ij, iVar, kappa, umusclRamp);
-    const Double proj_j = musclReconstruction(grad_j, vector_ij, delta_ij, iVar, kappa, umusclRamp);
-
-    /*--- Apply reconstruction: V_L = V_i + 0.5 * dV_ij^kap ---*/
-    V.i.all(iVar) += 0.5 * proj_i;
-    V.j.all(iVar) -= 0.5 * proj_j;
-  }
-}
-
-/*!
- * \brief Limited reconstruction with point-based limiter.
- */
-template<size_t nVarGrad_ = 0, size_t nDim, class VarType, class Limiter_t, class Gradient_t>
-FORCEINLINE void musclPointLimited(Int iPoint,
-                                   Int jPoint,
-                                   const VectorDbl<nDim>& vector_ij,
-                                   const Limiter_t& limiter,
-                                   const Gradient_t& gradient,
-                                   CPair<VarType>& V,
-                                   Double kappa,
-                                   Double umusclRamp) {
-  constexpr auto nVarGrad = nVarGrad_ > 0 ? nVarGrad_ : VarType::nVar;
-
-  auto lim_i = gatherVariables<nVarGrad>(iPoint, limiter);
-  auto lim_j = gatherVariables<nVarGrad>(jPoint, limiter);
-
-  auto grad_i = gatherVariables<nVarGrad,nDim>(iPoint, gradient);
-  auto grad_j = gatherVariables<nVarGrad,nDim>(jPoint, gradient);
-
-  for (size_t iVar = 0; iVar < nVarGrad; ++iVar) {
-    /*--- Centered difference, needed for U-MUSCL projection ---*/
-    const Double delta_ij = V.j.all(iVar) - V.i.all(iVar);
-
-    /*--- U-MUSCL reconstructed variables ---*/
-    const Double proj_i = musclReconstruction(grad_i, vector_ij, delta_ij, iVar, kappa, umusclRamp);
-    const Double proj_j = musclReconstruction(grad_j, vector_ij, delta_ij, iVar, kappa, umusclRamp);
-
-    /*--- Apply reconstruction: V_L = V_i + 0.5 * lim * dV_ij^kap ---*/
-    V.i.all(iVar) += 0.5 * lim_i(iVar) * proj_i;
-    V.j.all(iVar) -= 0.5 * lim_j(iVar) * proj_j;
-  }
-}
-
-/*!
- * \brief Limited reconstruction with edge-based limiter.
- */
-template<size_t nVarGrad_ = 0, size_t nDim, class VarType, class Gradient_t>
-FORCEINLINE void musclEdgeLimited(Int iPoint,
-                                  Int jPoint,
-                                  const VectorDbl<nDim>& vector_ij,
-                                  const Gradient_t& gradient,
-                                  CPair<VarType>& V,
-                                  Double kappa,
-                                  Double umusclRamp) {
-  constexpr auto nVarGrad = nVarGrad_ > 0 ? nVarGrad_ : VarType::nVar;
-
-  auto grad_i = gatherVariables<nVarGrad,nDim>(iPoint, gradient);
-  auto grad_j = gatherVariables<nVarGrad,nDim>(jPoint, gradient);
-
-  for (size_t iVar = 0; iVar < nVarGrad; ++iVar) {
-    /*--- Centered difference, needed for U-MUSCL projection and limiter ---*/
-    const Double delta_ij = V.j.all(iVar) - V.i.all(iVar);
-    const Double delta_ij_2 = pow(delta_ij, 2) + 1e-6;
-
-    /*--- U-MUSCL reconstructed variables ---*/
-    const Double proj_i = musclReconstruction(grad_i, vector_ij, delta_ij, iVar, kappa, umusclRamp);
-    const Double proj_j = musclReconstruction(grad_j, vector_ij, delta_ij, iVar, kappa, umusclRamp);
-
-    /// TODO: Customize the limiter function.
-    const Double lim_i = (delta_ij_2 + proj_i*delta_ij) / (pow(proj_i,2) + delta_ij_2);
-    const Double lim_j = (delta_ij_2 + proj_j*delta_ij) / (pow(proj_j,2) + delta_ij_2);
-
-    /*--- Apply reconstruction: V_L = V_i + 0.5 * lim * dV_ij^kap ---*/
-    V.i.all(iVar) += 0.5 * lim_i * proj_i;
-    V.j.all(iVar) -= 0.5 * lim_j * proj_j;
-  }
-}
-
-/*!
  * \brief Retrieve primitive variables for points i/j, reconstructing them if needed.
  * \note Density and enthalpy are recomputed from ideal gas EOS.
  * \param[in] iEdge, iPoint, jPoint - Edge and its nodes.
@@ -188,19 +45,24 @@ FORCEINLINE void musclEdgeLimited(Int iPoint,
  * \param[in] V1st - Pair of compressible flow primitives for nodes i,j.
  * \param[in] vector_ij - Distance vector from i to j.
  * \param[in] solution - Entire solution container (a derived CVariable).
+ * \param[out] nonPhysical - Signals that the edge is treated as non-physical.
  * \return Pair of primitive variables.
  */
 template<class ReconVarType, class PrimVarType, size_t nDim, class VariableType>
-FORCEINLINE CPair<ReconVarType> reconstructPrimitives(Int iEdge, Int iPoint, Int jPoint,
+FORCEINLINE CPair<ReconVarType> reconstructPrimitives(const Int& iEdge,
+                                                      const Int& iPoint, const Int& jPoint,
                                                       const su2double& gamma,
                                                       const su2double& gasConst,
-                                                      bool muscl,
+                                                      const bool muscl,
                                                       const su2double& kappa,
                                                       const su2double& umusclRamp,
-                                                      LIMITER limiterType,
+                                                      const LIMITER limiterType,
                                                       const CPair<PrimVarType>& V1st,
                                                       const VectorDbl<nDim>& vector_ij,
-                                                      const VariableType& solution) {
+                                                      const VariableType& solution,
+                                                      Double& nonPhysical,
+                                                      const Double& tke_i = Double(0.0),
+                                                      const Double& tke_j = Double(0.0)) {
   static_assert(ReconVarType::nVar <= PrimVarType::nVar);
 
   const auto& gradients = solution.GetGradient_Reconstruction();
@@ -216,17 +78,7 @@ FORCEINLINE CPair<ReconVarType> reconstructPrimitives(Int iEdge, Int iPoint, Int
   if (muscl) {
     /*--- Reconstruct density and enthalpy without using their gradients. ---*/
     constexpr auto nVarGrad = ReconVarType::nVar - 2;
-    switch (limiterType) {
-    case LIMITER::NONE:
-      musclUnlimited<nVarGrad>(iPoint, jPoint, vector_ij, gradients, V, kappa, umusclRamp);
-      break;
-    case LIMITER::VAN_ALBADA_EDGE:
-      musclEdgeLimited<nVarGrad>(iPoint, jPoint, vector_ij, gradients, V, kappa, umusclRamp);
-      break;
-    default:
-      musclPointLimited<nVarGrad>(iPoint, jPoint, vector_ij, limiters, gradients, V, kappa, umusclRamp);
-      break;
-    }
+    reconstruct<nVarGrad>(iPoint, jPoint, vector_ij, gradients, limiters, limiterType, 0, V, kappa, umusclRamp);
     /*--- Recompute density using the reconstructed pressure and temperature. ---*/
     V.i.density() = V.i.pressure() / (gasConst * V.i.temperature());
     V.j.density() = V.j.pressure() / (gasConst * V.j.temperature());
@@ -251,7 +103,7 @@ FORCEINLINE CPair<ReconVarType> reconstructPrimitives(Int iEdge, Int iPoint, Int
     /*--- Test the sign of the Roe-averaged speed of sound. ---*/
     const Double R = sqrt(abs(V.j.density() / V.i.density()));
     /*--- Delay dividing by R+1 until comparing enthalpy and velocity magnitude. ---*/
-    const Double enthalpy = R*V.j.enthalpy() + V.i.enthalpy();
+    const Double enthalpy = R*(V.j.enthalpy() - tke_j) + V.i.enthalpy() - tke_i;
     Double v_squared = 0.0;
     for (size_t iDim = 0; iDim < nDim; ++iDim) {
       v_squared += pow(R*V.j.velocity(iDim) + V.i.velocity(iDim), 2);
@@ -261,15 +113,20 @@ FORCEINLINE CPair<ReconVarType> reconstructPrimitives(Int iEdge, Int iPoint, Int
     const Double neg_sound_speed = enthalpy * (R+1) < 0.5 * v_squared;
 
     /*--- Revert to first order if the state is non-physical. ---*/
-    Double bad_recon = fmax(neg_p_or_rho, neg_sound_speed);
+    nonPhysical = fmax(neg_p_or_rho, neg_sound_speed);
     /*--- Handle SIMD dimensions 1 by 1. ---*/
     for (size_t k = 0; k < Double::Size; ++k) {
-      bad_recon[k] = solution.UpdateNonPhysicalEdgeCounter(iEdge[k], bad_recon[k]);
+      nonPhysical[k] = solution.UpdateNonPhysicalEdgeCounter(iEdge[k], nonPhysical[k]);
+      nonPhysical[k] = fmax(nonPhysical[k],
+          fmax(solution.OutlierMitigation(iPoint[k]),
+               solution.OutlierMitigation(jPoint[k])) / VariableType::MAX_OUTLIER_MITIGATION);
     }
     for (size_t iVar = 0; iVar < ReconVarType::nVar; ++iVar) {
-      V.i.all(iVar) = bad_recon * V1st.i.all(iVar) + (1-bad_recon) * V.i.all(iVar);
-      V.j.all(iVar) = bad_recon * V1st.j.all(iVar) + (1-bad_recon) * V.j.all(iVar);
+      V.i.all(iVar) = nonPhysical * V1st.i.all(iVar) + (1-nonPhysical) * V.i.all(iVar);
+      V.j.all(iVar) = nonPhysical * V1st.j.all(iVar) + (1-nonPhysical) * V.j.all(iVar);
     }
+  } else {
+    nonPhysical = 0;
   }
   return V;
 }
@@ -278,10 +135,12 @@ FORCEINLINE CPair<ReconVarType> reconstructPrimitives(Int iEdge, Int iPoint, Int
  * \brief Compute and return the P tensor (compressible flow, ideal gas).
  */
 template<size_t nDim, class RandomAccessIterator>
-FORCEINLINE MatrixDbl<nDim+2> pMatrix(Double gamma, Double density, const RandomAccessIterator& velocity,
-                                      Double projVel, Double speedSound, const VectorDbl<nDim>& normal) {
+FORCEINLINE MatrixDbl<nDim+2> pMatrix(const Double& gamma, const Double& density, const RandomAccessIterator& velocity,
+                                      const Double& projVel, const Double& speedSound, const VectorDbl<nDim>& normal,
+                                      const Double& tke = Double(0.0)) {
   MatrixDbl<nDim+2> pMat;
-  const Double vel2 = 0.5*squaredNorm<nDim>(velocity);
+  /*--- With SST the total energy contains k (tke). ---*/
+  const Double vel2 = 0.5*squaredNorm<nDim>(velocity) + tke;
 
   if (nDim == 2) {
     pMat(0,0) = 1.0;
@@ -340,12 +199,15 @@ FORCEINLINE MatrixDbl<nDim+2> pMatrix(Double gamma, Double density, const Random
  * \brief Compute and return the inverse P tensor (compressible flow, ideal gas).
  */
 template<size_t nDim, class RandomAccessIterator>
-FORCEINLINE MatrixDbl<nDim+2> pMatrixInv(Double gamma, Double density, const RandomAccessIterator& velocity,
-                                         Double projVel, Double speedSound, const VectorDbl<nDim>& normal) {
+FORCEINLINE MatrixDbl<nDim+2> pMatrixInv(const Double& gamma, const Double& density,
+                                         const RandomAccessIterator& velocity, const Double& projVel,
+                                         const Double& speedSound, const VectorDbl<nDim>& normal,
+                                         const Double& tke = Double(0.0)) {
   MatrixDbl<nDim+2> pMatInv;
 
   const Double c2 = pow(speedSound,2);
-  const Double vel2 = 0.5*squaredNorm<nDim>(velocity);
+  /*--- With SST the total energy contains k (tke), dp/drho = (gamma-1) (|u|^2/2 - k). ---*/
+  const Double vel2 = 0.5*squaredNorm<nDim>(velocity) - tke;
   const Double oneOnRho = 1 / density;
 
   if (nDim == 2) {
@@ -418,18 +280,28 @@ FORCEINLINE VectorDbl<nDim+2> inviscidProjFlux(const PrimVarType& V,
 }
 
 /*!
+ * \brief Turbulent kinetic energy of a point, zero when tkeVars is nullptr (no SST).
+ * \param[in] iPoint - Point index.
+ * \param[in] tkeVars - SST turbulence variables (k is part of the total energy), or nullptr.
+ */
+FORCEINLINE Double gatherTke(const Int& iPoint, const CVariable* tkeVars) {
+  return tkeVars ? gatherVariables(iPoint, tkeVars->GetSolution()) : Double(0.0);
+}
+
+/*!
  * \brief Jacobian of the convective flux (compressible flow, ideal gas).
+ * \note With SST the total energy contains k (tke), which is held fixed.
  */
 template<size_t nDim, class RandomAccessIterator>
-FORCEINLINE MatrixDbl<nDim+2> inviscidProjJac(Double gamma, RandomAccessIterator velocity,
-                                              Double energy, const VectorDbl<nDim>& normal,
-                                              Double scale) {
+FORCEINLINE MatrixDbl<nDim+2> inviscidProjJac(const Double& gamma, RandomAccessIterator velocity,
+                                              const Double& energy, const VectorDbl<nDim>& normal,
+                                              const Double& scale, const Double& tke = Double(0.0)) {
   MatrixDbl<nDim+2> jac;
 
   Double projVel = dot(velocity, normal);
   Double gamma_m_1 = gamma-1;
-  Double phi = 0.5*gamma_m_1*squaredNorm<nDim>(velocity);
-  Double a1 = gamma*energy - phi;
+  Double phi = gamma_m_1*(0.5*squaredNorm<nDim>(velocity) - tke);  // dp/drho, k held fixed
+  Double a1 = gamma*energy - gamma_m_1*(0.5*squaredNorm<nDim>(velocity) + tke);  // total enthalpy
 
   jac(0,0) = 0.0;
   for (size_t iDim = 0; iDim < nDim; ++iDim) {
@@ -459,9 +331,9 @@ FORCEINLINE MatrixDbl<nDim+2> inviscidProjJac(Double gamma, RandomAccessIterator
  * \brief (Low) Dissipation coefficient for Roe schemes.
  */
 template<class VariableType>
-FORCEINLINE Double roeDissipation(Int iPoint,
-                                  Int jPoint,
-                                  ENUM_ROELOWDISS type,
+FORCEINLINE Double roeDissipation(const Int& iPoint,
+                                  const Int& jPoint,
+                                  const ENUM_ROELOWDISS type,
                                   const VariableType& solution) {
   if (type == NO_ROELOWDISS) {
     return 1.0;
@@ -511,10 +383,10 @@ FORCEINLINE Double roeDissipation(Int iPoint,
  * \brief Correct spectral radius (avgLambda) for stretching.
  */
 template<class VariableType, class T>
-FORCEINLINE Double correctedSpectralRadius(Int iPoint,
-                                           Int jPoint,
-                                           Double avgLambda,
-                                           T stretchParam,
+FORCEINLINE Double correctedSpectralRadius(const Int& iPoint,
+                                           const Int& jPoint,
+                                           const Double& avgLambda,
+                                           const T& stretchParam,
                                            const VariableType& solution) {
 
   const auto lambda_i = gatherVariables(iPoint, solution.GetLambda());
@@ -528,22 +400,25 @@ FORCEINLINE Double correctedSpectralRadius(Int iPoint,
 
 /*!
  * \brief Update of a flux Jacobian due to a scalar dissipation term.
+ * \note With SST the total energy contains k (tke), which is held fixed.
  */
 template<class VariableType, size_t nVar>
 FORCEINLINE void scalarDissipationJacobian(const VariableType& V,
-                                           Double gamma,
+                                           const Double& gamma,
                                            Double dissipConst,
-                                           MatrixDbl<nVar>& jac) {
+                                           MatrixDbl<nVar>& jac,
+                                           const Double& tke = Double(0.0)) {
   /*--- Diagonal entries. ---*/
   for (size_t iVar = 0; iVar < nVar-1; ++iVar) {
     jac(iVar,iVar) += dissipConst;
   }
   jac(nVar-1,nVar-1) += dissipConst * gamma;
+  jac(nVar-1,0) -= dissipConst * (gamma-1.0) * tke;
 
   /*--- N-1 columns of last row. ---*/
   dissipConst *= gamma-1.0;
   for (size_t iDim = 0; iDim < VariableType::nDim; ++iDim) {
     jac(nVar-1,iDim+1) -= dissipConst * V.velocity(iDim);
-    jac(nVar-1,0) += dissipConst * pow(V.velocity(iDim), 2);
+    jac(nVar-1,0) += 0.5 * dissipConst * pow(V.velocity(iDim), 2);
   }
 }

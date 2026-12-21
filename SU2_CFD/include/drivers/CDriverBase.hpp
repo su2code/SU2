@@ -2,7 +2,7 @@
  * \file CDriverBase.hpp
  * \brief Base class for all drivers.
  * \author H. Patel, A. Gastaldi
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -60,8 +60,7 @@ class CDriverBase {
       nZone,             /*!< \brief Total number of zones in the problem. */
       nDim,              /*!< \brief Number of dimensions. */
       iInst,             /*!< \brief Iterator on instance levels. */
-      *nInst,            /*!< \brief Total number of instances in the problem (per zone). */
-      **interface_types; /*!< \brief Type of coupling between the distinct (physical) zones. */
+      *nInst;            /*!< \brief Total number of instances in the problem (per zone). */
 
   CConfig* driver_config = nullptr; /*!< \brief Definition of the driver configuration. */
   COutput* driver_output = nullptr; /*!< \brief Definition of the driver output. */
@@ -445,11 +444,18 @@ class CDriverBase {
   }
 
   /*!
-   * \brief Get read/write view of the gradients of a solver variable in a point.
+   * \brief Get a read/write view of the gradient of the solution on all mesh nodes of a solver.
+   * Only solvers that store the gradient of their solution variables (e.g. turbulence, species, heat) provide it.
    */
   inline CPyWrapper3DMatrixView Gradient(unsigned short iSolver) {
     auto* solver = GetSolverAndCheckMarker(iSolver);
-    return CPyWrapper3DMatrixView(solver->GetNodes()->GetGradient(), "Gradient of " + solver->GetSolverName(), false);
+    auto& gradient = solver->GetNodes()->GetGradient();
+    if (gradient.cols() == 0) {
+      SU2_MPI::Error(
+          "The solver " + solver->GetSolverName() + " does not store the gradient of its solution variables.",
+          CURRENT_FUNCTION);
+    }
+    return CPyWrapper3DMatrixView(gradient, "Gradient of " + solver->GetSolverName(), false);
   }
 
   /*!
@@ -514,6 +520,37 @@ class CDriverBase {
    * These correspond to the column indices in the matrix returned by Primitives.
    */
   map<string, unsigned short> GetPrimitiveIndices() const;
+
+  /*!
+   * \brief Get the local index of a named metric sensor in the flow solver.
+   * Used by Python custom sensor registries to cache indices before the run loop.
+   * \param[in] sensor_name - Name as listed in ADAPTIVE_METRIC_SENSOR config.
+   * \return Sensor index, or -1 if not found.
+   */
+  short GetAdaptiveMetricSensorIndex(const std::string& sensor_name) const;
+
+  /*!
+   * \brief Finalize the time-integrated adaptive metric of an unsteady run (no-op for steady runs).
+   * \note Call once, after the last time step and before writing the final output. The C++ main
+   *       loop does this automatically; Python scripts that drive the time loop must call it.
+   */
+  void FinalizeAdaptiveMetric();
+
+  /*!
+   * \brief Set the values of a custom metric sensor on the nodes of the flow solver.
+   * \param[in] iSensor - Sensor index (see GetAdaptiveMetricSensorIndex); the sensor must be listed in ADAPTIVE_METRIC_CUSTOM_SENSOR.
+   * \param[in] values - One value per domain node, or per node including halos.
+   */
+  void SetAdaptSensor(unsigned short iSensor, const vector<passivedouble>& values);
+
+  /*!
+   * \brief Get a read/write view of adaptation sensor values on all mesh nodes of the flow solver.
+   * \warning Adaptation sensors are only available for flow solvers with metric sensors configured.
+   */
+  inline CPyWrapperMatrixView AdaptSensors() {
+    auto* solver = GetSolverAndCheckMarker(FLOW_SOL);
+    return CPyWrapperMatrixView(const_cast<su2activematrix&>(solver->GetNodes()->GetSensor_Adapt()), "AdaptSensors", false);
+  }
 
   /*!
    * \brief Get a read/write view of the current primitive variables on all mesh nodes of the flow solver.
@@ -771,7 +808,7 @@ class CDriverBase {
    */
   inline CSolver* GetSolverAndCheckMarker(unsigned short iSolver,
                                           unsigned short iMarker = std::numeric_limits<unsigned short>::max()) const {
-    if (iMarker < std::numeric_limits<unsigned short>::max() && iMarker > GetNumberMarkers()) {
+    if (iMarker < std::numeric_limits<unsigned short>::max() && iMarker >= GetNumberMarkers()) {
       SU2_MPI::Error("Marker index exceeds size.", CURRENT_FUNCTION);
     }
     auto* solver = solver_container[selected_zone][INST_0][MESH_0][iSolver];

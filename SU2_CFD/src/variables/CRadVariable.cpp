@@ -2,7 +2,7 @@
  * \file CRadVariable.cpp
  * \brief Definition of the radiation variables
  * \author Ruben Sanchez
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -44,8 +44,5 @@ CRadVariable::CRadVariable(unsigned long npoint, unsigned long ndim, unsigned lo
 
   Max_Lambda_Visc.resize(nPoint);
   Delta_Time.resize(nPoint);
-
-  /* Volumetric heat source boolean initialization. */
-  Vol_HeatSource.resize(nPoint) = false;
 
 }

@@ -2,7 +2,7 @@
  * \file CTurbSolver.cpp
  * \brief Main subroutines of CTurbSolver class
  * \author F. Palacios, A. Bueno
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -33,8 +33,8 @@
 /*--- Explicit instantiation of the parent class of CTurbSolver. ---*/
 template class CScalarSolver<CTurbVariable>;
 
-CTurbSolver::CTurbSolver(CGeometry* geometry, CConfig *config, bool conservative)
-  : CScalarSolver<CTurbVariable>(geometry, config, conservative) {
+CTurbSolver::CTurbSolver(CGeometry* geometry, CConfig *config, const CSolver* flow_solver, bool conservative)
+  : CScalarSolver<CTurbVariable>(geometry, config, flow_solver, conservative, config->GetBounded_Turb()) {
   SU2_ZONE_SCOPED
   /*--- Store if an implicit scheme is used, for use during periodic boundary conditions. ---*/
   SetImplicitPeriodic(config->GetKind_TimeIntScheme_Turb() == EULER_IMPLICIT);
@@ -47,21 +47,6 @@ CTurbSolver::~CTurbSolver() {
   }
 }
 
-void CTurbSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container, CNumerics *conv_numerics, CNumerics *visc_numerics, CConfig *config, unsigned short val_marker) {
-  SU2_ZONE_SCOPED
-
-  string Marker_Tag         = config->GetMarker_All_TagBound(val_marker);
-
-  switch(config->GetKind_Data_Riemann(Marker_Tag))
-  {
-  case TOTAL_CONDITIONS_PT: case STATIC_SUPERSONIC_INFLOW_PT: case STATIC_SUPERSONIC_INFLOW_PD: case DENSITY_VELOCITY:
-    BC_Inlet(geometry, solver_container, conv_numerics, visc_numerics, config, val_marker);
-    break;
-  case STATIC_PRESSURE:
-    BC_Outlet(geometry, solver_container, conv_numerics, visc_numerics, config, val_marker);
-    break;
-  }
-}
 
 void CTurbSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_container, CNumerics *conv_numerics, CNumerics *visc_numerics, CConfig *config, unsigned short val_marker) {
   SU2_ZONE_SCOPED
@@ -186,7 +171,7 @@ void CTurbSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfig* 
   /*--- For turbulent+species simulations the solver Pre-/Postprocessing is done by the species solver. ---*/
   if (config->GetKind_Species_Model() == SPECIES_MODEL::NONE && config->GetKind_Trans_Model() == TURB_TRANS_MODEL::NONE) {
     solver[MESH_0][FLOW_SOL]->Preprocessing(geometry[MESH_0], solver[MESH_0], config, MESH_0, NO_RK_ITER,
-                                            RUNTIME_FLOW_SYS, false);
+                                            RUNTIME_FLOW_SYS, true);
     solver[MESH_0][TURB_SOL]->Postprocessing(geometry[MESH_0], solver[MESH_0], config, MESH_0);
   }
 
@@ -199,8 +184,9 @@ void CTurbSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfig* 
     solver[iMesh][TURB_SOL]->CompleteComms(geometry[iMesh], config, MPI_QUANTITIES::SOLUTION);
 
     if (config->GetKind_Species_Model() == SPECIES_MODEL::NONE) {
+    /*--- The following is done by the species solver if active ---*/
       solver[iMesh][FLOW_SOL]->Preprocessing(geometry[iMesh], solver[iMesh], config, iMesh, NO_RK_ITER, RUNTIME_FLOW_SYS,
-                                            false);
+                                             true);
       solver[iMesh][TURB_SOL]->Postprocessing(geometry[iMesh], solver[iMesh], config, iMesh);
     }
 
@@ -300,6 +286,7 @@ void CTurbSolver::ComputeUnderRelaxationFactorHelper(CSolver** solver_container,
   SU2_OMP_FOR_STAT(omp_chunk_size)
   for (unsigned long iPoint = 0; iPoint < nPointDomain; iPoint++) {
     su2double localUnderRelaxation = 1.0;
+    bool limitedDecrease = false;
 
     for (unsigned short iVar = 0; iVar < nVar; iVar++) {
 
@@ -314,19 +301,130 @@ void CTurbSolver::ComputeUnderRelaxationFactorHelper(CSolver** solver_container,
       /* We impose a limit on the maximum percentage that the
       turbulence variables can change over a nonlinear iteration. */
       if (ratio > allowableRatio) {
-        localUnderRelaxation = min(allowableRatio / ratio, localUnderRelaxation);
+        const su2double factor = allowableRatio / ratio;
+        if (factor < localUnderRelaxation) {
+          localUnderRelaxation = factor;
+          limitedDecrease = LinSysSol(iPoint, iVar) < 0.0;
+        }
       }
     }
 
     /* Threshold the relaxation factor in the event that there is
      a very small value. This helps avoid catastrophic crashes due
-     to non-realizable states by canceling the update. */
+     to non-realizable states by canceling the update. Only a decrease
+     can be non-realizable, an increase from the lower limit is kept. */
 
-    if (localUnderRelaxation < 1e-10) localUnderRelaxation = 0.0;
+    if (localUnderRelaxation < 1e-10 && limitedDecrease) localUnderRelaxation = 0.0;
 
     /* Store the under-relaxation factor for this point. */
 
     nodes->SetUnderRelaxation(iPoint, localUnderRelaxation);
   }
   END_SU2_OMP_FOR
+}
+
+su2double CTurbSolver::ShearLayerAdaptedLengthScale(const CGeometry* geometry, unsigned long iPoint,
+                                                    const su2double* vorticity, bool shielded,
+                                                    ShearLayerWorkspace& workspace) const {
+  const su2double omega = GeometryToolbox::Norm(int(MAXNDIM), vorticity);
+
+  /*--- Without vorticity its direction is undefined and Delta_omega vanishes, use the standard DES length-scale. ---*/
+  if (omega < 1e-12) return geometry->nodes->GetMaxLength(iPoint);
+
+  su2double direction[MAXNDIM];
+  for (auto iDim = 0u; iDim < MAXNDIM; iDim++) direction[iDim] = vorticity[iDim] / omega;
+
+  /*--- Delta_omega = max_{n,m} |l_n - l_m| / sqrt(3), with l_n = n_omega x r_n and r_n the vertices of the control
+   volume (Eq. 1). The control volume of a point is its median-dual cell, whose vertices are the midpoints of the edges
+   of the point and the centroids of the faces and of the elements that contain it (and the point itself where the
+   cell is cut by a boundary). On hexahedral grids the extreme vertices are the 8 element centroids. ---*/
+  auto& projected = workspace.projected;
+  auto& visitedFaces = workspace.faces;
+  projected.clear();
+  visitedFaces.clear();
+
+  const auto coord_i = geometry->nodes->GetCoord(iPoint);
+  auto addVertex = [&](const su2double* vertex) {
+    su2double relative[MAXNDIM] = {0.0, 0.0, 0.0};
+    for (auto iDim = 0u; iDim < nDim; iDim++) relative[iDim] = vertex[iDim] - coord_i[iDim];
+    array<su2double, MAXNDIM> cross;
+    GeometryToolbox::CrossProduct(direction, relative, cross.data());
+    projected.push_back(cross);
+  };
+
+  addVertex(coord_i);
+
+  for (const auto jPoint : geometry->nodes->GetPoints(iPoint)) {
+    const auto coord_j = geometry->nodes->GetCoord(jPoint);
+    su2double midpoint[MAXNDIM] = {0.0, 0.0, 0.0};
+    for (auto iDim = 0u; iDim < nDim; iDim++) midpoint[iDim] = 0.5 * (coord_i[iDim] + coord_j[iDim]);
+    addVertex(midpoint);
+  }
+
+  for (const auto iElem : geometry->nodes->GetElems(iPoint)) {
+    const auto* elem = geometry->elem[iElem];
+    addVertex(elem->GetCG());
+
+    for (auto iFace = 0u; iFace < elem->GetnFaces(); iFace++) {
+      const auto nNodesFace = elem->GetnNodesFace(iFace);
+      bool containsPoint = false;
+      array<unsigned long, N_POINTS_QUADRILATERAL> faceNodes;
+      faceNodes.fill(numeric_limits<unsigned long>::max());
+      su2double centroid[MAXNDIM] = {0.0, 0.0, 0.0};
+      for (auto iNode = 0u; iNode < nNodesFace; iNode++) {
+        const auto jPoint = elem->GetNode(elem->GetFaces(iFace, iNode));
+        containsPoint = containsPoint || (jPoint == iPoint);
+        faceNodes[iNode] = jPoint;
+        const auto coord_j = geometry->nodes->GetCoord(jPoint);
+        for (auto iDim = 0u; iDim < nDim; iDim++) centroid[iDim] += coord_j[iDim] / nNodesFace;
+      }
+      /*--- Faces shared by two elements are added once, identified by their sorted (padded) nodes. ---*/
+      if (containsPoint) {
+        sort(faceNodes.begin(), faceNodes.end());
+        if (find(visitedFaces.begin(), visitedFaces.end(), faceNodes) == visitedFaces.end()) {
+          visitedFaces.push_back(faceNodes);
+          addVertex(centroid);
+        }
+      }
+    }
+  }
+
+  /*--- Select the farthest pair without taping every candidate, then differentiate the selected distance. ---*/
+  const bool wasActive = AD::BeginPassive();
+  su2double diameter2 = 0.0;
+  size_t farthestN = 0, farthestM = 0;
+  for (auto n = 0ul; n < projected.size(); n++) {
+    for (auto m = n + 1; m < projected.size(); m++) {
+      su2double dist2 = 0.0;
+      for (auto iDim = 0u; iDim < MAXNDIM; iDim++) dist2 += pow(projected[n][iDim] - projected[m][iDim], 2);
+      if (dist2 > diameter2) {
+        diameter2 = dist2;
+        farthestN = n;
+        farthestM = m;
+      }
+    }
+  }
+  AD::EndPassive(wasActive);
+
+  /*--- Without a pair at positive distance Delta_omega is 0, skip the sqrt whose derivative is infinite there. ---*/
+  su2double deltaOmega = 0.0;
+  if (farthestN != farthestM) {
+    diameter2 = 0.0;
+    for (auto iDim = 0u; iDim < MAXNDIM; iDim++)
+      diameter2 += pow(projected[farthestN][iDim] - projected[farthestM][iDim], 2);
+    deltaOmega = sqrt(diameter2 / 3.0);
+  }
+
+  /*--- In the RANS region F_KH is set to 1 to shield the boundary layer (Eq. 6, epsilon = 0.01). ---*/
+  if (shielded) return deltaOmega;
+
+  /*--- F_KH of the vortex tilting measure averaged over the point and its neighbors (Eq. 4). ---*/
+  su2double vortexTilting = nodes->GetVortex_Tilting(iPoint);
+  for (const auto jPoint : geometry->nodes->GetPoints(iPoint)) vortexTilting += nodes->GetVortex_Tilting(jPoint);
+  vortexTilting /= geometry->nodes->GetnPoint(iPoint) + 1;
+
+  const su2double fMax = 1.0, fMin = 0.1, a1 = 0.15, a2 = 0.3;
+  const su2double fKH = max(fMin, min(fMax, fMin + (fMax - fMin) / (a2 - a1) * (vortexTilting - a1)));
+
+  return deltaOmega * fKH;
 }
