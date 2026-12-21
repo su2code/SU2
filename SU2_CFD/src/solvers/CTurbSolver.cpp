@@ -328,8 +328,9 @@ su2double CTurbSolver::ShearLayerAdaptedLengthScale(const CGeometry* geometry, u
                                                     ShearLayerWorkspace& workspace) const {
   const su2double omega = GeometryToolbox::Norm(int(MAXNDIM), vorticity);
 
-  /*--- Without vorticity its direction is undefined and Delta_omega vanishes, use the standard DES length-scale. ---*/
-  if (omega < 1e-12) return geometry->nodes->GetMaxLength(iPoint);
+  /*--- Without vorticity its direction is undefined and Delta_omega vanishes, use the standard DES length-scale.
+   Coarse grids have no elements, so they use it too. ---*/
+  if (omega < 1e-12 || geometry->GetMGLevel() != MESH_0) return geometry->nodes->GetMaxLength(iPoint);
 
   su2double direction[MAXNDIM];
   for (auto iDim = 0u; iDim < MAXNDIM; iDim++) direction[iDim] = vorticity[iDim] / omega;

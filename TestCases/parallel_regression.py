@@ -599,8 +599,16 @@ def main():
     turb_sa_flatplate_fullmg.cfg_dir = "rans/flatplate"
     turb_sa_flatplate_fullmg.cfg_file = "turb_SA_flatplate_fullmg.cfg"
     turb_sa_flatplate_fullmg.test_iter = 25
-    turb_sa_flatplate_fullmg.test_vals = [-5.281827, -7.080322, -0.187623, 0.004487]
+    turb_sa_flatplate_fullmg.test_vals = [-5.225488, -7.077496, -0.187621, 0.004462]
     test_list.append(turb_sa_flatplate_fullmg)
+
+    # Same case, stopped on the coarsest startup level, for the scalar residuals reduced over the ranks
+    turb_sa_flatplate_fullmg_coarse = TestCase('turb_sa_flatplate_fullmg_coarse')
+    turb_sa_flatplate_fullmg_coarse.cfg_dir = "rans/flatplate"
+    turb_sa_flatplate_fullmg_coarse.cfg_file = "turb_SA_flatplate_fullmg.cfg"
+    turb_sa_flatplate_fullmg_coarse.test_iter = 5
+    turb_sa_flatplate_fullmg_coarse.test_vals = [-2.645270, -5.838941, -0.157761, 0.052002]
+    test_list.append(turb_sa_flatplate_fullmg_coarse)
 
     # Flat plate, standard SST-2003 with the free-stream values of the NASA TMR (TMR_FREESTREAM)
     turb_flatplate_sst_tmr           = TestCase('turb_flatplate_sst_tmr')

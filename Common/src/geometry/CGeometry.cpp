@@ -2902,6 +2902,7 @@ void CGeometry::UpdateGeometry(CGeometry** geometry_container, CConfig* config) 
     geometry_container[iMesh]->SetControlVolume(geometry_container[iMesh - 1], UPDATE);
     geometry_container[iMesh]->SetBoundControlVolume(geometry_container[iMesh - 1], config, UPDATE);
     geometry_container[iMesh]->SetCoord(geometry_container[iMesh - 1]);
+    geometry_container[iMesh]->SetMaxLength(config);
     geometry_container[iMesh]->UpdatePeriodicVolumes(config);
   }
 
@@ -4880,6 +4881,48 @@ bool UsesWallDistanceLimiter(const CConfig* config) {
   return flowLimiter || turbLimiter || speciesLimiter || heatLimiter || adjFlowLimiter || adjTurbLimiter;
 }
 }  // namespace
+
+void CGeometry::SetMaxLength(CConfig* config) {
+  SU2_OMP_FOR_STAT(roundUpDiv(nPointDomain, omp_get_max_threads()))
+  for (unsigned long iPoint = 0; iPoint < nPointDomain; iPoint++) {
+    const su2double* Coord_i = nodes->GetCoord(iPoint);
+
+    /*--- If using AD, stop the recording to find the most distant
+     * neighbor, then enable it again and recompute the distance.
+     * This reduces the overhead of storing irrelevant computations. ---*/
+
+    const bool wasActive = AD::BeginPassive();
+
+    su2double max_delta = 0;
+    auto max_neighbor = iPoint;
+    for (unsigned short iNeigh = 0; iNeigh < nodes->GetnPoint(iPoint); iNeigh++) {
+      /*-- Calculate the cell-center to cell-center length ---*/
+
+      const unsigned long jPoint = nodes->GetPoint(iPoint, iNeigh);
+      const su2double* Coord_j = nodes->GetCoord(jPoint);
+
+      su2double delta = GeometryToolbox::SquaredDistance(nDim, Coord_i, Coord_j);
+
+      /*--- Only keep the maximum length ---*/
+
+      if (delta > max_delta) {
+        max_delta = delta;
+        max_neighbor = jPoint;
+      }
+    }
+
+    AD::EndPassive(wasActive);
+
+    /*--- Recompute and set. ---*/
+    const su2double* Coord_j = nodes->GetCoord(max_neighbor);
+    max_delta = GeometryToolbox::Distance(nDim, Coord_i, Coord_j);
+    nodes->SetMaxLength(iPoint, max_delta);
+  }
+  END_SU2_OMP_FOR
+
+  InitiateComms(this, config, MPI_QUANTITIES::MAX_LENGTH);
+  CompleteComms(this, config, MPI_QUANTITIES::MAX_LENGTH);
+}
 
 void CGeometry::ComputeWallDistance(const CConfig* const* config_container, CGeometry**** geometry_container,
                                     const int record_zone) {

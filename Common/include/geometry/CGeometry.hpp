@@ -917,10 +917,10 @@ class CGeometry {
                                            unsigned short donorZone){};
 
   /*!
-   * \brief Set max length.
+   * \brief Set the maximum cell-center to cell-center distance for CVs, on the finest and the coarse grids.
    * \param[in] config - Definition of the particular problem.
    */
-  inline virtual void SetMaxLength(CConfig* config) {}
+  void SetMaxLength(CConfig* config);
 
   /*!
    * \brief  Sets control volume.
