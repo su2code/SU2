@@ -1330,6 +1330,12 @@ void CConfig::SetConfig_Options() {
   addBoolOption("CANTERA_SOURCE_JACOBIAN", cantera_ParsedOptions.source_jacobian, true);
   /*!\brief CANTERA_SOURCE_JACOBIAN_TYPE \n DESCRIPTION: Chemical source Jacobian: diagonal sink, or the full species block at constant enthalpy \n OPTIONS: see \link Cantera_Jacobian_Map \endlink \n DEFAULT: DIAGONAL \ingroup Config*/
   addEnumOption("CANTERA_SOURCE_JACOBIAN_TYPE", cantera_ParsedOptions.source_jacobian_type, Cantera_Jacobian_Map, CANTERA_JACOBIAN::DIAGONAL);
+  /*!\brief CANTERA_SOURCE_JACOBIAN_SKIP_FALLOFF \n DESCRIPTION: Leave the [M] derivatives of falloff rates out of the full Jacobian \n DEFAULT: true \ingroup Config*/
+  addBoolOption("CANTERA_SOURCE_JACOBIAN_SKIP_FALLOFF", cantera_ParsedOptions.jacobian_skip_falloff, true);
+  /*!\brief CANTERA_SOURCE_JACOBIAN_SKIP_THIRD_BODIES \n DESCRIPTION: Leave the third-body concentration derivatives out of the full Jacobian \n DEFAULT: true \ingroup Config*/
+  addBoolOption("CANTERA_SOURCE_JACOBIAN_SKIP_THIRD_BODIES", cantera_ParsedOptions.jacobian_skip_third_bodies, true);
+  /*!\brief CANTERA_SOURCE_JACOBIAN_FREQ \n DESCRIPTION: Inner iterations between updates of the full Jacobian, which is reused in between \n DEFAULT: 1 \ingroup Config*/
+  addUnsignedLongOption("CANTERA_SOURCE_JACOBIAN_FREQ", cantera_ParsedOptions.jacobian_freq, 1);
   /*!\brief CANTERA_DC_MIN_TEMP \n DESCRIPTION: Temperature [K] below which the chemical source terms are set to zero \n DEFAULT: 500 K \ingroup Config*/
   addDoubleOption("CANTERA_DC_MIN_TEMP", cantera_ParsedOptions.min_temperature, 500.0);
   /*!\brief CANTERA_CORRECTION_VELOCITY \n DESCRIPTION: Correct the species diffusion fluxes so that they sum to zero \n DEFAULT: true \ingroup Config*/
@@ -4677,6 +4683,9 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
           CURRENT_FUNCTION);
     }
 
+    if (cantera_ParsedOptions.jacobian_freq == 0) {
+      SU2_MPI::Error("CANTERA_SOURCE_JACOBIAN_FREQ must be at least 1.", CURRENT_FUNCTION);
+    }
     if ((flamelet_ParsedOptions.ignition_method != FLAMELET_INIT_TYPE::SPARK) && cantera_ParsedOptions.combustion) {
       SU2_MPI::Error(
           "The use of CANTERA_COMBUSTION=YES requires the use of FLAME_INIT_METHOD=SPARK,\n"

@@ -251,6 +251,11 @@ class CFluidModel {
   inline virtual const su2double* GetChemicalSourceJacobianBlock() const { return nullptr; }
 
   /*!
+   * \brief Whether the next ComputeChemicalSourceTerm calls also compute the Jacobian block.
+   */
+  inline virtual void SetChemicalSourceJacobianUpdate(bool val_update) {}
+
+  /*!
    * \brief Get Heat release due to combustion.
    */
   inline virtual su2double GetHeatRelease() { return 0.0; }

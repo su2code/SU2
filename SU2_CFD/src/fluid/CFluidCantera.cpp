@@ -125,6 +125,14 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
     if (Full_Jacobian) {
       chemicalSourceJacobianBlock.assign((n_species_mixture - 1) * (n_species_mixture - 1), 0.0);
       netProductionRatesDdT.assign(nSpeciesMechanism, 0.0);
+      enthalpyDifference.assign(n_species_mixture - 1, 0.0);
+      transportedIndex.assign(nSpeciesMechanism, -1);
+      for (size_t iVar = 0; iVar < n_species_mixture - 1; iVar++) transportedIndex[speciesIndices[iVar]] = iVar;
+      const auto& options = config->GetCanteraParsedOptions();
+      AnyMap settings;
+      settings["skip-falloff"] = options.jacobian_skip_falloff;
+      settings["skip-third-bodies"] = options.jacobian_skip_third_bodies;
+      sol->kinetics()->setDerivativeSettings(settings);
     }
     enthalpyFormation.assign(n_species_mixture, 0.0);
     if (Combustion) SetEnthalpyFormation();
@@ -147,6 +155,7 @@ void CFluidCantera::ComputeChemicalSourceTerm() {
     std::fill(chemicalSourceTerm.begin(), chemicalSourceTerm.end(), 0.0);
     std::fill(chemicalSourceJacobian.begin(), chemicalSourceJacobian.end(), 0.0);
     std::fill(chemicalSourceJacobianBlock.begin(), chemicalSourceJacobianBlock.end(), 0.0);
+    jacobianBlockValid = Full_Jacobian;
     Heat_Release = 0.0;
     return;
   }
@@ -165,7 +174,8 @@ void CFluidCantera::ComputeChemicalSourceTerm() {
         -molarMasses[k] * destructionRates[k] / (Density * std::max(massFractions[k], 1e-10));
     Heat_Release -= enthalpyFormation[iVar] * chemicalSourceTerm[iVar];
   }
-  if (Full_Jacobian) ComputeChemicalSourceJacobianBlock();
+  jacobianBlockValid = Full_Jacobian && jacobianBlockUpdate;
+  if (jacobianBlockValid) ComputeChemicalSourceJacobianBlock();
 }
 
 void CFluidCantera::ComputeChemicalSourceJacobianBlock() {
@@ -184,15 +194,31 @@ void CFluidCantera::ComputeChemicalSourceJacobianBlock() {
   const double RT = GasConstant * SU2_TYPE::GetValue(Temperature);
   const double rhoCp = SU2_TYPE::GetValue(Density * Cp);
   const double h_last = RT * enthalpiesSpecies[last] / molarMasses[last];
+  for (size_t jVar = 0; jVar < nVar; jVar++) {
+    const size_t j = speciesIndices[jVar];
+    enthalpyDifference[jVar] = RT * enthalpiesSpecies[j] / molarMasses[j] - h_last;
+  }
   for (size_t iVar = 0; iVar < nVar; iVar++) {
     const size_t i = speciesIndices[iVar];
-    const double dwdC_last = dwdC.coeff(i, last) / molarMasses[last];
-    for (size_t jVar = 0; jVar < nVar; jVar++) {
-      const size_t j = speciesIndices[jVar];
-      const double h_j = RT * enthalpiesSpecies[j] / molarMasses[j];
-      chemicalSourceJacobianBlock[iVar * nVar + jVar] =
-          molarMasses[i] * (dwdC.coeff(i, j) / molarMasses[j] - dwdC_last -
-                            netProductionRatesDdT[i] * (h_j - h_last) / rhoCp);
+    const double dsdT = -molarMasses[i] * netProductionRatesDdT[i] / rhoCp;
+    su2double* row = &chemicalSourceJacobianBlock[iVar * nVar];
+    for (size_t jVar = 0; jVar < nVar; jVar++) row[jVar] = dsdT * enthalpyDifference[jVar];
+  }
+
+  /*--- Concentration derivatives, visiting only the nonzeros. ---*/
+  for (Eigen::Index col = 0; col < dwdC.outerSize(); col++) {
+    const long jVar = transportedIndex[col];
+    if (jVar < 0 && static_cast<size_t>(col) != last) continue;
+    for (Eigen::SparseMatrix<double>::InnerIterator it(dwdC, col); it; ++it) {
+      const long iVar = transportedIndex[it.row()];
+      if (iVar < 0) continue;
+      const double value = molarMasses[it.row()] * it.value() / molarMasses[col];
+      su2double* row = &chemicalSourceJacobianBlock[iVar * nVar];
+      if (jVar >= 0) {
+        row[jVar] += value;
+      } else {
+        for (size_t kVar = 0; kVar < nVar; kVar++) row[kVar] -= value;
+      }
     }
   }
 }

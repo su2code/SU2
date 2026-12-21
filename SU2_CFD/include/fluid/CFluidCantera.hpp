@@ -70,6 +70,10 @@ class CFluidCantera final : public CFluidModel {
   std::vector<su2double> chemicalSourceJacobian; /*!< \brief Diagonal sink Jacobian of the transported species. */
   std::vector<su2double> chemicalSourceJacobianBlock; /*!< \brief Row-major species block of the source Jacobian. */
   std::vector<double> netProductionRatesDdT;   /*!< \brief Temperature derivative of the net production rates. */
+  std::vector<long> transportedIndex;          /*!< \brief Index of each mechanism species among the independent species, -1 if none. */
+  std::vector<double> enthalpyDifference;      /*!< \brief Mass enthalpy of each independent species minus that of the last. */
+  bool jacobianBlockUpdate{true};              /*!< \brief ComputeChemicalSourceTerm also computes the Jacobian block. */
+  bool jacobianBlockValid{false};              /*!< \brief The Jacobian block belongs to the current state. */
   std::vector<su2double> enthalpyFormation;    /*!< \brief Enthalpy of formation of the transported species. */
   const std::vector<double> molarMasses;             /*!< \brief Molar masses of all mechanism species. */
   std::vector<double> massFractions;           /*!< \brief Mass fractions of all mechanism species. */
@@ -169,10 +173,16 @@ class CFluidCantera final : public CFluidModel {
   /*!
    * \brief Get the row-major block of derivatives of the independent species sources with respect to their
    *        density-weighted mass fractions, at constant enthalpy and density (CANTERA_SOURCE_JACOBIAN_TYPE= FULL).
+   * \return Nullptr unless the last ComputeChemicalSourceTerm computed the block.
    */
   inline const su2double* GetChemicalSourceJacobianBlock() const override {
-    return Full_Jacobian ? chemicalSourceJacobianBlock.data() : nullptr;
+    return jacobianBlockValid ? chemicalSourceJacobianBlock.data() : nullptr;
   }
+
+  /*!
+   * \brief Whether the next ComputeChemicalSourceTerm calls also compute the Jacobian block.
+   */
+  inline void SetChemicalSourceJacobianUpdate(bool val_update) override { jacobianBlockUpdate = val_update; }
 
   /*!
    * \brief Get Heat release due to combustion.

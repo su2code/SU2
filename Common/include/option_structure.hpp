@@ -1688,6 +1688,9 @@ struct CanteraOptions {
   CANTERA_SPARK spark_mode = CANTERA_SPARK::TEMPERATURE; /*!< \brief State imposed inside the spark region. */
   bool source_jacobian = true;                     /*!< \brief Chemical source Jacobian in the implicit species equations. */
   CANTERA_JACOBIAN source_jacobian_type = CANTERA_JACOBIAN::DIAGONAL; /*!< \brief Form of the chemical source Jacobian. */
+  bool jacobian_skip_falloff = true;               /*!< \brief Full Jacobian without the falloff [M] derivatives. */
+  bool jacobian_skip_third_bodies = true;          /*!< \brief Full Jacobian without the third-body derivatives. */
+  unsigned long jacobian_freq = 1;                 /*!< \brief Iterations between updates of the full Jacobian. */
   su2double min_temperature = 500.0;               /*!< \brief Temperature below which the chemistry is skipped. */
   bool correction_velocity = true;                 /*!< \brief Correction velocity of the species diffusion fluxes. */
 };
