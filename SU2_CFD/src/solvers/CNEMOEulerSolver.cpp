@@ -1495,8 +1495,7 @@ void CNEMOEulerSolver::BC_Far_Field(CGeometry *geometry,
 
       /*--- Pass supplementary information to CNumerics ---*/
       SetNumericsThermoState(conv_numerics, nodes, iPoint, node_infty, 0);
-      if(config->GetKind_Upwind_Flow() == UPWIND::AUSMPLUSM)
-        conv_numerics->SetSensor (nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
+      conv_numerics->SetSensor(nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
 
       /*--- Compute the convective residual (and Jacobian) ---*/
       // Note: This uses the specified boundary num. method specified in
@@ -1701,8 +1700,7 @@ void CNEMOEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container
 
       /*--- Passing supplementary information to CNumerics ---*/
       SetNumericsThermoState(conv_numerics, nodes, iPoint, nodes, iPoint);
-      if(config->GetKind_Upwind_Flow() == UPWIND::AUSMPLUSM)
-        conv_numerics->SetSensor (nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
+      conv_numerics->SetSensor(nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
 
       /*--- Compute the residual using an upwind scheme ---*/
       auto residual = conv_numerics->ComputeResidual(config);
@@ -1783,8 +1781,7 @@ void CNEMOEulerSolver::BC_Supersonic_Inlet(
 
     /*--- Pass supplementary info to CNumerics ---*/
     SetNumericsThermoState(conv_numerics, nodes, iPoint, &node_inlet, 0);
-    if (config->GetKind_Upwind_Flow() == UPWIND::AUSMPLUSM)
-      conv_numerics->SetSensor(nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
+    conv_numerics->SetSensor(nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
 
     const bool dynamic_grid = config->GetGrid_Movement();
     if (dynamic_grid)
@@ -1843,8 +1840,7 @@ void CNEMOEulerSolver::BC_Supersonic_Outlet(
 
     /*--- Pass supplementary information to CNumerics ---*/
     SetNumericsThermoState(conv_numerics, nodes, iPoint, nodes, iPoint);
-    if (config->GetKind_Upwind_Flow() == UPWIND::AUSMPLUSM)
-      conv_numerics->SetSensor(nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
+    conv_numerics->SetSensor(nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
 
     const bool dynamic_grid = config->GetGrid_Movement();
     if (dynamic_grid)
