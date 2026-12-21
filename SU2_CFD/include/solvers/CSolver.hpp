@@ -3161,6 +3161,12 @@ public:
   inline virtual su2double *GetVelocity_Inf(void) { return nullptr; }
 
   /*!
+   * \brief Get the number of outlet faces of this rank with reversed normal velocity.
+   * \return Count summed over all outlet markers, finest grid only.
+   */
+  inline virtual unsigned long GetnBackflowFaces() const { return 0; }
+
+  /*!
    * \brief A virtual member.
    * \return Value of the viscosity at the infinity.
    */

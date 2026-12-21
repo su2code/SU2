@@ -2,7 +2,7 @@
  * \file mpi_structure.cpp
  * \brief Main subroutines for the mpi structures.
  * \author T. Albring
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -101,12 +101,12 @@ void CBaseMPIWrapper::Error(const std::string& ErrorMsg, const std::string& Func
 
   /* Check if this rank must write the error message and do so. */
   if (Rank == MinRankError) {
-    std::cerr << std::endl << std::endl;
-    std::cerr << "Error in \"" << FunctionName << "\": " << std::endl;
-    std::cerr << "-------------------------------------------------------------------------" << std::endl;
-    std::cerr << ErrorMsg << std::endl;
-    std::cerr << "------------------------------ Error Exit -------------------------------" << std::endl;
-    std::cerr << std::endl << std::endl;
+    std::cout << std::endl << std::endl;
+    std::cout << "Error in \"" << FunctionName << "\": " << std::endl;
+    std::cout << "-------------------------------------------------------------------------" << std::endl;
+    std::cout << ErrorMsg << std::endl;
+    std::cout << "------------------------------ Error Exit -------------------------------" << std::endl;
+    std::cout << std::endl << std::endl;
   }
   Abort(currentComm, EXIT_FAILURE);
 }
@@ -130,12 +130,12 @@ void CBaseMPIWrapper::CopyData(const void* sendbuf, void* recvbuf, int size, Dat
 template <typename ScalarType>
 void CBaseMPIWrapper<ScalarType>::Error(const std::string& ErrorMsg, const std::string& FunctionName) {
   if (Rank == 0) {
-    std::cerr << std::endl << std::endl;
-    std::cerr << "Error in \"" << FunctionName << "\": " << std::endl;
-    std::cerr << "-------------------------------------------------------------------------" << std::endl;
-    std::cerr << ErrorMsg << std::endl;
-    std::cerr << "------------------------------ Error Exit -------------------------------" << std::endl;
-    std::cerr << std::endl << std::endl;
+    std::cout << std::endl << std::endl;
+    std::cout << "Error in \"" << FunctionName << "\": " << std::endl;
+    std::cout << "-------------------------------------------------------------------------" << std::endl;
+    std::cout << ErrorMsg << std::endl;
+    std::cout << "------------------------------ Error Exit -------------------------------" << std::endl;
+    std::cout << std::endl << std::endl;
   }
   Abort(currentComm, 0);
 }
@@ -187,10 +187,10 @@ void CBaseMPIWrapper<ScalarType>::CopyData(const void* sendbuf, void* recvbuf, i
 }
 
 template class CBaseMPIWrapper<su2double>;
-#if defined CODI_REVERSE_TYPE
+#if defined(CODI_REVERSE_TYPE) || defined(CODI_FORWARD_TYPE)
 template class CBaseMPIWrapper<passivedouble>;
 #endif
-#if defined USE_MIXED_PRECISION
+#if defined(USE_MIXED_PRECISION) && !defined(USE_SINGLE_PRECISION)
 template class CBaseMPIWrapper<su2mixedfloat>;
 #endif
 

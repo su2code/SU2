@@ -191,10 +191,7 @@ class CSpeciesFlameletSolver final : public CSpeciesSolver {
 
   /*!
    * \brief Impose the outlet boundary condition.
-   * When backflow prevention is enabled and reversed flow is detected at a face,
-   * the scalar ghost state is set to the inlet prescribed values (fresh mixture)
-   * instead of the Neumann interior values, preventing burned-gas scalars from
-   * re-entering the domain and pushing FGM look-ups outside the manifold.
+   * With backflow prevention, backflow faces take the unburnt progress variable and an enthalpy blended toward the unburnt initial state.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] solver_container - Container vector with all the solutions.
    * \param[in] conv_numerics - Description of the numerical method.
