@@ -1406,7 +1406,8 @@ bool CSysSolve<ScalarType>::SetupInnerSolver(unsigned short kind_solver, const C
 template <class ScalarType>
 unsigned long CSysSolve<ScalarType>::Solve(CSysMatrix<ScalarType>& Jacobian, const CSysVector<su2double>& LinSysRes,
                                            CSysVector<su2double>& LinSysSol, CGeometry* geometry,
-                                           const CConfig* config, CPreconditioner<ScalarType>* precond_override) {
+                                           const CConfig* config, CPreconditioner<ScalarType>* precond_override,
+                                           const CMatrixVectorProduct<ScalarType>* product_override) {
   SU2_ZONE_SCOPED
   /*---
    A word about the templated types. It is assumed that the residual and solution vectors are always of su2doubles,
@@ -1499,7 +1500,8 @@ unsigned long CSysSolve<ScalarType>::Solve(CSysMatrix<ScalarType>& Jacobian, con
 
     HandleTemporariesIn(LinSysRes, LinSysSol, config->GetCUDA());
 
-    auto mat_vec = CSysMatrixVectorProduct<ScalarType>(Jacobian, geometry, config);
+    const auto jacobian_product = CSysMatrixVectorProduct<ScalarType>(Jacobian, geometry, config);
+    const CMatrixVectorProduct<ScalarType>& mat_vec = product_override ? *product_override : jacobian_product;
 
     /*--- Build preconditioner. ---*/
 

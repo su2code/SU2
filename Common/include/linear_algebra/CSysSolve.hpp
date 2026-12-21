@@ -457,10 +457,12 @@ class CSysSolve {
    * \param[in] geometry -  Geometrical definition of the problem.
    * \param[in] config - Definition of the particular problem.
    * \param[in] precond_override - Built and used instead of the preconditioner of the config; not deleted.
+   * \param[in] product_override - Used instead of the product with Jacobian.
    */
   unsigned long Solve(MatrixType& Jacobian, const CSysVector<su2double>& LinSysRes, CSysVector<su2double>& LinSysSol,
                       CGeometry* geometry, const CConfig* config,
-                      CPreconditioner<ScalarType>* precond_override = nullptr);
+                      CPreconditioner<ScalarType>* precond_override = nullptr,
+                      const CMatrixVectorProduct<ScalarType>* product_override = nullptr);
 
   /*!
    * \brief Solve the adjoint linear system using a Krylov subspace method

@@ -840,24 +840,34 @@ void CSysMatrix<ScalarType>::SetValDiagonalZero() {
   END_SU2_OMP_FOR
 }
 
+namespace {
 template <class ScalarType>
-bool CSysMatrix<ScalarType>::BlocksAreDiagonal() const {
-  if (quantized_mode || useCuda || nVar != nEqn) return false;
+bool AllBlocksDiagonal(const ScalarType* blocks, unsigned long nBlocks, unsigned long nVar) {
   constexpr passivedouble tolerance = 1e-12;
-  auto diagonal = [&](const ScalarType* blocks, unsigned long nBlocks) {
-    for (auto iBlock = 0ul; iBlock < nBlocks; ++iBlock) {
-      const ScalarType* block = &blocks[iBlock * nVar * nEqn];
-      passivedouble max_diag = 0;
-      for (auto iVar = 0ul; iVar < nVar; ++iVar)
-        max_diag = std::max(max_diag, std::abs(SU2_TYPE::GetValue(block[iVar * nEqn + iVar])));
-      for (auto iVar = 0ul; iVar < nVar; ++iVar)
-        for (auto jVar = 0ul; jVar < nEqn; ++jVar)
-          if (iVar != jVar && std::abs(SU2_TYPE::GetValue(block[iVar * nEqn + jVar])) > tolerance * max_diag)
-            return false;
-    }
-    return true;
-  };
-  return diagonal(mat.d, nPointDomain) && diagonal(mat.l, mat.nnz_l) && diagonal(mat.u, mat.nnz_u);
+  for (auto iBlock = 0ul; iBlock < nBlocks; ++iBlock) {
+    const ScalarType* block = &blocks[iBlock * nVar * nVar];
+    passivedouble max_diag = 0;
+    for (auto iVar = 0ul; iVar < nVar; ++iVar)
+      max_diag = std::max(max_diag, std::abs(SU2_TYPE::GetValue(block[iVar * nVar + iVar])));
+    for (auto iVar = 0ul; iVar < nVar; ++iVar)
+      for (auto jVar = 0ul; jVar < nVar; ++jVar)
+        if (iVar != jVar && std::abs(SU2_TYPE::GetValue(block[iVar * nVar + jVar])) > tolerance * max_diag)
+          return false;
+  }
+  return true;
+}
+}  // namespace
+
+template <class ScalarType>
+bool CSysMatrix<ScalarType>::PointBlocksAreDiagonal() const {
+  if (quantized_mode || useCuda || nVar != nEqn) return false;
+  return AllBlocksDiagonal(mat.d, nPointDomain, nVar);
+}
+
+template <class ScalarType>
+bool CSysMatrix<ScalarType>::CouplingBlocksAreDiagonal() const {
+  if (quantized_mode || useCuda || nVar != nEqn) return false;
+  return AllBlocksDiagonal(mat.l, mat.nnz_l, nVar) && AllBlocksDiagonal(mat.u, mat.nnz_u, nVar);
 }
 
 template <class ScalarType>
@@ -1036,6 +1046,42 @@ void CSysMatrix<ScalarType>::MatrixVectorProduct(const CSysVector<ScalarType>& v
   }
 
   /*--- MPI Parallelization. ---*/
+
+  CSysMatrixComms::Initiate(prod, geometry, config);
+  CSysMatrixComms::Complete(prod, geometry, config);
+}
+
+template <class ScalarType>
+void CSysMatrix<ScalarType>::MatrixVectorProductDiagonalCouplings(const std::vector<const CSysMatrix*>& couplings,
+                                                                  const CSysVector<ScalarType>& vec,
+                                                                  CSysVector<ScalarType>& prod, CGeometry* geometry,
+                                                                  const CConfig* config) const {
+  SU2_ZONE_SCOPED
+  assert(couplings.size() == nVar && nVar == nEqn && !quantized_mode && !useCuda);
+
+  const ScalarType* coupling_l[MAXNVAR];
+  const ScalarType* coupling_u[MAXNVAR];
+  for (auto iVar = 0ul; iVar < nVar; ++iVar) {
+    coupling_l[iVar] = couplings[iVar]->mat.l;
+    coupling_u[iVar] = couplings[iVar]->mat.u;
+  }
+
+  SU2_OMP_BARRIER
+
+  SU2_OMP_FOR_DYN(omp_heavy_size)
+  for (auto row_i = 0ul; row_i < nPointDomain; row_i++) {
+    ScalarType* y = &prod[row_i * nVar];
+    MatrixVectorProduct(&mat.d[row_i * nVar * nEqn], &vec[row_i * nEqn], y);
+    for (auto k = mat.row_ptr_l[row_i]; k < mat.row_ptr_l[row_i + 1]; ++k) {
+      const ScalarType* x = &vec[mat.col_ind_l[k] * nEqn];
+      for (auto iVar = 0ul; iVar < nVar; ++iVar) y[iVar] += coupling_l[iVar][k] * x[iVar];
+    }
+    for (auto k = mat.row_ptr_u[row_i]; k < mat.row_ptr_u[row_i + 1]; ++k) {
+      const ScalarType* x = &vec[mat.col_ind_u[k] * nEqn];
+      for (auto iVar = 0ul; iVar < nVar; ++iVar) y[iVar] += coupling_u[iVar][k] * x[iVar];
+    }
+  }
+  END_SU2_OMP_FOR
 
   CSysMatrixComms::Initiate(prod, geometry, config);
   CSysMatrixComms::Complete(prod, geometry, config);

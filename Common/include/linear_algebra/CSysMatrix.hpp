@@ -760,11 +760,16 @@ class CSysMatrix {
   void SetValDiagonalZero();
 
   /*!
-   * \brief Whether all blocks on this rank are diagonal, so that the variables are uncoupled. Off-diagonal entries
-   *        up to 1e-12 times the largest diagonal entry of their block count as zero.
+   * \brief Whether the blocks of the points on this rank are diagonal. Off-diagonal entries up to 1e-12 times the
+   *        largest diagonal entry of their block count as zero.
    * \return False also when the values are quantized or on the device.
    */
-  bool BlocksAreDiagonal() const;
+  bool PointBlocksAreDiagonal() const;
+
+  /*!
+   * \brief Whether the blocks that couple different points on this rank are diagonal, see PointBlocksAreDiagonal.
+   */
+  bool CouplingBlocksAreDiagonal() const;
 
   /*!
    * \brief Set this scalar matrix to one diagonal component of every block of a matrix with the same pattern,
@@ -1344,6 +1349,19 @@ class CSysMatrix {
    */
   void MatrixVectorProduct(const CSysVector<ScalarType>& vec, CSysVector<ScalarType>& prod, CGeometry* geometry,
                            const CConfig* config) const;
+
+  /*!
+   * \brief Product with the dense point blocks of this matrix and diagonal coupling blocks taken from scalar matrices.
+   *        Valid when CouplingBlocksAreDiagonal holds and couplings[iVar] has component iVar of every block.
+   * \param[in] couplings - nVar scalar matrices with the pattern of this matrix.
+   * \param[in] vec - CSysVector to be multiplied.
+   * \param[out] prod - Result of the product.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void MatrixVectorProductDiagonalCouplings(const std::vector<const CSysMatrix*>& couplings,
+                                            const CSysVector<ScalarType>& vec, CSysVector<ScalarType>& prod,
+                                            CGeometry* geometry, const CConfig* config) const;
 
   /*!
    * \brief Build the Jacobi preconditioner.
