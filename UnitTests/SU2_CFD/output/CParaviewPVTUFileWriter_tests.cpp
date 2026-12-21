@@ -43,24 +43,43 @@
 namespace {
 
 /*--- Each rank owns 12 points, with field iField of local point iPoint of rank iRank equal to
- 1000*iRank + 10*iPoint + iField, and one hexahedron made of its points 8-11 and the points 0-3 of the next rank. ---*/
+ 1000*iRank + 10*iPoint + iField, and one hexahedron made of its points 8-11 and the points 0-3 of the next rank.
+ With unsorted data, the partition of each rank before sorting is its points 2-11 and the points 0-1 of the next rank,
+ in reverse order. Then only the points 2-3 of the next rank must come from it, so the sorted data of all the other
+ points is set to -1 (also that of the points 2-3 on one rank, where they are in the partition). ---*/
 class CHexaDataSorter final : public CParallelDataSorter {
  public:
   static constexpr unsigned long nOwnedPoints = 12;
 
-  explicit CHexaDataSorter(const std::vector<std::string>& names) : CParallelDataSorter(nullptr, names) {
+  CHexaDataSorter(const std::vector<std::string>& names, bool unsortedData) : CParallelDataSorter(nullptr, names) {
     nDim = 3;
     nPoints = nOwnedPoints;
     nPointsGlobal = nPoints * size;
     linearPartitioner.Initialize(nPointsGlobal, 0);
 
-    dataBuffer = new passivedouble[nPoints * GlobalField_Counter];
-    for (auto iPoint = 0ul; iPoint < nPoints; iPoint++)
+    const int next = (rank + 1) % size;
+
+    if (unsortedData) {
+      nGlobalPointBeforeSort = nPointsGlobal;
+      nLocalPointsBeforeSort = nOwnedPoints;
+      std::vector<unsigned long> globalID;
+      for (auto iPoint = nOwnedPoints; iPoint-- > 2;) globalID.push_back(rank * nOwnedPoints + iPoint);
+      for (auto iPoint = 2ul; iPoint-- > 0;) globalID.push_back(next * nOwnedPoints + iPoint);
+      PrepareSendBuffers(globalID);
+      for (auto i = 0ul; i < globalID.size(); i++)
+        for (auto iField = 0u; iField < GlobalField_Counter; iField++)
+          SetUnsortedData(i, iField, Value(globalID[i] / nOwnedPoints, globalID[i] % nOwnedPoints, iField));
+    } else {
+      dataBuffer = new passivedouble[nPoints * GlobalField_Counter];
+    }
+
+    for (auto iPoint = 0ul; iPoint < nPoints; iPoint++) {
+      const bool requested = !unsortedData || (size > 1 && (iPoint == 2 || iPoint == 3));
       for (auto iField = 0u; iField < GlobalField_Counter; iField++)
-        dataBuffer[iPoint * GlobalField_Counter + iField] = Value(rank, iPoint, iField);
+        dataBuffer[iPoint * GlobalField_Counter + iField] = requested ? Value(rank, iPoint, iField) : -1.0;
+    }
 
     /*--- The connectivity holds 1-based global indices. ---*/
-    const int next = (rank + 1) % size;
     Conn_Hexa_Par = new int[N_POINTS_HEXAHEDRON];
     for (int iNode = 0; iNode < 4; iNode++) {
       Conn_Hexa_Par[iNode] = rank * nOwnedPoints + 8 + iNode + 1;
@@ -179,12 +198,13 @@ TEST_CASE("Paraview field selection", "[Output]") {
 TEST_CASE("Paraview parallel writer", "[Output]") {
   const int rank = SU2_MPI::GetRank();
   const int size = SU2_MPI::GetSize();
-  const std::string fileName = "pvtu_writer_test_np" + std::to_string(size);
+  const bool unsortedData = GENERATE(false, true);
+  const std::string fileName = "pvtu_writer_test_np" + std::to_string(size) + (unsortedData ? "_unsorted" : "");
   const std::vector<std::string> names = {"x",          "y",          "z",         "Density",   "Momentum_x",
                                           "Momentum_y", "Momentum_z", "Metric_xx", "Metric_xy", "Metric_yy",
                                           "Metric_xz",  "Metric_yz",  "Metric_zz"};
 
-  CHexaDataSorter data(names);
+  CHexaDataSorter data(names, unsortedData);
   CParaviewPVTUFileWriter writer(&data, true);
   writer.WriteData(fileName);
 

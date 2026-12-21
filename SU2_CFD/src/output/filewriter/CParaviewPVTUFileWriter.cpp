@@ -134,9 +134,9 @@ void CParaviewPVTUFileWriter::WriteData(string val_filename) {
   vector<string> pieceNames(size);
   for (int i = 0; i < size; i++) pieceNames[i] = baseName + "/" + baseName + "_" + to_string(i) + ".vtu";
 
-  /*--- Each rank writes its piece, with the data of all the points its elements use. ---*/
+  /*--- Make the data of this rank self-contained and write its piece. ---*/
 
-  int failed = !WritePiece(folderName + "/" + baseName + "_" + to_string(rank) + ".vtu", SetUpPointExchange());
+  int failed = !WritePiece(folderName + "/" + baseName + "_" + to_string(rank) + ".vtu", CollectPoints());
   int anyFailed = 0;
   SU2_MPI::Allreduce(&failed, &anyFailed, 1, MPI_INT, MPI_MAX, SU2_MPI::GetComm());
   if (anyFailed) SU2_MPI::Error("Unable to write or close a PVTU piece for " + val_filename, CURRENT_FUNCTION);
@@ -156,9 +156,9 @@ void CParaviewPVTUFileWriter::WriteData(string val_filename) {
   UpdateBandwidth(elapsed);
 }
 
-CParaviewPVTUFileWriter::PointExchange CParaviewPVTUFileWriter::SetUpPointExchange() const {
-  PointExchange exchange;
-  auto& usedPoints = exchange.usedPoints;
+CParaviewPVTUFileWriter::PiecePoints CParaviewPVTUFileWriter::CollectPoints() const {
+  PiecePoints points;
+  auto& usedPoints = points.globalIndex;
 
   /*--- The piece holds exactly the points used by the elements of this rank, wherever they live. ---*/
 
@@ -178,19 +178,35 @@ CParaviewPVTUFileWriter::PointExchange CParaviewPVTUFileWriter::SetUpPointExchan
   if (usedPoints.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
     SU2_MPI::Error("Too many points in one piece of the Paraview parallel output.", CURRENT_FUNCTION);
 
-  /*--- Ask the rank that owns each point for its data. The points are sorted by their global index, and
+  /*--- Most points of a volume piece belong to the partition of this rank, their data is in the sorter as it was
+   before sorting. The surface sorters have no unsorted data, so all their points are external. Both lists are
+   sorted by global index. ---*/
+
+  vector<unsigned long> externalPoints;
+  {
+    const auto localPoints = dataSorter->GetUnsortedPoints();
+    points.nLocal = localPoints.size();
+    points.source.reserve(usedPoints.size());
+
+    auto local = localPoints.begin();
+    for (auto iPoint : usedPoints) {
+      while (local != localPoints.end() && local->first < iPoint) ++local;
+      if (local != localPoints.end() && local->first == iPoint) {
+        points.source.push_back(local->second);
+      } else {
+        points.source.push_back(points.nLocal + externalPoints.size());
+        externalPoints.push_back(iPoint);
+      }
+    }
+  }
+  points.nExternal = externalPoints.size();
+
+  /*--- Ask the rank that owns each of the other points for its data. The points are sorted by their global index, and
    the ranks own ranges of increasing global indices, so they are already grouped by rank. ---*/
 
-  auto& nRequest = exchange.nRequest;
-  auto& nAnswer = exchange.nAnswer;
-  auto& requestOffset = exchange.requestOffset;
-  auto& answerOffset = exchange.answerOffset;
-  nRequest.resize(size, 0);
-  nAnswer.resize(size, 0);
-  requestOffset.resize(size + 1, 0);
-  answerOffset.resize(size + 1, 0);
+  vector<int> nRequest(size, 0), nAnswer(size, 0), requestOffset(size + 1, 0), answerOffset(size + 1, 0);
 
-  for (auto iPoint : usedPoints) nRequest[dataSorter->FindProcessor(iPoint)]++;
+  for (auto iPoint : externalPoints) nRequest[dataSorter->FindProcessor(iPoint)]++;
 
   SU2_MPI::Alltoall(nRequest.data(), 1, MPI_INT, nAnswer.data(), 1, MPI_INT, SU2_MPI::GetComm());
 
@@ -204,34 +220,35 @@ CParaviewPVTUFileWriter::PointExchange CParaviewPVTUFileWriter::SetUpPointExchan
     answerOffset[i + 1] = answerOffset[i] + nAnswer[i];
   }
 
-  exchange.answeredPoints.resize(answerOffset[size]);
+  vector<unsigned long> answeredPoints(answerOffset[size]);
 
-  SU2_MPI::Alltoallv(usedPoints.data(), nRequest.data(), requestOffset.data(), MPI_UNSIGNED_LONG,
-                     exchange.answeredPoints.data(), nAnswer.data(), answerOffset.data(), MPI_UNSIGNED_LONG,
-                     SU2_MPI::GetComm());
+  SU2_MPI::Alltoallv(externalPoints.data(), nRequest.data(), requestOffset.data(), MPI_UNSIGNED_LONG,
+                     answeredPoints.data(), nAnswer.data(), answerOffset.data(), MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
 
-  return exchange;
-}
+  /*--- Answer with the data of the points this rank owns, one field at a time so that the MPI counts are numbers
+   of points. The data is passive, so the passive MPI wrapper is used also in AD builds. ---*/
 
-void CParaviewPVTUFileWriter::ExchangeField(const PointExchange& exchange, size_t iField,
-                                            passivedouble* fieldData) const {
+  const auto nFields = dataSorter->GetFieldNames().size();
   const auto firstPoint = dataSorter->GetnPointCumulative(rank);
+  points.externalData.resize(points.nExternal * nFields);
 
-  /*--- Answer with the data of the points this rank owns. ---*/
+  vector<passivedouble> answerData(answeredPoints.size());
 
-  vector<passivedouble> answerData(exchange.answeredPoints.size());
-  for (size_t i = 0; i < answerData.size(); i++)
-    answerData[i] = dataSorter->GetData(iField, exchange.answeredPoints[i] - firstPoint);
+  for (size_t iField = 0; iField < nFields; iField++) {
+    for (size_t i = 0; i < answeredPoints.size(); i++)
+      answerData[i] = dataSorter->GetData(iField, answeredPoints[i] - firstPoint);
 
-  /*--- The data is passive, so the passive MPI wrapper is used also in AD builds. ---*/
+    auto* fieldData = points.nExternal ? points.externalData.data() + iField * points.nExternal : nullptr;
+    SelectMPIWrapper<passivedouble>::W::Alltoallv(answerData.data(), nAnswer.data(), answerOffset.data(), MPI_DOUBLE,
+                                                  fieldData, nRequest.data(), requestOffset.data(), MPI_DOUBLE,
+                                                  SU2_MPI::GetComm());
+  }
 
-  SelectMPIWrapper<passivedouble>::W::Alltoallv(
-      answerData.data(), exchange.nAnswer.data(), exchange.answerOffset.data(), MPI_DOUBLE, fieldData,
-      exchange.nRequest.data(), exchange.requestOffset.data(), MPI_DOUBLE, SU2_MPI::GetComm());
+  return points;
 }
 
-bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const PointExchange& exchange) {
-  const auto& usedPoints = exchange.usedPoints;
+bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const PiecePoints& points) {
+  const auto& usedPoints = points.globalIndex;
   const auto nPointsPiece = usedPoints.size();
   const auto& fieldNames = dataSorter->GetFieldNames();
   const auto nDim = dataSorter->GetnDim();
@@ -310,38 +327,28 @@ bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const Point
   }
   header += "</PointData>\n</Piece>\n</UnstructuredGrid>\n<AppendedData encoding=\"raw\">\n_";
 
-  /*--- Each rank writes its own file. The fields are exchanged while the files are written, which needs all ranks,
-   so all of them stop here if one file cannot be opened. A failed write is only reported at the end. ---*/
+  /*--- Each rank writes its own file, no rank waits for another one. The arrays are written one at a time. ---*/
 
   FILE* file = OpenFile(val_filename, "wb");
-  int failed = !file, anyFailed = 0;
-  SU2_MPI::Allreduce(&failed, &anyFailed, 1, MPI_INT, MPI_MAX, SU2_MPI::GetComm());
-  if (anyFailed) {
-    if (file) fclose(file);
-    return false;
-  }
+  if (!file) return false;
 
   fwrite(header.data(), sizeof(char), header.size(), file);
   fileSize = header.size();
 
-  /*--- Exchange the components of a field right before it is written, so that the piece never holds all fields. ---*/
+  /*--- The data of the points of this rank is read from the sorter, that of the other points is stored field by
+   field. ---*/
 
-  vector<passivedouble> fieldData, buffer;
+  auto pieceValue = [&](unsigned long iField, unsigned long iPoint) {
+    const auto source = points.source[iPoint];
+    if (source < points.nLocal) return dataSorter->GetUnsortedData(source, iField);
+    return points.externalData[iField * points.nExternal + source - points.nLocal];
+  };
+
+  vector<passivedouble> buffer;
 
   auto writeField = [&](const CParaviewField& field) {
-    const auto nComp = field.XMLComponents();
-    fieldData.resize(nPointsPiece * nComp);
-    buffer.resize(nPointsPiece * nComp);
-
-    for (unsigned short iComp = 0; iComp < nComp; iComp++) {
-      const auto iField = field.XMLComponentField(iComp, nDim);
-      if (iField >= 0) ExchangeField(exchange, field.first + iField, fieldData.data() + iField * nPointsPiece);
-    }
-
-    auto value = [&](size_t iField, unsigned long iPoint) {
-      return fieldData[(iField - field.first) * nPointsPiece + iPoint];
-    };
-    field.PackXMLComponents(nDim, nPointsPiece, value, buffer.data());
+    buffer.resize(nPointsPiece * field.XMLComponents());
+    field.PackXMLComponents(nDim, nPointsPiece, pieceValue, buffer.data());
     fileSize += doublePrecision ? WriteDataArray<double>(file, buffer) : WriteDataArray<float>(file, buffer);
   };
 
@@ -350,12 +357,6 @@ bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const Point
   fileSize += WriteDataArray<int32_t>(file, connectivity);
   fileSize += WriteDataArray<int32_t>(file, offsets);
   fileSize += WriteDataArray<uint8_t>(file, types);
-
-  /*--- Free the cells before the fields are exchanged. ---*/
-
-  vector<int32_t>().swap(connectivity);
-  vector<int32_t>().swap(offsets);
-  vector<uint8_t>().swap(types);
 
   for (const auto& field : fields) writeField(field);
 

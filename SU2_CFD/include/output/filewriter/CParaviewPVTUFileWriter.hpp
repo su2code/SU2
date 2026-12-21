@@ -44,39 +44,30 @@ class CParaviewPVTUFileWriter final : public CFileWriter {
   const bool doublePrecision;
 
   /*!
-   * \brief Points of the piece of this rank, and the MPI counts and offsets to get their data from the ranks that
-   *        own them. The counts are numbers of points, so they are the same for all fields.
+   * \brief Points of the piece of this rank and where their data is.
    */
-  struct PointExchange {
-    vector<unsigned long> usedPoints;     /*!< \brief Global indices of the points of the piece, sorted. */
-    vector<unsigned long> answeredPoints; /*!< \brief Global indices of the points each rank asks this rank for. */
-    vector<int> nRequest, requestOffset;  /*!< \brief Points this rank asks each rank for. */
-    vector<int> nAnswer, answerOffset;    /*!< \brief Points each rank asks this rank for. */
+  struct PiecePoints {
+    vector<unsigned long> globalIndex;  /*!< \brief Global indices of the points, sorted. */
+    vector<unsigned long> source;       /*!< \brief Local index in the unsorted data of the sorter if smaller than
+                                             nLocal, otherwise nLocal plus the position in externalData. */
+    unsigned long nLocal = 0;           /*!< \brief Number of points of this rank in the unsorted data. */
+    unsigned long nExternal = 0;        /*!< \brief Number of points whose data comes from other ranks. */
+    vector<passivedouble> externalData; /*!< \brief Data of the external points, field by field. */
   };
 
   /*!
-   * \brief Find the points used by the elements of this rank and the ranks that own them.
-   * \note All ranks must call this function.
+   * \brief Find the points used by the elements of this rank. The data of the points of this rank stays in the sorter,
+   *        only the data of the other points is requested from the ranks that own them after sorting.
    */
-  PointExchange SetUpPointExchange() const;
+  PiecePoints CollectPoints() const;
 
   /*!
-   * \brief Get one field of the points of the piece from the ranks that own them.
-   * \note All ranks must call this function, for the same fields in the same order.
-   * \param[in] exchange - Points of the piece and MPI counts.
-   * \param[in] iField - Output field.
-   * \param[out] fieldData - Values of the field, one per point of the piece.
-   */
-  void ExchangeField(const PointExchange& exchange, size_t iField, passivedouble* fieldData) const;
-
-  /*!
-   * \brief Write the piece of this rank, the fields are exchanged one at a time to limit the memory.
-   * \note All ranks must call this function.
+   * \brief Write the piece of this rank.
    * \param[in] val_filename - Name of the piece file.
-   * \param[in] exchange - Points of the piece and MPI counts.
-   * \returns True if the piece was written and closed without errors, false on all ranks if one cannot open its file.
+   * \param[in] points - Points of the piece.
+   * \returns True if the piece was written and closed without errors.
    */
-  bool WritePiece(const string& val_filename, const PointExchange& exchange);
+  bool WritePiece(const string& val_filename, const PiecePoints& points);
 
   /*!
    * \brief Write the .pvtu file that lists the pieces, only the master node writes it.
