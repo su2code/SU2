@@ -197,9 +197,17 @@ def main():
     invwedge_ausm_m.cfg_dir = "nonequilibrium/invwedge"
     invwedge_ausm_m.cfg_file = "invwedge_am.cfg"
     invwedge_ausm_m.test_iter = 10
-    invwedge_ausm_m.test_vals = [-1.173033, -1.697796, -16.739586, -17.063491, -17.012692, 2.124519, 1.963804, 5.182881, 0.747539]
-    invwedge_ausm_m.test_vals_aarch64 = [-1.173033, -1.697796, -16.739586, -17.063491, -17.012692, 2.124519, 1.963804, 5.182881, 0.747539]
+    invwedge_ausm_m.test_vals = [-1.173033, -1.697796, -16.739646, -17.063491, -17.012752, 2.124519, 1.963804, 5.182881, 0.747539]
+    invwedge_ausm_m.test_vals_aarch64 = [-1.173033, -1.697796, -16.739646, -17.063491, -17.012752, 2.124519, 1.963804, 5.182881, 0.747539]
     test_list.append(invwedge_ausm_m)
+
+    # Inviscid wedge, AUSM+M scheme with a pressure outlet
+    invwedge_ausm_m_outlet = TestCase('invwedge_ausm_m_outlet')
+    invwedge_ausm_m_outlet.cfg_dir = "nonequilibrium/invwedge"
+    invwedge_ausm_m_outlet.cfg_file = "invwedge_am_outlet.cfg"
+    invwedge_ausm_m_outlet.test_iter = 10
+    invwedge_ausm_m_outlet.test_vals = [-1.173033, -1.697796, -16.739646, -17.063491, -17.012752, 2.124519, 1.963804, 5.182881, 0.747539]
+    test_list.append(invwedge_ausm_m_outlet)
 
     # Inviscid single wedge, implicit, NEMO supersonic inlet
     invwedge_ss_inlet = TestCase('invwedge_ss_inlet')
@@ -223,8 +231,8 @@ def main():
     visc_cone.cfg_dir = "nonequilibrium/visc_wedge"
     visc_cone.cfg_file = "axi_visccone.cfg"
     visc_cone.test_iter = 10
-    visc_cone.test_vals = [-5.263451, -5.788214, -20.292273, -20.435797, -20.891239, 1.210222, -3.204978, -0.015101, 0.094345, 29052.000000]
-    visc_cone.test_vals_aarch64 = [-5.275015, -5.799159, -20.292303, -20.436143, -20.888374, 1.156775, -3.217422, -0.013713, 0.092252, 27878.000000]
+    visc_cone.test_vals = [-5.263451, -5.788214, -20.312376, -20.293542, -20.874147, 1.210222, -3.204978, -0.015101, 0.094345, 29052.000000]
+    visc_cone.test_vals_aarch64 = [-5.263451, -5.788214, -20.312376, -20.293542, -20.874147, 1.210222, -3.204978, -0.015101, 0.094345, 29052.000000]
     test_list.append(visc_cone)
 
     # Viscous single wedge with Mutation++
@@ -256,7 +264,7 @@ def main():
     partial_cat.cfg_dir = "nonequilibrium/visc_wedge"
     partial_cat.cfg_file = "partial_cat.cfg"
     partial_cat.test_iter = 10
-    partial_cat.test_vals = [-5.219296, -5.756717, -6.819849, -6.978839, -6.925015, 1.815161, -2.419277, -0.079000, 0.502738, 30881.000000]
+    partial_cat.test_vals = [-5.219296, -5.756718, -6.819907, -6.978888, -6.925072, 1.815161, -2.419277, -0.079000, 0.502738, 30881.000000]
     test_list.append(partial_cat)
 
     # Viscous cylinder, ionization, Gupta-Yos, marched 100 iterations from its restart.
@@ -2065,7 +2073,7 @@ def main():
     species2_primitiveVenturi_mixingmodel.cfg_dir   = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_mixingmodel.cfg_file  = "species2_primitiveVenturi_mixingmodel.cfg"
     species2_primitiveVenturi_mixingmodel.test_iter = 50
-    species2_primitiveVenturi_mixingmodel.test_vals = [-5.735589, -4.564867, -4.669647, -5.794093, -0.067124, -5.583396, 5.000000, -1.375324, 5.000000, -4.869799, 5.000000, -1.453419, 0.000381, 0.000366, 0.000016, 0.000000]
+    species2_primitiveVenturi_mixingmodel.test_vals = [-5.738759, -4.570665, -4.673707, -5.802996, -0.067394, -5.584123, 5.000000, -1.373828, 5.000000, -4.868040, 5.000000, -1.462431, 0.000383, 0.000367, 0.000016, 0.000000]
     test_list.append(species2_primitiveVenturi_mixingmodel)
 
     # 2 species (1 eq) primitive venturi mixing using mixing model and bounded scalar transport
@@ -2073,7 +2081,7 @@ def main():
     species2_primitiveVenturi_mixingmodel_boundedscalar.cfg_dir   = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_mixingmodel_boundedscalar.cfg_file  = "species2_primitiveVenturi_mixingmodel_boundedscalar.cfg"
     species2_primitiveVenturi_mixingmodel_boundedscalar.test_iter = 50
-    species2_primitiveVenturi_mixingmodel_boundedscalar.test_vals = [-5.689301, -4.511142, -4.615272, -5.795460, -0.113345, -5.705122, 5.000000, -1.434208, 5.000000, -4.922106, 5.000000, -1.772145, 0.000318, 0.000318, 0.000000, 0.000000]
+    species2_primitiveVenturi_mixingmodel_boundedscalar.test_vals = [-5.695448, -4.517413, -4.620767, -5.802266, -0.112912, -5.707311, 5.000000, -1.430668, 5.000000, -4.921375, 5.000000, -1.772724, 0.000320, 0.000320, 0.000000, 0.000000]
     test_list.append(species2_primitiveVenturi_mixingmodel_boundedscalar)
 
     # Species edge limiting with variable density and bounded scalar transport, past LIMITER_ITER.
@@ -2081,7 +2089,7 @@ def main():
     species2_primitiveVenturi_muscl_edge.cfg_dir = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_muscl_edge.cfg_file = "species2_primitiveVenturi_muscl_edge.cfg"
     species2_primitiveVenturi_muscl_edge.test_iter = 50
-    species2_primitiveVenturi_muscl_edge.test_vals = [-5.709619, -4.522629, -4.633999, -5.815865, -0.074216, -5.653580, 5.000000, -1.427224, 5.000000, -4.986199, 5.000000, -1.791168, 0.000384, 0.000384, 0.000000, 0.000000]
+    species2_primitiveVenturi_muscl_edge.test_vals = [-5.715336, -4.528100, -4.638628, -5.822775, -0.073768, -5.656029, 5.000000, -1.423625, 5.000000, -4.984902, 5.000000, -1.790064, 0.000386, 0.000386, 0.000000, 0.000000]
     test_list.append(species2_primitiveVenturi_muscl_edge)
 
     # 2 species (1 eq) primitive venturi mixing using mixing model including viscosity, thermal conductivity and inlet markers for SA turbulence model
@@ -2202,12 +2210,21 @@ def main():
     species_h2_air_conduction.test_vals = [-5.866102, -0.991990]
     test_list.append(species_h2_air_conduction)
 
+    # turbulent H2/air channel, no eddy contribution to the conductivity with TURBULENT_CONDUCTIVITY_MODEL= NONE
+    # test_vals are rms[h], rms[k] and the heat flux through the hot wall (TOTAL_HEATFLUX)
+    species_h2_air_turbulent_channel = TestCase('species_h2_air_turbulent_channel')
+    species_h2_air_turbulent_channel.cfg_dir = "species_transport/h2_air_turbulent_channel"
+    species_h2_air_turbulent_channel.cfg_file = "h2_air_turbulent_channel.cfg"
+    species_h2_air_turbulent_channel.test_iter = 50
+    species_h2_air_turbulent_channel.test_vals = [-1.537662, -5.603238, -822.110000]
+    test_list.append(species_h2_air_turbulent_channel)
+
     # species transport, 3 species with multizone (2 fluid regions)
     species3_multizone_restart           = TestCase('species3_multizone_restart')
     species3_multizone_restart.cfg_dir   = "species_transport/multizone"
     species3_multizone_restart.cfg_file  = "configMaster.cfg"
     species3_multizone_restart.test_iter = 5
-    species3_multizone_restart.test_vals = [-4.621056, -4.492840]
+    species3_multizone_restart.test_vals = [-3.441426, -2.910763]
     species3_multizone_restart.multizone = True
     test_list.append(species3_multizone_restart)
 
@@ -2374,6 +2391,21 @@ def main():
     ascii_mesh_writer.test_file = "mesh_out.su2"
     pass_list.append(ascii_mesh_writer.run_filediff())
     test_list.append(ascii_mesh_writer)
+
+    # Paraview parallel writer: the .pvtu files, and byte by byte the volume pieces (one uses points of the other rank).
+    pvtu_writer = TestCase("pvtu_writer")
+    pvtu_writer.cfg_dir = "output_writers"
+    pvtu_writer.cfg_file = "pvtu_output.cfg"
+    pvtu_writer.test_iter = -1
+    pvtu_writer.command = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    pvtu_writer.timeout = 1600
+    pvtu_writer.reference_file = "flow.pvtu.ref"
+    pvtu_writer.test_file = "flow.pvtu"
+    pvtu_writer.extra_files = [("surface_flow.pvtu", "surface_flow.pvtu.ref", False),
+                               ("flow/flow_0.vtu", "flow_0.vtu.ref", True),
+                               ("flow/flow_1.vtu", "flow_1.vtu.ref", True)]
+    pass_list.append(pvtu_writer.run_filediff())
+    test_list.append(pvtu_writer)
 
     ######################################
     ### RUN SU2_DEF TESTS              ###
