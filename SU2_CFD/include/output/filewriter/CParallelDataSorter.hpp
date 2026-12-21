@@ -249,7 +249,7 @@ public:
    * \input rank - the processor rank.
    * \return The cumulated number of elements
    */
-  unsigned long GetnElemCumulative(unsigned short rank) const {
+  unsigned long GetnElemCumulative(int rank) const {
     return nElemOffsets[rank];
   }
 
@@ -258,7 +258,7 @@ public:
    * \input rank - the processor rank.
    * \return The cumulated number of entries of the connectivity array
    */
-  unsigned long GetnElemConnCumulative(unsigned short rank) const {
+  unsigned long GetnElemConnCumulative(int rank) const {
     return nElemConn_Cum[rank];
   }
 
@@ -276,7 +276,7 @@ public:
    * \input rank - the processor rank.
    * \return The beginning node ID.
    */
-  virtual unsigned long GetNodeBegin(unsigned short rank) const {
+  virtual unsigned long GetNodeBegin(int rank) const {
     return linearPartitioner.GetFirstIndexOnRank(rank);
   }
 
@@ -285,7 +285,7 @@ public:
    * \param rank - the processor rank.
    * \return The ending node ID.
    */
-  unsigned long GetNodeEnd(unsigned short rank) const {
+  unsigned long GetNodeEnd(int rank) const {
     return linearPartitioner.GetLastIndexOnRank(rank);
   }
 
@@ -315,14 +315,14 @@ public:
    * \input rank - the processor rank.
    * \return The cumulated number of points up to certain processor rank.
    */
-  virtual unsigned long GetnPointCumulative(unsigned short rank) const {return linearPartitioner.GetCumulativeSizeBeforeRank(rank);}
+  virtual unsigned long GetnPointCumulative(int rank) const {return linearPartitioner.GetCumulativeSizeBeforeRank(rank);}
 
   /*!
    * \brief Get the linear number of points
    * \input rank - the processor rank.
    * \return The linear number of points up to certain processor rank.
    */
-  unsigned long GetnPointLinear(unsigned short rank) const {return linearPartitioner.GetSizeOnRank(rank);}
+  unsigned long GetnPointLinear(int rank) const {return linearPartitioner.GetSizeOnRank(rank);}
 
   /*!
    * \brief Check whether the current connectivity is sorted (i.e. if SortConnectivity has been called)
@@ -351,7 +351,7 @@ public:
    * \param[in] iPoint - global renumbered ID of the point
    * \return The rank/processor number.
    */
-  virtual unsigned short FindProcessor(unsigned long iPoint) const {
+  virtual int FindProcessor(unsigned long iPoint) const {
     return linearPartitioner.GetRankContainingIndex(iPoint);
   }
 

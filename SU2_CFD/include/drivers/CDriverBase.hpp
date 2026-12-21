@@ -808,7 +808,7 @@ class CDriverBase {
    */
   inline CSolver* GetSolverAndCheckMarker(unsigned short iSolver,
                                           unsigned short iMarker = std::numeric_limits<unsigned short>::max()) const {
-    if (iMarker < std::numeric_limits<unsigned short>::max() && iMarker > GetNumberMarkers()) {
+    if (iMarker < std::numeric_limits<unsigned short>::max() && iMarker >= GetNumberMarkers()) {
       SU2_MPI::Error("Marker index exceeds size.", CURRENT_FUNCTION);
     }
     auto* solver = solver_container[selected_zone][INST_0][MESH_0][iSolver];
