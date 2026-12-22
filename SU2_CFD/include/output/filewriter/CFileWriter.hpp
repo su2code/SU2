@@ -116,6 +116,25 @@ public:
   };
 
   /*!
+   * \brief Remove the double quotes from a field name.
+   * \param[in] name - Field name.
+   * \return Field name without quotes.
+   */
+  static string UnquotedFieldName(string name);
+
+  /*!
+   * \brief Group the fields into vectors (<name>_x, _y[, _z]) and symmetric tensors (<name>_xx, _xy, _yy[, _xz, _yz,
+   *        _zz]). Fields are grouped only if the components are adjacent, in that order, and share the same prefix;
+   *        every other field is a scalar.
+   * \param[in] fieldNames - Names of all the output fields.
+   * \param[in] varStart - Index of the first field after the coordinates.
+   * \param[in] nDim - Number of spatial dimensions.
+   * \return Kind of each field.
+   */
+  static vector<FieldKind> ClassifyFields(const vector<string>& fieldNames, unsigned long varStart,
+                                          unsigned short nDim);
+
+  /*!
    * \brief Construct a file writer using field names, the data sorter and the file extension.
    * \param[in] valDataSorter - The parallel sorted data to write
    * \param[in] valFileExt - The file extension.
@@ -208,25 +227,6 @@ protected:
    * \brief Close a file using MPI I/O.
    */
   void CloseMPIFile();
-
-  /*!
-   * \brief Remove the double quotes from a field name.
-   * \param[in] name - Field name.
-   * \return Field name without quotes.
-   */
-  static string UnquotedFieldName(string name);
-
-  /*!
-   * \brief Group the fields into vectors (<name>_x, _y[, _z]) and symmetric tensors (<name>_xx, _xy, _yy[, _xz, _yz,
-   *        _zz]). Fields are grouped only if the components are adjacent, in that order, and share the same prefix;
-   *        every other field is a scalar.
-   * \param[in] fieldNames - Names of all the output fields.
-   * \param[in] varStart - Index of the first field after the coordinates.
-   * \param[in] nDim - Number of spatial dimensions.
-   * \return Kind of each field.
-   */
-  static vector<FieldKind> ClassifyFields(const vector<string>& fieldNames, unsigned long varStart,
-                                          unsigned short nDim);
 
   /*!
    * \brief Get the full 3x3 symmetric tensor whose lower-triangular components (xx, xy, yy[, xz, yz, zz]) are the
