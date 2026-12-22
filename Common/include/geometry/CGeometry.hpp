@@ -917,10 +917,10 @@ class CGeometry {
                                            unsigned short donorZone){};
 
   /*!
-   * \brief Set max length.
+   * \brief Set the maximum cell-center to cell-center distance for CVs, on the finest and the coarse grids.
    * \param[in] config - Definition of the particular problem.
    */
-  inline virtual void SetMaxLength(CConfig* config) {}
+  void SetMaxLength(CConfig* config);
 
   /*!
    * \brief  Sets control volume.
@@ -1997,7 +1997,7 @@ class CGeometry {
 
   /*!
    * \brief Compute the distances to the closest vertex on viscous walls over the entire domain.
-   * \note Without viscous walls, all points get a distance of 1e15.
+   * \note Without viscous walls, all points get a distance of 1e15. The Full-MG cycle also sets the coarse grids.
    * \param[in] config_container - Definition of the particular problem.
    * \param[in] geometry_container - Geometrical definition of the problem.
    */

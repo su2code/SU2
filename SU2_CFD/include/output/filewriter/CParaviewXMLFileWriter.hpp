@@ -28,26 +28,16 @@
 #pragma once
 
 #include "CFileWriter.hpp"
+#include "CParaviewFieldLayout.hpp"
 
 class CParaviewXMLFileWriter final: public CFileWriter{
 
 private:
 
   /*!
-   * \brief Enum that defines the VTK datatypes
+   * \brief The VTK datatypes
    */
-  enum class VTKDatatype {
-    FLOAT32,
-    FLOAT64,
-    INT32,
-    INT64,
-    UINT8
-  };
-
-  /*!
-   * \brief Boolean storing whether we are on a big or little endian machine
-   */
-  bool bigEndian;
+  using VTKDatatype = ParaviewXML::DataType;
 
   /*!
    * \brief True to write the coordinates and fields in double precision instead of single.
@@ -124,39 +114,5 @@ private:
   template <class T, class U>
   void WriteDataArrayOfType(const vector<U>& buffer, VTKDatatype type, unsigned long size, unsigned long globalSize,
                             unsigned long offset);
-
-  /*!
-   * \brief Get the type string and size of a VTK datatype
-   * \param[in]  type - The VTK datatype
-   * \param[out] typeStr - The string name of the type
-   * \param[out] typeSize - The size in bytes of the type
-   */
-  inline void GetTypeInfo(const VTKDatatype type, string &typeStr, unsigned long &typeSize) const {
-    switch (type) {
-      case VTKDatatype::FLOAT64:
-        typeStr = "\"Float64\"";
-        typeSize = sizeof(double);
-        break;
-      case VTKDatatype::FLOAT32:
-        typeStr = "\"Float32\"";
-        typeSize = sizeof(float);
-        break;
-      case VTKDatatype::INT32:
-        typeStr = "\"Int32\"";
-        typeSize = sizeof(int32_t);
-        break;
-      case VTKDatatype::INT64:
-        typeStr = "\"Int64\"";
-        typeSize = sizeof(int64_t);
-        break;
-      case VTKDatatype::UINT8:
-        typeStr = "\"UInt8\"";
-        typeSize = sizeof(char);
-        break;
-      default:
-        SU2_MPI::Error("Unknown Type", CURRENT_FUNCTION);
-        break;
-    }
-  }
 };
 
