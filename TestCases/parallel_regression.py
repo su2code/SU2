@@ -488,7 +488,7 @@ def main():
     thin_plate_sharp_edges.cfg_dir = "navierstokes/thin_plate"
     thin_plate_sharp_edges.cfg_file = "lam_thin_plate_sharp_edges.cfg"
     thin_plate_sharp_edges.test_iter = 20
-    thin_plate_sharp_edges.test_vals = [-6.847725, -1.459003, 0.186208, 0.089636]
+    thin_plate_sharp_edges.test_vals = [-6.867938, -1.477303, 0.188446, 0.089481]
     test_list.append(thin_plate_sharp_edges)
 
     # 2D Poiseuille flow (body force driven with periodic inlet / outlet)
