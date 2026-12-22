@@ -87,8 +87,8 @@ void CMultiGridIntegration::adaptDampingFactors(CConfig* config, passivedouble c
 }
 
 CMultiGridIntegration::CMultiGridIntegration() : CIntegration() {
-  prolongGradient.resize(MAX_MG_LEVELS + 1);
-  prolongStencil.resize(MAX_MG_LEVELS + 1);
+  prolongGradient.resize(MAX_MGLEVELS + 1);
+  prolongStencil.resize(MAX_MGLEVELS + 1);
 }
 
 void CMultiGridIntegration::MonitorFullMG_Startup(const vector<pair<string, passivedouble> >& convFields,
@@ -177,8 +177,8 @@ void CMultiGridIntegration::SetCoarseGridCFL(CGeometry ****geometry, CSolver ***
     const auto& cflScaling = config[iZone]->GetMGOptions().MG_CflScaling;
     const unsigned short activeLevel = FullMG ? FinestMesh : MESH_0;
 
-    passivedouble CFL_target[MAX_MG_LEVELS+1];
-    passivedouble CFL_scale[MAX_MG_LEVELS+1];
+    passivedouble CFL_target[MAX_MGLEVELS+1];
+    passivedouble CFL_scale[MAX_MGLEVELS+1];
     CFL_target[0] = cfl_base;
     CFL_scale[0] = 1.0;
     for (unsigned short lvl = 1; lvl <= nMGLevels; ++lvl) {
@@ -631,34 +631,6 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
   }
   END_SU2_OMP_PARALLEL
 
-}
-
-void CMultiGridIntegration::PrepareVolumeOutput(CGeometry** geometry, CSolver*** solver_container,
-                                                CNumerics**** numerics_container, CConfig* config) {
-  SU2_ZONE_SCOPED
-
-  CSolver* solver = solver_container[MESH_0][FLOW_SOL];
-  if ((config->GetnMGLevels() == 0) || (solver == nullptr) || config->GetDiscrete_Adjoint()) return;
-
-  const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
-
-  SU2_OMP_PARALLEL_(if(solver->GetHasHybridParallel()))
-  {
-    /*--- The residual needs no Jacobian. ---*/
-    if (implicit) {
-      SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetKind_TimeIntScheme(EULER_EXPLICIT);)
-    }
-
-    solver->Preprocessing(geometry[MESH_0], solver_container[MESH_0], config, MESH_0, NO_RK_ITER, RUNTIME_FLOW_SYS,
-                          false);
-    Space_Integration(geometry[MESH_0], solver_container[MESH_0], numerics_container[MESH_0][FLOW_SOL], config, MESH_0,
-                      NO_RK_ITER, RUNTIME_FLOW_SYS);
-
-    if (implicit) {
-      SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetKind_TimeIntScheme(EULER_IMPLICIT);)
-    }
-  }
-  END_SU2_OMP_PARALLEL
 }
 
 void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,

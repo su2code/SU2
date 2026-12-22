@@ -55,12 +55,6 @@ public:
                            unsigned short RunTime_EqSystem, unsigned short iZone, unsigned short iInst) override;
 
   /*!
-   * \brief Reassemble the fine flow residual, which the prolongated correction overwrote, for the volume output.
-   */
-  void PrepareVolumeOutput(CGeometry** geometry, CSolver*** solver_container, CNumerics**** numerics_container,
-                           CConfig* config) override;
-
-  /*!
    * \brief Record CONV_FIELD on the active Full-MG level and decide whether it is done.
    * \param[in] convFields - Name and log10 value of each monitored residual field.
    * \param[in] config - Definition of the particular problem.
@@ -399,8 +393,6 @@ private:
                         passivedouble& worstStepRatio, unsigned short& worstStep);
 
   /*--- CConfig rejects a larger MGLEVEL, so the per-level arrays below always fit. ---*/
-  static constexpr int MAX_MG_LEVELS = MAX_MGLEVELS;
-
   /*--- Bounds the fixed-size stack buffers in the restriction and prolongation kernels,
    *    independently of the CSysMatrix limit of the same name. ---*/
   static constexpr unsigned short MAXNVAR = 25;
@@ -416,7 +408,7 @@ private:
 
   /*--- Diagnostics of MG_SMOOTH_OUTPUT, with work in finest-grid equivalents. ---*/
   passivedouble mg_prev_cycle_defect = 0.0;            /*!< \brief Finest-level defect after the previous cycle's pre-smoothing. */
-  passivedouble mg_work_weight[MAX_MG_LEVELS+1] = {};  /*!< \brief Points of each level over those of the finest grid. */
+  passivedouble mg_work_weight[MAX_MGLEVELS+1] = {};  /*!< \brief Points of each level over those of the finest grid. */
   passivedouble mg_work_residual = 0.0;                /*!< \brief Accumulated residual evaluations. */
   passivedouble mg_work_linear = 0.0;                  /*!< \brief Accumulated linear solver iterations. */
 
@@ -429,32 +421,32 @@ private:
   }
 
   /*--- Actual iteration counts per MG level, filled each cycle for the compact output summary. ---*/
-  unsigned short lastPreSmoothIters[MAX_MG_LEVELS+1] = {};
-  unsigned short lastPostSmoothIters[MAX_MG_LEVELS+1] = {};
-  unsigned short lastCorrecSmoothIters[MAX_MG_LEVELS+1] = {};
+  unsigned short lastPreSmoothIters[MAX_MGLEVELS+1] = {};
+  unsigned short lastPostSmoothIters[MAX_MGLEVELS+1] = {};
+  unsigned short lastCorrecSmoothIters[MAX_MGLEVELS+1] = {};
   /*--- Early-exit reason per level: 'T'=threshold, 'S'=stagnation, ' '=ran to completion. ---*/
-  char lastPreSmoothExitReason[MAX_MG_LEVELS+1]  = {};
-  char lastPostSmoothExitReason[MAX_MG_LEVELS+1] = {};
+  char lastPreSmoothExitReason[MAX_MGLEVELS+1]  = {};
+  char lastPostSmoothExitReason[MAX_MGLEVELS+1] = {};
 
   /*--- Per-level start/end RMS residual for adaptive damping. ---*/
-  passivedouble lastPreSmoothRMS[MAX_MG_LEVELS+1][2] = {};
-  passivedouble lastPostSmoothRMS[MAX_MG_LEVELS+1][2] = {};
-  passivedouble lastCorrecSmoothRMS[MAX_MG_LEVELS+1][2] = {};
+  passivedouble lastPreSmoothRMS[MAX_MGLEVELS+1][2] = {};
+  passivedouble lastPostSmoothRMS[MAX_MGLEVELS+1][2] = {};
+  passivedouble lastCorrecSmoothRMS[MAX_MGLEVELS+1][2] = {};
 
   /*--- Per-level worst step-to-step amplification seen inside a smoothing phase.
    *    step==0 means no intra-smoother ratio was available (fewer than 2 sweeps). ---*/
-  passivedouble lastPreSmoothWorstStepRatio[MAX_MG_LEVELS+1] = {};
-  passivedouble lastPostSmoothWorstStepRatio[MAX_MG_LEVELS+1] = {};
-  unsigned short lastPreSmoothWorstStep[MAX_MG_LEVELS+1] = {};
-  unsigned short lastPostSmoothWorstStep[MAX_MG_LEVELS+1] = {};
+  passivedouble lastPreSmoothWorstStepRatio[MAX_MGLEVELS+1] = {};
+  passivedouble lastPostSmoothWorstStepRatio[MAX_MGLEVELS+1] = {};
+  unsigned short lastPreSmoothWorstStep[MAX_MGLEVELS+1] = {};
+  unsigned short lastPostSmoothWorstStep[MAX_MGLEVELS+1] = {};
 
   /*--- Linear solver iterations and final relative residual of each smoothing step, per level. ---*/
   struct LinSolInfo {
     unsigned long iters;
     passivedouble res;
   };
-  std::vector<LinSolInfo> lastPreLinSol[MAX_MG_LEVELS+1];
-  std::vector<LinSolInfo> lastPostLinSol[MAX_MG_LEVELS+1];
+  std::vector<LinSolInfo> lastPreLinSol[MAX_MGLEVELS+1];
+  std::vector<LinSolInfo> lastPostLinSol[MAX_MGLEVELS+1];
 
   /*! \brief FinestMesh observed on the previous call; 0 also serves as the sentinel forcing a
    *  reset on the first call, since a FULL cycle starts at FinestMesh == nMGLevels > 0. */
@@ -499,8 +491,8 @@ private:
 
   /*! \brief Coarse cells per level whose gradient fit is too ill-conditioned and keep the constant
    *  operator, and whether that level has been reported. */
-  unsigned long prolongIllConditioned[MAX_MG_LEVELS + 1] = {};
-  bool prolongReported[MAX_MG_LEVELS + 1] = {};
+  unsigned long prolongIllConditioned[MAX_MGLEVELS + 1] = {};
+  bool prolongReported[MAX_MGLEVELS + 1] = {};
 
   vector<passivedouble> mg_startup_conv_start; /*!< \brief Field values when the active level became active. */
   vector<passivedouble> mg_startup_conv_prev;  /*!< \brief Field values on the previous iteration. */
