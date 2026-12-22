@@ -71,7 +71,7 @@ class ReadOptions(unittest.TestCase):
             co.description(opts[0]),
             "Mach number (non-dimensional, based on the free-stream values).",
         )
-        self.assertEqual(opts[1]["call"], '"CFL_NUMBER", CFLFineGrid, 1.25')
+        self.assertEqual(opts[1]["call"], '"CFL_NUMBER",CFLFineGrid,1.25')
 
     def test_reads_an_option_with_only_a_name(self):
         opts = co.read_options('  addPythonOption("GRADIENT_METHOD");\n' + CFL)
@@ -80,8 +80,18 @@ class ReadOptions(unittest.TestCase):
     def test_parenthesis_in_a_string_does_not_end_the_call(self):
         text = '  addStringOption("SOLUTION_FILENAME", name, string("a)b"));\n' + CFL
         opts = co.read_options(text)
-        self.assertEqual(opts[0]["call"], '"SOLUTION_FILENAME", name, string("a)b")')
+        self.assertEqual(opts[0]["call"], '"SOLUTION_FILENAME",name,string("a)b")')
         self.assertEqual(co.description(opts[1]), "CFL number")
+
+    def test_comment_start_in_a_string_is_not_a_comment(self):
+        text = '  Error("bad /*");\n  addBoolOption("NEW_FLAG", f, false);\n' + CFL
+        names = [o["name"] for o in co.read_options(text)]
+        self.assertEqual(names, ["NEW_FLAG", "CFL_NUMBER"])
+
+    def test_quote_in_a_char_is_not_a_string(self):
+        text = '  char q = \'"\';\n  addBoolOption("NEW_FLAG", f, false);\n' + CFL
+        names = [o["name"] for o in co.read_options(text)]
+        self.assertEqual(names, ["NEW_FLAG", "CFL_NUMBER"])
 
     def test_category_comment_is_not_a_description(self):
         # A comment left with no option, then a new category: the next option has no description.
@@ -121,6 +131,12 @@ class NewOrChangedOptions(unittest.TestCase):
 
     def test_unchanged_option_without_description_passes(self):
         self.assertEqual(errors(MACH + OLD, MACH + OLD), [])
+
+    def test_new_line_or_spaces_in_the_call_is_not_a_change(self):
+        wrapped = OLD.replace("old_flag, false", "old_flag,\n      false")
+        self.assertEqual(
+            errors(MACH + OLD, MACH + wrapped.replace(", old", ",old")), []
+        )
 
     def test_changed_default_without_description_fails(self):
         changed = OLD.replace("false", "true")
@@ -174,10 +190,33 @@ class RemovedOptions(unittest.TestCase):
             MACH
             + CFL
             + """
+void CConfig::SetConfig_Parsing(istream& config_buffer){
   if (!option_name.compare("OLD_FLAG")) {
     option_value = "NONE";
   }
+}
 """
+        )
+        self.assertEqual(len(errors(MACH + CFL + OLD, head)), 1)
+
+    def test_message_in_braces_with_a_comment_passes(self):
+        head = (
+            MACH
+            + CFL
+            + """
+  else if (!option_name.compare("OLD_FLAG")) {
+    // renamed
+    newString.append("OLD_FLAG is gone.\\n");
+  }
+"""
+        )
+        self.assertEqual(errors(MACH + CFL + OLD, head), [])
+
+    def test_commented_out_message_fails(self):
+        head = (
+            MACH
+            + CFL
+            + '  // if (!option_name.compare("OLD_FLAG")) newString.append("x");\n'
         )
         self.assertEqual(len(errors(MACH + CFL + OLD, head)), 1)
 

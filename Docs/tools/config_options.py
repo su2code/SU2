@@ -29,6 +29,7 @@
 
 The check fails (exit code 1) when:
   1. a new or changed option has no description in its comment in CConfig.cpp,
+     or its comment is for another option,
   2. an option was removed and SU2 prints no message for its old name,
   3. config_template.cfg uses an option that SU2 does not know.
 Only problems that the change adds count; older ones do not make it fail.
@@ -124,7 +125,7 @@ def read_options(text):
             {
                 "name": name.group(1),
                 "kind": m.group(2),
-                "call": " ".join(call.split()),
+                "call": "".join(call.split()),
                 "comment": comment,
                 "line": text.count("\n", 0, m.start()) + 1,
             }
@@ -146,6 +147,10 @@ def comment_name(option, known):
 def parser_messages(text):
     """Names and name prefixes of the old options for which SU2 prints a message, in code such as
     if (!option_name.compare("OLD_NAME")) newString.append("...");"""
+    # Comments are blanked, so that a message that is commented out does not count.
+    text = re.sub(
+        CPP_TEXT, lambda m: m[0] if m[0][0] in "\"'" else " ", text, flags=re.S
+    )
     names, prefixes = set(), set()
     condition = re.compile(
         r"\bif\s*\(((?:[^()]|\([^()]*\))*)\)\s*\{?\s*newString\.append\("
@@ -239,8 +244,9 @@ def check(base_cconfig, head_cconfig, head_template, base_template=""):
                     CCONFIG,
                     parsing_line,
                     "Option {} was removed, but SU2 prints no message for it. In "
-                    "CConfig::SetConfig_Parsing, add a message that says what to use instead.".format(
-                        name
+                    "CConfig::SetConfig_Parsing, add a message that says what to use instead, "
+                    'such as: if (!option_name.compare("{}")) newString.append("...");'.format(
+                        name, name
                     ),
                 )
             )
@@ -300,6 +306,12 @@ def main():
         git_show(args.su2, args.base, TEMPLATE),
     )
     uses = website_uses(args.website, removed) if args.website else []
+    if args.website and not os.path.isdir(os.path.join(args.website, "_docs_v7")):
+        print(
+            "Note: no website pages in {}, the website was not checked.".format(
+                args.website
+            )
+        )
 
     on_github = os.environ.get("GITHUB_ACTIONS") == "true"
     for path, line, message in errors:
