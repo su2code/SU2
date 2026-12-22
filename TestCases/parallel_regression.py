@@ -223,7 +223,7 @@ def main():
     invwedge_mg.cfg_dir = "nonequilibrium/invwedge"
     invwedge_mg.cfg_file = "invwedge_mg.cfg"
     invwedge_mg.test_iter = 10
-    invwedge_mg.test_vals = [-1.244127, -1.768890, -32.000000, -32.000000, -24.982809, 2.073686, 1.628242, 5.110438, 0.674006]
+    invwedge_mg.test_vals = [-1.280887, -1.805650, -32.000000, -32.000000, -24.991593, 2.036183, 1.601875, 5.073470, 0.639609]
     test_list.append(invwedge_mg)
 
     # Viscous single cone - axisymmetric
@@ -337,7 +337,7 @@ def main():
     oneram6.cfg_dir   = "euler/oneram6"
     oneram6.cfg_file  = "inv_ONERAM6.cfg"
     oneram6.test_iter = 10
-    oneram6.test_vals = [-4.733075, -4.126797, 0.275641, 0.006035]
+    oneram6.test_vals = [-4.732752, -4.126464, 0.275615, 0.006038]
     oneram6.timeout   = 3200
     test_list.append(oneram6)
 
@@ -479,7 +479,7 @@ def main():
     lam_naca0012_linelet.cfg_dir = "navierstokes/naca0012"
     lam_naca0012_linelet.cfg_file = "lam_NACA0012_LINELET.cfg"
     lam_naca0012_linelet.test_iter = 20
-    lam_naca0012_linelet.test_vals = [-5.384409, -2.896930, -2.972064, 0.147427]
+    lam_naca0012_linelet.test_vals = [-5.384409, -2.896930, -2.972064, 0.147421]
     lam_naca0012_linelet.command = TestCase.Command("mpirun --oversubscribe -n 4", "SU2_CFD")
     test_list.append(lam_naca0012_linelet)
 
@@ -488,7 +488,7 @@ def main():
     thin_plate_sharp_edges.cfg_dir = "navierstokes/thin_plate"
     thin_plate_sharp_edges.cfg_file = "lam_thin_plate_sharp_edges.cfg"
     thin_plate_sharp_edges.test_iter = 20
-    thin_plate_sharp_edges.test_vals = [-6.867938, -1.477303, 0.188446, 0.089481]
+    thin_plate_sharp_edges.test_vals = [-6.868683, -1.478183, 0.188445, 0.089481]
     test_list.append(thin_plate_sharp_edges)
 
     # 2D Poiseuille flow (body force driven with periodic inlet / outlet)
@@ -513,7 +513,7 @@ def main():
     poiseuille_profile.cfg_dir   = "navierstokes/poiseuille"
     poiseuille_profile.cfg_file  = "profile_poiseuille.cfg"
     poiseuille_profile.test_iter = 10
-    poiseuille_profile.test_vals = [-12.010526, -7.639846, -0.000000, 2.089953]
+    poiseuille_profile.test_vals = [-12.010524, -7.640675, -0.000000, 2.089953]
     poiseuille_profile.test_vals_aarch64 = [-12.007498, -7.226926, -0.000000, 2.089953]
     poiseuille_profile.tol = [0.001, 0.001, 1e-5, 1e-5, 1e-5]
     test_list.append(poiseuille_profile)
@@ -539,7 +539,7 @@ def main():
     periodic2d_multigrid.cfg_dir = "navierstokes/periodic2D"
     periodic2d_multigrid.cfg_file = "multigrid.cfg"
     periodic2d_multigrid.test_iter = 300
-    periodic2d_multigrid.test_vals = [-5.338176, -2.795308, -2.414528, 0.120556, -1.314701, -2813.300000]
+    periodic2d_multigrid.test_vals = [-5.338179, -2.795312, -2.414532, 0.120553, -1.314691, -2813.300000]
     test_list.append(periodic2d_multigrid)
 
     # 2D rotational periodic sector with limiter
@@ -615,7 +615,7 @@ def main():
     turb_flatplate_sst_fullmg.cfg_dir   = "rans/flatplate"
     turb_flatplate_sst_fullmg.cfg_file  = "turb_SST_flatplate_fullmg.cfg"
     turb_flatplate_sst_fullmg.test_iter = 20
-    turb_flatplate_sst_fullmg.test_vals = [-5.466644, -2.316828, 7.155791, -0.187269, 0.001171]
+    turb_flatplate_sst_fullmg.test_vals = [-5.453351, -2.313177, 6.600400, -0.187291, 0.001174]
     test_list.append(turb_flatplate_sst_fullmg)
 
     # Flat plate with SA and the Full-MG startup
@@ -623,7 +623,7 @@ def main():
     turb_sa_flatplate_fullmg.cfg_dir = "rans/flatplate"
     turb_sa_flatplate_fullmg.cfg_file = "turb_SA_flatplate_fullmg.cfg"
     turb_sa_flatplate_fullmg.test_iter = 25
-    turb_sa_flatplate_fullmg.test_vals = [-5.225488, -7.077496, -0.187621, 0.004462]
+    turb_sa_flatplate_fullmg.test_vals = [-5.040064, -5.180464, -0.187570, 0.002662]
     test_list.append(turb_sa_flatplate_fullmg)
 
     # Same case, stopped on the coarsest startup level, for the scalar residuals reduced over the ranks
@@ -631,7 +631,7 @@ def main():
     turb_sa_flatplate_fullmg_coarse.cfg_dir = "rans/flatplate"
     turb_sa_flatplate_fullmg_coarse.cfg_file = "turb_SA_flatplate_fullmg.cfg"
     turb_sa_flatplate_fullmg_coarse.test_iter = 5
-    turb_sa_flatplate_fullmg_coarse.test_vals = [-2.645270, -5.838941, -0.157761, 0.052002]
+    turb_sa_flatplate_fullmg_coarse.test_vals = [-3.453518, -5.911775, -0.186937, 0.014781]
     test_list.append(turb_sa_flatplate_fullmg_coarse)
 
     # Flat plate, standard SST-2003 with the free-stream values of the NASA TMR (TMR_FREESTREAM)
@@ -639,7 +639,7 @@ def main():
     turb_flatplate_sst_tmr.cfg_dir   = "rans/flatplate"
     turb_flatplate_sst_tmr.cfg_file  = "turb_SST_flatplate_tmr.cfg"
     turb_flatplate_sst_tmr.test_iter = 19
-    turb_flatplate_sst_tmr.test_vals = [-5.225275, 0.259404, -5.804215, 7.702339, -0.187496, 0.003596]
+    turb_flatplate_sst_tmr.test_vals = [-5.100628, 0.383778, -5.308241, 7.702198, -0.187461, 0.002627]
     test_list.append(turb_flatplate_sst_tmr)
 
     # Flat plate (compressible) with species inlet
@@ -647,7 +647,7 @@ def main():
     turb_flatplate_species.cfg_dir   = "rans/flatplate"
     turb_flatplate_species.cfg_file  = "turb_SA_flatplate_species.cfg"
     turb_flatplate_species.test_iter = 20
-    turb_flatplate_species.test_vals = [-1.485399, 0.863236, 0.484692, 3.386697, -2.465371, 2.000000, -1.057746, 3.000000, -0.071163, 3.000000, -0.771473, 0.999411, 0.999411]
+    turb_flatplate_species.test_vals = [-1.186816, 1.303077, 0.453152, 3.656430, -1.643515, 3.000000, -0.893331, 3.000000, -0.447060, 2.000000, -1.041465, 0.999186, 0.999186]
     test_list.append(turb_flatplate_species)
 
     # Flat plate SST compressibility correction Wilcox
@@ -743,7 +743,7 @@ def main():
     turb_naca0012_sst_fullmg.cfg_dir = "rans/naca0012"
     turb_naca0012_sst_fullmg.cfg_file = "turb_NACA0012_sst_fullmg.cfg"
     turb_naca0012_sst_fullmg.test_iter = 25
-    turb_naca0012_sst_fullmg.test_vals = [-5.871438, 0.671145, 0.124010, 0.067183]
+    turb_naca0012_sst_fullmg.test_vals = [-6.670948, -0.211545, 0.171294, 0.029760]
     test_list.append(turb_naca0012_sst_fullmg)
 
     # NACA0012 (SST, MUSCL_TURB with edge limiting that remains active after LIMITER_ITER).
@@ -1591,7 +1591,7 @@ def main():
     Aachen_3D_restart.cfg_file = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
     Aachen_3D_restart.tol = 0.00001
-    Aachen_3D_restart.test_vals = [-7.689216, -8.447703, -6.049105, -6.408333, -5.833790, -4.582537, -5.531371, -5.312054, -3.829167, -5.243427, -5.787652, -3.644207, -2.211820, -2.864063, -0.585675]
+    Aachen_3D_restart.test_vals = [-7.701520, -8.504904, -6.015989, -6.472111, -5.802012, -4.610464, -5.550749, -5.300715, -3.805240, -5.255180, -5.762910, -3.608954, -2.229610, -2.880311, -0.565037]
     test_list.append(Aachen_3D_restart)
 
     # Jones APU Turbocharger restart

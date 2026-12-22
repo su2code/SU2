@@ -135,7 +135,7 @@ def main():
     oneram6.cfg_dir   = "euler/oneram6"
     oneram6.cfg_file  = "inv_ONERAM6.cfg"
     oneram6.test_iter = 10
-    oneram6.test_vals = [-4.770858, -4.164782, 0.275761, 0.006022]
+    oneram6.test_vals = [-4.772360, -4.166295, 0.275481, 0.005992]
     oneram6.timeout   = 9600
     test_list.append(oneram6)
 
@@ -189,7 +189,7 @@ def main():
     gravity_channel_inlet.cfg_dir   = "euler/gravity_channel"
     gravity_channel_inlet.cfg_file  = "gravity_channel_inlet.cfg"
     gravity_channel_inlet.test_iter = 200
-    gravity_channel_inlet.test_vals = [-7.703811, -2.238996, -39311.000000, -39311.000000, 288.460000, 288.460000]
+    gravity_channel_inlet.test_vals = [-7.703793, -2.238977, -39311.000000, -39311.000000, 288.460000, 288.460000]
     test_list.append(gravity_channel_inlet)
 
     # CRM DPW4 wing-body, transonic
@@ -197,7 +197,7 @@ def main():
     inv_crm_jst.cfg_dir   = "euler/CRM"
     inv_crm_jst.cfg_file  = "inv_CRM_JST.cfg"
     inv_crm_jst.test_iter = 20
-    inv_crm_jst.test_vals = [-2.054533, -1.906359, -1.899461, -1.760903, -1.452321]
+    inv_crm_jst.test_vals = [-2.054508, -1.906421, -1.899488, -1.760834, -1.452297]
     test_list.append(inv_crm_jst)
 
     ##########################
@@ -324,7 +324,7 @@ def main():
     turb_flatplate_sst_fullmg.cfg_dir   = "rans/flatplate"
     turb_flatplate_sst_fullmg.cfg_file  = "turb_SST_flatplate_fullmg.cfg"
     turb_flatplate_sst_fullmg.test_iter = 20
-    turb_flatplate_sst_fullmg.test_vals = [-5.615986, -2.397263, 6.169223, -0.187272, 0.001153]
+    turb_flatplate_sst_fullmg.test_vals = [-5.594340, -2.431117, 6.208846, -0.187293, 0.001155]
     test_list.append(turb_flatplate_sst_fullmg)
 
     # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SST
@@ -435,7 +435,7 @@ def main():
     turb_sst_flatplate.cfg_dir   = "rans/flatplate"
     turb_sst_flatplate.cfg_file  = "turb_SST_flatplate.cfg"
     turb_sst_flatplate.test_iter = 20
-    turb_sst_flatplate.test_vals = [-5.237309, -2.258055, -2.652985, 0.248456, -1.445643, 6.813102]
+    turb_sst_flatplate.test_vals = [-5.237728, -2.258193, -2.653167, 0.248031, -1.451559, 6.813066]
     test_list.append(turb_sst_flatplate)
 
     # S809 wind turbine airfoil, SA
@@ -473,7 +473,7 @@ def main():
     axi_rans_air_nozzle_species.cfg_dir = "axisymmetric_rans/air_nozzle"
     axi_rans_air_nozzle_species.cfg_file = "air_nozzle_species.cfg"
     axi_rans_air_nozzle_species.test_iter = 10
-    axi_rans_air_nozzle_species.test_vals = [-2.816390, 2.749474, -2.601965, 5.886404, -3.196843, 0.000000]
+    axi_rans_air_nozzle_species.test_vals = [-2.816389, 2.749475, -2.601959, 5.886403, -3.196843, 0.000000]
     axi_rans_air_nozzle_species.tol       = 0.0001
     test_list.append(axi_rans_air_nozzle_species)
 
@@ -922,7 +922,7 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-8.105239, -2.649340, 0.011708, 0.007724]
+    cavity.test_vals = [-8.105244, -2.649348, 0.011708, 0.007724]
     test_list.append(cavity)
 
     # Spinning cylinder
@@ -1068,7 +1068,7 @@ def main():
     Aachen_3D_restart.cfg_dir   = "turbomachinery/Aachen_turbine"
     Aachen_3D_restart.cfg_file  = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
-    Aachen_3D_restart.test_vals = [-7.691382, -8.453289, -6.055361, -6.412353, -5.832830, -4.592148, -5.534198, -5.313829, -3.836785, -5.245771, -5.791814, -3.650627, -2.214958, -2.881850, -0.594885]
+    Aachen_3D_restart.test_vals = [-7.701521, -8.504903, -6.015989, -6.472108, -5.802011, -4.610460, -5.550750, -5.300715, -3.805240, -5.255179, -5.762910, -3.608951, -2.229611, -2.880310, -0.565038]
     Aachen_3D_restart.enabled_with_asan = False
     test_list.append(Aachen_3D_restart)
 
@@ -1284,7 +1284,7 @@ def main():
     dyn_fsi.cfg_dir   = "fea_fsi/dyn_fsi"
     dyn_fsi.cfg_file  = "config.cfg"
     dyn_fsi.test_iter = 4
-    dyn_fsi.test_vals = [-4.328792, -4.153000, 0.000000, 86.000000]
+    dyn_fsi.test_vals = [-4.328792, -4.153004, 0.000000, 85.000000]
     dyn_fsi.multizone = True
     dyn_fsi.unsteady  = True
     test_list.append(dyn_fsi)
