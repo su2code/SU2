@@ -329,14 +329,14 @@ FORCEINLINE MatrixDbl<nDim+2> inviscidProjJac(const Double& gamma, RandomAccessI
 
 /*!
  * \brief Adds the Roe dissipation, -coeff * area * weight * |A_roe| (U_j - U_i), to the flux and Jacobians.
- * \note Shared by the Roe scheme and the Ducros-switched dissipation of the KEEP scheme.
+ * \note Used by the Ducros-switched dissipation of the KEEP scheme, same operations as CRoeScheme.
  *       With SST rho*E contains rho*k: the jump of k is not acoustic and is advected with the contact wave.
  * \param[in] gamma - Heat capacity ratio.
  * \param[in] V, U - Primitive and conservative variables of nodes i and j.
  * \param[in] unitNormal - Unit normal of the edge.
  * \param[in] projGridVel - Normal grid velocity (0 for static grids).
  * \param[in] entropyFix - Coefficient of Mavriplis' entropy correction.
- * \param[in] coeff, area, weight - Factors of the dissipation, e.g. (1-kappa), area and dissipation for Roe.
+ * \param[in] coeff, area, weight - Factors of the dissipation.
  * \param[in] tke_i, tke_j - SST turbulent kinetic energy of nodes i and j (0 without SST).
  * \param[in] implicit - Whether to update the Jacobians.
  * \param[in,out] flux, jac_i, jac_j - Flux and Jacobians to update.
