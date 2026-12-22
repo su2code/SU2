@@ -483,6 +483,14 @@ def main():
     lam_naca0012_linelet.command = TestCase.Command("mpirun --oversubscribe -n 4", "SU2_CFD")
     test_list.append(lam_naca0012_linelet)
 
+    # Laminar zero-thickness plate with the SHARP_EDGES limiter (cusps at the plate tips, unequal spacing at the leading edge)
+    thin_plate_sharp_edges = TestCase('thin_plate_sharp_edges')
+    thin_plate_sharp_edges.cfg_dir = "navierstokes/thin_plate"
+    thin_plate_sharp_edges.cfg_file = "lam_thin_plate_sharp_edges.cfg"
+    thin_plate_sharp_edges.test_iter = 20
+    thin_plate_sharp_edges.test_vals = [-6.867938, -1.477303, 0.188446, 0.089481]
+    test_list.append(thin_plate_sharp_edges)
+
     # 2D Poiseuille flow (body force driven with periodic inlet / outlet)
     poiseuille           = TestCase('poiseuille')
     poiseuille.cfg_dir   = "navierstokes/poiseuille"
@@ -1448,6 +1456,22 @@ def main():
     aeroacoustics_square_cylinder.timeout = 60
     aeroacoustics_square_cylinder.tol = 1e-6
     test_list.append(aeroacoustics_square_cylinder)
+
+    # Time series of PARAVIEW_HDF, continued on another number of ranks and compared with .vtu files, then restarted
+    # twice with other fields, which renames the master file to flow_before_4.vtkhdf and flow_before_4_1.vtkhdf.
+    # Columns: time steps, last iteration, last time, compared fields, differences,
+    #          time steps and differences of flow_before_4, time steps of flow_before_4_1, of the new series, differences
+    paraview_hdf = TestCase('paraview_hdf')
+    paraview_hdf.cfg_dir = "unsteady/paraview_hdf"
+    paraview_hdf.cfg_file = "paraview_hdf.cfg"
+    paraview_hdf.test_iter = 0
+    paraview_hdf.test_vals = [5, 8, 0.0008, 12, 0, 2, 0, 0, 3, 0]
+    paraview_hdf.command = TestCase.Command(
+        exec = "python", param = "run_paraview_hdf.py"
+    )
+    paraview_hdf.timeout = 300
+    paraview_hdf.tol = 1e-8
+    test_list.append(paraview_hdf)
 
     # Gust
     sine_gust           = TestCase('sine_gust')

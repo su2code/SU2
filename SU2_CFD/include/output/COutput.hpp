@@ -178,6 +178,7 @@ protected:
   PrintingToolbox::CTablePrinter* fileWritingTable;     //!< File writing header
   std::string multiZoneHeaderString;                    //!< Multizone header string
   bool headerNeeded;                                    //!< Boolean that stores whether a screen header is needed
+  bool paraviewSeriesStarted = false;                   //!< True once this run has written to its Paraview HDF5 time series
 
   //! Structure to store the value of the running averages
   map<string, CWindowedAverage> windowedTimeAverages;
