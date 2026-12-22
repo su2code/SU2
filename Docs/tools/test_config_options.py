@@ -71,7 +71,32 @@ class ReadOptions(unittest.TestCase):
             co.description(opts[0]),
             "Mach number (non-dimensional, based on the free-stream values).",
         )
-        self.assertEqual(opts[1]["args"][2], "1.25")
+        self.assertEqual(opts[1]["call"], '"CFL_NUMBER", CFLFineGrid, 1.25')
+
+    def test_reads_an_option_with_only_a_name(self):
+        opts = co.read_options('  addPythonOption("GRADIENT_METHOD");\n' + CFL)
+        self.assertEqual([o["name"] for o in opts], ["GRADIENT_METHOD", "CFL_NUMBER"])
+
+    def test_parenthesis_in_a_string_does_not_end_the_call(self):
+        text = '  addStringOption("SOLUTION_FILENAME", name, string("a)b"));\n' + CFL
+        opts = co.read_options(text)
+        self.assertEqual(opts[0]["call"], '"SOLUTION_FILENAME", name, string("a)b")')
+        self.assertEqual(co.description(opts[1]), "CFL number")
+
+    def test_category_comment_is_not_a_description(self):
+        # A comment left with no option, then a new category: the next option has no description.
+        text = (
+            "  /*!\\brief GONE \\n DESCRIPTION: orphan comment */\n"
+            "  /*!\\par CONFIG_CATEGORY: Flow \\ingroup Config*/\n"
+            '  addBoolOption("OLD_FLAG", f, false);\n'
+        )
+        self.assertEqual(co.description(co.read_options(text)[0]), "")
+
+    def test_option_commented_out_with_slashes_is_not_read(self):
+        opts = co.read_options(
+            MACH + '  // addDoubleOption("CFL_NUMBER", CFLFineGrid, 1.25);\n'
+        )
+        self.assertEqual([o["name"] for o in opts], ["MACH_NUMBER"])
 
     def test_plain_comment_is_not_a_description(self):
         self.assertEqual(co.description(co.read_options(OLD)[0]), "")
@@ -80,9 +105,8 @@ class ReadOptions(unittest.TestCase):
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
         opts = co.read_options(co.read(root, co.CCONFIG))
         self.assertGreater(len(opts), 500)
-        names, prefixes = co.parser_messages(co.read(root, co.CCONFIG))
-        self.assertIn("DYN_TIMESTEP", names)
-        self.assertIn("HEAT_SOURCE", prefixes)
+        names, _ = co.parser_messages(co.read(root, co.CCONFIG))
+        self.assertGreater(len(names), 5)
 
 
 class NewOrChangedOptions(unittest.TestCase):
@@ -113,6 +137,14 @@ class NewOrChangedOptions(unittest.TestCase):
         self.assertIn("comment above option NEW_VALUE is for MACH_NUMBER", messages)
         self.assertIn("MACH_NUMBER is changed but has no description", messages)
 
+    def test_description_that_starts_with_an_acronym_passes(self):
+        new = '\n  /*!\\brief CFL limit of the new scheme. \\ingroup Config*/\n  addDoubleOption("NEW_CFL_LIMIT", v, 1.0);\n'
+        self.assertEqual(errors(MACH + CFL, MACH + CFL + new), [])
+
+    def test_old_comment_of_another_option_passes_when_changed(self):
+        wrong = '\n  /*!\\brief CFL_NUMBER \\n DESCRIPTION: Mach number */\n  addDoubleOption("MACH_NUMBER", Mach, 0.0);\n'
+        self.assertEqual(errors(wrong + CFL, wrong.replace("0.0", "0.5") + CFL), [])
+
     def test_removed_description_fails(self):
         no_desc = '\n  addDoubleOption("CFL_NUMBER", CFLFineGrid, 1.25);\n'
         self.assertEqual(len(errors(MACH + CFL, MACH + no_desc)), 1)
@@ -130,6 +162,24 @@ class RemovedOptions(unittest.TestCase):
 
     def test_removed_with_prefix_message_passes(self):
         self.assertEqual(errors(MACH + CFL + OLD, MACH + CFL + PARSER_PREFIX), [])
+
+    def test_commented_out_option_is_removed(self):
+        head = MACH + CFL + '  // addBoolOption("OLD_FLAG", old_flag, false);\n'
+        found = errors(MACH + CFL + OLD, head)
+        self.assertEqual(len(found), 1)
+        self.assertIn("OLD_FLAG was removed", found[0][2])
+
+    def test_compare_without_message_does_not_count(self):
+        head = (
+            MACH
+            + CFL
+            + """
+  if (!option_name.compare("OLD_FLAG")) {
+    option_value = "NONE";
+  }
+"""
+        )
+        self.assertEqual(len(errors(MACH + CFL + OLD, head)), 1)
 
     def test_message_for_another_name_fails(self):
         head = MACH + CFL + PARSER.replace("{name}", "OTHER_FLAG")

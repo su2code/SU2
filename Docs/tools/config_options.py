@@ -52,28 +52,14 @@ TEMPLATE = "config_template.cfg"
 # Upper case words followed by "=" in config_template.cfg that are not options.
 NOT_OPTIONS = {"ITERATION", "SMOOTH_FUNCTION", "VALUE", "OPTION"}
 
+# Ordinary C++ literals and comments, which can hold parentheses that are not code.
 CPP_TEXT = r'"(?:\\.|[^"\\])*"' + r"|'(?:\\.|[^'\\])*'" + r"|//[^\n]*|/\*.*?\*/"
-CPP_TOKENS = re.compile(CPP_TEXT + r"|[()[\]{},]", re.S)
-
-
-def split_args(text):
-    """Split C++ call arguments outside literals, comments and (), [] or {} groups."""
-    args, depth, start = [], 0, 0
-    for m in CPP_TOKENS.finditer(text):
-        token = m[0]
-        if token in ("(", "[", "{"):
-            depth += 1
-        elif token in (")", "]", "}"):
-            depth -= 1
-        elif token == "," and depth == 0:
-            args.append(text[start : m.start()].strip())
-            start = m.end()
-    args.append(text[start:].strip())
-    return args
+CPP_TOKENS = re.compile(CPP_TEXT + r"|[()]", re.S)
 
 
 def call_body(text, open_paren):
-    """Return a C++ call body, ignoring parentheses in literals and comments."""
+    """Return a C++ call body and the position of its closing parenthesis,
+    ignoring parentheses in literals and comments."""
     depth = 0
     for m in CPP_TOKENS.finditer(text, open_paren):
         if m[0] == "(":
@@ -86,61 +72,59 @@ def call_body(text, open_paren):
 
 
 def clean_comment(raw):
-    """Turn a /*! ... */ comment of CConfig.cpp into (description, allowed values text, default text)."""
+    """The description in a /*! ... */ comment of CConfig.cpp, without its OPTIONS and DEFAULT parts."""
     text = raw.replace("\\ingroup Config", "")
     text = re.sub(r"\\brief\s+[A-Z0-9_]+\s*", "", text)
     text = text.replace("\\brief", "")
-    text = re.sub(r"\\link\s+(\w+)\s*\\endlink", r"\1", text)
     text = re.sub(r"\s*\*\s*", " ", text) if "\n" in text else text
-    parts = {"DESCRIPTION": "", "OPTIONS": "", "DEFAULT": ""}
-    key = "DESCRIPTION"
+    desc, key = "", "DESCRIPTION"
     for chunk in re.split(r"\\n", text):
         chunk = chunk.strip()
         m = re.match(
             r"(DESCRIPTION|Options|OPTIONS|DEFAULT|Default)\s*:\s*(.*)", chunk, re.S
         )
         if m:
-            key = m.group(1).upper()
-            chunk = m.group(2)
-        if chunk:
-            parts[key] = (parts[key] + " " + chunk).strip()
-    return parts["DESCRIPTION"], parts["OPTIONS"], parts["DEFAULT"]
+            key, chunk = m.group(1).upper(), m.group(2)
+        if chunk and key == "DESCRIPTION":
+            desc = (desc + " " + chunk).strip()
+    return desc
 
 
 def read_options(text):
-    """Every option registered in the text of CConfig.cpp, in order, with its category and comment."""
+    """Every option registered in the text of CConfig.cpp, in order, with the comment above it."""
     # Option comments start with "/*!" or "/*"; only the ones with a description or a \brief are kept,
     # so that plain code comments such as "/*--- ... ---*/" do not become descriptions.
-    token = re.compile(r"/\*!?(.*?)\*/|\badd(\w*)Option\s*\(", re.S)
-    options, category, comment = [], "General", None
-    pos = 0
+    # Line comments and literals are skipped: an option commented out with // is not registered.
+    token = re.compile(
+        r'//[^\n]*|"(?:\\.|[^"\\])*"|' + r"'(?:\\.|[^'\\\n])'"
+        r"|/\*!?(.*?)\*/|\badd(\w*)Option\s*\(",
+        re.S,
+    )
+    options, comment, pos = [], None, 0
     while True:
         m = token.search(text, pos)
         if not m:
             break
-        if m.group(1) is not None:
+        pos = m.end()
+        if m.group(2) is None:
             body = m.group(1)
-            cat = re.search(
-                r"\\par\s+CONFIG_CATEGORY\s*:\s*(.*?)\s*\\ingroup", body, re.S
-            )
-            if cat:
-                category, comment = " ".join(cat.group(1).split()), None
+            if body is None:
+                continue
+            if "CONFIG_CATEGORY" in body:
+                comment = None
             elif "DESCRIPTION" in body or "\\brief" in body:
                 comment = body
-            pos = m.end()
             continue
-        args_text, end = call_body(text, m.end() - 1)
+        call, end = call_body(text, m.end() - 1)
         pos = end + 1
-        args = split_args(args_text)
-        name = re.fullmatch(r'"([A-Z0-9_]+)"', args[0])
+        name = re.match(r'\s*"([A-Z0-9_]+)"\s*(?:,|$)', call)
         if not name:
             continue
         options.append(
             {
                 "name": name.group(1),
                 "kind": m.group(2),
-                "args": args,
-                "category": category,
+                "call": " ".join(call.split()),
                 "comment": comment,
                 "line": text.count("\n", 0, m.start()) + 1,
             }
@@ -150,29 +134,29 @@ def read_options(text):
 
 
 def description(option):
-    return clean_comment(option["comment"])[0] if option["comment"] else ""
+    return clean_comment(option["comment"]) if option["comment"] else ""
 
 
-def comment_name(option):
-    """The option name written after \\brief in the comment of an option, if any."""
+def comment_name(option, known):
+    """The option named after \\brief in the comment of an option, if it is a known option."""
     m = re.search(r"\\brief\s+([A-Z][A-Z0-9_]+)\b", option["comment"] or "")
-    if m and m.group(1) not in ("DESCRIPTION", "OPTIONS", "DEFAULT"):
-        return m.group(1)
-    return None
+    return m.group(1) if m and m.group(1) in known else None
 
 
 def parser_messages(text):
-    """Names and name prefixes that CConfig::SetConfig_Parsing gives a message for
-    when a config file uses an option that does not exist (renamed or removed options)."""
-    start = text.find("CConfig::SetConfig_Parsing(istream")
-    if start < 0:
-        start = text.find("CConfig::SetConfig_Parsing(")
-    end = re.compile(r"^\S.*\bCConfig::\w+\s*\(", re.M).search(text, start + 1)
-    body = text[start : end.start() if end else len(text)] if start >= 0 else ""
-    names = set(re.findall(r'option_name\.compare\(\s*"(\w+)"\s*\)', body))
-    prefixes = set(
-        re.findall(r'option_name\.rfind\(\s*"(\w+)"\s*,\s*0\s*\)\s*==\s*0', body)
+    """Names and name prefixes of the old options for which SU2 prints a message, in code such as
+    if (!option_name.compare("OLD_NAME")) newString.append("...");"""
+    names, prefixes = set(), set()
+    condition = re.compile(
+        r"\bif\s*\(((?:[^()]|\([^()]*\))*)\)\s*\{?\s*newString\.append\("
     )
+    for m in condition.finditer(text):
+        names.update(re.findall(r'option_name\.compare\(\s*"(\w+)"\s*\)', m.group(1)))
+        prefixes.update(
+            re.findall(
+                r'option_name\.rfind\(\s*"(\w+)"\s*,\s*0\s*\)\s*==\s*0', m.group(1)
+            )
+        )
     return names, prefixes
 
 
@@ -210,13 +194,14 @@ def check(base_cconfig, head_cconfig, head_template, base_template=""):
     Only problems that the change adds are errors; older ones are left to other PRs."""
     base = {o["name"]: o for o in read_options(base_cconfig)}
     head = {o["name"]: o for o in read_options(head_cconfig)}
+    known = set(base) | set(head)
     errors = []
 
     for name, opt in head.items():
         old = base.get(name)
-        if old and (old["kind"], old["args"], old["comment"]) == (
+        if old and (old["kind"], old["call"], old["comment"]) == (
             opt["kind"],
-            opt["args"],
+            opt["call"],
             opt["comment"],
         ):
             continue
@@ -231,8 +216,9 @@ def check(base_cconfig, head_cconfig, head_template, base_template=""):
                     ),
                 )
             )
-        other = comment_name(opt)
-        if other and other != name:
+        # A comment that already named another option in the base is an older problem.
+        other = comment_name(opt, known)
+        if other and other != name and not (old and comment_name(old, known) == other):
             errors.append(
                 (
                     CCONFIG,

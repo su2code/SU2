@@ -501,7 +501,7 @@ jobs:
   config_options:
     name: Config options documentation
     # Compares the PR with the branch it goes into, so it runs on pull requests only.
-    if: github.event_name == 'pull_request' && !inputs.runner
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -510,6 +510,8 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - name: Checkout the website pages
+        # Only used for warnings, so a failed checkout does not fail the check.
+        continue-on-error: true
         uses: actions/checkout@v6
         with:
           repository: su2code/su2code.github.io
