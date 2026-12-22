@@ -594,6 +594,22 @@ def main():
     turb_flatplate.test_vals = [-0.187388, 0.003749, 10.000000, -1.406182]
     test_list.append(turb_flatplate)
 
+    # Flat plate with SA and the Full-MG startup
+    turb_sa_flatplate_fullmg = TestCase('turb_sa_flatplate_fullmg')
+    turb_sa_flatplate_fullmg.cfg_dir = "rans/flatplate"
+    turb_sa_flatplate_fullmg.cfg_file = "turb_SA_flatplate_fullmg.cfg"
+    turb_sa_flatplate_fullmg.test_iter = 25
+    turb_sa_flatplate_fullmg.test_vals = [-5.225488, -7.077496, -0.187621, 0.004462]
+    test_list.append(turb_sa_flatplate_fullmg)
+
+    # Same case, stopped on the coarsest startup level, for the scalar residuals reduced over the ranks
+    turb_sa_flatplate_fullmg_coarse = TestCase('turb_sa_flatplate_fullmg_coarse')
+    turb_sa_flatplate_fullmg_coarse.cfg_dir = "rans/flatplate"
+    turb_sa_flatplate_fullmg_coarse.cfg_file = "turb_SA_flatplate_fullmg.cfg"
+    turb_sa_flatplate_fullmg_coarse.test_iter = 5
+    turb_sa_flatplate_fullmg_coarse.test_vals = [-2.645270, -5.838941, -0.157761, 0.052002]
+    test_list.append(turb_sa_flatplate_fullmg_coarse)
+
     # Flat plate, standard SST-2003 with the free-stream values of the NASA TMR (TMR_FREESTREAM)
     turb_flatplate_sst_tmr           = TestCase('turb_flatplate_sst_tmr')
     turb_flatplate_sst_tmr.cfg_dir   = "rans/flatplate"
@@ -715,6 +731,14 @@ def main():
     turb_naca0012_sst_keep.test_vals = [-5.631345, -9.561453, -3.060316, 1.076721, 0.014424, -1.612449, 0.000000]
     turb_naca0012_sst_keep.timeout   = 3200
     test_list.append(turb_naca0012_sst_keep)
+
+    # NACA0012 with SST and the Full-MG startup (curved wall)
+    turb_naca0012_sst_fullmg = TestCase('turb_naca0012_sst_fullmg')
+    turb_naca0012_sst_fullmg.cfg_dir = "rans/naca0012"
+    turb_naca0012_sst_fullmg.cfg_file = "turb_NACA0012_sst_fullmg.cfg"
+    turb_naca0012_sst_fullmg.test_iter = 25
+    turb_naca0012_sst_fullmg.test_vals = [-5.871438, 0.671145, 0.124010, 0.067183]
+    test_list.append(turb_naca0012_sst_fullmg)
 
     # NACA0012 (SST, MUSCL_TURB with edge limiting that remains active after LIMITER_ITER).
     turb_naca0012_sst_muscl_edge = TestCase('turb_naca0012_sst_muscl_edge')
