@@ -107,7 +107,7 @@ protected:
     uq_delta_b(config.GetUQ_Delta_B()),
     uq_urlx(config.GetUQ_URLX()),
     galerkinScale((iMesh > 0 && config.GetMGOptions().MG_Galerkin_Viscous) ?
-                  pow(config.GetMGOptions().MG_Galerkin_Viscous_Scale, iMesh) : 0.0),
+                  su2double(pow(config.GetMGOptions().MG_Galerkin_Viscous_Scale, iMesh)) : su2double(0.0)),
     turbVars(turbVars_) {
   }
 
