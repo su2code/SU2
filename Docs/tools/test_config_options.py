@@ -197,7 +197,23 @@ void CConfig::SetConfig_Parsing(istream& config_buffer){
 }
 """
         )
-        self.assertEqual(len(errors(MACH + CFL + OLD, head)), 1)
+        found = errors(MACH + CFL + OLD, head)
+        self.assertEqual(len(found), 1)
+        # The error points to the line of CConfig::SetConfig_Parsing and shows an example.
+        self.assertEqual(found[0][1], 8)
+        self.assertIn('option_name.compare("OLD_FLAG")', found[0][2])
+
+    def test_comment_start_in_a_message_string_is_not_a_comment(self):
+        head = (
+            MACH
+            + CFL
+            + """
+  if (!option_name.compare("OTHER")) newString.append("x /* y");
+  if (!option_name.compare("OLD_FLAG")) newString.append("z");
+  /* c */
+"""
+        )
+        self.assertEqual(errors(MACH + CFL + OLD, head), [])
 
     def test_message_in_braces_with_a_comment_passes(self):
         head = (
