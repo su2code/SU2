@@ -3400,7 +3400,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
   K = new su2double[nPoint];
   for (iPoint = 0; iPoint < nPoint; iPoint++) K[iPoint] = 0.0;
 
-  /*--- Cusps (coincident surface neighbors) have no finite curvature and are sharp edges by definition. ---*/
+  /*--- Cusps (surface edge angle below 1e-3 rad) have no finite curvature and are always sharp edges. ---*/
   vector<bool> cusp(nPoint, false);
 
   if (nDim == 2) {
@@ -3436,15 +3436,18 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
               Y2 = nodes->GetCoord(Point_Edge[0], 1);
               Y3 = nodes->GetCoord(Point_Edge[1], 1);
 
-              const su2double sideProduct = ((X2 - X1) * (X2 - X1) + (Y2 - Y1) * (Y2 - Y1)) *
-                                            ((X2 - X3) * (X2 - X3) + (Y2 - Y3) * (Y2 - Y3)) *
-                                            ((X3 - X1) * (X3 - X1) + (Y3 - Y1) * (Y3 - Y1));
-              if (sideProduct == 0.0) {
+              /*--- The surface folds back on itself if both neighbors are in the same direction. ---*/
+              const su2double dot = (X2 - X1) * (X3 - X1) + (Y2 - Y1) * (Y3 - Y1);
+              const su2double cross = (X2 - X1) * (Y3 - Y1) - (Y2 - Y1) * (X3 - X1);
+              if (dot >= 0.0 && fabs(cross) <= 1e-3 * dot) {
                 cusp[iPoint] = true;
                 continue;
               }
-              radius =
-                  sqrt(sideProduct) / (2.0 * fabs(X1 * Y2 + X2 * Y3 + X3 * Y1 - X1 * Y3 - X2 * Y1 - X3 * Y2) + EPS);
+
+              radius = sqrt(((X2 - X1) * (X2 - X1) + (Y2 - Y1) * (Y2 - Y1)) *
+                            ((X2 - X3) * (X2 - X3) + (Y2 - Y3) * (Y2 - Y3)) *
+                            ((X3 - X1) * (X3 - X1) + (Y3 - Y1) * (Y3 - Y1))) /
+                       (2.0 * fabs(X1 * Y2 + X2 * Y3 + X3 * Y1 - X1 * Y3 - X2 * Y1 - X3 * Y2) + EPS);
 
               K[iPoint] = 1.0 / radius;
               nodes->SetCurvature(iPoint, K[iPoint]);
@@ -3662,6 +3665,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
   SU2_MPI::Allreduce(&MyMaxK, &MaxK, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
   SU2_MPI::Allreduce(&MynPointDomain, &TotalnPointDomain, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
 
+  /*--- Compute the mean ---*/
   TotalnPointDomain = max<unsigned long>(TotalnPointDomain, 1);
   MeanK /= su2double(TotalnPointDomain);
 
