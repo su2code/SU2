@@ -497,3 +497,31 @@ jobs:
         with:
           entrypoint: /bin/rm
           args: -rf install install_bin.tgz src ccache
+
+  config_options:
+    name: Config options documentation
+    # Compares the PR with the branch it goes into, so it runs on pull requests only.
+    if: github.event_name == 'pull_request' && !inputs.runner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Checkout the website pages
+        uses: actions/checkout@v6
+        with:
+          repository: su2code/su2code.github.io
+          ref: develop
+          path: website
+          sparse-checkout: |
+            _docs_v7
+            _tutorials
+            _vandv
+          persist-credentials: false
+      - name: Test the check
+        run: python3 Docs/tools/test_config_options.py
+      - name: Check the option changes
+        # HEAD is the merge of the PR into its branch; HEAD^1 is that branch.
+        run: python3 Docs/tools/config_options.py --base HEAD^1 --website website
