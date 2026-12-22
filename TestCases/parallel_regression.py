@@ -483,6 +483,14 @@ def main():
     lam_naca0012_linelet.command = TestCase.Command("mpirun --oversubscribe -n 4", "SU2_CFD")
     test_list.append(lam_naca0012_linelet)
 
+    # Laminar zero-thickness plate with the SHARP_EDGES limiter (cusps at the plate tips, unequal spacing at the leading edge)
+    thin_plate_sharp_edges = TestCase('thin_plate_sharp_edges')
+    thin_plate_sharp_edges.cfg_dir = "navierstokes/thin_plate"
+    thin_plate_sharp_edges.cfg_file = "lam_thin_plate_sharp_edges.cfg"
+    thin_plate_sharp_edges.test_iter = 20
+    thin_plate_sharp_edges.test_vals = [-6.867938, -1.477303, 0.188446, 0.089481]
+    test_list.append(thin_plate_sharp_edges)
+
     # 2D Poiseuille flow (body force driven with periodic inlet / outlet)
     poiseuille           = TestCase('poiseuille')
     poiseuille.cfg_dir   = "navierstokes/poiseuille"
@@ -1449,6 +1457,22 @@ def main():
     aeroacoustics_square_cylinder.tol = 1e-6
     test_list.append(aeroacoustics_square_cylinder)
 
+    # Time series of PARAVIEW_HDF, continued on another number of ranks and compared with .vtu files, then restarted
+    # twice with other fields, which renames the master file to flow_before_4.vtkhdf and flow_before_4_1.vtkhdf.
+    # Columns: time steps, last iteration, last time, compared fields, differences,
+    #          time steps and differences of flow_before_4, time steps of flow_before_4_1, of the new series, differences
+    paraview_hdf = TestCase('paraview_hdf')
+    paraview_hdf.cfg_dir = "unsteady/paraview_hdf"
+    paraview_hdf.cfg_file = "paraview_hdf.cfg"
+    paraview_hdf.test_iter = 0
+    paraview_hdf.test_vals = [5, 8, 0.0008, 12, 0, 2, 0, 0, 3, 0]
+    paraview_hdf.command = TestCase.Command(
+        exec = "python", param = "run_paraview_hdf.py"
+    )
+    paraview_hdf.timeout = 300
+    paraview_hdf.tol = 1e-8
+    test_list.append(paraview_hdf)
+
     # Gust
     sine_gust           = TestCase('sine_gust')
     sine_gust.cfg_dir   = "gust"
@@ -2403,6 +2427,20 @@ def main():
         ascii_writer.test_file = test_file
         pass_list.append(ascii_writer.run_filediff())
         test_list.append(ascii_writer)
+
+    # Flow residual in the surface file with multigrid
+    mg_volume_residual = TestCase('mg_volume_residual')
+    mg_volume_residual.cfg_dir = "output_writers"
+    mg_volume_residual.cfg_file = "mg_volume_residual.cfg"
+    mg_volume_residual.test_iter = 9
+    mg_volume_residual.command = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    mg_volume_residual.timeout = 1600
+    mg_volume_residual.reference_file = "surface_residual.csv.ref"
+    mg_volume_residual.test_file = "surface_residual.csv"
+    mg_volume_residual.comp_threshold = 1e-8
+    mg_volume_residual.tol_file_percent = 0.1
+    pass_list.append(mg_volume_residual.run_filediff())
+    test_list.append(mg_volume_residual)
 
     # SU2 mesh file written by SU2_DEF without deformation
     ascii_mesh_writer = TestCase('ascii_mesh_writer')
