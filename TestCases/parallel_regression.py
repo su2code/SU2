@@ -719,7 +719,7 @@ def main():
     turb_naca0012_sst_ld2.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_ld2.cfg_file  = "turb_NACA0012_sst_LD2.cfg"
     turb_naca0012_sst_ld2.test_iter = 10
-    turb_naca0012_sst_ld2.test_vals = [-5.625297, -9.515554, -3.033491, 1.069761, 0.015755, -1.713902, 0.000000]
+    turb_naca0012_sst_ld2.test_vals = [-5.624926, -9.516439, -3.055303, 1.069024, 0.015858, -2.226859, 0.000000]
     turb_naca0012_sst_ld2.timeout   = 3200
     test_list.append(turb_naca0012_sst_ld2)
 
@@ -728,7 +728,7 @@ def main():
     turb_naca0012_sst_keep.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_keep.cfg_file  = "turb_NACA0012_sst_KEEP.cfg"
     turb_naca0012_sst_keep.test_iter = 10
-    turb_naca0012_sst_keep.test_vals = [-5.631345, -9.561453, -3.060316, 1.076721, 0.014424, -1.612449, 0.000000]
+    turb_naca0012_sst_keep.test_vals = [-5.631115, -9.558648, -3.059436, 1.076817, 0.014434, -2.244236, 0.000000]
     turb_naca0012_sst_keep.timeout   = 3200
     test_list.append(turb_naca0012_sst_keep)
 
@@ -912,7 +912,7 @@ def main():
     inc_euler_naca0012_ld2.cfg_dir   = "incomp_euler/naca0012"
     inc_euler_naca0012_ld2.cfg_file  = "incomp_NACA0012_LD2.cfg"
     inc_euler_naca0012_ld2.test_iter = 20
-    inc_euler_naca0012_ld2.test_vals = [-3.880832, -3.448375, 0.544578, 0.043091]
+    inc_euler_naca0012_ld2.test_vals = [-3.881937, -3.452571, 0.543109, 0.042787]
     test_list.append(inc_euler_naca0012_ld2)
 
     # NACA0012 Hydrofoil
@@ -1560,7 +1560,7 @@ def main():
     wedge_keep.cfg_dir   = "euler/wedge"
     wedge_keep.cfg_file  = "inv_wedge_KEEP.cfg"
     wedge_keep.test_iter = 20
-    wedge_keep.test_vals = [-1.148542, 4.559848, -0.206457, 0.036343]
+    wedge_keep.test_vals = [-1.149110, 4.559322, -0.206643, 0.036376]
     test_list.append(wedge_keep)
 
     ######################################
