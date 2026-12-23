@@ -29,8 +29,12 @@
 #include <string>
 #include <sstream>
 #include <iomanip>
+#include <algorithm>
+#include <cmath>
 
 #include "../../include/output/CFlowOutput.hpp"
+#include "../../include/output/filewriter/CFVMDataSorter.hpp"
+#include "../../include/output/filewriter/CSU2BinaryFileWriter.hpp"
 
 #include "../../../Common/include/geometry/CGeometry.hpp"
 #include "../../../Common/include/adt/CADTPointsOnlyClass.hpp"
@@ -2548,6 +2552,126 @@ void CFlowOutput::WriteAdditionalFiles(CConfig *config, CGeometry *geometry, CSo
 
 }
 
+namespace {
+/*--- Column of the averages file with the number of samples of the averages. ---*/
+const string AVG_SAMPLES_FIELD = "Avg_Samples";
+}
+
+vector<string> CFlowOutput::GetActiveAvgFieldNames(bool withCoordinates) const {
+
+  /*--- Active (valid offset) fields of the TIME_AVERAGE group, and of the COORDINATES group if requested. ---*/
+  vector<string> fieldNames;
+  for (const auto& name : volumeOutput_List) {
+    const auto& field = volumeOutput_Map.at(name);
+    if (field.offset == -1) continue;
+    if (field.outputGroup == "TIME_AVERAGE" || (withCoordinates && field.outputGroup == "COORDINATES"))
+      fieldNames.push_back(name);
+  }
+  return fieldNames;
+}
+
+void CFlowOutput::WriteAveragedFields(CConfig *config, CGeometry *geometry) {
+
+  if (!config->GetWrt_Restart_Averages()) return;
+
+  /*--- Coordinates first, as in the restart files, so that the file can be interpolated to another mesh. ---*/
+  const vector<string> keys = GetActiveAvgFieldNames(true);
+  vector<string> fieldNames;
+  vector<unsigned short> offsets;
+  for (const auto& key : keys) {
+    fieldNames.push_back(volumeOutput_Map.at(key).fieldName);
+    offsets.push_back(volumeOutput_Map.at(key).offset);
+  }
+
+  /*--- Last column: the number of samples, the same at every point. ---*/
+  fieldNames.push_back(AVG_SAMPLES_FIELD);
+  const auto nAvgFields = static_cast<unsigned short>(offsets.size());
+  const auto iSamples = nAvgFields;
+  const auto nSamples = static_cast<passivedouble>(curAbsTimeIter + priorAvgSamples + 1);
+
+  /*--- As for the compact restarts, a sorter that holds only the fields of the file. ---*/
+  if (volumeDataSorterAvg == nullptr) {
+    volumeDataSorterAvg = new CFVMDataSorter(config, geometry, fieldNames);
+    volumeDataSorterAvg->SetRequiredFieldNames(fieldNames);
+  }
+  for (unsigned long iPoint = 0; iPoint < geometry->GetnPointDomain(); iPoint++) {
+    for (unsigned short iVar = 0; iVar < nAvgFields; iVar++) {
+      volumeDataSorterAvg->SetUnsortedData(iPoint, iVar, volumeDataSorter->GetUnsortedData(iPoint, offsets[iVar]));
+    }
+    volumeDataSorterAvg->SetUnsortedData(iPoint, iSamples, nSamples);
+  }
+  volumeDataSorterAvg->SortOutputData();
+
+  /*--- The writer appends the .dat extension. ---*/
+  const string filename = config->GetFilename(config->GetRestart_FileName() + "_average", "", curTimeIter);
+
+  if (rank == MASTER_NODE) {
+    /*--- Truncate to the column width, to keep the table aligned. ---*/
+    const auto width = static_cast<size_t>(fileWritingTable->GetColumnWidth(1));
+    const string logName = filename + CSU2BinaryFileWriter::fileExt;
+    (*fileWritingTable) << "SU2 binary average restart" << (logName.size() > width ? logName.substr(0, width) : logName);
+  }
+
+  CSU2BinaryFileWriter fileWriter(volumeDataSorterAvg);
+  fileWriter.WriteData(filename);
+}
+
+void CFlowOutput::RestoreAveragedFields(CConfig *config, CGeometry *geometry, CSolver **solver_container) {
+
+  /*--- Same iteration as the solution read on restart, RESTART_ITER-1. ---*/
+  const auto restartIter = config->GetRestart_Iter();
+  const string filename = config->GetFilename(config->GetSolution_FileName() + "_average", "",
+                                              restartIter > 0 ? restartIter - 1 : 0);
+  const string dataFilename = filename + CSU2BinaryFileWriter::fileExt;
+
+  if (!ifstream(dataFilename).good()) {
+    SU2_MPI::Error("RESTART_AVERAGE= YES but the time-averaged fields file " + dataFilename +
+                   " was not found.\nCheck RESTART_ITER and SOLUTION_FILENAME, or set RESTART_AVERAGE= NO.",
+                   CURRENT_FUNCTION);
+  }
+
+  /*--- Parallel read of the owned points, interpolated if the mesh differs. ---*/
+  vector<string> fileFieldNames;
+  su2passivematrix fileData;
+  solver_container[FLOW_SOL]->ReadSU2BinaryPointData(geometry, config, dataFilename, fileFieldNames, fileData);
+
+  /*--- Number of samples, the same at every point: take the largest over the ranks, as one may own no points. ---*/
+  const auto itSamples = std::find(fileFieldNames.begin(), fileFieldNames.end(), AVG_SAMPLES_FIELD);
+  if (itSamples == fileFieldNames.end()) {
+    SU2_MPI::Error("The time-averaged fields file " + dataFilename + " has no " + AVG_SAMPLES_FIELD + " field.",
+                   CURRENT_FUNCTION);
+  }
+  const auto iSamples = static_cast<unsigned long>(itSamples - fileFieldNames.begin());
+  passivedouble localSamples = 0.0, globalSamples = 0.0;
+  if (geometry->GetnPointDomain() > 0) localSamples = fileData(0, iSamples);
+  SU2_MPI::Allreduce(&localSamples, &globalSamples, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+  const auto nSamples = static_cast<unsigned long>(std::lround(globalSamples));
+
+  /*--- A missing field would restart from zero with the file's sample count, i.e. a wrong average. ---*/
+  string missingFields;
+  for (const auto& key : GetActiveAvgFieldNames()) {
+    const auto& field = volumeOutput_Map.at(key);
+    const auto it = std::find(fileFieldNames.begin(), fileFieldNames.end(), field.fieldName);
+    if (it == fileFieldNames.end()) {
+      missingFields += " " + key;
+      continue;
+    }
+    const auto iVar = static_cast<unsigned long>(it - fileFieldNames.begin());
+    for (unsigned long iPoint = 0; iPoint < geometry->GetnPointDomain(); iPoint++) {
+      volumeDataSorter->SetUnsortedData(iPoint, field.offset, fileData(iPoint, iVar));
+    }
+  }
+  if (!missingFields.empty()) {
+    SU2_MPI::Error("The time-averaged fields file " + dataFilename + " lacks fields requested in VOLUME_OUTPUT:" +
+                   missingFields + ".\nRemove them from VOLUME_OUTPUT or set RESTART_AVERAGE= NO.", CURRENT_FUNCTION);
+  }
+
+  priorAvgSamples = nSamples;
+  if (rank == MASTER_NODE) {
+    cout << "Restored time-averaged fields from " << dataFilename << " (" << nSamples << " prior samples)." << endl;
+  }
+}
+
 void CFlowOutput::WriteMetaData(const CConfig *config){
 
   ofstream meta_file;
@@ -4201,6 +4325,37 @@ void CFlowOutput::SetTimeAveragedFields(const CConfig *config) {
       AddVolumeOutput("STOCHASTIC_REYNOLDS_STRESS_XZ", "StochasticReynoldsStress_XZ", "TIME_AVERAGE", "Stochastic Reynolds stress xz-component");
       AddVolumeOutput("STOCHASTIC_REYNOLDS_STRESS_YZ", "StochasticReynoldsStress_YZ", "TIME_AVERAGE", "Stochastic Reynolds stress yz-component");
     }
+  }
+}
+
+void CFlowOutput::CheckTimeAveragedFields() const {
+  /*--- Fluctuations and the averages they are computed from in LoadTimeAveragedData. ---*/
+  const vector<pair<string, vector<string>>> dependencies = {
+    {"UUPRIME", {"MEAN_VELOCITY-X", "RMS_U"}},
+    {"VVPRIME", {"MEAN_VELOCITY-Y", "RMS_V"}},
+    {"UVPRIME", {"MEAN_VELOCITY-X", "MEAN_VELOCITY-Y", "RMS_UV"}},
+    {"PPRIME",  {"MEAN_PRESSURE", "RMS_P"}},
+    {"WWPRIME", {"MEAN_VELOCITY-Z", "RMS_W"}},
+    {"UWPRIME", {"MEAN_VELOCITY-X", "MEAN_VELOCITY-Z", "RMS_UW"}},
+    {"VWPRIME", {"MEAN_VELOCITY-Y", "MEAN_VELOCITY-Z", "RMS_VW"}}};
+
+  const auto isActive = [this](const string& name) {
+    const auto it = volumeOutput_Map.find(name);
+    return it != volumeOutput_Map.end() && it->second.offset != -1;
+  };
+
+  string message;
+  for (const auto& dep : dependencies) {
+    if (!isActive(dep.first)) continue;
+    string missing;
+    for (const auto& name : dep.second) {
+      if (!isActive(name)) missing += (missing.empty() ? "" : ", ") + name;
+    }
+    if (!missing.empty()) message += "  " + dep.first + " needs " + missing + "\n";
+  }
+  if (!message.empty()) {
+    SU2_MPI::Error("VOLUME_OUTPUT: fluctuation fields need the averages they are computed from:\n" + message +
+                   "Add them to VOLUME_OUTPUT, or use the TIME_AVERAGE group.", CURRENT_FUNCTION);
   }
 }
 
