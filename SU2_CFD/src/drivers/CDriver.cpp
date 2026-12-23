@@ -884,8 +884,6 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
 
     geometry[iMGlevel]->SetBoundControlVolume(geometry[iMGlevel-1], config, ALLOCATE);
 
-    if (config->GetMGOptions().MG_Smooth_Output) geometry[iMGlevel]->ReportControlVolumeClosure(config, iMGlevel);
-
     geometry[iMGlevel]->SetCoord(geometry[iMGlevel-1]);
 
     /*--- Store our multigrid index. ---*/

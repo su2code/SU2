@@ -337,10 +337,6 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
 
     if (config[iZone]->GetInnerIter() < mg_ramp_level_start_iter)
       mg_ramp_level_start_iter = config[iZone]->GetInnerIter();
-
-    for (unsigned short i = 0; i <= nMGLevels; ++i)
-      mg_work_weight[i] = passivedouble(geometry[iZone][iInst][i]->GetGlobal_nPointDomain()) /
-                          passivedouble(geometry[iZone][iInst][MESH_0]->GetGlobal_nPointDomain());
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
@@ -428,7 +424,6 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
 
       /*--- The EMA is measured on a different grid after a promotion. ---*/
       mg_fine_rms_ema = 0.0;
-      mg_prev_cycle_defect = 0.0;
       config[iZone]->SetDamp_Res_Restric(mg_damp_restric_initial);
       config[iZone]->SetDamp_Correc_Prolong(mg_damp_prolong_initial);
 
@@ -609,18 +604,8 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
       cout << std::fixed << std::setprecision(4)
             << "Damping [restrict | prolong] : " << config[iZone]->GetDamp_Res_Restric()
             << " | " << config[iZone]->GetDamp_Correc_Prolong()
-            << "  cross-cycle: " << std::setprecision(3) << last_crossCycleRatio << "\n";
-
-      /*--- Defect ratios of the finest level: over its pre-smoothing, and from there to the start of
-       *    this cycle, which spans the coarse-grid correction and the scalar solvers. ---*/
-      if (FinestMesh < nMGLevels) {
-        const passivedouble d0 = lastPreSmoothRMS[FinestMesh][0], d1 = lastPreSmoothRMS[FinestMesh][1];
-        cout << "Gain [smoothing | correction] : " << ((d0 > 0.0) ? d1 / d0 : 0.0) << " | "
-             << ((mg_prev_cycle_defect > 0.0) ? d0 / mg_prev_cycle_defect : 0.0);
-        mg_prev_cycle_defect = d1;
-      }
-      cout << "  work [residual | linear] : " << std::setprecision(1) << mg_work_residual << " | " << mg_work_linear;
-      cout << "\n" << std::defaultfloat << std::setprecision(6);
+            << "  cross-cycle: " << std::setprecision(3) << last_crossCycleRatio << "\n"
+            << std::defaultfloat << std::setprecision(6);
     }
     END_SU2_OMP_SAFE_GLOBAL_ACCESS
   }
@@ -730,9 +715,6 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
     /*--- Compute $P_(k+1) = I^(k+1)_k(r_k) - r_(k+1) ---*/
 
     SetForcing_Term(solver_coarse, geometry_coarse);
-
-    /*--- The coarse evaluation is counted with the pre-smoothing step that reuses it. ---*/
-    SU2_OMP_SAFE_GLOBAL_ACCESS(mg_work_residual += mg_work_weight[iMesh] + (coarseReady ? 0.0 : mg_work_weight[iMesh+1]);)
 
     /*--- Restore the time integration settings. ---*/
 
@@ -893,7 +875,6 @@ void CMultiGridIntegration::PreSmoothing(unsigned short RunTime_EqSystem,
         if (mgOpts.MG_Smooth_Output)
           lastPreLinSol[iMesh].push_back({solver_fine->GetIterLinSolver(),
                                         SU2_TYPE::GetValue(solver_fine->GetResLinSolver())});
-        AddWork(config, iMesh, solver_fine->GetIterLinSolver());
       }
       END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
@@ -974,7 +955,6 @@ void CMultiGridIntegration::PostSmoothing(unsigned short RunTime_EqSystem,
         if (mgOpts.MG_Smooth_Output)
           lastPostLinSol[iMesh].push_back({solver_fine->GetIterLinSolver(),
                                          SU2_TYPE::GetValue(solver_fine->GetResLinSolver())});
-        AddWork(config, iMesh, solver_fine->GetIterLinSolver());
       }
       END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
@@ -1114,11 +1094,6 @@ void CMultiGridIntegration::SmoothProlongated_Correction(unsigned short RunTime_
   if (val_nSmooth == 0) return;
 
   const unsigned short nVar = solver->GetnVar();
-
-  if (config->GetMGOptions().MG_Smooth_Output) {
-    const su2double res = sqrt(solver->LinSysRes.squaredNorm() / (nVar * geometry->GetGlobal_nPointDomain()));
-    SU2_OMP_SAFE_GLOBAL_ACCESS(lastCorrecSmoothRMS[iMesh][0] = SU2_TYPE::GetValue(res);)
-  }
 
   SU2_OMP_FOR_STAT(roundUpDiv(geometry->GetnPoint(), omp_get_num_threads()))
   for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); iPoint++) {
