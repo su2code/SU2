@@ -34,6 +34,7 @@
 #include "../../include/fluid/CPengRobinson.hpp"
 #include "../../include/fluid/CDataDrivenFluid.hpp"
 #include "../../include/fluid/CCoolProp.hpp"
+#include "../../include/fluid/CFluidCantera.hpp"
 #include "../../include/numerics_simd/CNumericsSIMD.hpp"
 #include "../../include/limiters/CLimiterDetails.hpp"
 #include "../../include/output/COutput.hpp"
@@ -927,6 +928,12 @@ void CEulerSolver::SetNondimensionalization(CConfig *config, unsigned short iMes
       auxFluidModel = new CCoolProp(config->GetFluid_Name());
       break;
 
+    case FLUID_CANTERA:
+
+      auxFluidModel = new CFluidCantera(Pressure_FreeStream, config);
+      auxFluidModel->SetComposition(config->GetSpecies_Init());
+      break;
+
     default:
       SU2_MPI::Error("Unknown fluid model.", CURRENT_FUNCTION);
       break;
@@ -1130,6 +1137,11 @@ void CEulerSolver::SetNondimensionalization(CConfig *config, unsigned short iMes
       case COOLPROP:
         FluidModel[thread] = new CCoolProp(config->GetFluid_Name());
         break;
+
+      case FLUID_CANTERA:
+        FluidModel[thread] = new CFluidCantera(Pressure_FreeStreamND, config);
+        FluidModel[thread]->SetComposition(config->GetSpecies_Init());
+        break;
     }
 
     GetFluidModel()->SetEnergy_Prho(Pressure_FreeStreamND, Density_FreeStreamND);
@@ -1234,6 +1246,10 @@ void CEulerSolver::SetNondimensionalization(CConfig *config, unsigned short iMes
         NonDimTable.PrintFooter();
         break;
 
+      case VISCOSITYMODEL::CANTERA:
+        ModelTable << "CANTERA";
+        break;
+
       default:
         break;
 
@@ -1262,6 +1278,10 @@ void CEulerSolver::SetNondimensionalization(CConfig *config, unsigned short iMes
         NonDimTable << "Molecular Cond." << "--" << "--" << Unit.str() << config->GetThermal_Conductivity_ConstantND();
         Unit.str("");
         NonDimTable.PrintFooter();
+        break;
+
+      case CONDUCTIVITYMODEL::CANTERA:
+        ModelTable << "CANTERA";
         break;
 
       default:
@@ -1307,6 +1327,9 @@ void CEulerSolver::SetNondimensionalization(CConfig *config, unsigned short iMes
       break;
     case COOLPROP:
       ModelTable << "CoolProp library";
+      break;
+    case FLUID_CANTERA:
+      ModelTable << "FLUID_CANTERA";
       break;
     }
 
@@ -1831,6 +1854,8 @@ void CEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_contain
   /*--- Pick one numerics object per thread. ---*/
   CNumerics* numerics = numerics_container[CONV_TERM + omp_get_thread_num()*MAX_TERMS];
 
+  CVariable* speciesNodes = solver_container[SPECIES_SOL] ? solver_container[SPECIES_SOL]->GetNodes() : nullptr;
+
   /*--- Static arrays of MUSCL-reconstructed primitives and secondaries (thread safety). ---*/
   su2double Primitive_i[MAXNVAR] = {0.0}, Primitive_j[MAXNVAR] = {0.0};
   su2double Secondary_i[MAXNVAR] = {0.0}, Secondary_j[MAXNVAR] = {0.0};
@@ -1942,15 +1967,18 @@ void CEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_contain
         /*--- Recompute the reconstructed quantities in a thermodynamically consistent way.
          With SST the total enthalpy contains k, taken from the cells (as the vectorized reconstruction does). ---*/
 
+        const su2double* scalar_i = speciesNodes ? speciesNodes->GetSolution(iPoint) : nullptr;
+        const su2double* scalar_j = speciesNodes ? speciesNodes->GetSolution(jPoint) : nullptr;
+
         if (!ideal_gas || low_mach_corr || tkeInEnergy) {
-          ComputeConsistentExtrapolation(GetFluidModel(), nDim, Primitive_i, Secondary_i, tke_i);
-          ComputeConsistentExtrapolation(GetFluidModel(), nDim, Primitive_j, Secondary_j, tke_j);
+          ComputeConsistentExtrapolation(GetFluidModel(), nDim, scalar_i, Primitive_i, Secondary_i, tke_i);
+          ComputeConsistentExtrapolation(GetFluidModel(), nDim, scalar_j, Primitive_j, Secondary_j, tke_j);
         }
 
         /*--- Low-Mach number correction. ---*/
 
         if (low_mach_corr) {
-          LowMachPrimitiveCorrection(GetFluidModel(), nDim, Primitive_i, Primitive_j, tke_i, tke_j);
+          LowMachPrimitiveCorrection(GetFluidModel(), nDim, scalar_i, scalar_j, Primitive_i, Primitive_j, tke_i, tke_j);
         }
 
         /*--- The correction changes the face states, check them again. ---*/
@@ -1971,14 +1999,20 @@ void CEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_contain
       su2double RoeEnthalpy = (R * Primitive_j[prim_idx.Enthalpy()] + Primitive_i[prim_idx.Enthalpy()]) / (R+1);
 
       /*--- Speed of sound of the Roe average and of each side (schemes such as HLLC use both).
-       With SST the total enthalpy contains k. ---*/
-      const su2double RoeTke = (R * tke_j + tke_i) / (R+1);
-      auto negSoundSpeed2 = [&](const su2double* prim, su2double tke) {
-        const su2double vel2 = GeometryToolbox::SquaredNorm(nDim, &prim[prim_idx.Velocity()]);
-        return (Gamma-1)*(prim[prim_idx.Enthalpy()] - 0.5*vel2 - tke) < 0.0;
-      };
-      const bool neg_sound_speed = ((Gamma-1)*(RoeEnthalpy-0.5*sq_vel-RoeTke) < 0.0) ||
-                                   negSoundSpeed2(Primitive_i, tke_i) || negSoundSpeed2(Primitive_j, tke_j);
+       With SST the total enthalpy contains k. A general equation of state gives the sound speed,
+       its enthalpy has an arbitrary reference. ---*/
+      bool neg_sound_speed = false;
+      if (ideal_gas) {
+        const su2double RoeTke = (R * tke_j + tke_i) / (R+1);
+        auto negSoundSpeed2 = [&](const su2double* prim, su2double tke) {
+          const su2double vel2 = GeometryToolbox::SquaredNorm(nDim, &prim[prim_idx.Velocity()]);
+          return (Gamma-1)*(prim[prim_idx.Enthalpy()] - 0.5*vel2 - tke) < 0.0;
+        };
+        neg_sound_speed = ((Gamma-1)*(RoeEnthalpy-0.5*sq_vel-RoeTke) < 0.0) ||
+                          negSoundSpeed2(Primitive_i, tke_i) || negSoundSpeed2(Primitive_j, tke_j);
+      } else {
+        neg_sound_speed = !(Primitive_i[prim_idx.SoundSpeed()] > 0.0 && Primitive_j[prim_idx.SoundSpeed()] > 0.0);
+      }
       bool bad_recon = neg_sound_speed || neg_pres_or_rho_i || neg_pres_or_rho_j;
       bad_recon = nodes->UpdateNonPhysicalEdgeCounter(iEdge, bad_recon);
       counter_local += bad_recon;
@@ -2038,13 +2072,15 @@ void CEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_contain
 }
 
 void CEulerSolver::ComputeConsistentExtrapolation(CFluidModel *fluidModel, unsigned short nDim,
-                                                  su2double *primitive, su2double *secondary, su2double tke) {
+                                                  const su2double *scalar, su2double *primitive,
+                                                  su2double *secondary, su2double tke) {
   SU2_ZONE_SCOPED
   const CEulerVariable::CIndices<unsigned short> prim_idx(nDim, 0);
   const su2double density = primitive[prim_idx.Density()];
   const su2double pressure = primitive[prim_idx.Pressure()];
   const su2double velocity2 = GeometryToolbox::SquaredNorm(nDim, &primitive[prim_idx.Velocity()]);
 
+  if (scalar) fluidModel->SetComposition(scalar);
   fluidModel->SetTDState_Prho(pressure, density);
 
   primitive[prim_idx.Temperature()] = fluidModel->GetTemperature();
@@ -2056,6 +2092,7 @@ void CEulerSolver::ComputeConsistentExtrapolation(CFluidModel *fluidModel, unsig
 }
 
 void CEulerSolver::LowMachPrimitiveCorrection(CFluidModel *fluidModel, unsigned short nDim,
+                                              const su2double *scalar_i, const su2double *scalar_j,
                                               su2double *primitive_i, su2double *primitive_j,
                                               su2double tke_i, su2double tke_j) {
   SU2_ZONE_SCOPED
@@ -2087,9 +2124,11 @@ void CEulerSolver::LowMachPrimitiveCorrection(CFluidModel *fluidModel, unsigned 
     primitive_j[iDim+1] = vel_j_corr;
   }
 
+  if (scalar_i) fluidModel->SetComposition(scalar_i);
   fluidModel->SetEnergy_Prho(primitive_i[nDim+1], primitive_i[nDim+2]);
   primitive_i[nDim+3]= fluidModel->GetStaticEnergy() + primitive_i[nDim+1]/primitive_i[nDim+2] + 0.5*velocity2_i + tke_i;
 
+  if (scalar_j) fluidModel->SetComposition(scalar_j);
   fluidModel->SetEnergy_Prho(primitive_j[nDim+1], primitive_j[nDim+2]);
   primitive_j[nDim+3]= fluidModel->GetStaticEnergy() + primitive_j[nDim+1]/primitive_j[nDim+2] + 0.5*velocity2_j + tke_j;
 
@@ -2551,6 +2590,8 @@ void CEulerSolver::ComputeUnderRelaxationFactor(const CConfig* config, CSolver**
    * density and static energy can change. */
 
   const su2double allowableRatio = config->GetMaxUpdateFractionFlow();
+  const bool ideal_gas = (config->GetKind_FluidModel() == STANDARD_AIR) ||
+                         (config->GetKind_FluidModel() == IDEAL_GAS);
 
   SU2_OMP_FOR_STAT(omp_chunk_size)
   for (unsigned long iPoint = 0; iPoint < nPointDomain; iPoint++) {
@@ -2571,7 +2612,11 @@ void CEulerSolver::ComputeUnderRelaxationFactor(const CConfig* config, CSolver**
       e_old -= rho_old * tke;
       e_new -= rho_new * tke;
     }
-    ratio = fmax(ratio, fabs(e_new - e_old) / max(e_old, EPS));
+    /*--- A general equation of state has an arbitrary energy reference, rho*cv*T = P*rho/(dP/de) sets the scale. ---*/
+    su2double e_scale = e_old;
+    if (!ideal_gas)
+      e_scale = fmax(e_old, nodes->GetPressure(iPoint) * nodes->GetDensity(iPoint) / nodes->GetSecondary(iPoint)[1]);
+    ratio = fmax(ratio, fabs(e_new - e_old) / max(e_scale, EPS));
 
     su2double localUnderRelaxation = fmin(allowableRatio / fmax(ratio, EPS), 1);
 
@@ -5656,6 +5701,7 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
              tkeNeeded    = config->GetKind_Turb_Model() == TURB_MODEL::SST,
              ideal_gas    = config->GetKind_FluidModel() == STANDARD_AIR ||
                             config->GetKind_FluidModel() == IDEAL_GAS;
+  CVariable* speciesNodes = solver_container[SPECIES_SOL] ? solver_container[SPECIES_SOL]->GetNodes() : nullptr;
 
   su2double **P_Tensor = new su2double*[nVar],
             **invP_Tensor = new su2double*[nVar];
@@ -5707,6 +5753,8 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
       su2double StaticEnergy_i = Energy_i - 0.5*Velocity2_i;
       if (tkeNeeded) StaticEnergy_i -= tke;
 
+      /*--- The internal and the boundary states have the mixture composition of the boundary node. ---*/
+      if (speciesNodes) GetFluidModel()->SetComposition(speciesNodes->GetSolution(iPoint));
       GetFluidModel()->SetTDState_rhoe(Density_i, StaticEnergy_i);
 
       const auto Pressure_i = GetFluidModel()->GetPressure();
@@ -7884,6 +7932,9 @@ void CEulerSolver::BC_Supersonic_Inlet(CGeometry *geometry, CSolver **solver_con
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   const auto Marker_Tag = config->GetMarker_All_TagBound(val_marker);
   const bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
+  const bool ideal_gas = (config->GetKind_FluidModel() == STANDARD_AIR) ||
+                         (config->GetKind_FluidModel() == IDEAL_GAS);
+  CVariable* speciesNodes = solver_container[SPECIES_SOL] ? solver_container[SPECIES_SOL]->GetNodes() : nullptr;
 
   /*--- Supersonic inlet flow: there are no outgoing characteristics,
    so all flow variables can be imposed at the inlet. ---*/
@@ -7903,14 +7954,28 @@ void CEulerSolver::BC_Supersonic_Inlet(CGeometry *geometry, CSolver **solver_con
       Velocity[iDim] = Inlet_FlowDir[val_marker][iVertex][iDim] / config->GetVelocity_Ref();
     }
 
-    /*--- Density at the inlet from the gas law. ---*/
+    /*--- Density and static energy at the inlet from the equation of state, with the mixture
+     *    composition of the boundary node. ---*/
 
-    const su2double Density = Pressure / (Gas_Constant * Temperature);
+    su2double Density, StaticEnergy;
+    su2double Secondary_inlet[MAXNVAR] = {0.0};
+    if (ideal_gas) {
+      Density = Pressure / (Gas_Constant * Temperature);
+      StaticEnergy = Pressure / (Density * Gamma_Minus_One);
+    } else {
+      auto* fluidModel = GetFluidModel();
+      if (speciesNodes) fluidModel->SetComposition(speciesNodes->GetSolution(iPoint));
+      fluidModel->SetTDState_PT(Pressure, Temperature);
+      Density = fluidModel->GetDensity();
+      StaticEnergy = fluidModel->GetStaticEnergy();
+      Secondary_inlet[0] = fluidModel->GetdPdrho_e();
+      Secondary_inlet[1] = fluidModel->GetdPde_rho();
+    }
 
     /*--- Compute the energy from the specified state. ---*/
 
     const su2double Velocity2 = GeometryToolbox::SquaredNorm(int(MAXNDIM), Velocity);
-    const su2double Energy = Pressure / (Density * Gamma_Minus_One) + 0.5 * Velocity2;
+    const su2double Energy = StaticEnergy + 0.5 * Velocity2;
 
     /*--- SST: the total enthalpy contains k. The inlet state uses the k of the node. ---*/
 
@@ -7941,6 +8006,7 @@ void CEulerSolver::BC_Supersonic_Inlet(CGeometry *geometry, CSolver **solver_con
 
     conv_numerics->SetNormal(Normal);
     conv_numerics->SetPrimitive(V_domain, V_inlet);
+    if (!ideal_gas) conv_numerics->SetSecondary(nodes->GetSecondary(iPoint), Secondary_inlet);
     if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
 
     if (dynamic_grid)
@@ -7975,6 +8041,8 @@ void CEulerSolver::BC_Supersonic_Outlet(CGeometry *geometry, CSolver **solver_co
 
   bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   bool viscous = config->GetViscous();
+  const bool ideal_gas = (config->GetKind_FluidModel() == STANDARD_AIR) ||
+                         (config->GetKind_FluidModel() == IDEAL_GAS);
   const bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
   string Marker_Tag = config->GetMarker_All_TagBound(val_marker);
 
@@ -8026,8 +8094,7 @@ void CEulerSolver::BC_Supersonic_Outlet(CGeometry *geometry, CSolver **solver_co
       conv_numerics->SetPrimitive(V_domain, V_outlet);
       const su2double tke = GetNodeTke(solver_container, config, iPoint);
       if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
-      if (config->GetKind_FluidModel() != STANDARD_AIR && config->GetKind_FluidModel() != IDEAL_GAS)
-        conv_numerics->SetSecondary(nodes->GetSecondary(iPoint), nodes->GetSecondary(iPoint));
+      if (!ideal_gas) conv_numerics->SetSecondary(nodes->GetSecondary(iPoint), nodes->GetSecondary(iPoint));
 
       if (dynamic_grid)
         conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint),
@@ -8065,8 +8132,7 @@ void CEulerSolver::BC_Supersonic_Outlet(CGeometry *geometry, CSolver **solver_co
        /*--- Primitive variables, and gradient ---*/
 
        visc_numerics->SetPrimitive(V_domain, V_domain);
-       if (config->GetKind_FluidModel() != STANDARD_AIR && config->GetKind_FluidModel() != IDEAL_GAS)
-         visc_numerics->SetSecondary(nodes->GetSecondary(iPoint), nodes->GetSecondary(iPoint));
+       if (!ideal_gas) visc_numerics->SetSecondary(nodes->GetSecondary(iPoint), nodes->GetSecondary(iPoint));
        visc_numerics->SetPrimVarGradient(nodes->GetGradient_Primitive(iPoint), nodes->GetGradient_Primitive(iPoint));
 
        /*--- Turbulent kinetic energy ---*/

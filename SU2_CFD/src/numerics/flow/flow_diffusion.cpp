@@ -923,6 +923,21 @@ void CGeneralAvgGrad_Flow::SetHeatFluxJacobian(const su2double *val_Mean_PrimVar
 
 }
 
+void CGeneralAvgGrad_Flow::AddEnthalpyDiffusionJacobian(const su2double* V, const su2double* S,
+                                                        su2double** jacobian) const {
+  const su2double density = V[nDim+2];
+  const su2double velocity2 = GeometryToolbox::SquaredNorm(nDim, &V[1]);
+  /*--- Static energy plus the SST k, which is held fixed. ---*/
+  const su2double energy_tke = V[nDim+3] - V[nDim+1] / density - 0.5 * velocity2;
+  const su2double dTde_rho = S[3];
+  const su2double dFdT = 0.5 * JacHeatFluxDiffusion;
+
+  jacobian[nVar-1][0] += dFdT * (S[2] + dTde_rho * (0.5 * velocity2 - energy_tke) / density);
+  for (unsigned short iDim = 0; iDim < nDim; iDim++)
+    jacobian[nVar-1][iDim+1] -= dFdT * dTde_rho * V[iDim+1] / density;
+  jacobian[nVar-1][nVar-1] += dFdT * dTde_rho / density;
+}
+
 CNumerics::ResidualType<> CGeneralAvgGrad_Flow::ComputeResidual(const CConfig* config) {
 
   implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
@@ -936,6 +951,9 @@ CNumerics::ResidualType<> CGeneralAvgGrad_Flow::ComputeResidual(const CConfig* c
   AD::SetPreaccIn(turb_ke_i); AD::SetPreaccIn(turb_ke_j);
   AD::SetPreaccIn(TauWall_i); AD::SetPreaccIn(TauWall_j);
   AD::SetPreaccIn(Normal, nDim);
+  if (energy_multicomponent) {
+    AD::SetPreaccIn(HeatFluxDiffusion);
+  }
 
   unsigned short iVar, jVar, iDim;
 
@@ -1032,6 +1050,10 @@ CNumerics::ResidualType<> CGeneralAvgGrad_Flow::ComputeResidual(const CConfig* c
 
   GetViscousProjFlux(Mean_PrimVar, Normal);
 
+  if (energy_multicomponent) {
+    Proj_Flux_Tensor[nVar - 1] += HeatFluxDiffusion;
+  }
+
   /*--- Compute the implicit part ---*/
 
   if (implicit) {
@@ -1052,6 +1074,12 @@ CNumerics::ResidualType<> CGeneralAvgGrad_Flow::ComputeResidual(const CConfig* c
                           Mean_Thermal_Conductivity, Mean_Cp, dist_ij);
 
       GetViscousProjJacs(Mean_PrimVar, Area, Proj_Flux_Tensor, Jacobian_i, Jacobian_j);
+
+      /*--- Species enthalpy flux: its coefficients depend on the temperature of both points. ---*/
+      if (energy_multicomponent) {
+        AddEnthalpyDiffusionJacobian(V_i, S_i, Jacobian_i);
+        AddEnthalpyDiffusionJacobian(V_j, S_j, Jacobian_j);
+      }
     }
 
   }

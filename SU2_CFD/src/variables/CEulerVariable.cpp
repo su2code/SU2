@@ -125,7 +125,9 @@ bool CEulerVariable::SetPrimVar(unsigned long iPoint, CFluidModel *FluidModel) {
 
   /*--- Check will be moved inside fluid model plus error description strings ---*/
 
-  FluidModel->SetTDState_rhoe(density, staticEnergy);
+  /*--- Passive start value of the temperature iteration, read without an AD statement. ---*/
+  const su2double temperatureGuess = SU2_TYPE::GetValue(Primitive(iPoint, indices.Temperature()));
+  const bool temperature_failed = !FluidModel->SolveTDState_rhoe(density, staticEnergy, temperatureGuess);
 
   bool check_dens  = SetDensity(iPoint);
   bool check_press = SetPressure(iPoint, FluidModel->GetPressure());
@@ -134,7 +136,7 @@ bool CEulerVariable::SetPrimVar(unsigned long iPoint, CFluidModel *FluidModel) {
 
   /*--- Check that the solution has a physical meaning ---*/
 
-  if (check_dens || check_press || check_sos || check_temp) {
+  if (check_dens || check_press || check_sos || check_temp || temperature_failed) {
 
     /*--- Copy the old solution ---*/
 
