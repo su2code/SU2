@@ -6088,8 +6088,8 @@ bool CEulerSolver::GetPressureOutletReservoir(const CConfig* config, unsigned sh
   reservoir.totalTemperature = spec->totalTemperature / config->GetTemperature_Ref();
   for (auto iDim = 0u; iDim < nDim; iDim++) reservoir.direction[iDim] = spec->direction[iDim];
   reservoir.interiorTangential = spec->type == OUTLET_BACKFLOW_TYPE::INTERIOR_TANGENTIAL;
-  /*--- A positive total pressure gives the same total state at every vertex. If it cannot be built here, the vertices
-   * with backflow try again, and MonitorPressureOutletFallbacks warns if they fail. ---*/
+  /*--- A positive total pressure gives the same total state at every vertex (without gravity). If it cannot be built
+   * here, the vertices with backflow try again, and MonitorPressureOutletFallbacks warns if they fail. ---*/
   if (reservoir.totalPressure > 0) SetReservoirTotalState(GetFluidModel(), idealGas, Gamma, reservoir);
   return true;
 }
@@ -6460,9 +6460,11 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
         const su2double gridNormal =
             dynamic_grid ? GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), UnitNormal)
                          : su2double(0.0);
+        const auto vertexReservoir =
+            gravity && hasReservoir ? reservoir.AtHeight(HydrostaticFactor(config, geometry, iPoint)) : reservoir;
         /*--- As for the other Riemann kinds, the SST k of the node is held fixed and kept out of the EOS energy. ---*/
         BuildPressureOutletState(config, val_marker, u_i, UnitNormal, gridNormal, Pressure_e, tke, ideal_gas,
-                                 hasReservoir ? &reservoir : nullptr, u_b);
+                                 hasReservoir ? &vertexReservoir : nullptr, u_b);
       } else {
         /*--- Compute the characteristic jumps ---*/
         for (auto iVar = 0u; iVar < nVar; iVar++){
@@ -6930,9 +6932,13 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
         if (pressureOutflow) {
           /*--- Each vertex uses the pressure of its span. ---*/
           const su2double gridNormal = dynamic_grid ? GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), UnitNormal) : su2double(0.0);
+          /*--- The radial-equilibrium pressure does not vary with height, so its reservoir does not either. ---*/
+          const auto vertexReservoir = gravity && hasReservoir && dataKind == STATIC_PRESSURE
+                                           ? reservoir.AtHeight(HydrostaticFactor(config, geometry, iPoint))
+                                           : reservoir;
           /*--- As for the other Riemann kinds, the SST k of the node is held fixed and kept out of the EOS energy. ---*/
           BuildPressureOutletState(config, val_marker, u_i, UnitNormal, gridNormal, Pressure_e, tke, ideal_gas,
-                                   hasReservoir ? &reservoir : nullptr, u_b);
+                                   hasReservoir ? &vertexReservoir : nullptr, u_b);
         } else {
           /* --- Compute the boundary state u_e --- */
           u_e[0] = Density_e;
@@ -8419,7 +8425,12 @@ void CEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container,
     conv_numerics->SetNormal(Normal);
 
     su2double pressure = config->GetOutlet_Pressure(Marker_Tag);
-    if (config->GetGravityForce()) pressure *= HydrostaticFactor(config, geometry, iPoint);
+    auto vertexReservoir = reservoir;
+    if (config->GetGravityForce()) {
+      const su2double factor = HydrostaticFactor(config, geometry, iPoint);
+      pressure *= factor;
+      vertexReservoir = reservoir.AtHeight(factor);
+    }
     pressure /= config->GetPressure_Ref();
     /*--- The wave directions are relative to the grid. ---*/
     const su2double gridNormal = dynamic_grid ? GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), UnitNormal) : su2double(0.0);
@@ -8428,7 +8439,7 @@ void CEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container,
     su2double boundary[MAXNVAR] = {};
     /*--- MARKER_OUTLET is limited to ideal gases (see CConfig); real gases use MARKER_RIEMANN. ---*/
     BuildPressureOutletState(config, val_marker, interior, UnitNormal, gridNormal, pressure, tke, true,
-                             hasReservoir ? &reservoir : nullptr, boundary);
+                             hasReservoir ? &vertexReservoir : nullptr, boundary);
 
     const su2double density = boundary[0], energy = boundary[nVar - 1] / density;
     const auto* V_domain = nodes->GetPrimitive(iPoint);

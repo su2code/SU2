@@ -368,10 +368,22 @@ protected:
     su2double totalTemperature = 0.0;     /*!< \brief Total temperature. */
     su2double direction[MAXNDIM] = {0.0}; /*!< \brief Inflow direction; zero means the inward normal. */
     bool interiorTangential = false;      /*!< \brief Normal inflow plus the interior tangential velocity. */
-    /*--- Total state for a positive total pressure, the same at every vertex (SetReservoirTotalState). ---*/
+    /*--- Total state for a positive total pressure (SetReservoirTotalState). Same at every vertex if no gravity. ---*/
     bool totalStateSet = false;
     su2double statePressure = 0.0, stateDensity = 0.0, stateEnergy = 0.0;
     su2double sonicPressure = 0.0; /*!< \brief Sonic pressure of normal inflow on a fixed grid (zero: unknown). */
+
+    /*!
+     * \brief Reservoir at another height (GRAVITY_FORCE): the total pressure follows the imposed outlet pressure.
+     * \param[in] factor - Hydrostatic factor of the vertex.
+     * \return Copy with the scaled total pressure. Its total state is built where flow enters.
+     */
+    PressureOutletReservoir AtHeight(const su2double& factor) const {
+      auto scaled = *this;
+      scaled.totalPressure *= factor;
+      scaled.totalStateSet = false;
+      return scaled;
+    }
   };
 
  protected:
@@ -502,7 +514,8 @@ protected:
   }
 
   /*!
-   * \brief Hydrostatic factor for the pressure specified on inlet, outlet and Riemann boundaries with GRAVITY_FORCE.
+   * \brief Hydrostatic factor for the pressure specified on inlet, outlet and Riemann boundaries, and for the
+   *        total pressure of a backflow reservoir, with GRAVITY_FORCE.
    * \details The boundary value is taken at z = 0 and follows an isothermal column at the free-stream state,
    *          p(z) = p(0) * exp(-rho_inf * g * z / p_inf). For small heights this is p(0) - rho_inf * g * z.
    * \param[in] config - Definition of the particular problem.

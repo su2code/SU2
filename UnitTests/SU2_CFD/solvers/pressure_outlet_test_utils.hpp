@@ -222,6 +222,13 @@ inline bool OutletTestReservoir(const CConfig& config, const std::string& tag,
   return true;
 }
 
+// Expected ratio of the outlet and reservoir pressures at a point to their values at z = 0 (dimensional test cases).
+inline double OutletTestHeightFactor(const CConfig& config, const CGeometry& geometry, unsigned long point) {
+  if (!config.GetGravityForce()) return 1;
+  const double height = SU2_TYPE::GetValue(geometry.nodes->GetCoord(point, geometry.GetnDim() - 1));
+  return exp(-OUTLET_TEST_RHO * 9.80665 * height / OUTLET_TEST_P);
+}
+
 // Boundary state that the static-pressure outlets of a steady run use (CEulerSolver::BuildPressureOutletState):
 // the outlet state, the reservoir inflow state where that state enters relative to the grid (if it can be built),
 // the sonic backflow state for flow entering through every characteristic, or else the interior.

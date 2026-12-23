@@ -160,7 +160,10 @@ TEST_CASE("Ordinary pressure outlet works as without a reservoir if the reservoi
               outward + "TIME_DOMAIN= YES\nTIME_MARCHING= DUAL_TIME_STEPPING-2ND_ORDER\nTIME_STEP= 1e-5\n");
 }
 
-TEST_CASE("Backflow reservoir data is scaled by the reference values", "[Pressure-outlet][Outlet-backflow]") {
+namespace {
+// Sonic inflow from a reservoir in a nondimensional run. With gravity, its total pressure varies with height.
+void NondimensionalReservoir(bool gravity) {
+  CAPTURE(gravity);
   const double gamma = 1.4, R = 35.152, totalPressure = 1.6e6, totalTemperature = 190;
   UnitQuadTestCase test;
   std::string options = OutletTestOptions(2, 0);
@@ -168,7 +171,8 @@ TEST_CASE("Backflow reservoir data is scaled by the reference values", "[Pressur
   options.replace(options.find(dimensional), dimensional.size(), "REF_DIMENSIONALIZATION= FREESTREAM_PRESS_EQ_ONE");
   test.config_options = options +
                         "MARKER_EULER= (x_minus,y_minus,y_plus)\nMARKER_MONITORING= (x_minus)\n"
-                        "MARKER_OUTLET= (x_plus,1500000)\nMARKER_OUTLET_BACKFLOW= (x_plus,190,1600000,0,0,0)\n";
+                        "MARKER_OUTLET= (x_plus,1500000)\nMARKER_OUTLET_BACKFLOW= (x_plus,190,1600000,0,0,0)\n" +
+                        (gravity ? "GRAVITY_FORCE= YES\n" : "");
   test.InitConfig();
   test.InitGeometry();
   test.InitSolver();
@@ -188,14 +192,33 @@ TEST_CASE("Backflow reservoir data is scaled by the reference values", "[Pressur
   solver->BC_Outlet(test.geometry.get(), test.solver, &probe, nullptr, config, marker);
 
   // Dimensional sonic state of a reservoir: T = T_t 2/(gamma+1), p = p_t (T/T_t)^(gamma/(gamma-1)).
-  const double T = totalTemperature / 1.2, pressure = totalPressure * pow(1 / 1.2, 3.5), density = pressure / (R * T);
-  const double speed = sqrt(gamma * R * T);
-  const auto point = test.geometry->vertex[marker][0]->GetNode();
-  const auto* residual = solver->LinSysRes.GetBlock(point);
-  CHECK(SU2_TYPE::GetValue(residual[0] * rhoRef) == Approx(density).epsilon(1e-8));
-  CHECK(SU2_TYPE::GetValue(residual[1] * rhoRef * uRef) == Approx(-density * speed).epsilon(1e-8));
-  CHECK(SU2_TYPE::GetValue(residual[3] * pRef) ==
-        Approx(pressure / (gamma - 1) + .5 * density * speed * speed).epsilon(1e-8));
+  const double T = totalTemperature / 1.2, speed = sqrt(gamma * R * T);
+  double highest = 0;
+  for (auto vertex = 0ul; vertex < test.geometry->nVertex[marker]; ++vertex) {
+    const auto point = test.geometry->vertex[marker][vertex]->GetNode();
+    if (!test.geometry->nodes->GetDomain(point)) continue;
+    const double height = SU2_TYPE::GetValue(test.geometry->nodes->GetCoord(point, 1));
+    highest = std::max(highest, height);
+    // Isothermal column at the free-stream state.
+    const double column = gravity ? exp(-OUTLET_TEST_RHO * 9.80665 * height / OUTLET_TEST_P) : 1;
+    const double pressure = totalPressure * column * pow(1 / 1.2, 3.5), density = pressure / (R * T);
+    const auto* residual = solver->LinSysRes.GetBlock(point);
+    CAPTURE(height);
+    CHECK(SU2_TYPE::GetValue(residual[0] * rhoRef) == Approx(density).epsilon(1e-8));
+    CHECK(SU2_TYPE::GetValue(residual[1] * rhoRef * uRef) == Approx(-density * speed).epsilon(1e-8));
+    CHECK(SU2_TYPE::GetValue(residual[3] * pRef) ==
+          Approx(pressure / (gamma - 1) + .5 * density * speed * speed).epsilon(1e-8));
+  }
+  CHECK(highest > .5);
+}
+}  // namespace
+
+TEST_CASE("Backflow reservoir data is scaled by the reference values", "[Pressure-outlet][Outlet-backflow]") {
+  NondimensionalReservoir(false);
+}
+
+TEST_CASE("Backflow reservoir pressure varies with height under gravity", "[Pressure-outlet][Outlet-backflow]") {
+  NondimensionalReservoir(true);
 }
 
 TEST_CASE("Ordinary pressure outlet keeps the SST energy out of the EOS", "[Pressure-outlet]") {

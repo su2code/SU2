@@ -138,9 +138,13 @@ void TurboPressureOutlet(unsigned short dim, unsigned short kind, std::initializ
           su2double normal[3], unused[3], unit[3], boundary[5], flux[5];
           OutwardNormal(*test.geometry, marker, oldVertex, dim, normal, unused);
           turbo->GetNormal(unit);
+          // Radial-equilibrium pressures do not vary with height.
+          const double factor = radial ? 1. : OutletTestHeightFactor(*config, *test.geometry, point);
+          auto vertexReservoir = reservoir;
+          vertexReservoir.totalPressure *= factor;
           if (ExpectedSteadyOutletState(*gas, dim, state, unit, GeometryToolbox::DotProduct(dim, grid, unit),
-                                        target(span), turbulentK, kind == 0, 1.4, boundary,
-                                        hasReservoir ? &reservoir : nullptr))
+                                        target(span) * factor, turbulentK, kind == 0, 1.4, boundary,
+                                        hasReservoir ? &vertexReservoir : nullptr))
             ++fallbacks;
           // The moving-grid transport term appears once, in the explicit and the implicit path.
           PhysicalOutletFlux(*gas, numerics, dim, boundary, normal, moving ? grid : nullptr, flux, turbulentK);
@@ -150,7 +154,7 @@ void TurboPressureOutlet(unsigned short dim, unsigned short kind, std::initializ
           const auto* primitive = solver->GetCharacPrimVar(marker, oldVertex);
           CheckOutletPrimitives(primitive, *gas, dim);
           if (mach == .3 && ratio > .1)
-            CHECK(SU2_TYPE::GetValue(primitive[dim + 1]) == Approx(target(span)).epsilon(1e-8));
+            CHECK(SU2_TYPE::GetValue(primitive[dim + 1]) == Approx(target(span) * factor).epsilon(1e-8));
           if (implicit)
             CheckRiemannOutletJacobian(solver->Jacobian.GetBlock(point, point), *gas, numerics, dim, state, boundary,
                                        unit, normal, moving ? grid : nullptr, turbulentK);
@@ -220,7 +224,9 @@ TEST_CASE("TurboRiemann pressure outlets take backflow from the reservoir", "[Pr
       const std::string reservoir =
           "MARKER_OUTLET_BACKFLOW= (" + outlet + "," + temperature.str() + ",1575117.6,0,0,0)\n";
       for (const auto radial : {false, true})
-        TurboPressureOutlet(dim, kind, {-1.4, -.3, .3}, {.95}, false, radial, true, false, false, 0, reservoir);
+        for (const std::string gravity : {"", "GRAVITY_FORCE= YES\n"})
+          TurboPressureOutlet(dim, kind, {-1.4, -.3, .3}, {.95}, false, radial, true, false, false, 0,
+                              reservoir + gravity);
       // A zero total pressure stands for the span pressure at zero normal speed, also with the interior tangential
       // velocity; on a moving grid.
       if (dim == 3)

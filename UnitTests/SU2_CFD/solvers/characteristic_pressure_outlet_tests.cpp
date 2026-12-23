@@ -70,8 +70,11 @@ void RiemannPressureOutlet(su2double pressure, bool backflow = false, const std:
     if (!test.geometry->nodes->GetDomain(point)) continue;
     su2double normal[2], unit[2], boundary[4], flux[4];
     OutwardNormal(*test.geometry, marker, vertex, 2, normal, unit);
-    if (ExpectedSteadyOutletState(*gas, 2, state, unit, GeometryToolbox::DotProduct(2, grid, unit), pressure, 0, false,
-                                  0, boundary, hasReservoir ? &reservoir : nullptr))
+    const double factor = OutletTestHeightFactor(*test.config, *test.geometry, point);
+    auto vertexReservoir = reservoir;
+    vertexReservoir.totalPressure *= factor;
+    if (ExpectedSteadyOutletState(*gas, 2, state, unit, GeometryToolbox::DotProduct(2, grid, unit), pressure * factor,
+                                  0, false, 0, boundary, hasReservoir ? &vertexReservoir : nullptr))
       ++fallbacks;
     PhysicalOutletFlux(*gas, numerics, 2, boundary, normal, grid, flux);
     CheckOutletPrimitives(solver->GetCharacPrimVar(marker, vertex), *gas, 2);
@@ -100,8 +103,11 @@ TEST_CASE("Riemann pressure outlet takes backflow from the reservoir", "[Pressur
   const std::string reservoir = "MARKER_OUTLET_BACKFLOW= (x_plus,600,1550000,0,0,0)\n";
   const std::string unsteady = "TIME_DOMAIN= YES\nTIME_MARCHING= DUAL_TIME_STEPPING-2ND_ORDER\nTIME_STEP= 1e-5\n";
   // Outflow is unaffected by the reservoir; backflow takes the reservoir state in steady and unsteady runs.
-  for (const auto& extra : {reservoir, reservoir + unsteady})
+  // With gravity, the outlet and reservoir pressures vary with height.
+  for (const auto& extra : {reservoir, reservoir + unsteady, reservoir + "GRAVITY_FORCE= YES\n"})
     for (const auto backflow : {false, true}) RiemannPressureOutlet(1400000, backflow, extra);
+  // A zero total pressure stands for the outlet pressure at that height.
+  RiemannPressureOutlet(1400000, true, "MARKER_OUTLET_BACKFLOW= (x_plus,600,0,0,0,0)\nGRAVITY_FORCE= YES\n");
 }
 
 TEST_CASE("Nonlinear pressure outflow preserves the acoustic invariant and frame", "[Pressure-outlet]") {
