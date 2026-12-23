@@ -122,7 +122,7 @@ void correctGradientsSymmetry(CGeometry& geometry, const CConfig& config, const 
 
       const auto iPoint = geometry.vertex[iMarker][iVertex]->GetNode();
 
-      /*--- At a sharp edge apply the correction for every direction of the basis of the face group normals. ---*/
+      /*--- At a sharp edge apply the correction for every direction of the slip basis of the face groups. ---*/
       su2double Q[3][3] = {};
       const auto slipRank = geometry.GetSlipBasis(iMarker, iVertex, Q);
       if (slipRank > 0) {

@@ -55,6 +55,19 @@ constexpr passivedouble PARALLEL_SIN2 = 2.0 * 0.001 - 0.001 * 0.001;
  * normal. */
 constexpr passivedouble MIN_COS_CONVEX_SLIP = -0.5;
 
+/*! \brief Links whose cosines differ by less than this are equally weak, the groups do not depend on round-off. */
+constexpr passivedouble TIE_COS = 1e-6;
+
+/*! \brief Whether two faces of a point share an edge (see FaceGroups for edge and nEdge). */
+template <class Edges>
+inline bool AdjacentFaces(unsigned short nDim, size_t f, size_t g, const Edges& edge, const unsigned short* nEdge) {
+  if (nDim == 2) return true;
+  for (unsigned short a = 0; a < nEdge[f]; ++a)
+    for (unsigned short b = 0; b < nEdge[g]; ++b)
+      if (edge[f][a] == edge[g][b]) return true;
+  return false;
+}
+
 /*!
  * \brief Split n items into groups of pairwise compatible items. Linked items start in one group; a group that is not
  *        pairwise compatible loses its weakest links until it is, so that the result does not depend on the order.
@@ -110,7 +123,7 @@ inline std::vector<size_t> CompatibleGroups(size_t n, const Linked& linked, cons
       for (size_t l = 0; l < linkA.size(); ++l)
         if (active[l] && (group[linkA[l]] == r)) weakest = std::min(weakest, linkCos[l]);
       for (size_t l = 0; l < linkA.size(); ++l)
-        if (active[l] && (group[linkA[l]] == r) && (linkCos[l] <= weakest)) active[l] = false;
+        if (active[l] && (group[linkA[l]] == r) && (linkCos[l] <= weakest + TIE_COS)) active[l] = false;
       split = true;
     }
     if (!split) break;
@@ -151,11 +164,7 @@ inline size_t FaceGroups(unsigned short nDim, size_t nFaces, const Normals& N, c
   auto compatible = [&](size_t f, size_t g) { return dotFG(f, g) > COMPATIBLE_COS * (len[f] * len[g]); };
 
   auto linked = [&](size_t f, size_t g) {
-    if (linkClass && (linkClass[f] != linkClass[g])) return false;
-    bool adjacent = (nDim == 2);
-    for (unsigned short a = 0; a < nEdge[f] && !adjacent; ++a)
-      for (unsigned short b = 0; b < nEdge[g]; ++b) adjacent = adjacent || (edge[f][a] == edge[g][b]);
-    return adjacent;
+    return !(linkClass && (linkClass[f] != linkClass[g])) && AdjacentFaces(nDim, f, g, edge, nEdge);
   };
   auto cosine = [&](size_t f, size_t g) -> su2double { return dotFG(f, g) / (len[f] * len[g]); };
   const auto group = CompatibleGroups(nFaces, linked, compatible, cosine);
@@ -178,31 +187,57 @@ inline size_t FaceGroups(unsigned short nDim, size_t nFaces, const Normals& N, c
 /*!
  * \brief Normals that constrain the velocity at a slip wall point. An inviscid flow can turn around a convex fold but
  *        separate constraints would stop it, so the normals of such folds are summed. Concave folds and folds of 120
- *        degrees or more (e.g. trailing edges, where two streams meet) keep one normal per group.
+ *        degrees or more (e.g. trailing edges, where two streams meet) keep one normal per group, also where they meet
+ *        a convex fold (e.g. the tip of a trailing edge).
  * \param[in] nDim - Number of dimensions.
- * \param[in] nGroups - Number of face groups of the point.
- * \param[in] unitNormal - Unit normal of every group, pointing into the domain.
- * \param[in] area - Area of every group.
- * \param[in] position - Vector from the point towards the faces of every group (any length).
- * \param[in] linkClass - Class of every group, only groups of the same class are merged.
+ * \param[in] nFaces - Number of faces.
+ * \param[in] N - Corner area vectors of the faces, pointing into the domain.
+ * \param[in] center - Vector from the point to the center of every face.
+ * \param[in] edge - See FaceGroups.
+ * \param[in] nEdge - See FaceGroups.
+ * \param[in] linkClass - Link class of every face, only groups of the same class are merged.
+ * \param[in] faceGroup - Group of every face.
+ * \param[in] nGroups - Number of groups.
+ * \param[in] groupN - Summed corner vector of every group.
  * \param[out] slipN - Normals (not normalized).
  * \return Number of normals.
  */
-template <class Normals, class Areas, class Positions, class SlipNormals>
-inline size_t MergeConvexNormals(unsigned short nDim, size_t nGroups, const Normals& unitNormal, const Areas& area,
-                                 const Positions& position, const unsigned short* linkClass, SlipNormals& slipN) {
+template <class Normals, class Centers, class Edges, class GroupNormals, class SlipNormals>
+inline size_t MergeConvexNormals(unsigned short nDim, size_t nFaces, const Normals& N, const Centers& center,
+                                 const Edges& edge, const unsigned short* nEdge, const unsigned short* linkClass,
+                                 const size_t* faceGroup, size_t nGroups, const GroupNormals& groupN,
+                                 SlipNormals& slipN) {
   auto dot = [&](const auto& a, const auto& b) -> su2double {
     su2double d = 0.0;
     for (unsigned short k = 0; k < nDim; ++k) d += a[k] * b[k];
     return d;
   };
-  auto cosine = [&](size_t p, size_t q) -> su2double { return dot(unitNormal[p], unitNormal[q]); };
-  auto linked = [&](size_t p, size_t q) { return linkClass[p] == linkClass[q]; };
-  auto convex = [&](size_t p, size_t q) {
-    return linked(p, q) && cosine(p, q) > MIN_COS_CONVEX_SLIP && dot(position[p], unitNormal[q]) < 0.0 &&
-           dot(position[q], unitNormal[p]) < 0.0;
+  auto cosine = [&](size_t p, size_t q) -> su2double {
+    return dot(groupN[p], groupN[q]) / sqrt(dot(groupN[p], groupN[p]) * dot(groupN[q], groupN[q]));
   };
-  const auto group = CompatibleGroups(nGroups, linked, convex, cosine);
+
+  /*--- Fold between two groups, from the faces on both sides of their common edges. ---*/
+  std::vector<char> convex(nGroups * nGroups, false), separate(nGroups * nGroups, false);
+  for (size_t f = 0; f < nFaces; ++f) {
+    for (size_t g = 0; g < nFaces; ++g) {
+      const auto pair = faceGroup[f] * nGroups + faceGroup[g];
+      if (faceGroup[f] == faceGroup[g]) continue;
+      if (linkClass[f] != linkClass[g]) separate[pair] = true;
+      if (!AdjacentFaces(nDim, f, g, edge, nEdge)) continue;
+      /*--- Concave if a face lies on the side of the domain of the other one. ---*/
+      const su2double sideF = dot(center[f], N[g]) / sqrt(dot(center[f], center[f]) * dot(N[g], N[g]));
+      const su2double sideG = dot(center[g], N[f]) / sqrt(dot(center[g], center[g]) * dot(N[f], N[f]));
+      if (sideF > TIE_COS || sideG > TIE_COS)
+        separate[pair] = true;
+      else
+        convex[pair] = true;
+    }
+  }
+  auto linked = [&](size_t p, size_t q) { return bool(convex[p * nGroups + q]); };
+  auto compatible = [&](size_t p, size_t q) {
+    return !separate[p * nGroups + q] && cosine(p, q) > MIN_COS_CONVEX_SLIP;
+  };
+  const auto group = CompatibleGroups(nGroups, linked, compatible, cosine);
 
   size_t nSlip = 0;
   std::vector<size_t> slotOf(nGroups);
@@ -212,7 +247,7 @@ inline size_t MergeConvexNormals(unsigned short nDim, size_t nGroups, const Norm
       for (unsigned short d = 0; d < 3; ++d) slipN[nSlip][d] = 0.0;
       ++nSlip;
     }
-    for (unsigned short d = 0; d < nDim; ++d) slipN[slotOf[group[q]]][d] += area[q] * unitNormal[q][d];
+    for (unsigned short d = 0; d < nDim; ++d) slipN[slotOf[group[q]]][d] += groupN[q][d];
   }
   return nSlip;
 }

@@ -1296,7 +1296,7 @@ void CFVMFlowSolverBase<V, FlowRegime>::BC_Sym_Plane(CGeometry* geometry, CSolve
       for (auto iDim = 0u; iDim < nDim; iDim++) UnitNormal[iDim] = Normal[iDim] / Area;
     }
 
-    /*--- Directions without flow: the normals of all the face groups at a sharp edge, otherwise the vertex normal.
+    /*--- Directions without flow: the slip basis of the face groups at a sharp edge, otherwise the vertex normal.
      * Face groups are only used on fixed grids, i.e. the grid velocity terms below always have one direction. ---*/
     su2double Q[MAXNDIM][MAXNDIM] = {};
     unsigned short slipRank = 0;

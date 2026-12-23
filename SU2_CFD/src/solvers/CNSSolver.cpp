@@ -684,9 +684,6 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
     for (auto iDim = 0u; iDim < nDim; iDim++)
       UnitNormal[iDim] = -Normal[iDim]/Area;
 
-    /*--- The heat flux acts on the area of the faces, which the vertex normal underestimates at a sharp edge. ---*/
-    Area = geometry->GetVertexWettedArea(val_marker, iVertex);
-
     /*--- Compute closest normal neighbor ---*/
 
     const auto Point_Normal = geometry->vertex[val_marker][iVertex]->GetNormal_Neighbor();

@@ -237,7 +237,7 @@ TEST_CASE("Sharp-edge normals: order-independent groups", "[SharpEdgeNormals]") 
   const std::vector<unsigned short> none;
 
   /*--- Box corner: three planes at 90 deg, unequal faces (3 + 3 + 2, more than 7 faces: random orders). Three groups,
-   * rank 3 (zero velocity at a convex corner). ---*/
+   * rank 3 of all the group normals. ---*/
   {
     const std::vector<Vec3> N = {{1.0, 0, 0}, {0.4, 0, 0}, {0.8, 0, 0}, {0, 0.7, 0},
                                  {0, 2.0, 0}, {0, 0.1, 0}, {0, 0, 0.3}, {0, 0, 1.1}};
@@ -366,7 +366,7 @@ TEST_CASE("Sharp-edge normals: order-independent groups", "[SharpEdgeNormals]") 
   }
 
   /*--- 2D, the two segments of a point: smooth (10 deg turn, one group), 90 deg corner and 164 deg wedge (two groups,
-   * rank 2: zero velocity at the corner). ---*/
+   * rank 2 of their normals). ---*/
   for (const double turn : {10.0, 90.0, 164.0}) {
     const std::vector<Vec3> N = {{0.0, -1.0, 0.0}, Scaled({std::sin(turn * deg), -std::cos(turn * deg), 0.0}, 0.3)};
     const std::vector<std::array<unsigned long, 2>> edge = {{0, 0}, {0, 0}};
@@ -374,6 +374,78 @@ TEST_CASE("Sharp-edge normals: order-independent groups", "[SharpEdgeNormals]") 
       CheckAllOrders(2, N, edge, none, {0, 0}, 1);
     else
       CheckAllOrders(2, N, edge, none, {0, 1}, 2);
+  }
+}
+
+TEST_CASE("Sharp-edge normals: slip normals of 3D corners", "[SharpEdgeNormals]") {
+  /*--- A face spans the edges a and b of the point, its normal a x b points into the domain. ---*/
+  struct Corner {
+    std::string name;
+    std::vector<Vec3> edges;
+    std::vector<std::array<unsigned long, 2>> faces;
+    size_t nSlip;
+  };
+  const std::vector<Corner> corners = {
+      {"convex box corner", {{-1, 0, 0}, {0, -1, 0}, {0, 0, -1}}, {{0, 1}, {1, 2}, {2, 0}}, 1},
+      {"concave box corner", {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {{0, 1}, {1, 2}, {2, 0}}, 3},
+      /*--- The two sides of the block share a normal, the plate has its own. ---*/
+      {"block on a plate",
+       {{1, 0, 0}, {0, 1, 0}, {-1, 0, 0}, {0, -1, 0}, {0, 0, 1}},
+       {{0, 1}, {1, 2}, {3, 0}, {4, 3}, {2, 4}},
+       2},
+      {"corner of a cavity in a plate",
+       {{1, 0, 0}, {0, 1, 0}, {-1, 0, 0}, {0, -1, 0}, {0, 0, -1}},
+       {{1, 2}, {2, 3}, {3, 0}, {4, 1}, {0, 4}},
+       3},
+      {"tip of a trailing edge", {{-1, 0, 0.1}, {-1, 0, -0.1}, {0, -1, 0}}, {{0, 2}, {2, 1}, {1, 0}}, 3},
+  };
+  std::mt19937 random(1);
+  std::uniform_real_distribution<double> uniform(-1.0, 1.0);
+  for (const auto& corner : corners) {
+    INFO(corner.name);
+    /*--- The result does not depend on the orientation or on the stretching of the faces. ---*/
+    for (int trial = 0; trial < 200; ++trial) {
+      Vec3 frame[3];
+      for (auto& v : frame) v = {uniform(random), uniform(random), uniform(random)};
+      auto normalize = [](Vec3& v) {
+        const double length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        for (auto& x : v) x /= length;
+      };
+      auto cross = [](const Vec3& a, const Vec3& b) {
+        return Vec3{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+      };
+      normalize(frame[0]);
+      frame[2] = cross(frame[0], frame[1]);
+      normalize(frame[2]);
+      frame[1] = cross(frame[2], frame[0]);
+
+      std::vector<Vec3> edges;
+      for (const auto& e : corner.edges) {
+        const double scale = std::pow(4.0, uniform(random));
+        Vec3 v = {0.0, 0.0, 0.0};
+        for (int i = 0; i < 3; ++i)
+          for (int d = 0; d < 3; ++d) v[d] += scale * e[i] * frame[i][d];
+        edges.push_back(v);
+      }
+      const auto n = corner.faces.size();
+      std::vector<std::array<su2double, 3>> N(n), center(n), groupN(n), slipN(n);
+      for (size_t f = 0; f < n; ++f) {
+        const auto& a = edges[corner.faces[f][0]];
+        const auto& b = edges[corner.faces[f][1]];
+        const auto normal = cross(a, b);
+        for (int d = 0; d < 3; ++d) {
+          N[f][d] = 0.25 * normal[d];
+          center[f][d] = 0.5 * (a[d] + b[d]);
+        }
+      }
+      const std::vector<unsigned short> nEdge(n, 2), linkClass(n, 0);
+      std::vector<size_t> faceGroup(n);
+      const auto nGroups =
+          SharpEdgeNormals::FaceGroups(3, n, N, corner.faces, nEdge.data(), groupN, faceGroup.data(), linkClass.data());
+      REQUIRE(nGroups == 3);
+      REQUIRE(SharpEdgeNormals::MergeConvexNormals(3, n, N, center, corner.faces, nEdge.data(), linkClass.data(),
+                                                   faceGroup.data(), nGroups, groupN, slipN) == corner.nSlip);
+    }
   }
 }
 

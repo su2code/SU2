@@ -496,6 +496,33 @@ TEST_CASE("Boundary face groups: a curved wall split into markers has one normal
   }
 }
 
+TEST_CASE("Boundary face groups: planes of symmetry at 120 degrees", "[BoundaryFaceGroups]") {
+  if (SU2_MPI::GetSize() > 1) return;
+  const auto walls = WriteCubeMesh("face_groups_sector.su2", 3);
+  const auto test = BuildGeometry("SOLVER= EULER\nMARKER_SYM= ( " + MarkerList(walls, false) +
+                                  " )\nMESH_FILENAME= face_groups_sector.su2\nMESH_FORMAT= SU2\n"
+                                  "MACH_NUMBER= 0.3\nMARKER_FAR= ( far )\n");
+  auto& geometry = *test.geometry;
+  unsigned long point = 0;
+  while (PointKey(geometry, point, 0.5) != Key{0, 0, 1}) ++point;
+  for (unsigned long i = 0; i < geometry.GetnPoint(); ++i) {
+    const su2double x = geometry.nodes->GetCoord(i, 0) - geometry.nodes->GetCoord(i, 1) / sqrt(3.0);
+    geometry.nodes->SetCoord(i, 0, x);
+  }
+  geometry.SetBoundControlVolume(test.config.get(), UPDATE);
+  int nMarkers = 0;
+  for (unsigned short marker = 0; marker < geometry.GetnMarker(); ++marker) {
+    const auto vertex = geometry.nodes->GetVertex(point, marker);
+    if (vertex < 0) continue;
+    ++nMarkers;
+    /*--- Only the velocity along the axis (z) is left. ---*/
+    su2double basis[3][3] = {};
+    REQUIRE(geometry.GetSlipBasis(marker, vertex, basis) == 2);
+    for (int r = 0; r < 2; ++r) CHECK(std::fabs(SU2_TYPE::GetValue(basis[r][2])) < 1e-12);
+  }
+  CHECK(nMarkers == 2);
+}
+
 TEST_CASE("Boundary face groups: mixed thermal markers at one point", "[BoundaryFaceGroups]") {
   if (SU2_MPI::GetSize() > 1) return;
   WriteCubeMesh("face_groups_mixed_thermal.su2", 3);

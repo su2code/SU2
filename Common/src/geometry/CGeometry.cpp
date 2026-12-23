@@ -3095,12 +3095,26 @@ void CGeometry::ComputeBoundaryFaceGroups(const CConfig* config) {
     const CPrimalGrid* elem;
     std::array<su2double, 3> N; /*--- Dual area piece of the face at the point. ---*/
   };
+  /*--- Class 0: Euler walls, 1: curved symmetry markers, above: planar symmetry markers (planar on all ranks). ---*/
+  ComputeSurfStraightness(config, false);
+  const auto nMarkerCfg = config->GetnMarker_CfgFile();
+  vector<int> localPlanar(nMarkerCfg, 1), planar(nMarkerCfg, 1);
+  for (auto iMarker = 0u; iMarker < nMarker; ++iMarker) {
+    if (config->GetMarker_All_KindBC(iMarker) == SYMMETRY_PLANE)
+      localPlanar[config->GetMarker_CfgFile_TagBound(config->GetMarker_All_TagBound(iMarker))] =
+          boundIsStraight[iMarker];
+  }
+  SU2_MPI::Allreduce(localPlanar.data(), planar.data(), nMarkerCfg, MPI_INT, MPI_MIN, SU2_MPI::GetComm());
+  vector<unsigned short> markerClass(nMarker, 0);
+
   vector<Face> faces;
   for (auto iMarker = 0u; iMarker < nMarker; ++iMarker) {
     const auto family = BoundaryFaceGroupFamily(config, iMarker);
     if (family < 0) continue;
     boundaryFaceGroupVertices[iMarker].resize(nVertex[iMarker]);
     const auto markerCfg = config->GetMarker_CfgFile_TagBound(config->GetMarker_All_TagBound(iMarker));
+    if (config->GetMarker_All_KindBC(iMarker) == SYMMETRY_PLANE)
+      markerClass[iMarker] = planar[markerCfg] ? 2 + markerCfg : 1;
     for (auto iElem = 0ul; iElem < nElem_Bound[iMarker]; ++iElem) {
       const auto* elem = bound[iMarker][iElem];
       std::array<unsigned long, 4> key;
@@ -3145,10 +3159,10 @@ void CGeometry::ComputeBoundaryFaceGroups(const CConfig* config) {
     return std::make_pair(best, found);
   };
 
-  vector<std::array<su2double, 3>> N, groupN, position, slipN;
+  vector<std::array<su2double, 3>> N, groupN, center, slipN;
   vector<su2double> length, groupLength;
   vector<std::array<unsigned long, 2>> edge;
-  vector<unsigned short> nEdge, linkClass, groupClass, markers;
+  vector<unsigned short> nEdge, linkClass, markers;
   vector<size_t> faceGroup;
 
   for (size_t begin = 0, end = 0; begin < faces.size(); begin = end) {
@@ -3164,15 +3178,15 @@ void CGeometry::ComputeBoundaryFaceGroups(const CConfig* config) {
     faceGroup.resize(nFaces);
     markers.clear();
 
-    /*--- Faces link across markers because the division of a curved wall into markers is arbitrary, but an Euler wall
-     * and a symmetry plane that meet are always separate constraints. ---*/
+    /*--- Faces link across markers because the division of a curved wall into markers is arbitrary, but every plane of
+     * symmetry is a constraint of its own. ---*/
     for (size_t f = 0; f < nFaces; ++f) {
       const auto& face = faces[begin + f];
       N[f] = face.N;
       length[f] = GeometryToolbox::Norm(nDim, N[f].data());
       for (unsigned short k = 0; (nDim == 3) && (k < 2); ++k)
         edge[f][nEdge[f]++] = face.elem->GetNode(face.elem->GetNeighbor_Nodes(face.node, k));
-      linkClass[f] = (config->GetMarker_All_KindBC(face.marker) == SYMMETRY_PLANE);
+      linkClass[f] = markerClass[face.marker];
       if (std::find(markers.begin(), markers.end(), face.marker) == markers.end()) markers.push_back(face.marker);
     }
     const auto nGroups =
@@ -3207,17 +3221,12 @@ void CGeometry::ComputeBoundaryFaceGroups(const CConfig* config) {
     }
 
     if (faces[begin].family == 0) {
-      position.assign(nGroups, {});
-      groupClass.resize(nGroups);
+      center.resize(nFaces);
       slipN.resize(nGroups);
-      for (size_t f = 0; f < nFaces; ++f) {
-        const auto* center = faces[begin + f].elem->GetCG();
-        for (unsigned short iDim = 0; iDim < nDim; ++iDim)
-          position[faceGroup[f]][iDim] += length[f] * (center[iDim] - nodes->GetCoord(iPoint, iDim));
-        groupClass[faceGroup[f]] = linkClass[f];
-      }
-      const auto nSlip = SharpEdgeNormals::MergeConvexNormals(nDim, nGroups, data.unitNormal, data.area, position,
-                                                              groupClass.data(), slipN);
+      for (size_t f = 0; f < nFaces; ++f)
+        GeometryToolbox::Distance(nDim, faces[begin + f].elem->GetCG(), nodes->GetCoord(iPoint), center[f].data());
+      const auto nSlip = SharpEdgeNormals::MergeConvexNormals(
+          nDim, nFaces, N, center, edge, nEdge.data(), linkClass.data(), faceGroup.data(), nGroups, groupN, slipN);
       data.slipRank = SharpEdgeNormals::Basis(nDim, nSlip, slipN, data.slipBasis);
     }
     boundaryFaceGroupPoints.push_back(std::move(data));
