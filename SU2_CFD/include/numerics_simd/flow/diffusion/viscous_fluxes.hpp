@@ -200,7 +200,7 @@ protected:
 
     /*--- Flux Jacobians. ---*/
 
-    const Double dist_ij = CNumerics::EffectiveViscousDistance(dist2_ij, Double(abs(dot(edgeVector, unitNormal))));
+    Double dist_ij = sqrt(dist2_ij);
     auto dtau = stressTensorJacobian<nVar>(avgV, unitNormal, dist_ij);
 
     /*--- Energy flux Jacobian. ---*/
