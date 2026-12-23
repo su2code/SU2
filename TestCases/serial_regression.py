@@ -311,6 +311,14 @@ def main():
     turb_flatplate.test_vals = [-5.286997, -6.483481, -0.187358, 0.003712, 10.000000, -2.181754]
     test_list.append(turb_flatplate)
 
+    # Flat plate, several turbulence iterations per flow iteration
+    turb_flatplate_subiter           = TestCase('turb_flatplate_subiter')
+    turb_flatplate_subiter.cfg_dir   = "rans/flatplate"
+    turb_flatplate_subiter.cfg_file  = "turb_SA_flatplate_subiter.cfg"
+    turb_flatplate_subiter.test_iter = 20
+    turb_flatplate_subiter.test_vals = [-5.457221, -6.373754, -0.187222, 0.004018, 10.000000, -1.745344]
+    test_list.append(turb_flatplate_subiter)
+
     # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SST
     turb_wallfunction_flatplate_sst           = TestCase('turb_sst_wallfunction_flatplate')
     turb_wallfunction_flatplate_sst.cfg_dir   = "wallfunctions/flatplate/compressible_SST"

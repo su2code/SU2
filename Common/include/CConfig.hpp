@@ -452,6 +452,7 @@ private:
   CFLFineGrid,                 /*!< \brief CFL of the finest grid. */
   Max_DeltaTime,               /*!< \brief Max delta time. */
   Unst_CFL;                    /*!< \brief Unsteady CFL number. */
+  unsigned short Turb_SubIter; /*!< \brief Turbulence iterations per flow iteration. */
 
   TURBO_PERF_KIND *Kind_TurboPerf;           /*!< \brief Kind of turbomachynery architecture.*/
   TURBOMACHINERY_TYPE *Kind_TurboMachinery;
@@ -7521,6 +7522,11 @@ public:
    * \return Value of the CFL reduction in turbulence problems.
    */
   su2double GetCFLRedCoeff_Turb(void) const { return CFLRedCoeff_Turb; }
+
+  /*!
+   * \brief Get the number of turbulence iterations per flow iteration.
+   */
+  unsigned short GetTurb_SubIter(void) const { return Turb_SubIter; }
 
   /*!
    * \brief Value of the CFL reduction in species problems.
