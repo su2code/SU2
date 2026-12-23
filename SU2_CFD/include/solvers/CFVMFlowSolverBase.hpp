@@ -835,7 +835,7 @@ class CFVMFlowSolverBase : public CSolver {
         }
       }
 
-      if (periodicWeights && !msw) {
+      if (periodicWeights && !msw && geometry->nodes->GetPeriodicBoundary(iPoint)) {
         /*--- Edges shared by intersecting periodic pairs were added once per pair, scale them back. ---*/
         for (auto iNeigh = 0u; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {
           const auto jPoint = geometry->nodes->GetPoint(iPoint, iNeigh);

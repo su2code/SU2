@@ -2421,7 +2421,7 @@ void CEulerSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *co
         nodes->AddUnd_Lapl(iPoint, nVar, nodes->GetRhoTke(jPoint) - nodes->GetRhoTke(iPoint));
     }
 
-    if (!periodicWeights) continue;
+    if (!periodicWeights || !geometry->nodes->GetPeriodicBoundary(iPoint)) continue;
 
     /*--- Edges shared by intersecting periodic pairs were added once per pair, scale them back. ---*/
     for (auto iNeigh = 0u; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {

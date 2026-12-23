@@ -304,7 +304,7 @@ void computeGradientsLeastSquares(CSolver* solver,
       }
     }
 
-    if (periodicWeights) {
+    if (periodicWeights && nodes->GetPeriodicBoundary(iPoint)) {
       /*--- Edges shared by intersecting periodic pairs were added once per pair, scale them back. ---*/
       for (auto iNeigh = 0u; iNeigh < nodes->GetnPoint(iPoint); ++iNeigh) {
         const su2double edgeWeight = geometry.GetPeriodicEdgeWeight(nodes->GetEdge(iPoint, iNeigh));
