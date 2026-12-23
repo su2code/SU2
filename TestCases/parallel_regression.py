@@ -607,7 +607,7 @@ def main():
     turb_flatplate_parmetis.cfg_dir   = "rans/flatplate"
     turb_flatplate_parmetis.cfg_file  = "turb_SA_flatplate_parmetis.cfg"
     turb_flatplate_parmetis.test_iter = 20
-    turb_flatplate_parmetis.test_vals = [0, 0, 0, 0]
+    turb_flatplate_parmetis.test_vals = [-0.187371, 0.003736, 10.000000, -1.599023]
     turb_flatplate_parmetis.command   = TestCase.Command("mpirun -n 4", "SU2_CFD")
     test_list.append(turb_flatplate_parmetis)
 
