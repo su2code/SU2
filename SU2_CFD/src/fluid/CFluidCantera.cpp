@@ -67,6 +67,7 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
       Combustion(config->GetCanteraCombustion()),
       Chemistry_Min_Temperature(config->GetCantera_DC_Min_Temp()),
       Correction_Velocity(config->GetCantera_Correction_Velocity()),
+      Source_Jacobian(config->GetChemical_Source_Jacobian()),
       sol(LoadSolution(config)),
       molarMasses(GetMolarMasses(*sol)) {
   try {
@@ -76,7 +77,6 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
     massFractions.assign(nSpeciesMechanism, 0.0);
     massDiffusivity.assign(nSpeciesMechanism, 0.0);
     netProductionRates.assign(nSpeciesMechanism, 0.0);
-    destructionRates.assign(nSpeciesMechanism, 0.0);
     enthalpiesSpecies.assign(nSpeciesMechanism, 0.0);
     specificHeatSpecies.assign(nSpeciesMechanism, 0.0);
     /*--- Moderate extrapolation of the thermodynamic polynomials is allowed beyond the range of the data. ---*/
@@ -120,7 +120,18 @@ CFluidCantera::CFluidCantera(su2double value_pressure_operating, const CConfig* 
     }
 
     chemicalSourceTerm.assign(n_species_mixture, 0.0);
-    chemicalSourceJacobian.assign(n_species_mixture, 0.0);
+    if (Source_Jacobian) {
+      chemicalSourceJacobianBlock.assign((n_species_mixture - 1) * (n_species_mixture - 1), 0.0);
+      netProductionRatesDdT.assign(nSpeciesMechanism, 0.0);
+      enthalpyDifference.assign(n_species_mixture - 1, 0.0);
+      transportedIndex.assign(nSpeciesMechanism, -1);
+      for (size_t iVar = 0; iVar < n_species_mixture - 1; iVar++) transportedIndex[speciesIndices[iVar]] = iVar;
+      /*--- The falloff and third-body concentration derivatives change the convergence rate little. ---*/
+      AnyMap settings;
+      settings["skip-falloff"] = true;
+      settings["skip-third-bodies"] = true;
+      sol->kinetics()->setDerivativeSettings(settings);
+    }
     enthalpyFormation.assign(n_species_mixture, 0.0);
     if (Combustion) SetEnthalpyFormation();
   } catch (const CanteraError& error) {
@@ -140,13 +151,12 @@ void CFluidCantera::SetEnthalpyFormation() {
 void CFluidCantera::ComputeChemicalSourceTerm() {
   if (Temperature < Chemistry_Min_Temperature) {
     std::fill(chemicalSourceTerm.begin(), chemicalSourceTerm.end(), 0.0);
-    std::fill(chemicalSourceJacobian.begin(), chemicalSourceJacobian.end(), 0.0);
+    std::fill(chemicalSourceJacobianBlock.begin(), chemicalSourceJacobianBlock.end(), 0.0);
     Heat_Release = 0.0;
     return;
   }
   try {
     sol->kinetics()->getNetProductionRates(netProductionRates.data());
-    sol->kinetics()->getDestructionRates(destructionRates.data());
   } catch (const CanteraError& error) {
     SU2_MPI::Error(string("Cantera error in the kinetics evaluation: ") + error.what(), CURRENT_FUNCTION);
   }
@@ -154,10 +164,53 @@ void CFluidCantera::ComputeChemicalSourceTerm() {
   for (size_t iVar = 0; iVar < n_species_mixture; iVar++) {
     const size_t k = speciesIndices[iVar];
     chemicalSourceTerm[iVar] = molarMasses[k] * netProductionRates[k];
-    /*--- The destruction rate is taken proportional to the mass fraction; the derivative is w.r.t. rho*Y. ---*/
-    chemicalSourceJacobian[iVar] =
-        -molarMasses[k] * destructionRates[k] / (Density * std::max(massFractions[k], 1e-10));
     Heat_Release -= enthalpyFormation[iVar] * chemicalSourceTerm[iVar];
+  }
+  if (Source_Jacobian) ComputeChemicalSourceJacobianBlock();
+}
+
+void CFluidCantera::ComputeChemicalSourceJacobianBlock() {
+  Eigen::SparseMatrix<double> dwdC;
+  try {
+    dwdC = sol->kinetics()->netProductionRates_ddCi();
+    sol->kinetics()->getNetProductionRates_ddT(netProductionRatesDdT.data());
+    sol->thermo()->getEnthalpy_RT_ref(enthalpiesSpecies.data());
+  } catch (const CanteraError& error) {
+    SU2_MPI::Error(string("Cantera error in the kinetics derivatives: ") + error.what(), CURRENT_FUNCTION);
+  }
+  /*--- With rho*Y_k = W_k C_k at frozen density, a change of rho*Y_j is a change of C_j and of the opposite
+   *    mass of the last species, and it changes T by -(h_j - h_last) / (rho cp) at constant enthalpy. ---*/
+  const size_t nVar = n_species_mixture - 1;
+  const size_t last = speciesIndices[nVar];
+  const double RT = GasConstant * SU2_TYPE::GetValue(Temperature);
+  const double rhoCp = SU2_TYPE::GetValue(Density * Cp);
+  const double h_last = RT * enthalpiesSpecies[last] / molarMasses[last];
+  for (size_t jVar = 0; jVar < nVar; jVar++) {
+    const size_t j = speciesIndices[jVar];
+    enthalpyDifference[jVar] = RT * enthalpiesSpecies[j] / molarMasses[j] - h_last;
+  }
+  for (size_t iVar = 0; iVar < nVar; iVar++) {
+    const size_t i = speciesIndices[iVar];
+    const double dsdT = -molarMasses[i] * netProductionRatesDdT[i] / rhoCp;
+    su2double* row = &chemicalSourceJacobianBlock[iVar * nVar];
+    for (size_t jVar = 0; jVar < nVar; jVar++) row[jVar] = dsdT * enthalpyDifference[jVar];
+  }
+
+  /*--- Concentration derivatives, visiting only the nonzeros. ---*/
+  for (Eigen::Index col = 0; col < dwdC.outerSize(); col++) {
+    const long jVar = transportedIndex[col];
+    if (jVar < 0 && static_cast<size_t>(col) != last) continue;
+    for (Eigen::SparseMatrix<double>::InnerIterator it(dwdC, col); it; ++it) {
+      const long iVar = transportedIndex[it.row()];
+      if (iVar < 0) continue;
+      const double value = molarMasses[it.row()] * it.value() / molarMasses[col];
+      su2double* row = &chemicalSourceJacobianBlock[iVar * nVar];
+      if (jVar >= 0) {
+        row[jVar] += value;
+      } else {
+        for (size_t kVar = 0; kVar < nVar; kVar++) row[kVar] -= value;
+      }
+    }
   }
 }
 
@@ -277,6 +330,27 @@ bool CFluidCantera::SolveTDState_h(const su2double val_enthalpy, const su2double
     SU2_MPI::Error(string("Cantera error in SolveTDState_h: ") + error.what(), CURRENT_FUNCTION);
   }
   return converged;
+}
+
+bool CFluidCantera::SetTDState_Equilibrium_h(const su2double val_enthalpy, su2double* val_scalars) {
+  SetMassFractions(val_scalars);
+  double temperature = 0.0;
+  try {
+    auto& thermo = *sol->thermo();
+    thermo.setMassFractions(massFractions.data());
+    thermo.setState_HP(SU2_TYPE::GetValue(val_enthalpy), SU2_TYPE::GetValue(Pressure_Thermodynamic));
+    thermo.equilibrate("HP");
+    thermo.getMassFractions(massFractions.data());
+    temperature = thermo.temperature();
+  } catch (const CanteraError&) {
+    return false;
+  }
+  double sum = 0.0;
+  for (const auto k : speciesIndices) sum += massFractions[k];
+  for (size_t iVar = 0; iVar < n_species_mixture - 1; iVar++) {
+    val_scalars[iVar] = massFractions[speciesIndices[iVar]] / sum;
+  }
+  return SolveTDState_h(val_enthalpy, temperature, val_scalars);
 }
 
 #else

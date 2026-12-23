@@ -163,9 +163,9 @@ CNumerics::ResidualType<> CSourceCombustion_Species::ComputeResidual(const CConf
   }
 
   if (chemical_jacobian && Chemical_Source_Jacobian_i != nullptr) {
-    for (auto iVar = 0u; iVar < nVar; iVar++) {
-      jacobian[iVar][iVar] = Volume * Chemical_Source_Jacobian_i[iVar];
-    }
+    for (auto iVar = 0u; iVar < nVar; iVar++)
+      for (auto jVar = 0u; jVar < nVar; jVar++)
+        jacobian[iVar][jVar] = Volume * Chemical_Source_Jacobian_i[iVar * nVar + jVar];
   }
 
   AD::SetPreaccOut(residual, nVar);

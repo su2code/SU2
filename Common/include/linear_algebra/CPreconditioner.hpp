@@ -411,6 +411,57 @@ class CAbstractPreconditioner final : public CPreconditioner<ScalarType> {
   inline void operator()(const CSysVector<ScalarType>& u, CSysVector<ScalarType>& v) const override { impl(u, v); }
 };
 
+/*!
+ * \class CDecoupledPreconditioner
+ * \brief Applies one scalar preconditioner per variable of a block system, ignoring the coupling between variables.
+ * \note The scalar matrices are filled by the owner, e.g. with CSysMatrix::SetDiagonalComponent, before Build.
+ */
+template <class ScalarType>
+class CDecoupledPreconditioner final : public CPreconditioner<ScalarType> {
+ private:
+  std::vector<CPreconditioner<ScalarType>*> preconditioners; /*!< \brief Preconditioner of each variable. */
+  mutable CSysVector<ScalarType> u_var, v_var;               /*!< \brief One variable of the input and output. */
+  unsigned long nPoint;
+
+ public:
+  CDecoupledPreconditioner() = delete;
+
+  /*!
+   * \param[in] kind - Preconditioner of each scalar system.
+   * \param[in] matrices - One scalar matrix per variable.
+   */
+  CDecoupledPreconditioner(ENUM_LINEAR_SOLVER_PREC kind, const std::vector<CSysMatrix<ScalarType>*>& matrices,
+                           unsigned long npoint, unsigned long npointdomain, CGeometry* geometry, const CConfig* config)
+      : nPoint(npoint) {
+    for (auto* matrix : matrices)
+      preconditioners.push_back(CPreconditioner<ScalarType>::Create(kind, *matrix, geometry, config));
+    u_var.Initialize(npoint, npointdomain, 1, 0.0);
+    v_var.Initialize(npoint, npointdomain, 1, 0.0);
+  }
+
+  ~CDecoupledPreconditioner() override {
+    for (auto* preconditioner : preconditioners) delete preconditioner;
+  }
+
+  inline void operator()(const CSysVector<ScalarType>& u, CSysVector<ScalarType>& v) const override {
+    for (auto iVar = 0ul; iVar < preconditioners.size(); ++iVar) {
+      SU2_OMP_FOR_STAT(roundUpDiv(nPoint, omp_get_max_threads()))
+      for (auto iPoint = 0ul; iPoint < nPoint; ++iPoint) u_var(iPoint, 0) = u(iPoint, iVar);
+      END_SU2_OMP_FOR
+
+      preconditioners[iVar]->operator()(u_var, v_var);
+
+      SU2_OMP_FOR_STAT(roundUpDiv(nPoint, omp_get_max_threads()))
+      for (auto iPoint = 0ul; iPoint < nPoint; ++iPoint) v(iPoint, iVar) = v_var(iPoint, 0);
+      END_SU2_OMP_FOR
+    }
+  }
+
+  inline void Build() override {
+    for (auto* preconditioner : preconditioners) preconditioner->Build();
+  }
+};
+
 template <class ScalarType>
 CPreconditioner<ScalarType>* CPreconditioner<ScalarType>::Create(ENUM_LINEAR_SOLVER_PREC kind,
                                                                  CSysMatrix<ScalarType>& jacobian, CGeometry* geometry,

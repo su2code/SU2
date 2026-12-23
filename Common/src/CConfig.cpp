@@ -1322,10 +1322,6 @@ void CConfig::SetConfig_Options() {
   addStringListOption("CANTERA_SPECIES_NAMES", cantera_ParsedOptions.n_species_names, cantera_ParsedOptions.species_names);
   /*!\brief CANTERA_COMBUSTION \n DESCRIPTION: Add the chemical source terms of the detailed chemistry to the species equations \n DEFAULT: false \ingroup Config*/
   addBoolOption("CANTERA_COMBUSTION", cantera_ParsedOptions.combustion, false);
-  /*!\brief CANTERA_SPARK_TEMPERATURE \n DESCRIPTION: Temperature [K] inside the spark region while the spark is active \n DEFAULT: 1000 K \ingroup Config*/
-  addDoubleOption("CANTERA_SPARK_TEMPERATURE", cantera_ParsedOptions.spark_temperature, 1000.0);
-  /*!\brief CANTERA_SOURCE_JACOBIAN \n DESCRIPTION: Add the diagonal chemical sink Jacobian to the implicit species equations \n DEFAULT: true \ingroup Config*/
-  addBoolOption("CANTERA_SOURCE_JACOBIAN", cantera_ParsedOptions.source_jacobian, true);
   /*!\brief CANTERA_DC_MIN_TEMP \n DESCRIPTION: Temperature [K] below which the chemical source terms are set to zero \n DEFAULT: 500 K \ingroup Config*/
   addDoubleOption("CANTERA_DC_MIN_TEMP", cantera_ParsedOptions.min_temperature, 500.0);
   /*!\brief CANTERA_CORRECTION_VELOCITY \n DESCRIPTION: Correct the species diffusion fluxes so that they sum to zero \n DEFAULT: true \ingroup Config*/
@@ -3459,6 +3455,10 @@ void CConfig::SetConfig_Parsing(istream& config_buffer){
             newString.append("INC_INLET_USENORMAL is deprecated. Use INLET_USE_NORMAL instead (compatible with all solvers).\n\n");
           else if (!option_name.compare("DATADRIVEN_INITIAL_ENERGY") || !option_name.compare("DATADRIVEN_INITIAL_DENSITY"))
             newString.append("DATADRIVEN_INITIAL_ENERGY and DATADRIVEN_INITIAL_DENSITY are deprecated, there are no replacements.\n\n");
+          else if (!option_name.compare("CANTERA_SOURCE_JACOBIAN"))
+            newString.append("CANTERA_SOURCE_JACOBIAN was removed. Implicit species equations always include the chemical source Jacobian.\n\n");
+          else if (!option_name.compare("CANTERA_SPARK_TEMPERATURE"))
+            newString.append("CANTERA_SPARK_TEMPERATURE was removed. The spark sets the chemical equilibrium at the local enthalpy.\n\n");
           else if (option_name.rfind("HEAT_SOURCE", 0) == 0)
             newString.append("HEAT_SOURCE options were removed. Use PYTHON_CUSTOM_SOURCE to apply a volumetric heat source with the python wrapper, see TestCases/py_wrapper/custom_heat_source_steady.\n\n");
           else {
@@ -4693,10 +4693,9 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
           CURRENT_FUNCTION);
     }
 
-    if ((flamelet_ParsedOptions.ignition_method != FLAMELET_INIT_TYPE::SPARK) && cantera_ParsedOptions.combustion) {
+    if ((flamelet_ParsedOptions.ignition_method == FLAMELET_INIT_TYPE::FLAME_FRONT) && cantera_ParsedOptions.combustion) {
       SU2_MPI::Error(
-          "The use of CANTERA_COMBUSTION=YES requires the use of FLAME_INIT_METHOD=SPARK,\n"
-          "Other ignition methods are not currently available",
+          "CANTERA_COMBUSTION=YES requires FLAME_INIT_METHOD= SPARK or NONE, FLAME_FRONT is not available.",
           CURRENT_FUNCTION);
     }
 

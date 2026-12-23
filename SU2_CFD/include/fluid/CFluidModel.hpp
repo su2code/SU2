@@ -240,10 +240,15 @@ class CFluidModel {
   inline virtual su2double GetChemicalSourceTerm(int iVar) { return 0.0; }
 
   /*!
-   * \brief Get the derivative of the chemical source term of a species with respect to its own mass fraction.
+   * \brief Get the derivative of the progress variable source term of the flamelet model.
    * \param[in] iVar - index of species.
    */
   inline virtual su2double GetChemicalSourceJacobian(int iVar) { return 0.0; }
+
+  /*!
+   * \brief Get the row-major block of the chemical source Jacobian of the independent species, if the model has one.
+   */
+  inline virtual const su2double* GetChemicalSourceJacobianBlock() const { return nullptr; }
 
   /*!
    * \brief Get Heat release due to combustion.
@@ -448,6 +453,14 @@ class CFluidModel {
     SetTDState_h(val_enthalpy, val_scalars);
     return true;
   }
+
+  /*!
+   * \brief Set the chemical equilibrium state at constant enthalpy and pressure, conserving the elements of val_scalars.
+   * \param[in] val_enthalpy - Enthalpy value at the point.
+   * \param[in,out] val_scalars - Scalar mass fractions, replaced by those of the equilibrium state.
+   * \return True if a valid state was found. If false, the state of the model must not be used.
+   */
+  virtual bool SetTDState_Equilibrium_h(su2double val_enthalpy, su2double* val_scalars) { return false; }
 
   /*!
    * \brief Set fluid eddy viscosity provided by a turbulence model needed for computing effective thermal conductivity.

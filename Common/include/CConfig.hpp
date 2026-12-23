@@ -4163,9 +4163,11 @@ public:
   bool GetCanteraCombustion() const { return cantera_ParsedOptions.combustion; }
 
   /*!
-   * \brief Get whether the diagonal chemical sink Jacobian is added to the implicit species equations.
+   * \brief Whether the species block of the chemical source Jacobian is added: Cantera combustion with implicit species.
    */
-  bool GetChemical_Source_Jacobian() const { return cantera_ParsedOptions.source_jacobian; }
+  bool GetChemical_Source_Jacobian() const {
+    return cantera_ParsedOptions.combustion && Kind_TimeIntScheme_Species == EULER_IMPLICIT;
+  }
 
   /*!
    * \brief Get the temperature below which the chemical source terms are set to zero.
@@ -4176,12 +4178,6 @@ public:
    * \brief Get whether the species diffusion fluxes are corrected to sum to zero.
    */
   bool GetCantera_Correction_Velocity() const { return cantera_ParsedOptions.correction_velocity; }
-
-  /*!
-   * \brief Get High temperature applied during spark ignition.
-   * \return Spark Temperature.
-   */
-  su2double GetSpark_Temperature() const { return cantera_ParsedOptions.spark_temperature; }
 
   /*!
    * \brief Whether the fluid is a mixture of transported species with their own enthalpy diffusion
@@ -4917,6 +4913,7 @@ public:
 
   /*! \brief Whether the species equations reconstruct. */
   bool GetMUSCL_Species(void) const { return MUSCL_Species; }
+
 
   /*! \brief Whether the heat equation reconstructs. */
   bool GetMUSCL_Heat(void) const { return MUSCL_Heat; }

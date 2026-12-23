@@ -1660,8 +1660,6 @@ struct CanteraOptions {
   unsigned short n_species_names = 0;              /*!< \brief Number of species names. */
   std::string* species_names = nullptr;            /*!< \brief Names of the species, the last one is the remainder. */
   bool combustion = false;                         /*!< \brief Add the chemical source terms to the species equations. */
-  su2double spark_temperature = 1000.0;            /*!< \brief Temperature inside the spark region while it is active. */
-  bool source_jacobian = true;                     /*!< \brief Diagonal chemical sink Jacobian in the implicit species equations. */
   su2double min_temperature = 500.0;               /*!< \brief Temperature below which the chemistry is skipped. */
   bool correction_velocity = true;                 /*!< \brief Correction velocity of the species diffusion fluxes. */
 };

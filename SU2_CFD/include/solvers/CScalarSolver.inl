@@ -606,11 +606,12 @@ void CScalarSolver<VariableType>::ImplicitEuler_Iteration(CGeometry* geometry, C
   }
   END_SU2_OMP_FOR
 
-  auto iter = System.Solve(Jacobian, LinSysRes, LinSysSol, geometry, config);
+  su2double linear_residual = 0.0;
+  const auto iter = SolveLinearSystem(geometry, config, linear_residual);
 
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
     SetIterLinSolver(iter);
-    SetResLinSolver(System.GetResidual());
+    SetResLinSolver(linear_residual);
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
