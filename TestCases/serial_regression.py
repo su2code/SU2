@@ -90,7 +90,7 @@ def main():
     channel_d.command   = TestCase.Command(exec = "SU2_CFD", param = "-d")
     test_list.append(channel_d)
 
-    # Convex wall corner, the last value (speed at the corner) must be zero
+    # Sharp wall wedge, the last value (speed at the tip) must be zero
     sharp_corner = TestCase('sharp_corner')
     sharp_corner.cfg_dir = "euler/sharp_corner"
     sharp_corner.cfg_file = "sharp_corner.cfg"

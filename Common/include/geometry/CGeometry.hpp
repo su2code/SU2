@@ -1063,7 +1063,8 @@ class CGeometry {
   su2double GetVertexWettedArea(unsigned short iMarker, unsigned long iVertex) const;
 
   /*!
-   * \brief Orthonormal basis of the group normals of an Euler wall or symmetry plane vertex.
+   * \brief Orthonormal basis of the normals that constrain the velocity at an Euler wall or symmetry plane vertex, see
+   *        SharpEdgeNormals::MergeConvexNormals.
    * \param[in] iMarker - Marker.
    * \param[in] iVertex - Vertex of the marker.
    * \param[out] Q - Basis, Q[r][iDim] for r < rank.

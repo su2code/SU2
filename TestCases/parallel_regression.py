@@ -378,7 +378,7 @@ def main():
     ea_naca64206.test_vals = [-1.127015, -0.473329, -0.000541, 67775.000000]
     test_list.append(ea_naca64206)
 
-    # Convex wall corner, the last value (speed at the corner) must be zero
+    # Sharp wall wedge, the last value (speed at the tip) must be zero
     sharp_corner = TestCase('sharp_corner')
     sharp_corner.cfg_dir = "euler/sharp_corner"
     sharp_corner.cfg_file = "sharp_corner.cfg"

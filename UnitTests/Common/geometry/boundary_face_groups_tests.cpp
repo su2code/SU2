@@ -300,18 +300,55 @@ TEST_CASE("Boundary face groups: 2D corners of one marker and of two markers", "
     wall[split] = CollectGroups(*test.geometry, *test.config, {"wall", "step"}, 0.5);
     far = CollectGroups(*test.geometry, *test.config, {"far"}, 0.5);
   }
-  /*--- Slip bases exactly at the wall corners (2,0), (2,1) (convex) and (1,1), in units of 0.5: rank 2 (zero velocity),
-   * two groups. The same groups, areas and bases with one and with two markers. ---*/
+  /*--- Two groups at the wall corners (2,0), (2,1) (concave) and (1,1) (convex). The velocity is zero (rank 2) at the
+   * concave corners, the flow can turn around the convex one (rank 1). The same groups, areas and bases with one and
+   * with two markers. ---*/
   for (int split = 0; split < 2; ++split) {
     for (const auto& item : wall[split]) {
-      const bool corner = (item.first == Key{4, 0, 0}) || (item.first == Key{4, 2, 0}) || (item.first == Key{2, 2, 0});
-      CHECK(item.second.slipRank == (corner ? 2 : 0));
+      const bool convex = (item.first == Key{2, 2, 0});
+      const bool corner = convex || (item.first == Key{4, 0, 0}) || (item.first == Key{4, 2, 0});
+      CHECK(item.second.slipRank == (convex ? 1 : (corner ? 2 : 0)));
       CHECK(item.second.groups.size() == (corner ? 2u : 1u));
     }
   }
   /*--- Only walls are grouped, the far-field corner (0,2) keeps its vertex normal. ---*/
   CHECK(far.at({0, 4, 0}).groups.size() == 1);
   CheckSameGroups(wall[0], wall[1]);
+  /*--- The one normal of the convex corner is the diagonal. ---*/
+  const auto& projector = wall[0].at({2, 2, 0}).projector;
+  CHECK(projector[0] == Approx(0.5));
+  CHECK(projector[1] == Approx(0.5));
+}
+
+TEST_CASE("Boundary face groups: slip normals of convex folds", "[BoundaryFaceGroups]") {
+  if (SU2_MPI::GetSize() > 1) return;
+  WriteLMesh("face_groups_fold.su2", false);
+  const auto test = BuildGeometry(
+      "SOLVER= EULER\nMARKER_EULER= ( wall )\nMESH_FILENAME= face_groups_fold.su2\nMESH_FORMAT= SU2\n"
+      "MACH_NUMBER= 0.3\nMARKER_FAR= ( far )\n");
+  auto& geometry = *test.geometry;
+  unsigned long corner = 0;
+  while (PointKey(geometry, corner, 0.5) != Key{2, 2, 0}) ++corner;
+  const unsigned short first = 0;
+  const unsigned short marker = (test.config->GetMarker_All_TagBound(first) == "wall") ? 0 : 1;
+  const auto vertex = geometry.nodes->GetVertex(corner, marker);
+  REQUIRE(vertex >= 0);
+  /*--- Moving the corner (1,1) between its wall neighbors (1.5,1) and (1,1.5) changes the turn of the wall. ---*/
+  struct Fold {
+    double x, turn;
+    unsigned short rank;
+  };
+  for (const auto& fold : {Fold{1.0, 90.0, 1}, Fold{0.86, 114.0, 1}, Fold{0.80, 121.9, 2}, Fold{0.6, 137.9, 2}}) {
+    geometry.nodes->SetCoord(corner, 0, fold.x);
+    geometry.nodes->SetCoord(corner, 1, fold.x);
+    geometry.SetBoundControlVolume(test.config.get(), UPDATE);
+    su2double normal[2][3] = {}, area = 0.0, basis[3][3] = {};
+    REQUIRE(geometry.GetnVertexGroups(marker, vertex) == 2);
+    for (size_t i = 0; i < 2; ++i) geometry.GetVertexGroupNormal(marker, vertex, i, normal[i], area);
+    const double cosine = SU2_TYPE::GetValue(GeometryToolbox::DotProduct(2, normal[0], normal[1]));
+    CHECK(std::acos(cosine) * 180.0 / PI_NUMBER == Approx(fold.turn).margin(1.0));
+    CHECK(geometry.GetSlipBasis(marker, vertex, basis) == fold.rank);
+  }
 }
 
 TEST_CASE("Boundary face groups: 3D cube corner with the wall on 1, 2, 3 and per-face markers",

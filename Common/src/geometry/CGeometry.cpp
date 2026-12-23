@@ -3145,10 +3145,10 @@ void CGeometry::ComputeBoundaryFaceGroups(const CConfig* config) {
     return std::make_pair(best, found);
   };
 
-  vector<std::array<su2double, 3>> N, groupN;
+  vector<std::array<su2double, 3>> N, groupN, position, slipN;
   vector<su2double> length, groupLength;
   vector<std::array<unsigned long, 2>> edge;
-  vector<unsigned short> nEdge, linkClass, markers;
+  vector<unsigned short> nEdge, linkClass, groupClass, markers;
   vector<size_t> faceGroup;
 
   for (size_t begin = 0, end = 0; begin < faces.size(); begin = end) {
@@ -3207,7 +3207,18 @@ void CGeometry::ComputeBoundaryFaceGroups(const CConfig* config) {
     }
 
     if (faces[begin].family == 0) {
-      data.slipRank = SharpEdgeNormals::Basis(nDim, nGroups, data.unitNormal, data.slipBasis);
+      position.assign(nGroups, {});
+      groupClass.resize(nGroups);
+      slipN.resize(nGroups);
+      for (size_t f = 0; f < nFaces; ++f) {
+        const auto* center = faces[begin + f].elem->GetCG();
+        for (unsigned short iDim = 0; iDim < nDim; ++iDim)
+          position[faceGroup[f]][iDim] += length[f] * (center[iDim] - nodes->GetCoord(iPoint, iDim));
+        groupClass[faceGroup[f]] = linkClass[f];
+      }
+      const auto nSlip = SharpEdgeNormals::MergeConvexNormals(nDim, nGroups, data.unitNormal, data.area, position,
+                                                              groupClass.data(), slipN);
+      data.slipRank = SharpEdgeNormals::Basis(nDim, nSlip, slipN, data.slipBasis);
     }
     boundaryFaceGroupPoints.push_back(std::move(data));
   }

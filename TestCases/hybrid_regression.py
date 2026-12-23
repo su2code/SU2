@@ -67,7 +67,7 @@ def main():
     channel.test_vals = [3.601531, 0.116605, 0.168986, 1.000000]
     test_list.append(channel)
 
-    # Convex wall corner, the last value (speed at the corner) must be zero
+    # Sharp wall wedge, the last value (speed at the tip) must be zero
     sharp_corner = TestCase('sharp_corner')
     sharp_corner.cfg_dir = "euler/sharp_corner"
     sharp_corner.cfg_file = "sharp_corner.cfg"
