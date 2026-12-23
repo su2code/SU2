@@ -78,29 +78,32 @@ vector<unsigned long> MarkerSetClasses(unsigned long nEntity, vector<std::pair<u
   return classOfEntity;
 }
 
+/*--- Unit normal of a boundary at a vertex, false if the marker does not reach iPoint. Boundary
+ *    normals point into the domain. ---*/
+bool VertexUnitNormal(const CGeometry* grid, unsigned short nDim, unsigned long iPoint, unsigned short iMarker,
+                      su2double* unitNormal) {
+  const long iVertex = grid->nodes->GetVertex(iPoint, iMarker);
+  if (iVertex == -1) return false;
+  grid->vertex[iMarker][iVertex]->GetNormal(unitNormal);
+  const su2double nrm = GeometryToolbox::Norm(nDim, unitNormal);
+  if (nrm <= 0.0) return false;
+  for (unsigned short d = 0; d < nDim; ++d) unitNormal[d] /= nrm;
+  return true;
+}
+
 /*--- Whether a 3D node is treated as off a symmetry plane that its other boundaries meet at an angle. ---*/
 bool AbsorbedSymmetry(const CGeometry* grid, const CConfig* config, unsigned long iPoint, unsigned short iMarker) {
   const auto nDim = grid->GetnDim();
   if ((nDim != 3) || (config->GetMarker_All_KindBC(iMarker) != SYMMETRY_PLANE)) return false;
 
-  auto unitNormal = [&](unsigned short jMarker, su2double* n) {
-    const long iVertex = grid->nodes->GetVertex(iPoint, jMarker);
-    if (iVertex < 0) return false;
-    grid->vertex[jMarker][iVertex]->GetNormal(n);
-    const su2double nrm = GeometryToolbox::Norm(nDim, n);
-    if (nrm <= 0.0) return false;
-    for (unsigned short d = 0; d < nDim; ++d) n[d] /= nrm;
-    return true;
-  };
-
   su2double nSym[3] = {0.0}, nOther[3] = {0.0};
-  if (!unitNormal(iMarker, nSym)) return false;
+  if (!VertexUnitNormal(grid, nDim, iPoint, iMarker, nSym)) return false;
 
   bool hasOther = false;
   for (auto jMarker = 0u; jMarker < grid->GetnMarker(); jMarker++) {
     const auto bc = config->GetMarker_All_KindBC(jMarker);
     if ((bc == SEND_RECEIVE) || (bc == SYMMETRY_PLANE) || (grid->nodes->GetVertex(iPoint, jMarker) < 0)) continue;
-    if ((bc == PERIODIC_BOUNDARY) || !unitNormal(jMarker, nOther)) return false;
+    if ((bc == PERIODIC_BOUNDARY) || !VertexUnitNormal(grid, nDim, iPoint, jMarker, nOther)) return false;
     if (fabs(GeometryToolbox::DotProduct(nDim, nSym, nOther)) >= sqrt(0.5)) return false;
     hasOther = true;
   }
@@ -553,11 +556,11 @@ const vector<unsigned long>* CMultiGridGeometry::BestWholeCell(unsigned long iPo
   cells.clear();
   if (HasElements(fine_grid)) {
     for (auto iElem = 0u; iElem < fine_grid->nodes->GetnElem(iPoint); ++iElem) {
-      const auto* elem = fine_grid->elem[fine_grid->nodes->GetElem(iPoint, iElem)];
-      if ((elem->GetVTK_Type() != QUADRILATERAL) && (elem->GetVTK_Type() != HEXAHEDRON)) continue;
+      const auto* cellElem = fine_grid->elem[fine_grid->nodes->GetElem(iPoint, iElem)];
+      if ((cellElem->GetVTK_Type() != QUADRILATERAL) && (cellElem->GetVTK_Type() != HEXAHEDRON)) continue;
       cells.emplace_back();
-      for (auto iNode = 0u; iNode < elem->GetnNodes(); ++iNode)
-        if (elem->GetNode(iNode) != iPoint) cells.back().push_back(elem->GetNode(iNode));
+      for (auto iNode = 0u; iNode < cellElem->GetnNodes(); ++iNode)
+        if (cellElem->GetNode(iNode) != iPoint) cells.back().push_back(cellElem->GetNode(iNode));
     }
   } else if (nDim == 2) {
     const auto neighbours = fine_grid->nodes->GetPoints(iPoint);
@@ -1549,7 +1552,7 @@ void CMultiGridGeometry::SetPoint_Connectivity(const CGeometry* fine_grid) {
         const auto iParent = fine_grid->nodes->GetParent_CV(iFinePoint_Neighbor);
         /*--- Skip neighbors whose parent is not known yet, halo points still hold the sentinel until
          the MPI relay has run. ---*/
-        if (iParent == std::numeric_limits<unsigned long>::max()) continue;
+        if (iParent == NO_CV) continue;
         /*--- If it is not the target coarse point, it is a coarse neighbor. ---*/
         if (iParent != iCoarsePoint) {
           /*--- Avoid duplicates. ---*/
@@ -1960,19 +1963,6 @@ su2double CMultiGridGeometry::ComputeLocalCurvature(const CGeometry* fine_grid, 
 }
 
 namespace {
-
-/*--- Unit normal of a boundary at a vertex, false if the marker does not reach iPoint. Boundary
- *    normals point into the domain. ---*/
-bool VertexUnitNormal(const CGeometry* grid, unsigned short nDim, unsigned long iPoint, unsigned short iMarker,
-                      su2double* unitNormal) {
-  const long iVertex = grid->nodes->GetVertex(iPoint, iMarker);
-  if (iVertex == -1) return false;
-  grid->vertex[iMarker][iVertex]->GetNormal(unitNormal);
-  const su2double nrm = GeometryToolbox::Norm(nDim, unitNormal);
-  if (nrm <= 0.0) return false;
-  for (unsigned short d = 0; d < nDim; ++d) unitNormal[d] /= nrm;
-  return true;
-}
 
 /*--- Fine layers the next coarse CV of a column holds: two, or one if that would exceed the
  *    agglomeration size limit. ---*/
