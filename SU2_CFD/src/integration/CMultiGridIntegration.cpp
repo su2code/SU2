@@ -28,7 +28,10 @@
 #include "../../include/integration/CMultiGridIntegration.hpp"
 #include "../../../Common/include/parallelization/omp_structure.hpp"
 #include "../../../Common/include/toolboxes/printing_toolbox.hpp"
+#include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 
 namespace {
@@ -112,14 +115,15 @@ void CMultiGridIntegration::MonitorFullMG_Startup(const vector<pair<string, pass
       mg_startup_promote_reason = MGStartupPromote::CONVERGENCE;
   }
 
-  /*--- Ratio of successive residuals, so a difference in log10. One slow iteration
-   *    is not stagnation, and a field still coming down means the level is not stalled. ---*/
+  /*--- Ratio of successive residuals, so a difference in log10. One slow iteration is not
+   *    stagnation, and a field still coming down or growing means the level is not stalled. ---*/
 
   const passivedouble stall_tol = SU2_TYPE::GetValue(mgOpts.MG_Startup_Stagnation);
   if (stall_tol > 0.0 && !mg_startup_conv_prev.empty()) {
+    const passivedouble band = fabs(log10(stall_tol));
     bool stalled = true;
     for (auto iField = 0ul; iField < nFields; iField++)
-      stalled = stalled && (convFields[iField].second - mg_startup_conv_prev[iField] >= log10(stall_tol));
+      stalled = stalled && (fabs(convFields[iField].second - mg_startup_conv_prev[iField]) <= band);
 
     if (stalled)
       mg_startup_stall_count++;
@@ -162,25 +166,23 @@ void CMultiGridIntegration::SetCoarseGridCFL(CGeometry ****geometry, CSolver ***
 
     mg_ramp_mesh0_active = FullMG_Mesh0Ramping(config[iZone], FinestMesh, FullMG);
 
-    /*--- Coarse targets are derived from the level-0 CFL via MG_CFL_SCALING. ---*/
+    /*--- The active level takes the level-0 CFL, the levels below it are scaled via MG_CFL_SCALING. ---*/
     passivedouble cfl_base = mesh0_ramp_window ? passivedouble{0.0} : SU2_TYPE::GetValue(sol_f->GetAvg_CFL_Local());
     if (cfl_base < EPS)
       cfl_base = SU2_TYPE::GetValue(config[iZone]->GetCFL(MESH_0));
 
     const auto& cflScaling = config[iZone]->GetMGOptions().MG_CflScaling;
+    const unsigned short activeLevel = FullMG ? FinestMesh : MESH_0;
 
-    passivedouble CFL_target[MAX_MG_LEVELS+1];
-    passivedouble CFL_scale[MAX_MG_LEVELS+1];
+    passivedouble CFL_target[MAX_MGLEVELS+1];
+    passivedouble CFL_scale[MAX_MGLEVELS+1];
     CFL_target[0] = cfl_base;
     CFL_scale[0] = 1.0;
     for (unsigned short lvl = 1; lvl <= nMGLevels; ++lvl) {
-      /*--- Entry lvl-1 is the transition lvl-1 -> lvl, clamped so a coarse level never runs
-       *    at a higher CFL than the grid above it. ---*/
-      const unsigned short iScale = lvl - 1;
-      const passivedouble scale =
-          max(passivedouble{1e-6}, min(passivedouble{1.0}, SU2_TYPE::GetValue(cflScaling[iScale])));
+      /*--- Entry lvl-1 is the transition lvl-1 -> lvl. ---*/
+      const passivedouble scale = SU2_TYPE::GetValue(cflScaling[lvl - 1]);
       CFL_scale[lvl] = scale;
-      CFL_target[lvl] = CFL_target[lvl-1] * scale;
+      CFL_target[lvl] = (lvl <= activeLevel) ? cfl_base : CFL_target[lvl-1] * scale;
     }
 
     /*--- Ramp from the CFL the level below handed over at. The coarsest level has none and starts
@@ -448,7 +450,7 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
   /*--- Perform the Full Approximation Scheme multigrid ---*/
 
   MultiGrid_Cycle(geometry, solver_container, numerics_container, config,
-                  FinestMesh, RecursiveParam, RunTime_EqSystem, iZone, iInst);
+                  FinestMesh, RecursiveParam, RunTime_EqSystem, iZone, iInst, false);
 
   if (!fmg_warmup && !fmg_mesh0_ramp)
     SetCoarseGridCFL(geometry, solver_container, config, RunTime_EqSystem, iZone, iInst, FinestMesh, FullMG,
@@ -457,7 +459,8 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
   /*--- Coarse-level residuals are per-rank partial sums; reduce once so the promotion criterion
    *    agrees on every rank. The smoothing early exit already reduces when it is on. ---*/
 
-  if (fmg_warmup && !config[iZone]->GetMGOptions().MG_Smooth_EarlyExit) {
+  if (fmg_warmup && !config[iZone]->GetMGOptions().MG_Smooth_EarlyExit &&
+      !config[iZone]->GetMGOptions().MG_Smooth_Output) {
     solver_container[iZone][iInst][FinestMesh][Solver_Position]->SetResidual_RMS(
         geometry[iZone][iInst][FinestMesh], config[iZone], true);
   }
@@ -557,6 +560,26 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
       table << "-";
 
       /*--- Corr.-smooth: defined on levels 0..nMGLevels-1; coarsest has none. ---*/
+      /*--- Linear solver iterations and final relative residual of each smoothing step. ---*/
+      auto linRows = [&](const char* name, const std::vector<LinSolInfo>* info, unsigned short nLev) {
+        std::vector<std::string> its(nMGLevels + 1, "-"), res(nMGLevels + 1, "-");
+        for (unsigned short i = 0; i < nLev; ++i) {
+          std::ostringstream si, sr;
+          sr << std::scientific << std::setprecision(1);
+          for (std::size_t k = 0; k < info[i].size(); ++k) {
+            si << (k ? "," : "") << info[i][k].iters;
+            sr << (k ? "," : "") << info[i][k].res;
+          }
+          if (!info[i].empty()) { its[i] = si.str(); res[i] = sr.str(); }
+        }
+        table << std::string(name) + " its";
+        for (const auto& str : its) table << str;
+        table << std::string(name) + " res";
+        for (const auto& str : res) table << str;
+      };
+      linRows("Pre-lin", lastPreLinSol, nMGLevels + 1);
+      linRows("Post-lin", lastPostLinSol, nMGLevels);
+
       table << "Corr-smooth";
       for (unsigned short i = 0; i < nMGLevels; ++i)
         table << cellStr(lastCorrecSmoothIters[i], mgOptsZone.MG_CorrecSmooth[i],
@@ -600,13 +623,15 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
                                             unsigned short RecursiveParam,
                                             unsigned short RunTime_EqSystem,
                                             unsigned short iZone,
-                                            unsigned short iInst) {
+                                            unsigned short iInst,
+                                            bool residualReady) {
   SU2_ZONE_SCOPED
 
   CConfig* config = config_container[iZone];
 
   const unsigned short Solver_Position = config->GetContainerPosition(RunTime_EqSystem);
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
+  const bool classical_rk4 = (config->GetKind_TimeIntScheme() == CLASSICAL_RK4_EXPLICIT);
 
   /*--- Shorter names to refer to fine grid entities. ---*/
 
@@ -622,11 +647,11 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
   /*--- Do a presmoothing on the grid iMesh to be restricted to the grid iMesh+1 ---*/
 
   PreSmoothing(RunTime_EqSystem, geometry, solver_container, config_container, solver_fine, numerics_fine,
-               geometry_fine, solver_container_fine, config, iMesh, iZone, iRKLimit);
+               geometry_fine, solver_container_fine, config, iMesh, iZone, iRKLimit, residualReady);
 
   /*--- Compute Forcing Term $P_(k+1) = I^(k+1)_k(P_k+F_k(u_k))-F_(k+1)(I^(k+1)_k u_k)$ and update solution for multigrid ---*/
 
-  if ( iMesh < config->GetnMGLevels() ) {
+  if (iMesh < config->GetnMGLevels()) {
 
     /*--- The volume output reads LinSysRes, which holds the correction after prolongation. ---*/
 
@@ -642,7 +667,7 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
     CSolver* solver_coarse = solver_container_coarse[Solver_Position];
     CNumerics** numerics_coarse = numerics_container[iZone][iInst][iMesh+1][Solver_Position];
 
-    /*--- Temporarily disable implicit integration, for what follows we do not need the Jacobian. ---*/
+    /*--- Temporarily disable implicit integration, the fine residual needs no Jacobian. ---*/
 
     if (implicit) {
       SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetKind_TimeIntScheme(EULER_EXPLICIT);)
@@ -654,29 +679,46 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
 
     Space_Integration(geometry_fine, solver_container_fine, numerics_fine, config, iMesh, NO_RK_ITER, RunTime_EqSystem);
 
-    /*--- LinSysRes = R(u_N) here, before tau is added by SetResidual_Term. ---*/
-    BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
-      lastPreSmoothRMS[iMesh][1] = ComputeLinSysResRMS(solver_fine);
-    }
-    END_SU2_OMP_SAFE_GLOBAL_ACCESS
-
     SetResidual_Term(geometry_fine, solver_fine);
 
-    /*--- Compute $r_(k+1) = F_(k+1)(I^(k+1)_k u_k)$ ---*/
+    const auto& mgOpts = config->GetMGOptions();
+
+    /*--- Defect left by the pre-smoothing, forcing term included. ---*/
+    if (mgOpts.MG_Smooth_Output) {
+      const su2double defect = sqrt(solver_fine->LinSysRes.squaredNorm() / geometry_fine->GetGlobal_nPointDomain());
+      SU2_OMP_SAFE_GLOBAL_ACCESS(lastPreSmoothRMS[iMesh][1] = SU2_TYPE::GetValue(defect);)
+    }
+
+    /*--- The coarse residual is also the first coarse pre-smoothing step, so it gets its Jacobian. ---*/
+    const bool coarseReady = (RunTime_EqSystem == RUNTIME_FLOW_SYS) && (mgOpts.MG_PreSmooth[iMesh+1] > 0);
+
+    if (implicit && coarseReady) {
+      SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetKind_TimeIntScheme(EULER_IMPLICIT);)
+    }
+
+    /*--- Compute $r_(k+1) = F_(k+1)(I^(k+1)_k u_k)$, whose boundary conditions also act on the restricted defect. ---*/
 
     SetRestricted_Solution(RunTime_EqSystem, solver_fine, solver_coarse, geometry_fine, geometry_coarse, config);
 
+    SetRestricted_Residual(solver_fine, solver_coarse, geometry_coarse, config);
+
     solver_coarse->Preprocessing(geometry_coarse, solver_container_coarse, config, iMesh+1, NO_RK_ITER, RunTime_EqSystem, false);
+
+    if (coarseReady) {
+      solver_coarse->Set_OldSolution();
+      if (classical_rk4) solver_coarse->Set_NewSolution();
+      solver_coarse->SetTime_Step(geometry_coarse, solver_container_coarse, config, iMesh+1, config->GetTimeIter());
+    }
 
     Space_Integration(geometry_coarse, solver_container_coarse, numerics_coarse, config, iMesh+1, NO_RK_ITER, RunTime_EqSystem);
 
     /*--- Compute $P_(k+1) = I^(k+1)_k(r_k) - r_(k+1) ---*/
 
-    SetForcing_Term(solver_fine, solver_coarse, geometry_fine, geometry_coarse, config, iMesh+1);
+    SetForcing_Term(solver_coarse, geometry_coarse);
 
     /*--- Restore the time integration settings. ---*/
 
-    if (implicit) {
+    if (implicit && !coarseReady) {
       SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetKind_TimeIntScheme(EULER_IMPLICIT);)
     }
 
@@ -691,7 +733,7 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
         nextRecurseParam = 0;
 
       MultiGrid_Cycle(geometry, solver_container, numerics_container, config_container,
-                      iMesh+1, nextRecurseParam, RunTime_EqSystem, iZone, iInst);
+                      iMesh+1, nextRecurseParam, RunTime_EqSystem, iZone, iInst, coarseReady && (imu == 0));
     }
 
     /*--- Compute prolongated solution, and smooth the correction $u^(new)_k = u_k +
@@ -699,7 +741,6 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
 
     GetProlongated_Correction(RunTime_EqSystem, solver_fine, solver_coarse, geometry_fine, geometry_coarse, config);
 
-    const auto& mgOpts = config->GetMGOptions();
     SmoothProlongated_Correction(RunTime_EqSystem, solver_fine, geometry_fine, mgOpts.MG_CorrecSmooth[iMesh], mgOpts.MG_Smooth_Coeff, config, iMesh);
 
     SetProlongated_Correction(solver_fine, geometry_fine, config, iMesh);
@@ -785,12 +826,14 @@ void CMultiGridIntegration::PreSmoothing(unsigned short RunTime_EqSystem,
                                          CConfig *config,
                                          unsigned short iMesh,
                                          unsigned short iZone,
-                                         unsigned short iRKLimit) {
+                                         unsigned short iRKLimit,
+                                         bool residualReady) {
   SU2_ZONE_SCOPED
 
   const auto& mgOpts = config->GetMGOptions();
   const bool classical_rk4 = (config->GetKind_TimeIntScheme() == CLASSICAL_RK4_EXPLICIT);
-  const unsigned short nPreSmooth = mgOpts.MG_PreSmooth[iMesh];
+  /*--- The coarsest level is smoothed at least once. ---*/
+  const unsigned short nPreSmooth = max<unsigned short>(mgOpts.MG_PreSmooth[iMesh], (iMesh == config->GetnMGLevels()) ? 1 : 0);
   const unsigned long timeIter = config->GetTimeIter();
   const bool early_exit = mgOpts.MG_Smooth_EarlyExit && (nPreSmooth > 1);
   const bool need_per_step_rms = early_exit || mgOpts.MG_Smooth_Output;
@@ -800,30 +843,40 @@ void CMultiGridIntegration::PreSmoothing(unsigned short RunTime_EqSystem,
                                  ? SU2_TYPE::GetValue(mgOpts.MG_Smooth_StagnationTol) : passivedouble(1.0);
 
   /*--- Reset the shared early-exit flag (master only). ---*/
-  SU2_OMP_SAFE_GLOBAL_ACCESS(mg_early_exit_flag = false;)
+  SU2_OMP_SAFE_GLOBAL_ACCESS(mg_early_exit_flag = false; lastPreLinSol[iMesh].clear();)
   for (unsigned short iPreSmooth = 0; iPreSmooth < nPreSmooth; iPreSmooth++) {
 
     /*--- Time and space integration ---*/
     for (unsigned short iRKStep = 0; iRKStep < iRKLimit; iRKStep++) {
 
-      /*--- Send-Receive boundary conditions, and preprocessing ---*/
-      solver_fine->Preprocessing(geometry_fine, solver_container_fine, config, iMesh, iRKStep, RunTime_EqSystem, false);
+      if (!residualReady || (iPreSmooth > 0) || (iRKStep > 0)) {
 
-      if (iRKStep == 0) {
+        /*--- Send-Receive boundary conditions, and preprocessing ---*/
+        solver_fine->Preprocessing(geometry_fine, solver_container_fine, config, iMesh, iRKStep, RunTime_EqSystem, false);
 
-        /*--- Set the old solution ---*/
-        solver_fine->Set_OldSolution();
+        if (iRKStep == 0) {
 
-        if (classical_rk4) solver_fine->Set_NewSolution();
-        solver_fine->SetTime_Step(geometry_fine, solver_container_fine, config, iMesh, timeIter);
-        Adjoint_Setup(geometry, solver_container, config_container, RunTime_EqSystem, timeIter, iZone);
+          /*--- Set the old solution ---*/
+          solver_fine->Set_OldSolution();
+
+          if (classical_rk4) solver_fine->Set_NewSolution();
+          solver_fine->SetTime_Step(geometry_fine, solver_container_fine, config, iMesh, timeIter);
+          Adjoint_Setup(geometry, solver_container, config_container, RunTime_EqSystem, timeIter, iZone);
+        }
+
+        /*--- Space integration ---*/
+        Space_Integration(geometry_fine, solver_container_fine, numerics_fine, config, iMesh, iRKStep, RunTime_EqSystem);
       }
-
-      /*--- Space integration ---*/
-      Space_Integration(geometry_fine, solver_container_fine, numerics_fine, config, iMesh, iRKStep, RunTime_EqSystem);
 
       /*--- Time integration, update solution using the old solution plus the solution increment ---*/
       Time_Integration(geometry_fine, solver_container_fine, config, iRKStep, RunTime_EqSystem);
+
+      BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+        if (mgOpts.MG_Smooth_Output)
+          lastPreLinSol[iMesh].push_back({solver_fine->GetIterLinSolver(),
+                                        SU2_TYPE::GetValue(solver_fine->GetResLinSolver())});
+      }
+      END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
       /*--- At iRKStep==0 LinSysRes = R(u_k). ---*/
       if (iRKStep == 0 && need_initial_rms) {
@@ -876,7 +929,7 @@ void CMultiGridIntegration::PostSmoothing(unsigned short RunTime_EqSystem,
                                  ? SU2_TYPE::GetValue(mgOpts.MG_Smooth_StagnationTol) : passivedouble(1.0);
 
   /*--- Reset the shared early-exit flag (master only). ---*/
-  SU2_OMP_SAFE_GLOBAL_ACCESS(mg_early_exit_flag = false;)
+  SU2_OMP_SAFE_GLOBAL_ACCESS(mg_early_exit_flag = false; lastPostLinSol[iMesh].clear();)
 
   /*--- Do a postsmoothing on the grid iMesh after prolongation from the grid iMesh+1 ---*/
   for (unsigned short iPostSmooth = 0; iPostSmooth < nPostSmooth; iPostSmooth++) {
@@ -897,6 +950,13 @@ void CMultiGridIntegration::PostSmoothing(unsigned short RunTime_EqSystem,
 
       /*--- Time integration, update solution using the old solution plus the solution increment ---*/
       Time_Integration(geometry_fine, solver_container_fine, config, iRKStep, RunTime_EqSystem);
+
+      BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+        if (mgOpts.MG_Smooth_Output)
+          lastPostLinSol[iMesh].push_back({solver_fine->GetIterLinSolver(),
+                                         SU2_TYPE::GetValue(solver_fine->GetResLinSolver())});
+      }
+      END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
       /*--- At iRKStep==0 LinSysRes = R(u_k) ---*/
       if (iRKStep == 0 && need_per_step_rms) {
@@ -998,17 +1058,31 @@ void CMultiGridIntegration::GetProlongated_Correction(unsigned short RunTime_EqS
   /*--- Interpolate the coarse-grid correction onto the fine
    *    grid and store in LinSysRes. ---*/
 
-  /*--- Halos too: the correction smoother reads them before its first exchange. ---*/
-  SU2_OMP_FOR_STAT(roundUpDiv(geo_coarse->GetnPoint(), omp_get_num_threads()))
-  for (auto Point_Coarse = 0ul; Point_Coarse < geo_coarse->GetnPoint(); Point_Coarse++) {
-    const auto* Correction = sol_coarse->GetNodes()->GetSolution_Old(Point_Coarse);
+  InjectAtChildren(sol_coarse, geo_coarse, false, geo_coarse->GetnPoint(),
+                   [&](unsigned long Point_Fine, const su2double* value) {
+                     sol_fine->LinSysRes.SetBlock(Point_Fine, value);
+                   });
+}
+
+template <class StoreFn>
+void CMultiGridIntegration::InjectAtChildren(CSolver *sol_coarse, CGeometry *geo_coarse, bool useSolution,
+                                             unsigned long nCoarse, StoreFn&& store) const {
+  const unsigned short nVar = sol_coarse->GetnVar();
+  auto* nodes = sol_coarse->GetNodes();
+
+  SU2_OMP_FOR_STAT(roundUpDiv(nCoarse, omp_get_num_threads()))
+  for (auto Point_Coarse = 0ul; Point_Coarse < nCoarse; Point_Coarse++) {
+    const auto* Parent = useSolution ? nodes->GetSolution(Point_Coarse) : nodes->GetSolution_Old(Point_Coarse);
+
     for (auto iChildren = 0u; iChildren < geo_coarse->nodes->GetnChildren_CV(Point_Coarse); iChildren++) {
       const auto Point_Fine = geo_coarse->nodes->GetChildren_CV(Point_Coarse, iChildren);
-      sol_fine->LinSysRes.SetBlock(Point_Fine, Correction);
+
+      su2double Value[MAXNVAR];
+      for (auto iVar = 0u; iVar < nVar; iVar++) Value[iVar] = Parent[iVar];
+      store(Point_Fine, Value);
     }
   }
   END_SU2_OMP_FOR
-
 }
 
 void CMultiGridIntegration::SmoothProlongated_Correction(unsigned short RunTime_EqSystem, CSolver *solver, CGeometry *geometry,
@@ -1130,6 +1204,15 @@ void CMultiGridIntegration::SetProlongated_Correction(CSolver *sol_fine, CGeomet
 
 }
 
+void CMultiGridIntegration::InjectSolutionToChildren(CSolver *sol_fine, CSolver *sol_coarse, CGeometry *geo_coarse) {
+  SU2_ZONE_SCOPED
+
+  InjectAtChildren(sol_coarse, geo_coarse, true, geo_coarse->GetnPointDomain(),
+                   [&](unsigned long Point_Fine, const su2double* value) {
+                     sol_fine->GetNodes()->SetSolution(Point_Fine, value);
+                   });
+}
+
 void CMultiGridIntegration::SetProlongated_Solution(unsigned short RunTime_EqSystem, CSolver *sol_fine, CSolver *sol_coarse,
                                                     CGeometry *geo_fine, CGeometry *geo_coarse, CConfig *config) {
   SU2_ZONE_SCOPED
@@ -1137,17 +1220,7 @@ void CMultiGridIntegration::SetProlongated_Solution(unsigned short RunTime_EqSys
   const unsigned short Solver_Position = config->GetContainerPosition(RunTime_EqSystem);
   const bool grid_movement = config->GetGrid_Movement();
 
-  /*--- Constant injection: every fine child of a coarse CV takes its parent's value. ---*/
-
-  SU2_OMP_FOR_STAT(roundUpDiv(geo_coarse->GetnPointDomain(), omp_get_num_threads()))
-  for (auto Point_Coarse = 0ul; Point_Coarse < geo_coarse->GetnPointDomain(); Point_Coarse++) {
-    const auto* Solution_Coarse = sol_coarse->GetNodes()->GetSolution(Point_Coarse);
-    for (auto iChildren = 0u; iChildren < geo_coarse->nodes->GetnChildren_CV(Point_Coarse); iChildren++) {
-      const auto Point_Fine = geo_coarse->nodes->GetChildren_CV(Point_Coarse, iChildren);
-      sol_fine->GetNodes()->SetSolution(Point_Fine, Solution_Coarse);
-    }
-  }
-  END_SU2_OMP_FOR
+  InjectSolutionToChildren(sol_fine, sol_coarse, geo_coarse);
 
   /*--- The injected values do not satisfy the fine-grid wall conditions on their own. ---*/
 
@@ -1200,23 +1273,22 @@ void CMultiGridIntegration::SetProlongated_ScalarSolution(CSolver *sol_fine, CSo
                                                           CConfig *config, bool eddy_viscosity) {
   SU2_ZONE_SCOPED
 
-  /*--- Constant injection: every fine child of a coarse CV takes its parent's value. ---*/
+  InjectSolutionToChildren(sol_fine, sol_coarse, geo_coarse);
 
-  SU2_OMP_FOR_STAT(roundUpDiv(geo_coarse->GetnPointDomain(), omp_get_num_threads()))
-  for (auto Point_Coarse = 0ul; Point_Coarse < geo_coarse->GetnPointDomain(); Point_Coarse++) {
+  /*--- The eddy viscosity is injected as a constant. ---*/
 
-    const auto* Solution_Coarse = sol_coarse->GetNodes()->GetSolution(Point_Coarse);
-    const su2double muT_Coarse = eddy_viscosity ? sol_coarse->GetNodes()->GetmuT(Point_Coarse) : su2double(0.0);
-
-    for (auto iChildren = 0u; iChildren < geo_coarse->nodes->GetnChildren_CV(Point_Coarse); iChildren++) {
-      const auto Point_Fine = geo_coarse->nodes->GetChildren_CV(Point_Coarse, iChildren);
-      sol_fine->GetNodes()->SetSolution(Point_Fine, Solution_Coarse);
-      if (eddy_viscosity) sol_fine->GetNodes()->SetmuT(Point_Fine, muT_Coarse);
+  if (eddy_viscosity) {
+    SU2_OMP_FOR_STAT(roundUpDiv(geo_coarse->GetnPointDomain(), omp_get_num_threads()))
+    for (auto Point_Coarse = 0ul; Point_Coarse < geo_coarse->GetnPointDomain(); Point_Coarse++) {
+      const su2double muT_Coarse = sol_coarse->GetNodes()->GetmuT(Point_Coarse);
+      for (auto iChildren = 0u; iChildren < geo_coarse->nodes->GetnChildren_CV(Point_Coarse); iChildren++)
+        sol_fine->GetNodes()->SetmuT(geo_coarse->nodes->GetChildren_CV(Point_Coarse, iChildren), muT_Coarse);
     }
+    END_SU2_OMP_FOR
   }
-  END_SU2_OMP_FOR
 
-  /*--- The eddy viscosity is zero on a no-slip wall, the injected value is not. ---*/
+  /*--- On a no-slip wall the eddy viscosity is zero, and the turbulence variables take the value
+   *    of their wall parent, which holds the wall condition instead of an extrapolation. ---*/
 
   if (eddy_viscosity) {
     for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
@@ -1225,6 +1297,8 @@ void CMultiGridIntegration::SetProlongated_ScalarSolution(CSolver *sol_fine, CSo
       SU2_OMP_FOR_STAT(32)
       for (auto iVertex = 0ul; iVertex < geo_fine->nVertex[iMarker]; iVertex++) {
         const auto Point_Fine = geo_fine->vertex[iMarker][iVertex]->GetNode();
+        const auto Point_Coarse = geo_fine->nodes->GetParent_CV(Point_Fine);
+        sol_fine->GetNodes()->SetSolution(Point_Fine, sol_coarse->GetNodes()->GetSolution(Point_Coarse));
         sol_fine->GetNodes()->SetmuT(Point_Fine, 0.0);
       }
       END_SU2_OMP_FOR
@@ -1239,8 +1313,8 @@ void CMultiGridIntegration::SetProlongated_ScalarSolution(CSolver *sol_fine, CSo
 
 }
 
-void CMultiGridIntegration::SetForcing_Term(CSolver *sol_fine, CSolver *sol_coarse, CGeometry *geo_fine,
-                                            CGeometry *geo_coarse, CConfig *config, unsigned short iMesh) {
+void CMultiGridIntegration::SetRestricted_Residual(CSolver *sol_fine, CSolver *sol_coarse, CGeometry *geo_coarse,
+                                                   CConfig *config) {
   SU2_ZONE_SCOPED
 
   const unsigned short nVar = sol_coarse->GetnVar();
@@ -1277,6 +1351,11 @@ void CMultiGridIntegration::SetForcing_Term(CSolver *sol_fine, CSolver *sol_coar
       END_SU2_OMP_FOR
     }
   }
+
+}
+
+void CMultiGridIntegration::SetForcing_Term(CSolver *sol_coarse, CGeometry *geo_coarse) {
+  SU2_ZONE_SCOPED
 
   SU2_OMP_FOR_STAT(roundUpDiv(geo_coarse->GetnPointDomain(), omp_get_num_threads()))
   for (auto Point_Coarse = 0ul; Point_Coarse < geo_coarse->GetnPointDomain(); Point_Coarse++) {

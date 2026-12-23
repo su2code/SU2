@@ -2904,6 +2904,11 @@ void CGeometry::UpdateGeometry(CGeometry** geometry_container, CConfig* config) 
     geometry_container[iMesh]->SetCoord(geometry_container[iMesh - 1]);
     geometry_container[iMesh]->SetMaxLength(config);
     geometry_container[iMesh]->UpdatePeriodicVolumes(config);
+
+    /*--- A halo agglomerate takes its owner's coordinate, centred on the full child list. ---*/
+
+    geometry_container[iMesh]->InitiateComms(geometry_container[iMesh], config, MPI_QUANTITIES::COORDINATES);
+    geometry_container[iMesh]->CompleteComms(geometry_container[iMesh], config, MPI_QUANTITIES::COORDINATES);
   }
 
   /*--- Compute the global surface areas for all markers. ---*/

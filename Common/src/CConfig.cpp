@@ -2134,11 +2134,11 @@ void CConfig::SetConfig_Options() {
   addUShortListOption("MG_POST_SMOOTH", nMG_PostSmooth_p, MG_PostSmooth_p);
   /*!\brief MG_CORRECTION_SMOOTH\n DESCRIPTION: Jacobi implicit smoothing of the correction \ingroup Config*/
   addUShortListOption("MG_CORRECTION_SMOOTH", nMG_CorrecSmooth_p, MG_CorrecSmooth_p);
-  /*!\brief MG_DAMP_RESTRICTION\n DESCRIPTION: Damping factor for the residual restriction. DEFAULT: 0.75 \ingroup Config*/
+  /*!\brief MG_DAMP_RESTRICTION\n DESCRIPTION: Damping factor for the residual restriction. DEFAULT: 0.5 \ingroup Config*/
   addDoubleOption("MG_DAMP_RESTRICTION", Damp_Res_Restric, 0.5);
-  /*!\brief MG_DAMP_PROLONGATION\n DESCRIPTION: Damping factor for the correction prolongation. DEFAULT 0.75 \ingroup Config*/
+  /*!\brief MG_DAMP_PROLONGATION\n DESCRIPTION: Damping factor for the correction prolongation. DEFAULT: 0.5 \ingroup Config*/
   addDoubleOption("MG_DAMP_PROLONGATION", Damp_Correc_Prolong, 0.5);
-  /*!\brief MG_SMOOTH_EARLY_EXIT\n DESCRIPTION: Enable early exit for MG smoothing when RMS drops below threshold. DEFAULT: NO \ingroup Config*/
+  /*!\brief MG_SMOOTH_EARLY_EXIT\n DESCRIPTION: Enable early exit for MG smoothing when RMS drops below threshold. DEFAULT: YES \ingroup Config*/
   addBoolOption("MG_SMOOTH_EARLY_EXIT", MGOptions.MG_Smooth_EarlyExit, true);
   /*!\brief MG_SMOOTH_RES_THRESHOLD\n DESCRIPTION: Early exit smoothing when current_rms drops below threshold * initial_rms. DEFAULT: 0.9 \ingroup Config*/
   addDoubleOption("MG_SMOOTH_RES_THRESHOLD", MGOptions.MG_Smooth_Res_Threshold, 0.9);
@@ -2155,6 +2155,14 @@ void CConfig::SetConfig_Options() {
   /*!\brief MG_IMPLICIT_LINES\n DESCRIPTION: Pave the coarse grid with advancing fronts raised from boundaries
    * that carry a stretched layer normal to themselves. DEFAULT: NO \ingroup Config*/
   addBoolOption("MG_IMPLICIT_LINES", MGOptions.MG_Implicit_Lines, false);
+  /*!\brief MG_GALERKIN_VISCOUS\n DESCRIPTION: On coarse MG levels, give each face the sum of the two-point viscous
+   * coefficients |n|/d of the fine edges crossing it, instead of using the distance between coarse centroids.
+   * DEFAULT: NO \ingroup Config*/
+  addBoolOption("MG_GALERKIN_VISCOUS", MGOptions.MG_Galerkin_Viscous, false);
+  /*!\brief MG_GALERKIN_VISCOUS_SCALE\n DESCRIPTION: Factor applied per coarsening to the summed coefficients of
+   * MG_GALERKIN_VISCOUS, so level k uses the factor to the power k. 0.5 reproduces the centroid coefficient on
+   * regular 2x2(x2) agglomeration, larger values stiffen the coarse viscous terms. DEFAULT: 0.75 \ingroup Config*/
+  addDoubleOption("MG_GALERKIN_VISCOUS_SCALE", MGOptions.MG_Galerkin_Viscous_Scale, 0.75);
   /*!\brief MG_STARTUP_ITER\n DESCRIPTION: Max number of iterations spent on each mesh during the Full
    * Multigrid (FMG) startup phase. DEFAULT: 100 \ingroup Config*/
   addUnsignedLongOption("MG_STARTUP_ITER", MGOptions.MG_Startup_Iter, 100);
@@ -2163,15 +2171,20 @@ void CConfig::SetConfig_Options() {
    * DEFAULT: -2 \ingroup Config*/
   addDoubleOption("MG_STARTUP_CONVERGENCE", MGOptions.MG_Startup_Convergence, -2.0);
   /*!\brief MG_STARTUP_STAGNATION\n DESCRIPTION: Full-MG promotion on stagnation. If the active level's residual ratio
-   * between successive iterations exceeds this value for MG_STARTUP_STAGNATION_ITER consecutive iterations, promote to
-   * the next finer level without waiting out MG_STARTUP_ITER. 0 disables it. DEFAULT: 0.99 \ingroup Config*/
+   * between successive iterations stays between this value and its inverse for MG_STARTUP_STAGNATION_ITER consecutive
+   * iterations, promote to the next finer level without waiting out MG_STARTUP_ITER. 0 disables it.
+   * DEFAULT: 0.99 \ingroup Config*/
   addDoubleOption("MG_STARTUP_STAGNATION", MGOptions.MG_Startup_Stagnation, 0.99);
   /*!\brief MG_STARTUP_STAGNATION_ITER\n DESCRIPTION: Consecutive stalled iterations required before Full-MG promotes
    * on stagnation. 0 disables it, as MG_STARTUP_STAGNATION= 0 does. DEFAULT: 5 \ingroup Config*/
   addUnsignedLongOption("MG_STARTUP_STAGNATION_ITER", MGOptions.MG_Startup_Stagnation_Iter, 5);
   /*!\brief MG_CFL_SCALING\n DESCRIPTION: Per-level CFL scaling factors for coarse MG levels. Entry i is the ratio CFL(i+1)/CFL(i).
-   * If fewer values than nMGLevels are given, the last value is repeated. DEFAULT: 0.25 (i.e., 1/4 per level) \ingroup Config*/
+   * If fewer values than nMGLevels are given, the last value is repeated. DEFAULT: 0.5 \ingroup Config*/
   addDoubleListOption("MG_CFL_SCALING", nMG_CflScaling_p, MG_CflScaling_p);
+  /*!\brief MG_LINEAR_SOLVER_ITER\n DESCRIPTION: Maximum linear solver iterations on coarse MG levels. Entry i applies to level i+1;
+   * the last value is repeated, and the cap never exceeds LINEAR_SOLVER_ITER. The active Full-MG startup level and
+   * the discrete adjoint are not capped. DEFAULT: 3 \ingroup Config*/
+  addUShortListOption("MG_LINEAR_SOLVER_ITER", nMG_LinSolIter_p, MG_LinSolIter_p);
 
   /*!\par CONFIG_CATEGORY: Spatial Discretization \ingroup Config*/
   /*--- Options related to the spatial discretization ---*/
@@ -3131,6 +3144,9 @@ void CConfig::SetConfig_Options() {
 
   /* DESCRIPTION: ParMETIS load balancing weight for edges (equiv. to neighbors) */
   addLongOption("PARMETIS_EDGE_WEIGHT", ParMETIS_edgeWgt, 1);
+
+  /* DESCRIPTION: Weight ParMETIS graph edges by cell anisotropy and keep anisotropic lines on one rank */
+  addBoolOption("PARMETIS_ANISOTROPY_WEIGHT", ParMETIS_anisotropyWgt, false);
 
   /*--- options that are used in the Hybrid RANS/LES Simulations  ---*/
   /*!\par CONFIG_CATEGORY:Hybrid_RANSLES Options\ingroup Config*/
@@ -5377,11 +5393,6 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
 
   if (Restart || ((Kind_MGCycle == MG_CYCLE::FULL) && ContinuousAdjoint)) Kind_MGCycle = MG_CYCLE::V;
 
-  /*--- The multigrid arrays hold at most 10 coarse levels (CMultiGridIntegration::MAX_MG_LEVELS). ---*/
-  if (nMGLevels > 10) {
-    SU2_MPI::Error("MGLEVEL must be between 0 and 10; larger multigrid hierarchies are not supported.", CURRENT_FUNCTION);
-  }
-
   FinestMesh = MESH_0;
   if (Kind_MGCycle == MG_CYCLE::FULL) FinestMesh = nMGLevels;
 
@@ -5421,6 +5432,13 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   Kappa_2nd_AdjFlow = jst_adj_coeff[0];
   Kappa_4th_AdjFlow = jst_adj_coeff[1];
 
+  /*--- The multigrid integration carries per-level arrays of this size. ---*/
+
+  if (nMGLevels > MAX_MGLEVELS) {
+    SU2_MPI::Error("MGLEVEL is larger than the supported maximum of " + std::to_string(MAX_MGLEVELS) + ".",
+                   CURRENT_FUNCTION);
+  }
+
   /*--- Fill MG smooth vectors to size nMGLevels+1.
    Use parsed values (truncating or extending by repeat) or defaults if not set. ---*/
 
@@ -5442,14 +5460,25 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     fillSmooth(nMG_CorrecSmooth_p, MG_CorrecSmooth_p, MGOptions.MG_CorrecSmooth,
                [](unsigned short  ) { return (unsigned short)0; });
 
-    /*--- Fill MG_CflScaling to size nMGLevels (one entry per coarse level transition). ---*/
+    /*--- Fill MG_CflScaling to size nMGLevels (one entry per coarse level transition), clamped so a
+     *    coarse level never runs at a higher CFL than the grid above it. ---*/
     MGOptions.MG_CflScaling.resize(nMGLevels);
-    if (nMG_CflScaling_p != 0) {
-      for (unsigned short i = 0; i < nMGLevels; ++i)
-        MGOptions.MG_CflScaling[i] = (i < nMG_CflScaling_p) ? MG_CflScaling_p[i] : MG_CflScaling_p[nMG_CflScaling_p - 1];
-    } else {
-      for (unsigned short i = 0; i < nMGLevels; ++i)
-        MGOptions.MG_CflScaling[i] = 0.25;
+    for (unsigned short i = 0; i < nMGLevels; ++i) {
+      const su2double scale = (nMG_CflScaling_p == 0) ? su2double(0.5)
+                              : MG_CflScaling_p[min<unsigned short>(i, nMG_CflScaling_p - 1)];
+      MGOptions.MG_CflScaling[i] = max(su2double(1e-6), min(su2double(1.0), scale));
+    }
+
+    /*--- Linear solver iteration cap per level; level 0 always uses LINEAR_SOLVER_ITER. The discrete
+     *    adjoint transposes each recorded solve with LINEAR_SOLVER_ITER, so it caps no level. ---*/
+    for (unsigned short i = 0; i < nMG_LinSolIter_p; ++i)
+      if (MG_LinSolIter_p[i] == 0) SU2_MPI::Error("MG_LINEAR_SOLVER_ITER entries must be positive.", CURRENT_FUNCTION);
+    if (MGOptions.MG_Galerkin_Viscous && MGOptions.MG_Galerkin_Viscous_Scale <= 0.0)
+      SU2_MPI::Error("MG_GALERKIN_VISCOUS_SCALE must be positive.", CURRENT_FUNCTION);
+    MGOptions.MG_LinSolIter.assign(nMGLevels + 1, Linear_Solver_Iter);
+    for (unsigned short i = 1; (i <= nMGLevels) && !DiscreteAdjoint; ++i) {
+      const unsigned long cap = (nMG_LinSolIter_p != 0) ? MG_LinSolIter_p[min<unsigned short>(i - 1, nMG_LinSolIter_p - 1)] : 3;
+      MGOptions.MG_LinSolIter[i] = min<unsigned long>(cap, Linear_Solver_Iter);
     }
   }
 

@@ -1119,6 +1119,7 @@ private:
   su2double ParMETIS_tolerance;     /*!< \brief Load balancing tolerance for ParMETIS. */
   long ParMETIS_pointWgt;           /*!< \brief Load balancing weight given to points. */
   long ParMETIS_edgeWgt;            /*!< \brief Load balancing weight given to edges. */
+  bool ParMETIS_anisotropyWgt;      /*!< \brief Weight graph edges by cell anisotropy and keep anisotropic lines on one rank. */
   unsigned short DirectDiff;        /*!< \brief Direct Differentation mode. */
   bool DiscreteAdjoint,                /*!< \brief AD-based discrete adjoint mode. */
   DiscreteAdjointDebug;                /*!< \brief Discrete adjoint debug mode using tags. */
@@ -1190,6 +1191,8 @@ private:
   unsigned short *MG_PreSmooth_p{nullptr}, *MG_PostSmooth_p{nullptr}, *MG_CorrecSmooth_p{nullptr};
   unsigned short nMG_CflScaling_p{0};
   su2double *MG_CflScaling_p{nullptr};
+  unsigned short nMG_LinSolIter_p{0};
+  unsigned short *MG_LinSolIter_p{nullptr};
 
   ENUM_STREAMWISE_PERIODIC Kind_Streamwise_Periodic; /*!< \brief Kind of Streamwise periodic flow (pressure drop or massflow) */
   bool Streamwise_Periodic_Temperature;              /*!< \brief Use real periodicity for Energy equation or otherwise outlet source term. */
@@ -3924,6 +3927,14 @@ public:
    * \brief Get the multigrid options struct.
    */
   const CMGOptions& GetMGOptions() const { return MGOptions; }
+
+  /*!
+   * \brief Linear solver iterations on a multigrid level. The finest active level, also during the
+   *        full-multigrid startup, uses LINEAR_SOLVER_ITER.
+   */
+  unsigned long GetMG_LinSolIter(unsigned short iMesh) const {
+    return (iMesh <= FinestMesh) ? Linear_Solver_Iter : MGOptions.MG_LinSolIter[iMesh];
+  }
 
   /*!
    * \brief plane of the FFD (I axis) that should be fixed.
@@ -10381,6 +10392,11 @@ public:
    * \brief Get the ParMETIS load balancing weight for edges
    */
   long GetParMETIS_EdgeWeight() const { return ParMETIS_edgeWgt; }
+
+  /*!
+   * \brief Whether ParMETIS weights graph edges by cell anisotropy and keeps anisotropic lines on one rank.
+   */
+  bool GetParMETIS_AnisotropyWeight() const { return ParMETIS_anisotropyWgt; }
 
   /*!
    * \brief Find the marker index (if any) that is part of a given interface pair.

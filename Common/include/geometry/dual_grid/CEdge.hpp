@@ -42,8 +42,9 @@ class CEdge {
  private:
   using Index = unsigned long;
   using NodeArray = C2DContainer<Index, Index, StorageType::ColumnMajor, 64, DynamicSize, 2>;
-  NodeArray Nodes;        /*!< \brief Vector to store the node indices of the edge. */
-  su2activematrix Normal; /*!< \brief Normal (area) of the edge. */
+  NodeArray Nodes;                /*!< \brief Vector to store the node indices of the edge. */
+  su2activematrix Normal;         /*!< \brief Normal (area) of the edge. */
+  su2activevector DiffusionCoeff; /*!< \brief Summed |n|/d of the fine edges crossing the face, coarse grids only. */
   const Index nEdge, nEdgeSIMD;
 
   friend class CPhysicalGeometry;
@@ -209,4 +210,27 @@ class CEdge {
   void SubNormal(unsigned long iEdge, const T& normal) {
     for (auto iDim = 0ul; iDim < Normal.cols(); ++iDim) Normal(iEdge, iDim) -= normal[iDim];
   }
+
+  /*!
+   * \brief Allocate the summed diffusion coefficients if needed and set them to zero.
+   */
+  void SetZeroDiffusionCoeff() { DiffusionCoeff.resize(nEdgeSIMD) = su2double(0.0); }
+
+  /*!
+   * \brief Add the diffusion coefficient |n|/d of one fine edge to an edge.
+   * \param[in] iEdge - Edge index.
+   * \param[in] coeff - Coefficient to add.
+   */
+  inline void AddDiffusionCoeff(unsigned long iEdge, su2double coeff) { DiffusionCoeff(iEdge) += coeff; }
+
+  /*!
+   * \brief Get the summed diffusion coefficient of an edge.
+   * \param[in] iEdge - Edge index.
+   */
+  inline su2double GetDiffusionCoeff(unsigned long iEdge) const { return DiffusionCoeff(iEdge); }
+
+  /*!
+   * \brief Get the summed diffusion coefficients of all edges, empty on a grid that is not agglomerated.
+   */
+  inline const su2activevector& GetDiffusionCoeff() const { return DiffusionCoeff; }
 };
