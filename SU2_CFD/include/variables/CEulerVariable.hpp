@@ -44,6 +44,8 @@ unsigned long EulerNPrimVarGrad(const CConfig *config, unsigned long ndim);
  * \author F. Palacios, T. Economon
  */
 class CEulerVariable : public CFlowVariable {
+  const su2double Gamma;
+
  public:
   static constexpr size_t MAXNVAR = 12;
 
@@ -235,6 +237,20 @@ class CEulerVariable : public CFlowVariable {
    * \return Value of the density of the flow.
    */
   inline su2double GetDensity(unsigned long iPoint) const final { return Solution(iPoint,0); }
+
+  /*!
+   * \brief Get rho*k, the turbulent kinetic energy per unit volume contained in the total energy (SST).
+   * \note Ideal gas only: rho*k = rho*E - p/(gamma-1) - |rho*u|^2/(2*rho). CConfig rejects SST with a
+   *       non-ideal fluid model for the callers (JST_MAT, low-Mach and Roe-Turkel preconditioning).
+   * \param[in] iPoint - Point index.
+   * \return rho*k.
+   */
+  inline su2double GetRhoTke(unsigned long iPoint) const final {
+    su2double rhoK = Solution(iPoint, nVar - 1) - GetPressure(iPoint) / (Gamma - 1.0);
+    for (unsigned long iDim = 0; iDim < nDim; ++iDim)
+      rhoK -= 0.5 * Solution(iPoint, iDim + 1) * Solution(iPoint, iDim + 1) / Solution(iPoint, 0);
+    return rhoK;
+  }
 
   /*!
    * \brief Get the energy of the flow.

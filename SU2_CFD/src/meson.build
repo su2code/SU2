@@ -51,6 +51,8 @@ su2_cfd_src += files(['output/COutputFactory.cpp',
                       'output/filewriter/CSU2BinaryFileWriter.cpp',
                       'output/filewriter/CParaviewXMLFileWriter.cpp',
                       'output/filewriter/CParaviewVTMFileWriter.cpp',
+                      'output/filewriter/CParaviewHDFFileWriter.cpp',
+                      'output/filewriter/CParaviewPVTUFileWriter.cpp',
                       'output/filewriter/CSU2MeshFileWriter.cpp',
                       'output/filewriter/CSU2MeshBinaryFileWriter.cpp',
                       'output/filewriter/CCGNSFileWriter.cpp',
@@ -122,6 +124,8 @@ su2_cfd_src += files(['solvers/CSolverFactory.cpp',
                       'solvers/CTurbSSTSolver.cpp',
                       'solvers/CFEASolverBase.cpp',
                       'solvers/CGradientSmoothingSolver.cpp'])
+
+su2_cfd_src += files(['adaptive_metric/computeAdaptiveMetric.cpp'])
 
 su2_cfd_src += files(['numerics/CNumerics.cpp',
                       'numerics/template.cpp',

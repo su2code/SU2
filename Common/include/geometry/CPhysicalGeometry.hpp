@@ -446,12 +446,6 @@ class CPhysicalGeometry final : public CGeometry {
   void SetBoundControlVolume(const CConfig* config, unsigned short action) override;
 
   /*!
-   * \brief Set the maximum cell-center to cell-center distance for CVs.
-   * \param[in] config - Definition of the particular problem.
-   */
-  void SetMaxLength(CConfig* config) override;
-
-  /*!
    * \brief Set the Tecplot file.
    * \param[in] config_filename - Name of the file where the Tecplot
    *            information is going to be stored.

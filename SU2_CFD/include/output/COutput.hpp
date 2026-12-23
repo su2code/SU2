@@ -173,6 +173,7 @@ protected:
   PrintingToolbox::CTablePrinter* fileWritingTable;     //!< File writing header
   std::string multiZoneHeaderString;                    //!< Multizone header string
   bool headerNeeded;                                    //!< Boolean that stores whether a screen header is needed
+  bool paraviewSeriesStarted = false;                   //!< True once this run has written to its Paraview HDF5 time series
 
   //! Structure to store the value of the running averages
   map<string, CWindowedAverage> windowedTimeAverages;
@@ -665,8 +666,9 @@ protected:
   /*!
    * \brief Set the history file header
    * \param[in] config - Definition of the particular problem.
+   * \param[in] printHeader - If false, only set up the columns and do not write the header to the file.
    */
-  void SetHistoryFileHeader(const CConfig *config);
+  void SetHistoryFileHeader(const CConfig *config, bool printHeader);
 
   /*!
    * \brief Write the history file output
