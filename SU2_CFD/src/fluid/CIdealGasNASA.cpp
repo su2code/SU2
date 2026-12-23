@@ -42,6 +42,31 @@ CIdealGasNASA::CIdealGasNASA(su2double val_gas_constant, su2double val_operating
   Std_Ref_Temp_ND = val_Temperature_Ref;
 }
 
+void CIdealGasNASA::SetNonDimCoefficients(CConfig* config, su2double Temperature_Ref)
+{
+  const auto& cp_poly_options = config->GetCpPolynomialParsedOptions();
+  const auto* cp_coeffs = cp_poly_options.coefficients;
+  /*--- Iterate each range of temperature ---*/
+  for(int iRange = 0; iRange < cp_poly_options.n_ranges; iRange++) {
+    /*--- Iterate from a1 to a7 and non-dim. ---*/
+    const int iStart = iRange * N_NASA_COEFFS;
+    for(int iVar = 0; iVar < N_NASA_COEFFS - 2; iVar++)
+      config->SetCp_PolyCoeffND(
+        cp_coeffs[iStart + iVar] * pow(Temperature_Ref, iVar - 2), 
+        iStart + iVar);
+
+    /*--- Non-dim. b1 (enthalpy) and b2 (entropy) ---*/
+    const su2double b1 = (cp_coeffs[iStart + 7] + cp_coeffs[iStart + 1] 
+      * log(Temperature_Ref)) / Temperature_Ref;
+    const su2double b2 = (cp_coeffs[iStart + 8] + cp_coeffs[iStart + 2] 
+      * log(Temperature_Ref));
+
+    config->SetCp_PolyCoeffND(b1, iStart + 7); 
+    config->SetCp_PolyCoeffND(b2, iStart + 8); 
+  }
+  /*--- Non-dim. of temperature limits is done in SetCpModel by passing reference temperature---*/
+}
+
 void CIdealGasNASA::SetCpModel(const CConfig* config, su2double val_Temperature_Ref)
 {
   const auto& cp_poly_options = config->GetCpPolynomialParsedOptions();
@@ -54,10 +79,10 @@ void CIdealGasNASA::SetCpModel(const CConfig* config, su2double val_Temperature_
       coeffs_[i] = config->GetCp_PolyCoeffND(i) * Gas_Constant; 
   }
   
-  NumRanges = cp_poly_options.n_ranges;
-  /*--- Only push back non-dimensionalized limits for provided ranges ---*/
-  for(int i = 0; i < NumRanges + 1; i++) {
-    limits_.push_back(cp_poly_options.temperature_limits[i] / val_Temperature_Ref);
+  /*--- Non-dimensional limits of the provided ranges. ---*/
+  limits_.resize(cp_poly_options.n_ranges + 1);
+  for (int i = 0; i <= cp_poly_options.n_ranges; i++) {
+    limits_[i] = cp_poly_options.temperature_limits[i] / val_Temperature_Ref;
   }
   /*--- Precompute reference enthalpy for sensible enthalpy (incompressible) ---*/
   ComputeCaloricProperties(Std_Ref_Temp_ND, Cp, Enthalpy_Ref);

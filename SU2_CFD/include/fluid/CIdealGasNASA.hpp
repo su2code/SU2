@@ -42,6 +42,13 @@ class CIdealGasNASA final : public CFluidModel{
   CIdealGasNASA(su2double val_gas_constant, su2double val_operating_pressure, su2double val_Temperature_Ref);
 
   /*!
+  * \brief Set the non-dimensional NASA coefficients in config from the dimensional ones.
+  * \param[in] config - configuration container for the problem.
+  * \param[in] Temperature_Ref - reference temperature value
+  */
+  static void SetNonDimCoefficients(CConfig* config, su2double Temperature_Ref);
+
+  /*!
    * \brief Set the NASA temperature polynomial coefficients for variable Cp.
    * \param[in] config - configuration container for the problem.
    * \param[in] val_Temperature_Ref - reference temperature value
@@ -77,7 +84,6 @@ class CIdealGasNASA final : public CFluidModel{
   std::vector<su2double> coeffs_; /*!< \brief Polynomial coefficients for heat capacity as a function of temperature. */
   std::vector<su2double> limits_; /*!< \brief Temperature limits for the polynomial regression.*/
   su2double Enthalpy_Ref{0}; /*!< \brief Nondimensional standard reference enthalpy.*/
-  int NumRanges; /*< \brief Number of temperature ranges.*/
   /*!
    * \brief Compute dimensionless Cp and Enthalpy given a dimensionless temperature based on NASA 9-coefficient model
    * \param[in] t - static temperature
