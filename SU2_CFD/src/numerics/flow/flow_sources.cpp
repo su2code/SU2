@@ -67,7 +67,8 @@ CNumerics::ResidualType<> CSourceAxisymmetric_Flow::ComputeResidual(const CConfi
   su2double rho = U_i[0];                     // density
   su2double u = U_i[1]/U_i[0];                // u-velocity
   su2double r = Coord_i[1];                   // radial coordinate
-  su2double dv_dr = PrimVar_Grad_i[2][1];     // ∂v/∂r (radial velocity gradient)
+  /*--- The solver sets the primitive gradient only for viscous problems. ---*/
+  su2double dv_dr = viscous ? PrimVar_Grad_i[2][1] : 0.0;  // ∂v/∂r (radial velocity gradient)
 
   sq_vel = 0.0;
   for (iDim = 0; iDim < nDim; iDim++) {
