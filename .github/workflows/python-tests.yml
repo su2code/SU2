@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "SU2_PY/monitor.py"
+      - "SU2_PY/SU2/eval/**"
       - "SU2_PY/tests/**"
       - ".github/workflows/python-tests.yml"
 
@@ -20,3 +21,5 @@ jobs:
         run: pip install numpy pandas matplotlib
       - name: Run monitor tests
         run: python3 SU2_PY/tests/test_monitor.py
+      - name: Run design variable scale tests
+        run: python3 SU2_PY/tests/test_dv_scale.py
