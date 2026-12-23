@@ -1438,10 +1438,9 @@ void CConfig::SetConfig_Options() {
   /*!\par CONFIG_CATEGORY: Polynomial Cp model \ingroup Config*/
   /*!\brief CP_NASA \n DESCRIPTION: Enable NASA 9-Coefficient Model \n OPTIONS: YES, NO \n DEFAULT: NO \ingroup Config*/
   addBoolOption("CP_NASA", cpPolynomial_ParsedOptions.nasa_model, false);
-  /*!\brief CP_POLYCOEFFS \n DESCRIPTION: Temperature polynomial coefficients for specific heat Cp. Default is 5 coefficients. Requires 9 coefficients when CP_NASA is enabled. \ingroup Config*/
+  /*!\brief CP_POLYCOEFFS \n DESCRIPTION: Temperature polynomial coefficients for specific heat Cp: 5 coefficients, or 9 coefficients per temperature range when CP_NASA= YES. \ingroup Config*/
   addDoubleListOption("CP_POLYCOEFFS", cpPolynomial_ParsedOptions.n_coeffs, cpPolynomial_ParsedOptions.coefficients);
-  /*!\brief TEMPERATURE_LIMITS_NASA \n DESCRIPTION: Temperature limits for the NASA 9-coefficients thermodynamic model. Accepts up to 3 limits (two intervals supported only) \n DEFAULT: 200K, 800K \ingroup Config*/
-  cpPolynomial_ParsedOptions.temperature_limits[0] = 200.0; cpPolynomial_ParsedOptions.temperature_limits[1] = 800.0; cpPolynomial_ParsedOptions.temperature_limits[2] = 6000.0;
+  /*!\brief TEMPERATURE_LIMITS_NASA \n DESCRIPTION: Temperature limits of the NASA 9-coefficient model, 2 values for one range or 3 values for two ranges. Required when CP_NASA= YES. \ingroup Config*/
   addDoubleArrayOption("TEMPERATURE_LIMITS_NASA", 3, true, cpPolynomial_ParsedOptions.temperature_limits.data());
 
   /*--- Options related to temperature polynomial coefficients for fluid models. ---*/
@@ -5896,6 +5895,9 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     SU2_MPI::Error("Data-driven fluid model can only be used for compressible flows.", CURRENT_FUNCTION);
   }
 
+  if (cpPolynomial_ParsedOptions.nasa_model && Kind_FluidModel != INC_IDEAL_GAS_POLY)
+    SU2_MPI::Error("CP_NASA= YES requires FLUID_MODEL= INC_IDEAL_GAS_POLY.", CURRENT_FUNCTION);
+
   if ((Kind_Solver == MAIN_SOLVER::INC_EULER || Kind_Solver == MAIN_SOLVER::INC_NAVIER_STOKES || Kind_Solver == MAIN_SOLVER::INC_RANS) && (Kind_FluidModel == INC_IDEAL_GAS_POLY)) {
     if(cpPolynomial_ParsedOptions.n_coeffs == 0)
       SU2_MPI::Error(string("CP_POLYCOEFFS not set for fluid model INC_IDEAL_GAS_POLY. \n"), CURRENT_FUNCTION);
@@ -5922,13 +5924,16 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       const su2double Tmin = cpPolynomial_ParsedOptions.temperature_limits[0];
       const su2double Tmax = cpPolynomial_ParsedOptions.temperature_limits[n_ranges];
 
-      if(Tmin <= 0.0 || Tmax <= Tmin){
-        SU2_MPI::Error(string("TEMPERATURE_LIMITS_NASA has invalid temperature limits."), CURRENT_FUNCTION);
+      for (unsigned short iRange = 0; iRange < n_ranges; iRange++) {
+        if (cpPolynomial_ParsedOptions.temperature_limits[iRange] <= 0.0 ||
+            cpPolynomial_ParsedOptions.temperature_limits[iRange + 1] <= cpPolynomial_ParsedOptions.temperature_limits[iRange]) {
+          SU2_MPI::Error("TEMPERATURE_LIMITS_NASA must be positive and increasing.", CURRENT_FUNCTION);
+        }
       }
       if (Inc_Temperature_Init < Tmin || Inc_Temperature_Init > Tmax) {
         SU2_MPI::Error("INC_TEMPERATURE_INIT is outside TEMPERATURE_LIMITS_NASA.", CURRENT_FUNCTION);
       }
-      for (unsigned short iMarker = 0; iMarker < nMarker_Isothermal; iMarker++) {
+      for (iMarker = 0; iMarker < nMarker_Isothermal; iMarker++) {
         if (Isothermal_Temperature[iMarker] < Tmin || Isothermal_Temperature[iMarker] > Tmax) {
           SU2_MPI::Error("MARKER_ISOTHERMAL has a temperature outside TEMPERATURE_LIMITS_NASA.", CURRENT_FUNCTION);
         }
@@ -5945,14 +5950,19 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     /*--- Resize Cp Polynomial vector ---*/
     CpPolyCoefficientsND.resize(cpPolynomial_ParsedOptions.n_coeffs);
 
-    /*--- The last two NASA coefficients are integration constants that do not contribute to Cp. ---*/
-    const unsigned short nCpCoeffs = cpPolynomial_ParsedOptions.nasa_model ? N_NASA_COEFFS - 2 : N_POLY_COEFFS;
-    bool allZero = true;
-    for (unsigned short iVar = 0; iVar < nCpCoeffs; iVar++) {
-      if (cpPolynomial_ParsedOptions.coefficients[iVar] != 0.0) allZero = false;
+    /*--- The last two NASA coefficients of each range are integration constants that do not contribute to Cp. ---*/
+    const bool nasa = cpPolynomial_ParsedOptions.nasa_model;
+    const unsigned short nSets = nasa ? cpPolynomial_ParsedOptions.n_ranges : 1;
+    const unsigned short setSize = nasa ? N_NASA_COEFFS : N_POLY_COEFFS;
+    const unsigned short nCpCoeffs = nasa ? N_NASA_COEFFS - 2 : N_POLY_COEFFS;
+    for (unsigned short iSet = 0; iSet < nSets; iSet++) {
+      bool allZero = true;
+      for (unsigned short iVar = 0; iVar < nCpCoeffs; iVar++) {
+        if (cpPolynomial_ParsedOptions.coefficients[iSet * setSize + iVar] != 0.0) allZero = false;
+      }
+      if (allZero)
+        SU2_MPI::Error("CP_POLYCOEFFS not set for fluid model INC_IDEAL_GAS_POLY.", CURRENT_FUNCTION);
     }
-    if (allZero)
-      SU2_MPI::Error("CP_POLYCOEFFS not set for fluid model INC_IDEAL_GAS_POLY.", CURRENT_FUNCTION);
   }
 
   if (((Kind_Solver == MAIN_SOLVER::INC_EULER || Kind_Solver == MAIN_SOLVER::INC_NAVIER_STOKES || Kind_Solver == MAIN_SOLVER::INC_RANS)) && (Kind_ViscosityModel == VISCOSITYMODEL::POLYNOMIAL)) {

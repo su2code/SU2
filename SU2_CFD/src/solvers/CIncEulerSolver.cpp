@@ -976,7 +976,7 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
       Unit << "Pa";
       NonDimTable << "Therm. Pressure" << config->GetPressure_Thermodynamic() << config->GetPressure_Ref() << Unit.str() << config->GetPressure_ThermodynamicND();
       Unit.str("");
-      for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+      for (iVar = 0; iVar < config->GetCpPolynomialParsedOptions().n_coeffs; iVar++) {
         stringstream ss;
         ss << iVar;
         if (config->GetCp_PolyCoeff(iVar) != 0.0)
