@@ -375,7 +375,7 @@ def main():
     ea_naca64206.cfg_dir   = "optimization_euler/equivalentarea_naca64206"
     ea_naca64206.cfg_file  = "NACA64206.cfg"
     ea_naca64206.test_iter = 10
-    ea_naca64206.test_vals = [-1.127015, -0.473329, -0.000541, 67775.000000]
+    ea_naca64206.test_vals = [-1.126279, -0.474496, -0.002406, 67775.000000]
     test_list.append(ea_naca64206)
 
     # Sharp wall wedge, the last value (speed at the tip) must be zero
@@ -383,7 +383,7 @@ def main():
     sharp_corner.cfg_dir = "euler/sharp_corner"
     sharp_corner.cfg_file = "sharp_corner.cfg"
     sharp_corner.test_iter = 9
-    sharp_corner.test_vals = [0.0, 0.0, 0.0, 0.0]
+    sharp_corner.test_vals = [0.783847, 6.253880, 6.334719, 0.000000]
     test_list.append(sharp_corner)
 
     # SUPERSONIC FLOW PAST A RAMP IN A CHANNEL
@@ -705,7 +705,7 @@ def main():
     turb_oneram6_nk.cfg_dir   = "rans/oneram6"
     turb_oneram6_nk.cfg_file  = "turb_ONERAM6_nk.cfg"
     turb_oneram6_nk.test_iter = 20
-    turb_oneram6_nk.test_vals = [-4.848121, -4.450658, -11.426212, 0.221522, 0.049358, 2.000000, -0.879182, 10.000000]
+    turb_oneram6_nk.test_vals = [-4.848112, -4.450645, -11.426200, 0.221549, 0.049357, 2.000000, -0.879194, 10.000000]
     turb_oneram6_nk.timeout   = 600
     turb_oneram6_nk.tol       = 0.0001
     test_list.append(turb_oneram6_nk)

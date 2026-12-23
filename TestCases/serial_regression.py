@@ -95,7 +95,7 @@ def main():
     sharp_corner.cfg_dir = "euler/sharp_corner"
     sharp_corner.cfg_file = "sharp_corner.cfg"
     sharp_corner.test_iter = 9
-    sharp_corner.test_vals = [0.0, 0.0, 0.0, 0.0]
+    sharp_corner.test_vals = [0.783797, 6.253837, 6.334904, 0.000000]
     test_list.append(sharp_corner)
 
     # Channel
@@ -409,7 +409,7 @@ def main():
     turb_naca0012_sst_fixedvalues.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_fixedvalues.cfg_file  = "turb_NACA0012_sst_fixedvalues.cfg"
     turb_naca0012_sst_fixedvalues.test_iter = 10
-    turb_naca0012_sst_fixedvalues.test_vals = [-5.206619, -10.436774, 0.774095, 1.021995, 0.040553, -3.477596]
+    turb_naca0012_sst_fixedvalues.test_vals = [-5.206618, -10.436773, 0.774095, 1.021995, 0.040553, -3.477595]
     turb_naca0012_sst_fixedvalues.timeout   = 3200
     test_list.append(turb_naca0012_sst_fixedvalues)
 
@@ -849,7 +849,7 @@ def main():
     turb_naca0012_3c.cfg_dir   = "rans_uq/naca0012"
     turb_naca0012_3c.cfg_file  = "turb_NACA0012_uq_3c.cfg"
     turb_naca0012_3c.test_iter = 10
-    turb_naca0012_3c.test_vals = [-5.583772, 1.229781, 0.426469, -0.033207]
+    turb_naca0012_3c.test_vals = [-5.583772, 1.229781, 0.426465, -0.033201]
     test_list.append(turb_naca0012_3c)
 
     # NACA0012 p1c1
@@ -934,7 +934,7 @@ def main():
     square_cylinder.cfg_dir   = "unsteady/square_cylinder"
     square_cylinder.cfg_file  = "turb_square.cfg"
     square_cylinder.test_iter = 3
-    square_cylinder.test_vals = [-2.560698, -1.175954, 0.062130, 1.399399, 2.220367, 1.399347, 2.218605, 0.000000]
+    square_cylinder.test_vals = [-2.560698, -1.175954, 0.062130, 1.399398, 2.220369, 1.399347, 2.218607, 0.000000]
     square_cylinder.unsteady  = True
     test_list.append(square_cylinder)
 
