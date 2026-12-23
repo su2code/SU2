@@ -43,6 +43,20 @@ CNEMONSSolver::CNEMONSSolver(CGeometry *geometry, CConfig *config, unsigned shor
   Prandtl_Lam        = config->GetPrandtl_Lam();
   Prandtl_Turb       = config->GetPrandtl_Turb();
 
+  /*--- Only the fine-grid wall vertices need storage when a component is requested. ---*/
+  if (iMesh == MESH_0) {
+    for (unsigned short iField = 0; iField < config->GetnVolumeOutput(); ++iField) {
+      const auto field = config->GetVolumeOutput_Field(iField);
+      if (field == "HEAT_FLUX_COMPONENTS" || field == "HEAT_FLUX_TR" || field == "HEAT_FLUX_VE" ||
+          field == "HEAT_FLUX_DIFF") {
+        HeatFluxComponents.resize(nMarker);
+        for (unsigned short iMarker = 0; iMarker < nMarker; ++iMarker)
+          if (config->GetViscous_Wall(iMarker)) HeatFluxComponents[iMarker].resize(nVertex[iMarker]);
+        break;
+      }
+    }
+  }
+
   /*--- Initialize the secondary values for direct derivative approximations ---*/
   switch(config->GetDirectDiff()) {
     case D_VISCOSITY:

@@ -3169,6 +3169,14 @@ public:
    */
   inline virtual su2double GetHeatFlux(unsigned short val_marker, unsigned long val_vertex) const { return 0; }
 
+  /*! \brief Signed contributions to the reported NEMO wall heat flux per unit area. */
+  struct WallHeatFluxComponents {
+    su2double tr = 0.0, ve = 0.0, diffusion = 0.0;
+  };
+
+  /*! \brief Return the wall heat flux components, or nullptr when they are not stored. */
+  virtual const WallHeatFluxComponents* GetHeatFluxComponents(unsigned short, unsigned long) const { return nullptr; }
+
   /*!
    * \brief A virtual member.
    * \param[in] val_marker - Surface marker where the coefficient is computed.

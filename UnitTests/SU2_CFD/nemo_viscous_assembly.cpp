@@ -27,13 +27,18 @@
 
 #include "catch.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <sstream>
 #include <vector>
 #include "../../Common/include/geometry/CMultiGridGeometry.hpp"
 #include "../../Common/include/geometry/CPhysicalGeometry.hpp"
 #include "../../SU2_CFD/include/numerics/NEMO/NEMO_diffusion.hpp"
+#include "../../SU2_CFD/include/output/CNEMOCompOutput.hpp"
 #include "../../SU2_CFD/include/solvers/CNEMONSSolver.hpp"
 #include "../../SU2_CFD/include/variables/CNEMONSVariable.hpp"
 
@@ -310,4 +315,117 @@ TEST_CASE("NEMO preserves the no-slip momentum rows at coarse-grid Euler wall co
   unsigned long globalCorners = 0;
   SU2_MPI::Allreduce(&corners, &globalCorners, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
   CHECK(globalCorners > 0);
+}
+
+TEST_CASE("NEMO wall heat flux components use the signed wall normal and catalytic marker", "[NEMO][Output]") {
+  NEMOViscousAssemblyCase testCase(
+      "MARKER_ISOTHERMAL= (x_minus, 300, x_plus, 300)\n"
+      "MARKER_FAR= (y_minus, y_plus, z_minus, z_plus)\n"
+      "CATALYTIC_WALL= (x_plus)\n"
+      "SUPERCATALYTIC_WALL= YES\n"
+      "SUPERCATALYTIC_WALL_COMPOSITION= (0.77, 0.23, 0.0, 0.0, 0.0)\n"
+      "MARKER_PLOTTING= (x_minus, x_plus)\n"
+      "VOLUME_OUTPUT= (COMPACT, THERMAL_CONDUCTIVITY_TR, THERMAL_CONDUCTIVITY_VE, HEAT_FLUX, HEAT_FLUX_COMPONENTS)\n");
+  auto* config = testCase.config.get();
+  auto* geometry = testCase.geometry.get();
+  CSolver& flow = *testCase.solver;
+  CSolver* solvers[MAX_SOLS] = {};
+  solvers[FLOW_SOL] = &flow;
+  auto* nodes = dynamic_cast<CNEMONSVariable*>(flow.GetNodes());
+  const auto comm = SU2_MPI::GetComm();
+  const int hasNodes = nodes != nullptr && flow.GetFluidModel() != nullptr;
+  int allHaveNodes = 0;
+  SU2_MPI::Allreduce(&hasNodes, &allHaveNodes, 1, MPI_INT, MPI_MIN, comm);
+  REQUIRE(allHaveNodes == 1);
+
+  /*--- Initialize the primitive state directly since we prescribe the gradients below.
+   * At constant density the opposing species gradients
+   * give a diffusion contribution of (2*3 - 1*1) times the inward normal on the catalytic wall. ---*/
+  for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); ++iPoint) {
+    nodes->SetPrimVar(iPoint, flow.GetFluidModel());
+    auto grad = nodes->GetGradient_Primitive(iPoint);
+    for (auto iVar = 0u; iVar < flow.GetnPrimVarGrad(); ++iVar)
+      for (auto iDim = 0u; iDim < geometry->GetnDim(); ++iDim) grad[iVar][iDim] = 0.0;
+    const auto* coord = geometry->nodes->GetCoord(iPoint);
+    grad[nodes->GetTIndex()][0] = 2.0 + coord[1];
+    grad[nodes->GetTveIndex()][0] = -3.0 - coord[2];
+    grad[0][0] = 1.0;
+    grad[1][0] = -1.0;
+    nodes->GetDiffusionCoeff(iPoint)[0] = 2.0;
+    nodes->GetDiffusionCoeff(iPoint)[1] = 1.0;
+    nodes->GetEnthalpys(iPoint)[0] = 3.0;
+    nodes->GetEnthalpys(iPoint)[1] = 1.0;
+  }
+
+  flow.Friction_Forces(geometry, config);
+
+  /*--- A missing entry on just one rank must fail on every rank before the collective output calls. ---*/
+  for (const auto* tag : {"x_minus", "x_plus"}) {
+    const auto marker = config->GetMarker_All_TagBound(tag);
+    unsigned long local = 0, global = 0;
+    if (marker >= 0) {
+      for (auto vertex = 0ul; vertex < geometry->GetnVertex(marker); ++vertex) {
+        const auto point = geometry->vertex[marker][vertex]->GetNode();
+        if (!geometry->nodes->GetDomain(point)) continue;
+        const auto* flux = flow.GetHeatFluxComponents(marker, vertex);
+        if (flux != nullptr) ++local;
+      }
+    }
+    SU2_MPI::Allreduce(&local, &global, 1, MPI_UNSIGNED_LONG, MPI_SUM, comm);
+    CAPTURE(tag);
+    REQUIRE(global == 16);
+  }
+
+  /*--- Read back the actual LoadSurfaceData columns. A sum alone would miss swapped components. ---*/
+  CNEMOCompOutput output(config, geometry->GetnDim());
+  output.PreprocessHistoryOutput(config, false);
+  output.PreprocessVolumeOutput(config);
+  output.LoadData(geometry, config, solvers);
+
+  const bool master = SU2_MPI::GetRank() == MASTER_NODE;
+  unsigned long runId = 0;
+  if (master) runId = static_cast<unsigned long>(std::chrono::steady_clock::now().time_since_epoch().count());
+  SU2_MPI::Bcast(&runId, 1, MPI_UNSIGNED_LONG, MASTER_NODE, comm);
+  const auto name = "nemo_wall_flux_" + std::to_string(runId);
+  output.WriteToFile(config, geometry, OUTPUT_TYPE::SURFACE_CSV, name);
+
+  /*--- Share the small CSV so every rank runs the same assertions after all communication. ---*/
+  std::string csv;
+  if (master) {
+    std::ifstream file(name + ".csv");
+    csv.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    file.close();
+    std::remove((name + ".csv").c_str());
+  }
+  int length = static_cast<int>(csv.size());
+  SU2_MPI::Bcast(&length, 1, MPI_INT, MASTER_NODE, comm);
+  csv.resize(length);
+  SU2_MPI::Bcast(csv.data(), length, MPI_CHAR, MASTER_NODE, comm);
+
+  std::istringstream data(csv);
+  std::string line;
+  std::getline(data, line);
+  REQUIRE(line ==
+          "\"PointID\",\"x\",\"y\",\"z\",\"Thermal_Conductivity_tr\",\"Thermal_Conductivity_ve\","
+          "\"Heat_Flux\",\"Heat_Flux_tr\",\"Heat_Flux_ve\",\"Heat_Flux_Diff\"");
+  unsigned int left = 0, right = 0;
+  while (std::getline(data, line)) {
+    std::replace(line.begin(), line.end(), ',', ' ');
+    std::istringstream row(line);
+    unsigned long point;
+    double x, y, z, ktr, kve, total, tr, ve, diffusion;
+    REQUIRE(static_cast<bool>(row >> point >> x >> y >> z >> ktr >> kve >> total >> tr >> ve >> diffusion));
+    CAPTURE(point, x, y, z);
+    CHECK(ktr > 0.0);
+    CHECK(kve > 0.0);
+    if (x == 0.0) ++left;
+    if (x == 1.0) ++right;
+    const double normal = x == 0.0 ? 1.0 : -1.0;
+    CHECK(tr == Approx(normal * (2.0 + y) * ktr).epsilon(1e-12));
+    CHECK(ve == Approx(-normal * (3.0 + z) * kve).epsilon(1e-12));
+    CHECK(diffusion == Approx(x == 1.0 ? -5.0 : 0.0).epsilon(1e-12));
+    CHECK(tr + ve + diffusion == Approx(total).epsilon(1e-12));
+  }
+  CHECK(left == 16);
+  CHECK(right == 16);
 }

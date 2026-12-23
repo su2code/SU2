@@ -253,6 +253,12 @@ void CNEMOCompOutput::SetVolumeOutputFields(CConfig *config){
     AddVolumeOutput("THERMAL_CONDUCTIVITY_TR", "Thermal_Conductivity_tr", "PRIMITIVE", "Translational-rotational thermal conductivity");
     AddVolumeOutput("THERMAL_CONDUCTIVITY_VE", "Thermal_Conductivity_ve", "PRIMITIVE", "Vibrational-electronic thermal conductivity");
     AddVolumeOutput("HEAT_FLUX", "Heat_Flux", "PRIMITIVE", "Heat-flux");
+    AddVolumeOutput("HEAT_FLUX_TR", "Heat_Flux_tr", "HEAT_FLUX_COMPONENTS",
+                    "Translational-rotational conduction contribution to the wall heat flux");
+    AddVolumeOutput("HEAT_FLUX_VE", "Heat_Flux_ve", "HEAT_FLUX_COMPONENTS",
+                    "Vibrational-electronic conduction contribution to the wall heat flux");
+    AddVolumeOutput("HEAT_FLUX_DIFF", "Heat_Flux_Diff", "HEAT_FLUX_COMPONENTS",
+                    "Species enthalpy diffusion contribution to the wall heat flux (zero on non-catalytic walls)");
     AddVolumeOutput("Y_PLUS", "Y_Plus", "PRIMITIVE", "Non-dim. wall distance (Y-Plus)");
 
   }
@@ -299,6 +305,17 @@ void CNEMOCompOutput::SetVolumeOutputFields(CConfig *config){
 
   if (config->GetTime_Domain()) {
     SetTimeAveragedFields(config);
+  }
+}
+
+void CNEMOCompOutput::LoadSurfaceData(CConfig* config, CGeometry* geometry, CSolver** solver, unsigned long iPoint,
+                                      unsigned short iMarker, unsigned long iVertex) {
+  CFlowOutput::LoadSurfaceData(config, geometry, solver, iPoint, iMarker, iVertex);
+
+  if (const auto* flux = solver[FLOW_SOL]->GetHeatFluxComponents(iMarker, iVertex)) {
+    SetVolumeOutputValue("HEAT_FLUX_TR", iPoint, flux->tr);
+    SetVolumeOutputValue("HEAT_FLUX_VE", iPoint, flux->ve);
+    SetVolumeOutputValue("HEAT_FLUX_DIFF", iPoint, flux->diffusion);
   }
 }
 

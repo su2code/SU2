@@ -181,6 +181,7 @@ class CFVMFlowSolverBase : public CSolver {
   vector<vector<su2double> > Inlet_Ttotal;      /*!< \brief Value of the Total T. */
   vector<su2activematrix> Inlet_FlowDir;        /*!< \brief Value of the Flow Direction. */
   vector<vector<su2double> > HeatFlux;          /*!< \brief Heat transfer coefficient for each boundary and vertex. */
+  vector<vector<WallHeatFluxComponents>> HeatFluxComponents;  /*!< \brief Optional NEMO wall fluxes by marker and vertex. */
   vector<vector<su2double> > HeatFluxTarget;    /*!< \brief Heat transfer coefficient for each boundary and vertex. */
   vector<su2activematrix> CharacPrimVar;        /*!< \brief Value of the characteristic variables at each boundary. */
   vector<su2activematrix> CSkinFriction;        /*!< \brief Skin friction coefficient for each boundary and vertex. */
@@ -2431,6 +2432,12 @@ class CFVMFlowSolverBase : public CSolver {
    */
   inline su2double GetHeatFlux(unsigned short val_marker, unsigned long val_vertex) const final {
     return HeatFlux[val_marker][val_vertex];
+  }
+
+  /*! \brief Access the optional contributions at the same marker and vertex as GetHeatFlux. */
+  const WallHeatFluxComponents* GetHeatFluxComponents(unsigned short iMarker, unsigned long iVertex) const final {
+    if (HeatFluxComponents.empty() || HeatFluxComponents[iMarker].empty()) return nullptr;
+    return &HeatFluxComponents[iMarker][iVertex];
   }
 
   /*!
