@@ -602,6 +602,15 @@ def main():
     turb_flatplate.test_vals = [-0.187388, 0.003749, 10.000000, -1.406182]
     test_list.append(turb_flatplate)
 
+    # Flat plate, ParMETIS partitioning weighted by the cell anisotropy
+    turb_flatplate_parmetis           = TestCase('turb_flatplate_parmetis')
+    turb_flatplate_parmetis.cfg_dir   = "rans/flatplate"
+    turb_flatplate_parmetis.cfg_file  = "turb_SA_flatplate_parmetis.cfg"
+    turb_flatplate_parmetis.test_iter = 20
+    turb_flatplate_parmetis.test_vals = [0, 0, 0, 0]
+    turb_flatplate_parmetis.command   = TestCase.Command("mpirun -n 4", "SU2_CFD")
+    test_list.append(turb_flatplate_parmetis)
+
     # Flat plate with SA and the Full-MG startup
     turb_sa_flatplate_fullmg = TestCase('turb_sa_flatplate_fullmg')
     turb_sa_flatplate_fullmg.cfg_dir = "rans/flatplate"
