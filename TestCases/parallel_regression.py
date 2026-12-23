@@ -483,6 +483,14 @@ def main():
     lam_naca0012_linelet.command = TestCase.Command("mpirun --oversubscribe -n 4", "SU2_CFD")
     test_list.append(lam_naca0012_linelet)
 
+    # Laminar zero-thickness plate with the SHARP_EDGES limiter (cusps at the plate tips, unequal spacing at the leading edge)
+    thin_plate_sharp_edges = TestCase('thin_plate_sharp_edges')
+    thin_plate_sharp_edges.cfg_dir = "navierstokes/thin_plate"
+    thin_plate_sharp_edges.cfg_file = "lam_thin_plate_sharp_edges.cfg"
+    thin_plate_sharp_edges.test_iter = 20
+    thin_plate_sharp_edges.test_vals = [-6.867938, -1.477303, 0.188446, 0.089481]
+    test_list.append(thin_plate_sharp_edges)
+
     # 2D Poiseuille flow (body force driven with periodic inlet / outlet)
     poiseuille           = TestCase('poiseuille')
     poiseuille.cfg_dir   = "navierstokes/poiseuille"
@@ -594,6 +602,22 @@ def main():
     turb_flatplate.test_vals = [-0.187388, 0.003749, 10.000000, -1.406182]
     test_list.append(turb_flatplate)
 
+    # Flat plate with SA and the Full-MG startup
+    turb_sa_flatplate_fullmg = TestCase('turb_sa_flatplate_fullmg')
+    turb_sa_flatplate_fullmg.cfg_dir = "rans/flatplate"
+    turb_sa_flatplate_fullmg.cfg_file = "turb_SA_flatplate_fullmg.cfg"
+    turb_sa_flatplate_fullmg.test_iter = 25
+    turb_sa_flatplate_fullmg.test_vals = [-5.225488, -7.077496, -0.187621, 0.004462]
+    test_list.append(turb_sa_flatplate_fullmg)
+
+    # Same case, stopped on the coarsest startup level, for the scalar residuals reduced over the ranks
+    turb_sa_flatplate_fullmg_coarse = TestCase('turb_sa_flatplate_fullmg_coarse')
+    turb_sa_flatplate_fullmg_coarse.cfg_dir = "rans/flatplate"
+    turb_sa_flatplate_fullmg_coarse.cfg_file = "turb_SA_flatplate_fullmg.cfg"
+    turb_sa_flatplate_fullmg_coarse.test_iter = 5
+    turb_sa_flatplate_fullmg_coarse.test_vals = [-2.645270, -5.838941, -0.157761, 0.052002]
+    test_list.append(turb_sa_flatplate_fullmg_coarse)
+
     # Flat plate, standard SST-2003 with the free-stream values of the NASA TMR (TMR_FREESTREAM)
     turb_flatplate_sst_tmr           = TestCase('turb_flatplate_sst_tmr')
     turb_flatplate_sst_tmr.cfg_dir   = "rans/flatplate"
@@ -697,6 +721,14 @@ def main():
     turb_naca0012_sst.test_vals_aarch64 = [-12.075620, -15.246688, -5.861276, 1.070036, 0.015841, -1.991001, 0.000000]
     turb_naca0012_sst.timeout   = 3200
     test_list.append(turb_naca0012_sst)
+
+    # NACA0012 with SST and the Full-MG startup (curved wall)
+    turb_naca0012_sst_fullmg = TestCase('turb_naca0012_sst_fullmg')
+    turb_naca0012_sst_fullmg.cfg_dir = "rans/naca0012"
+    turb_naca0012_sst_fullmg.cfg_file = "turb_NACA0012_sst_fullmg.cfg"
+    turb_naca0012_sst_fullmg.test_iter = 25
+    turb_naca0012_sst_fullmg.test_vals = [-5.871438, 0.671145, 0.124010, 0.067183]
+    test_list.append(turb_naca0012_sst_fullmg)
 
     # NACA0012 (SST, MUSCL_TURB with edge limiting that remains active after LIMITER_ITER).
     turb_naca0012_sst_muscl_edge = TestCase('turb_naca0012_sst_muscl_edge')
@@ -1432,6 +1464,22 @@ def main():
     aeroacoustics_square_cylinder.timeout = 60
     aeroacoustics_square_cylinder.tol = 1e-6
     test_list.append(aeroacoustics_square_cylinder)
+
+    # Time series of PARAVIEW_HDF, continued on another number of ranks and compared with .vtu files, then restarted
+    # twice with other fields, which renames the master file to flow_before_4.vtkhdf and flow_before_4_1.vtkhdf.
+    # Columns: time steps, last iteration, last time, compared fields, differences,
+    #          time steps and differences of flow_before_4, time steps of flow_before_4_1, of the new series, differences
+    paraview_hdf = TestCase('paraview_hdf')
+    paraview_hdf.cfg_dir = "unsteady/paraview_hdf"
+    paraview_hdf.cfg_file = "paraview_hdf.cfg"
+    paraview_hdf.test_iter = 0
+    paraview_hdf.test_vals = [5, 8, 0.0008, 12, 0, 2, 0, 0, 3, 0]
+    paraview_hdf.command = TestCase.Command(
+        exec = "python", param = "run_paraview_hdf.py"
+    )
+    paraview_hdf.timeout = 300
+    paraview_hdf.tol = 1e-8
+    test_list.append(paraview_hdf)
 
     # Gust
     sine_gust           = TestCase('sine_gust')
@@ -2396,6 +2444,20 @@ def main():
         ascii_writer.test_file = test_file
         pass_list.append(ascii_writer.run_filediff())
         test_list.append(ascii_writer)
+
+    # Flow residual in the surface file with multigrid
+    mg_volume_residual = TestCase('mg_volume_residual')
+    mg_volume_residual.cfg_dir = "output_writers"
+    mg_volume_residual.cfg_file = "mg_volume_residual.cfg"
+    mg_volume_residual.test_iter = 9
+    mg_volume_residual.command = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    mg_volume_residual.timeout = 1600
+    mg_volume_residual.reference_file = "surface_residual.csv.ref"
+    mg_volume_residual.test_file = "surface_residual.csv"
+    mg_volume_residual.comp_threshold = 1e-8
+    mg_volume_residual.tol_file_percent = 0.1
+    pass_list.append(mg_volume_residual.run_filediff())
+    test_list.append(mg_volume_residual)
 
     # SU2 mesh file written by SU2_DEF without deformation
     ascii_mesh_writer = TestCase('ascii_mesh_writer')
