@@ -3164,15 +3164,15 @@ void CGeometry::ComputeBoundaryFaceGroups(const CConfig* config) {
     faceGroup.resize(nFaces);
     markers.clear();
 
-    /*--- Euler walls link across markers because the division of a curved wall into markers is arbitrary. Every
-     * symmetry marker is a plane of its own and only links with itself. ---*/
+    /*--- Faces link across markers because the division of a curved wall into markers is arbitrary, but an Euler wall
+     * and a symmetry plane that meet are always separate constraints. ---*/
     for (size_t f = 0; f < nFaces; ++f) {
       const auto& face = faces[begin + f];
       N[f] = face.N;
       length[f] = GeometryToolbox::Norm(nDim, N[f].data());
       for (unsigned short k = 0; (nDim == 3) && (k < 2); ++k)
         edge[f][nEdge[f]++] = face.elem->GetNode(face.elem->GetNeighbor_Nodes(face.node, k));
-      if (config->GetMarker_All_KindBC(face.marker) == SYMMETRY_PLANE) linkClass[f] = 1 + face.marker;
+      linkClass[f] = (config->GetMarker_All_KindBC(face.marker) == SYMMETRY_PLANE);
       if (std::find(markers.begin(), markers.end(), face.marker) == markers.end()) markers.push_back(face.marker);
     }
     const auto nGroups =

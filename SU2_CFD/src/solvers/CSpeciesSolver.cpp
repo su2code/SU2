@@ -478,9 +478,7 @@ void CSpeciesSolver::BC_Wall_Generic(CGeometry* geometry, CSolver** solver_conta
 
       if (!geometry->nodes->GetDomain(iPoint)) continue;
 
-      const auto Normal = geometry->vertex[val_marker][iVertex]->GetNormal();
-
-      su2double Area = GeometryToolbox::Norm(nDim, Normal);
+      const su2double Area = geometry->GetVertexWettedArea(val_marker, iVertex);
 
       su2double WallSpecies = WallSpeciesValue;
 

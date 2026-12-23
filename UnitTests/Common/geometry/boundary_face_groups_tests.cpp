@@ -432,6 +432,33 @@ TEST_CASE("Boundary face groups: unsupported problems keep the vertex normals", 
   }
 }
 
+TEST_CASE("Boundary face groups: a curved wall split into markers has one normal", "[BoundaryFaceGroups]") {
+  if (SU2_MPI::GetSize() > 1) return;
+  const auto walls = WriteCubeMesh("face_groups_curved.su2", 4);
+  for (const std::string kind : {"MARKER_EULER", "MARKER_SYM"}) {
+    const auto test = BuildGeometry("SOLVER= EULER\n" + kind + "= ( " + MarkerList(walls, false) +
+                                    " )\nMESH_FILENAME= face_groups_curved.su2\nMESH_FORMAT= SU2\n"
+                                    "MACH_NUMBER= 0.3\nMARKER_FAR= ( far )\n");
+    auto& geometry = *test.geometry;
+    unsigned long point = 0;
+    while (PointKey(geometry, point, 0.5) != Key{0, 1, 1}) ++point;
+    /*--- Moving the center of the plane x = 0 makes a shallow pyramid with one marker per face. ---*/
+    geometry.nodes->SetCoord(point, 0, 0.1);
+    geometry.SetBoundControlVolume(test.config.get(), UPDATE);
+    int nMarkers = 0;
+    for (unsigned short marker = 0; marker < geometry.GetnMarker(); ++marker) {
+      const auto vertex = geometry.nodes->GetVertex(point, marker);
+      if (vertex < 0) continue;
+      ++nMarkers;
+      su2double basis[3][3] = {};
+      CHECK(geometry.GetnVertexGroups(marker, vertex) == 1);
+      REQUIRE(geometry.GetSlipBasis(marker, vertex, basis) == 1);
+      CHECK(std::fabs(SU2_TYPE::GetValue(basis[0][0])) == Approx(1.0));
+    }
+    CHECK(nMarkers == 4);
+  }
+}
+
 TEST_CASE("Boundary face groups: mixed thermal markers at one point", "[BoundaryFaceGroups]") {
   if (SU2_MPI::GetSize() > 1) return;
   WriteCubeMesh("face_groups_mixed_thermal.su2", 3);
@@ -546,7 +573,7 @@ TEST_CASE("Grouped isothermal wall assembles its temperature linearization", "[B
   const std::string mesh = "face_groups_isothermal_assembly.su2";
   WriteLMesh(mesh, false);
   struct Values {
-    double residual, jacobian, temperatureRef, density, gas, gamma;
+    double residual, jacobian, temperatureRef, density, gas, gamma, expected;
   };
   auto evaluate = [&](double wallTemperature) {
     auto test = BuildGeometry(
@@ -585,13 +612,24 @@ TEST_CASE("Grouped isothermal wall assembles its temperature linearization", "[B
     const auto energy = geometry->GetnDim() + 1;
     const auto block = solver.Jacobian.GetBlockView(point, point);
     REQUIRE(block);
-    return Values{SU2_TYPE::GetValue(solver.LinSysRes(point, energy)), SU2_TYPE::GetValue(block(energy, energy)),
-                  SU2_TYPE::GetValue(config->GetTemperature_Ref()),    SU2_TYPE::GetValue(nodes->GetDensity(point)),
-                  SU2_TYPE::GetValue(config->GetGas_ConstantND()),     SU2_TYPE::GetValue(config->GetGamma())};
+    /*--- Each of the two faces has an area of 0.25 and a normal neighbor at the distance 0.5, i.e. sum(A/d) = 1. ---*/
+    unsigned long interior = 0;
+    while (PointKey(*geometry, interior, 0.5) != Key{3, 1, 0}) ++interior;
+    const su2double expected = nodes->GetThermalConductivity(point) *
+                               (nodes->GetTemperature(interior) - wallTemperature / config->GetTemperature_Ref());
+    return Values{SU2_TYPE::GetValue(solver.LinSysRes(point, energy)),
+                  SU2_TYPE::GetValue(block(energy, energy)),
+                  SU2_TYPE::GetValue(config->GetTemperature_Ref()),
+                  SU2_TYPE::GetValue(nodes->GetDensity(point)),
+                  SU2_TYPE::GetValue(config->GetGas_ConstantND()),
+                  SU2_TYPE::GetValue(config->GetGamma()),
+                  SU2_TYPE::GetValue(expected)};
   };
   const double wall = 300.0, step = 0.003;
   const auto center = evaluate(wall);
   REQUIRE(center.jacobian > 0.0);
+  REQUIRE(std::fabs(center.expected) > 0.0);
+  CHECK(center.residual == Approx(center.expected).epsilon(1e-10));
   const auto plus = evaluate(wall + step);
   const auto minus = evaluate(wall - step);
   const double dResidualdT = (plus.residual - minus.residual) * center.temperatureRef / (2.0 * step);
