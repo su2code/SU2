@@ -1311,12 +1311,24 @@ class Interface:
             self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 2, posY)
             if self.nDim == 3:
                 self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 3, posZ)
+            self.MappingMatrixA.setValue(nSolidNodes, iGlobalVertexSolid, 1.0)
+            self.MappingMatrixA.setValue(nSolidNodes + 1, iGlobalVertexSolid, posX)
+            self.MappingMatrixA.setValue(nSolidNodes + 2, iGlobalVertexSolid, posY)
+            if self.nDim == 3:
+                self.MappingMatrixA.setValue(nSolidNodes + 3, iGlobalVertexSolid, posZ)
             self.MappingMatrixA_T.setValue(nSolidNodes, iGlobalVertexSolid, 1.0)
             self.MappingMatrixA_T.setValue(nSolidNodes + 1, iGlobalVertexSolid, posX)
             self.MappingMatrixA_T.setValue(nSolidNodes + 2, iGlobalVertexSolid, posY)
             if self.nDim == 3:
                 self.MappingMatrixA_T.setValue(
                     nSolidNodes + 3, iGlobalVertexSolid, posZ
+                )
+            self.MappingMatrixA_T.setValue(iGlobalVertexSolid, nSolidNodes, 1.0)
+            self.MappingMatrixA_T.setValue(iGlobalVertexSolid, nSolidNodes + 1, posX)
+            self.MappingMatrixA_T.setValue(iGlobalVertexSolid, nSolidNodes + 2, posY)
+            if self.nDim == 3:
+                self.MappingMatrixA_T.setValue(
+                    iGlobalVertexSolid, nSolidNodes + 3, posZ
                 )
 
     def RBFMeshMapping_B(
@@ -1456,12 +1468,24 @@ class Interface:
             self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 2, posY)
             if self.nDim == 3:
                 self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 3, posZ)
+            self.MappingMatrixA.setValue(nSolidNodes, iGlobalVertexSolid, 1.0)
+            self.MappingMatrixA.setValue(nSolidNodes + 1, iGlobalVertexSolid, posX)
+            self.MappingMatrixA.setValue(nSolidNodes + 2, iGlobalVertexSolid, posY)
+            if self.nDim == 3:
+                self.MappingMatrixA.setValue(nSolidNodes + 3, iGlobalVertexSolid, posZ)
             self.MappingMatrixA_T.setValue(nSolidNodes, iGlobalVertexSolid, 1.0)
             self.MappingMatrixA_T.setValue(nSolidNodes + 1, iGlobalVertexSolid, posX)
             self.MappingMatrixA_T.setValue(nSolidNodes + 2, iGlobalVertexSolid, posY)
             if self.nDim == 3:
                 self.MappingMatrixA_T.setValue(
                     nSolidNodes + 3, iGlobalVertexSolid, posZ
+                )
+            self.MappingMatrixA_T.setValue(iGlobalVertexSolid, nSolidNodes, 1.0)
+            self.MappingMatrixA_T.setValue(iGlobalVertexSolid, nSolidNodes + 1, posX)
+            self.MappingMatrixA_T.setValue(iGlobalVertexSolid, nSolidNodes + 2, posY)
+            if self.nDim == 3:
+                self.MappingMatrixA_T.setValue(
+                    iGlobalVertexSolid, nSolidNodes + 3, posZ
                 )
 
     def TPSMeshMapping_B(
