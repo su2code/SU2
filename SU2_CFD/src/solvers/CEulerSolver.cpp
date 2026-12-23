@@ -137,15 +137,16 @@ CEulerSolver::CEulerSolver(CGeometry *geometry, CConfig *config,
    * time-domain). The decision depends only on the configuration, so all ranks agree. The counters are indexed by
    * the configuration-file marker list, which is the same on every rank. ---*/
   outletFallbacks = !config->GetTime_Domain() && config->GetTime_Marching() != TIME_MARCHING::HARMONIC_BALANCE;
-  bool pressureOutlets = false;
+  bool pressureOutlets = false, reservoirs = false;
   for (auto iMarkerCfg = 0u; iMarkerCfg < config->GetnMarker_CfgFile(); iMarkerCfg++) {
     const auto tag = config->GetMarker_CfgFile_TagBound(iMarkerCfg);
     const auto kind = config->GetMarker_CfgFile_KindBC(tag);
     pressureOutlets |=
         kind == OUTLET_FLOW || (kind == RIEMANN_BOUNDARY && (config->GetKind_Data_Riemann(tag) == STATIC_PRESSURE ||
                                                              config->GetKind_Data_Riemann(tag) == RADIAL_EQUILIBRIUM));
+    reservoirs |= config->GetOutletBackflowSpec(tag) != nullptr;
   }
-  if (outletFallbacks && pressureOutlets) {
+  if ((outletFallbacks && pressureOutlets) || reservoirs) {
     OutletFallbackCount.assign(N_OUTLET_FALLBACKS * config->GetnMarker_CfgFile(), 0);
     OutletFallbackCountGlobal = OutletFallbackCount;
     OutletFallbackLastWarning.assign(OutletFallbackCount.size(), 0);
@@ -6046,7 +6047,8 @@ bool CEulerSolver::GetPressureOutletReservoir(const CConfig* config, unsigned sh
   reservoir.totalTemperature = spec->totalTemperature / config->GetTemperature_Ref();
   for (auto iDim = 0u; iDim < nDim; iDim++) reservoir.direction[iDim] = spec->direction[iDim];
   reservoir.interiorTangential = spec->type == OUTLET_BACKFLOW_TYPE::INTERIOR_TANGENTIAL;
-  /*--- A positive total pressure gives the same total state at every vertex. ---*/
+  /*--- A positive total pressure gives the same total state at every vertex. If it cannot be built here, the vertices
+   * with backflow try again, and MonitorPressureOutletFallbacks warns if they fail. ---*/
   if (reservoir.totalPressure > 0) SetReservoirTotalState(GetFluidModel(), idealGas, Gamma, reservoir);
   return true;
 }
@@ -6058,13 +6060,25 @@ void CEulerSolver::BuildPressureOutletState(const CConfig* config, unsigned shor
   auto* fluid = GetFluidModel();
   auto status = ComputePressureOutletState(fluid, nDim, interior, unitNormal, gridNormal, pressure, tke, idealGas,
                                            Gamma, boundary);
-  /*--- With a reservoir, flow that enters relative to the grid takes the reservoir inflow state. ---*/
+
+  auto countFallback = [&](OUTLET_FALLBACK kind) {
+    if (MGLevel != MESH_0 || OutletFallbackCount.empty()) return;
+    const auto marker = config->GetMarker_CfgFile_TagBound(config->GetMarker_All_TagBound(val_marker));
+    SU2_OMP_ATOMIC
+    OutletFallbackCount[N_OUTLET_FALLBACKS * marker + kind]++;
+  };
+
+  /*--- With a reservoir, flow that enters relative to the grid takes the reservoir inflow state. If that state cannot
+   * be built, the outlet works as without a reservoir. ---*/
   if (reservoir != nullptr &&
       (status == PressureOutletStatus::Backflow ||
        (status == PressureOutletStatus::Valid &&
-        GeometryToolbox::DotProduct(nDim, boundary + 1, unitNormal) < gridNormal * boundary[0])))
-    status = ComputeReservoirInflowState(fluid, nDim, interior, unitNormal, gridNormal, pressure, tke, idealGas, Gamma,
-                                         *reservoir, boundary);
+        GeometryToolbox::DotProduct(nDim, boundary + 1, unitNormal) < gridNormal * boundary[0]))) {
+    if (ComputeReservoirInflowState(fluid, nDim, interior, unitNormal, gridNormal, pressure, tke, idealGas, Gamma,
+                                    *reservoir, boundary) == PressureOutletStatus::Valid)
+      return;
+    countFallback(OUTLET_UNUSED_RESERVOIR);
+  }
   if (status == PressureOutletStatus::Valid) return;
 
   if (outletFallbacks) {
@@ -6078,11 +6092,7 @@ void CEulerSolver::BuildPressureOutletState(const CConfig* config, unsigned shor
     }
     if (status != PressureOutletStatus::Valid)
       for (auto iVar = 0u; iVar < nVar; iVar++) boundary[iVar] = interior[iVar];
-    if (MGLevel == MESH_0 && !OutletFallbackCount.empty()) {
-      const auto marker = config->GetMarker_CfgFile_TagBound(config->GetMarker_All_TagBound(val_marker));
-      SU2_OMP_ATOMIC
-      OutletFallbackCount[N_OUTLET_FALLBACKS * marker + kind]++;
-    }
+    countFallback(kind);
     return;
   }
 
@@ -6094,7 +6104,7 @@ void CEulerSolver::BuildPressureOutletState(const CConfig* config, unsigned shor
       SU2_MPI::Error(
           "Static-pressure outflow requires an inflow state for backflow with all characteristics "
           "incoming on marker " +
-              markerTag + " (unsteady run).",
+              markerTag + " (unsteady run). Set MARKER_OUTLET_BACKFLOW for this marker, or check its values.",
           CURRENT_FUNCTION);
     else
       SU2_MPI::Error("Unable to construct an admissible static-pressure outflow state on marker " + markerTag +
@@ -6107,7 +6117,8 @@ void CEulerSolver::BuildPressureOutletState(const CConfig* config, unsigned shor
 void CEulerSolver::MonitorPressureOutletFallbacks(const CConfig* config) {
   if (OutletFallbackCount.empty()) return;
   /*--- Sum the fallbacks of the residual evaluations since the last call over ranks. Warn when they start (at most
-   * once every 100 inner iterations per marker and kind), and once when they have been absent for 10 iterations. ---*/
+   * once every 100 inner iterations per marker and kind), and once when they have been absent for 10 iterations.
+   * Unsteady runs only count unused reservoirs. ---*/
   const auto nEntries = OutletFallbackCount.size();
   vector<unsigned long> global(nEntries, 0);
   SU2_MPI::Allreduce(OutletFallbackCount.data(), global.data(), nEntries, MPI_UNSIGNED_LONG, MPI_SUM,
@@ -6115,7 +6126,7 @@ void CEulerSolver::MonitorPressureOutletFallbacks(const CConfig* config) {
   const unsigned long iter = config->GetInnerIter() + 1;  // Zero in the "last" vectors means "never".
   for (auto entry = 0u; entry < nEntries; entry++) {
     const auto tag = config->GetMarker_CfgFile_TagBound(entry / N_OUTLET_FALLBACKS);
-    const bool sonic = entry % N_OUTLET_FALLBACKS == OUTLET_SONIC_BACKFLOW;
+    const auto kind = entry % N_OUTLET_FALLBACKS;
     auto& lastWarning = OutletFallbackLastWarning[entry];
     auto& lastActive = OutletFallbackLastActive[entry];
     if (global[entry] > 0) {
@@ -6123,19 +6134,27 @@ void CEulerSolver::MonitorPressureOutletFallbacks(const CConfig* config) {
         lastWarning = iter;
         if (rank == MASTER_NODE) {
           cout << "\nWarning: static-pressure outlet " << tag << ", inner iteration " << iter - 1 << ": ";
-          if (sonic)
+          if (kind == OUTLET_SONIC_BACKFLOW)
             cout << "backflow enters through every characteristic at " << global[entry] << " vertex evaluations.\n"
-                 << "It is limited to sonic inflow there.";
+                 << "It is limited to sonic inflow there (MARKER_OUTLET_BACKFLOW sets the inflow state).";
+          else if (kind == OUTLET_UNUSED_RESERVOIR)
+            cout << "the MARKER_OUTLET_BACKFLOW state could not be built at " << global[entry]
+                 << " vertex evaluations.\nThe outlet works as without this option there (check the total conditions, "
+                 << "the flow direction and the EOS range).";
           else
             cout << "the outlet state could not be built at " << global[entry] << " vertex evaluations (check the "
                  << "pressure and the EOS range).\nThe interior state is used there.";
-          cout << " The run stops with an error if this is still active at the end.\n" << endl;
+          if (kind != OUTLET_UNUSED_RESERVOIR)
+            cout << " The run stops with an error if this is still active at the end.";
+          cout << "\n" << endl;
         }
       }
       lastActive = iter;
-    } else if (lastActive > 0 && iter == lastActive + 10 && rank == MASTER_NODE) {
+    } else if (outletFallbacks && lastActive > 0 && iter == lastActive + 10 && rank == MASTER_NODE) {
       cout << "\nStatic-pressure outlet " << tag << ": no "
-           << (sonic ? "sonic backflow limit" : "interior-state fallback")
+           << (kind == OUTLET_SONIC_BACKFLOW     ? "sonic backflow limit"
+               : kind == OUTLET_UNUSED_RESERVOIR ? "failed MARKER_OUTLET_BACKFLOW state"
+                                                 : "interior-state fallback")
            << " in the last 10 inner iterations (iteration " << iter - 1 << ").\n"
            << endl;
     }
@@ -6146,7 +6165,8 @@ void CEulerSolver::MonitorPressureOutletFallbacks(const CConfig* config) {
 
 unsigned long CEulerSolver::GetPressureOutletFallbacks() const {
   unsigned long total = 0;
-  for (const auto count : OutletFallbackCountGlobal) total += count;
+  for (auto entry = 0u; entry < OutletFallbackCountGlobal.size(); entry++)
+    if (entry % N_OUTLET_FALLBACKS != OUTLET_UNUSED_RESERVOIR) total += OutletFallbackCountGlobal[entry];
   return total;
 }
 

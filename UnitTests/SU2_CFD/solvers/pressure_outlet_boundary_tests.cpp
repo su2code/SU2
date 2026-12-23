@@ -84,10 +84,12 @@ void IdealOutlet(unsigned short dim, double normalMach, double pressureRatio, bo
   const su2double outward[3] = {1, 0, 0};
   CEulerSolver::PressureOutletReservoir reservoir;
   const bool hasReservoir = OutletTestReservoir(*test.config, "x_plus", reservoir);
-  const bool fallback = pressureRatio <= 0 || (normalMach <= -1 && !hasReservoir);
-  if (fallback || hasReservoir)
+  // A direction that leaves the domain gives no inflow state: the outlet then works as without a reservoir.
+  const bool usable = hasReservoir && reservoir.direction[0] <= 0;
+  const bool fallback = pressureRatio <= 0 || (normalMach <= -1 && !usable);
+  if (fallback || usable)
     CHECK(ExpectedSteadyOutletState(*gas, dim, state, outward, grid[0], pressureRatio * p, turbulentK, true, 1.4,
-                                    expected, hasReservoir ? &reservoir : nullptr) == fallback);
+                                    expected, usable ? &reservoir : nullptr) == fallback);
   else
     reference(state, expected);
   unsigned long domainVertices = 0;
@@ -102,7 +104,11 @@ void IdealOutlet(unsigned short dim, double normalMach, double pressureRatio, bo
     for (auto entry = 0u; entry < (dim + 2u) * (dim + 2u); ++entry)
       CHECK(solver->Jacobian.GetBlock(point, point)[entry] == (entry % (dim + 3) == 0 ? 1. : 0.));
   }
-  CHECK(CountOutletFallbacks(solver, test.config.get()) == (fallback ? domainVertices : 0));
+  std::string warnings;
+  CHECK(CountOutletFallbacks(solver, test.config.get(), &warnings) == (fallback ? domainVertices : 0));
+  // Steady and unsteady runs warn about a reservoir that backflow cannot use.
+  const bool unused = hasReservoir && !usable && normalMach < 0;
+  CHECK((warnings.find("MARKER_OUTLET_BACKFLOW state could not be built") != std::string::npos) == unused);
 }
 }  // namespace
 
@@ -144,6 +150,52 @@ TEST_CASE("Ordinary pressure outlet takes backflow from the MARKER_OUTLET_BACKFL
   // Unsteady runs use the reservoir as well.
   const std::string unsteady = "TIME_DOMAIN= YES\nTIME_MARCHING= DUAL_TIME_STEPPING-2ND_ORDER\nTIME_STEP= 1e-5\n";
   for (const auto normalMach : {-1.4, -.3}) IdealOutlet(2, normalMach, 1.02, false, false, 0, reservoir + unsteady);
+}
+
+TEST_CASE("Ordinary pressure outlet works as without a reservoir if the reservoir state cannot be built",
+          "[Pressure-outlet][Outlet-backflow]") {
+  const std::string outward = "MARKER_OUTLET_BACKFLOW= (x_plus, 190, 1600000, 1, 0, 0)\n";
+  for (const auto normalMach : {-1.4, -.3, .3}) IdealOutlet(2, normalMach, .95, false, false, 0, outward);
+  IdealOutlet(2, -.3, .95, false, false, 0,
+              outward + "TIME_DOMAIN= YES\nTIME_MARCHING= DUAL_TIME_STEPPING-2ND_ORDER\nTIME_STEP= 1e-5\n");
+}
+
+TEST_CASE("Backflow reservoir data is scaled by the reference values", "[Pressure-outlet][Outlet-backflow]") {
+  const double gamma = 1.4, R = 35.152, totalPressure = 1.6e6, totalTemperature = 190;
+  UnitQuadTestCase test;
+  std::string options = OutletTestOptions(2, 0);
+  const std::string dimensional = "REF_DIMENSIONALIZATION= DIMENSIONAL";
+  options.replace(options.find(dimensional), dimensional.size(), "REF_DIMENSIONALIZATION= FREESTREAM_PRESS_EQ_ONE");
+  test.config_options = options +
+                        "MARKER_EULER= (x_minus,y_minus,y_plus)\nMARKER_MONITORING= (x_minus)\n"
+                        "MARKER_OUTLET= (x_plus,1500000)\nMARKER_OUTLET_BACKFLOW= (x_plus,190,1600000,0,0,0)\n";
+  test.InitConfig();
+  test.InitGeometry();
+  test.InitSolver();
+  auto* config = test.config.get();
+  const su2double rhoRef = config->GetDensity_Ref(), uRef = config->GetVelocity_Ref(), pRef = config->GetPressure_Ref();
+  REQUIRE(SU2_TYPE::GetValue(pRef) == Approx(OUTLET_TEST_P));
+  REQUIRE(SU2_TYPE::GetValue(config->GetTemperature_Ref()) == Approx(OUTLET_TEST_P / OUTLET_TEST_RHO / R));
+
+  // Interior flow at Mach 1.4 into the domain: the boundary takes the sonic state of the reservoir.
+  const su2double rho = OUTLET_TEST_RHO / rhoRef, p = OUTLET_TEST_P / pRef, u = -1.4 * sqrt(gamma * p / rho);
+  const su2double state[4] = {rho, rho * u, 0, p / (gamma - 1) + .5 * rho * u * u};
+  CIdealGas gas(gamma, config->GetGas_ConstantND());
+  SetOutletTestState(test, gas, state, nullptr, 0);
+  auto* solver = test.solver[FLOW_SOL];
+  const auto marker = OutletTestMarker(*config, "x_plus");
+  OutletFluxProbe probe(2, config);
+  solver->BC_Outlet(test.geometry.get(), test.solver, &probe, nullptr, config, marker);
+
+  // Dimensional sonic state of a reservoir: T = T_t 2/(gamma+1), p = p_t (T/T_t)^(gamma/(gamma-1)).
+  const double T = totalTemperature / 1.2, pressure = totalPressure * pow(1 / 1.2, 3.5), density = pressure / (R * T);
+  const double speed = sqrt(gamma * R * T);
+  const auto point = test.geometry->vertex[marker][0]->GetNode();
+  const auto* residual = solver->LinSysRes.GetBlock(point);
+  CHECK(SU2_TYPE::GetValue(residual[0] * rhoRef) == Approx(density).epsilon(1e-8));
+  CHECK(SU2_TYPE::GetValue(residual[1] * rhoRef * uRef) == Approx(-density * speed).epsilon(1e-8));
+  CHECK(SU2_TYPE::GetValue(residual[3] * pRef) ==
+        Approx(pressure / (gamma - 1) + .5 * density * speed * speed).epsilon(1e-8));
 }
 
 TEST_CASE("Ordinary pressure outlet keeps the SST energy out of the EOS", "[Pressure-outlet]") {

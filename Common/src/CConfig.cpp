@@ -6088,10 +6088,19 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       if (Marker_Outlet_Backflow[jMarker] == tag)
         SU2_MPI::Error("MARKER_OUTLET_BACKFLOW lists marker " + tag + " twice.", CURRENT_FUNCTION);
     bool pressureOutlet = false;
-    for (auto jMarker = 0u; jMarker < nMarker_Outlet; jMarker++) pressureOutlet |= Marker_Outlet[jMarker] == tag;
-    for (auto jMarker = 0u; jMarker < nMarker_Riemann; jMarker++)
-      pressureOutlet |= Marker_Riemann[jMarker] == tag && (Kind_Data_Riemann[jMarker] == STATIC_PRESSURE ||
-                                                           Kind_Data_Riemann[jMarker] == RADIAL_EQUILIBRIUM);
+    su2double outletPressure = 0.0;
+    for (auto jMarker = 0u; jMarker < nMarker_Outlet; jMarker++) {
+      if (Marker_Outlet[jMarker] != tag) continue;
+      pressureOutlet = true;
+      outletPressure = Outlet_Pressure[jMarker];
+    }
+    for (auto jMarker = 0u; jMarker < nMarker_Riemann; jMarker++) {
+      if (Marker_Riemann[jMarker] != tag || (Kind_Data_Riemann[jMarker] != STATIC_PRESSURE &&
+                                             Kind_Data_Riemann[jMarker] != RADIAL_EQUILIBRIUM)) continue;
+      pressureOutlet = true;
+      /*--- With a ramp, Riemann_Var1 holds the initial pressure. ---*/
+      outletPressure = RampOutletPressure ? FinalOutletPressure : Riemann_Var1[jMarker];
+    }
     if (!pressureOutlet)
       SU2_MPI::Error("MARKER_OUTLET_BACKFLOW marker " + tag + " must be a MARKER_OUTLET, or a MARKER_RIEMANN with "
                      "STATIC_PRESSURE or RADIAL_EQUILIBRIUM.", CURRENT_FUNCTION);
@@ -6108,6 +6117,9 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     if (!(spec.totalTemperature > 0.0) || !(spec.totalPressure >= 0.0))
       SU2_MPI::Error("MARKER_OUTLET_BACKFLOW marker " + tag + " needs a positive total temperature and a positive "
                      "(or zero: imposed outlet pressure) total pressure.", CURRENT_FUNCTION);
+    if (rank == MASTER_NODE && spec.totalPressure > 0.0 && spec.totalPressure < outletPressure)
+      cout << "WARNING: The total pressure of MARKER_OUTLET_BACKFLOW marker " << tag
+           << " is below the outlet pressure, so the backflow may enter at rest, below the outlet pressure." << endl;
     OutletBackflowSpecs.push_back(spec);
   }
 

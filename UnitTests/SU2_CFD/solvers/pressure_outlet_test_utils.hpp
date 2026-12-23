@@ -222,7 +222,7 @@ inline bool OutletTestReservoir(const CConfig& config, const std::string& tag,
 }
 
 // Boundary state that the static-pressure outlets of a steady run use (CEulerSolver::BuildPressureOutletState):
-// the outlet state, the reservoir inflow state where that state enters relative to the grid (with a reservoir),
+// the outlet state, the reservoir inflow state where that state enters relative to the grid (if it can be built),
 // the sonic backflow state for flow entering through every characteristic, or else the interior.
 // Returns true if a fallback was used.
 inline bool ExpectedSteadyOutletState(CFluidModel& gas, unsigned short dim, const su2double* state,
@@ -234,9 +234,11 @@ inline bool ExpectedSteadyOutletState(CFluidModel& gas, unsigned short dim, cons
                                                          idealGas, gamma, boundary);
   if (reservoir != nullptr &&
       (status == Status::Backflow ||
-       (status == Status::Valid && GeometryToolbox::DotProduct(dim, boundary + 1, normal) < gridNormal * boundary[0])))
-    status = CEulerSolver::ComputeReservoirInflowState(&gas, dim, state, normal, gridNormal, pressure, turbulentK,
-                                                       idealGas, gamma, *reservoir, boundary);
+       (status == Status::Valid &&
+        GeometryToolbox::DotProduct(dim, boundary + 1, normal) < gridNormal * boundary[0])) &&
+      CEulerSolver::ComputeReservoirInflowState(&gas, dim, state, normal, gridNormal, pressure, turbulentK, idealGas,
+                                                gamma, *reservoir, boundary) == Status::Valid)
+    return false;
   if (status == Status::Valid) return false;
   if (status == Status::Backflow)
     status = CEulerSolver::ComputeSonicBackflowState(&gas, dim, state, normal, gridNormal, pressure, turbulentK,
@@ -246,13 +248,14 @@ inline bool ExpectedSteadyOutletState(CFluidModel& gas, unsigned short dim, cons
   return true;
 }
 
-// Fallback count of the last boundary call: the monitor sums and resets it (its warnings are discarded here).
-inline unsigned long CountOutletFallbacks(CSolver* solver, const CConfig* config) {
+// Fallback count of the last boundary call: the monitor sums and resets it. Its warnings go to the given string.
+inline unsigned long CountOutletFallbacks(CSolver* solver, const CConfig* config, std::string* warnings = nullptr) {
   std::ostringstream quiet;
   auto* buffer = std::cout.rdbuf(quiet.rdbuf());
   auto* euler = static_cast<CEulerSolver*>(solver);
   euler->MonitorPressureOutletFallbacks(config);
   std::cout.rdbuf(buffer);
+  if (warnings != nullptr) *warnings = quiet.str();
   return euler->GetPressureOutletFallbacks();
 }
 

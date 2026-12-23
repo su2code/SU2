@@ -2895,7 +2895,8 @@ void CDriver::CheckPressureOutletFallbacks() const {
         "limited to sonic inflow, or the interior state) at " +
             std::to_string(fallbacks) +
             " vertex evaluations. This is not a solution of the outlet condition: reach a state without full "
-            "backflow (e.g. with a lower or adaptive CFL), or check the outlet pressure and the EOS range.",
+            "backflow (e.g. with a lower or adaptive CFL), set MARKER_OUTLET_BACKFLOW, or check the outlet pressure "
+            "and the EOS range.",
         CURRENT_FUNCTION);
 }
 

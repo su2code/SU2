@@ -1377,9 +1377,7 @@ private:
 
   map<string, COptionBase*> option_map;
 
-  /*--- Backflow reservoirs (MARKER_OUTLET_BACKFLOW, OUTLET_BACKFLOW_TYPE). These members come last so that the other
-   members keep their offsets: moving them can change how the compiler vectorizes some numerics (seen with GCC 13),
-   and with it the regression values of unrelated cases. ---*/
+  /*--- Backflow reservoirs (MARKER_OUTLET_BACKFLOW, OUTLET_BACKFLOW_TYPE). ---*/
   unsigned short nMarker_Outlet_Backflow;     /*!< \brief Number of outlets with backflow reservoir data. */
   string *Marker_Outlet_Backflow;             /*!< \brief Static-pressure outlets with backflow reservoir data. */
   su2double *OutletBackflow_Ttotal;           /*!< \brief Reservoir total temperature for outlet backflow. */

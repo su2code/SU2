@@ -170,7 +170,8 @@ protected:
   enum OUTLET_FALLBACK : unsigned short {
     OUTLET_SONIC_BACKFLOW = 0,
     OUTLET_INTERIOR_STATE = 1,
-    N_OUTLET_FALLBACKS = 2
+    OUTLET_UNUSED_RESERVOIR = 2, /*!< \brief Backflow without its reservoir state (warning only). */
+    N_OUTLET_FALLBACKS = 3
   };
 
   bool outletFallbacks = false;                    /*!< \brief Steady run: fallback states instead of errors. */
@@ -377,7 +378,8 @@ protected:
   /*!
    * \brief Boundary state of a static-pressure outlet (see ComputePressureOutletState).
    * \details With a reservoir, flow that enters relative to the grid takes the reservoir inflow state
-   *          (ComputeReservoirInflowState). If the state cannot be built, steady runs use a fallback and count it:
+   *          (ComputeReservoirInflowState); if that state cannot be built, the outlet works as without a reservoir.
+   *          If the outlet state cannot be built, steady runs use a fallback and count it:
    *          the sonic backflow state (ComputeSonicBackflowState) for flow that enters through every characteristic,
    *          otherwise the interior state. Unsteady and harmonic-balance runs stop with an error instead.
    * \param[in] config - Definition of the particular problem.
@@ -438,6 +440,7 @@ protected:
 
   /*!
    * \brief Number of static-pressure outlet vertex evaluations that used a fallback state, at the last monitor call.
+   * \note Backflow that could not use its reservoir (MARKER_OUTLET_BACKFLOW) is not counted.
    */
   unsigned long GetPressureOutletFallbacks() const;
 
