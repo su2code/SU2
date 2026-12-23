@@ -347,6 +347,13 @@ public:
   }
 
   /*!
+   * \brief Get the points of this rank before sorting, whose data ::GetUnsortedData returns.
+   * \return Global index and local index of the points, sorted by global index. Empty if the sorter has no unsorted
+   *         data (surface sorters).
+   */
+  vector<pair<unsigned long, unsigned long>> GetUnsortedPoints() const;
+
+  /*!
    * \brief Get the Processor ID a Point belongs to.
    * \param[in] iPoint - global renumbered ID of the point
    * \return The rank/processor number.
