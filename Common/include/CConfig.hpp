@@ -452,7 +452,6 @@ private:
   CFLFineGrid,                 /*!< \brief CFL of the finest grid. */
   Max_DeltaTime,               /*!< \brief Max delta time. */
   Unst_CFL;                    /*!< \brief Unsteady CFL number. */
-  unsigned short Turb_SubIter; /*!< \brief Turbulence iterations per flow iteration. */
 
   TURBO_PERF_KIND *Kind_TurboPerf;           /*!< \brief Kind of turbomachynery architecture.*/
   TURBOMACHINERY_TYPE *Kind_TurboMachinery;
@@ -602,8 +601,7 @@ private:
   MUSCL_Heat,              /*!< \brief MUSCL scheme for the (fvm) heat equation.*/
   MUSCL_AdjFlow,           /*!< \brief MUSCL scheme for the adj flow equations.*/
   MUSCL_AdjTurb,           /*!< \brief MUSCL scheme for the adj turbulence equations.*/
-  MUSCL_Species,           /*!< \brief MUSCL scheme for the species equations.*/
-  MUSCL_FirstOrderWallEnds; /*!< \brief First-order reconstruction at no-slip wall ends and sharp wall edges.*/
+  MUSCL_Species;           /*!< \brief MUSCL scheme for the species equations.*/
   su2double MUSCL_Kappa,   /*!< \brief Blending coefficient for U-MUSCL scheme (for the runtime eq. system). */
   MUSCL_Kappa_Flow,        /*!< \brief Blending coefficient for U-MUSCL scheme for the flow equations.*/
   MUSCL_Kappa_Turb,        /*!< \brief Blending coefficient for U-MUSCL scheme for the turbulence equations.*/
@@ -4935,11 +4933,6 @@ public:
   bool GetMUSCL_Heat(void) const { return MUSCL_Heat; }
 
   /*!
-   * \brief Get if edges at no-slip wall ends and sharp wall edges are reconstructed to first order.
-   */
-  bool GetMUSCL_FirstOrderWallEnds(void) const { return MUSCL_FirstOrderWallEnds; }
-
-  /*!
    * \brief Get if the upwind scheme used MUSCL or not.
    * \return MUSCL scheme.
    */
@@ -7539,11 +7532,6 @@ public:
    * \return Value of the CFL reduction in turbulence problems.
    */
   su2double GetCFLRedCoeff_Turb(void) const { return CFLRedCoeff_Turb; }
-
-  /*!
-   * \brief Get the number of turbulence iterations per flow iteration.
-   */
-  unsigned short GetTurb_SubIter(void) const { return Turb_SubIter; }
 
   /*!
    * \brief Value of the CFL reduction in species problems.

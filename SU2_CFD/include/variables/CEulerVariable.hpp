@@ -390,28 +390,4 @@ class CEulerVariable : public CFlowVariable {
    */
   su2vector<uint8_t> OutlierMitigation;
 
-  /*!
-   * \brief Points whose edges are reconstructed to first order (1), others use MUSCL (0).
-   */
-  su2vector<uint8_t> FirstOrderReconstruction;
-
-  /*!
-   * \brief Points, and their neighbours, where the multigrid correction is not prolongated (1), others (0).
-   */
-  su2vector<uint8_t> SkipMGCorrection;
-
-  /*!
-   * \brief Incremented each time the two flags above are recomputed.
-   */
-  unsigned long WallEndFlagsVersion = 0;
-
-  inline uint8_t GetFirstOrderReconstruction(unsigned long iPoint) const final {
-    return FirstOrderReconstruction(iPoint);
-  }
-  inline void SetFirstOrderReconstruction(unsigned long iPoint, uint8_t val) final {
-    FirstOrderReconstruction(iPoint) = val;
-  }
-  inline uint8_t GetSkipMGCorrection(unsigned long iPoint) const final { return SkipMGCorrection(iPoint); }
-  inline unsigned long GetWallEndFlagsVersion() const final { return WallEndFlagsVersion; }
-
 };

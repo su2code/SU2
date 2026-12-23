@@ -607,15 +607,15 @@ def main():
     turb_flatplate_mg_linear.cfg_dir   = "rans/flatplate"
     turb_flatplate_mg_linear.cfg_file  = "turb_SA_flatplate_mg_linear.cfg"
     turb_flatplate_mg_linear.test_iter = 20
-    turb_flatplate_mg_linear.test_vals = [-5.090006, -6.110316, -0.187162, 0.002996, 10.000000, -2.051853]
+    turb_flatplate_mg_linear.test_vals = [-2.937254, -6.086068, -0.186089, 0.003047, 10.000000, -2.131082]
     test_list.append(turb_flatplate_mg_linear)
 
-    # FLAT PLATE, SST, FULL MULTIGRID STARTUP, TURBULENCE SUB-ITERATIONS
+    # FLAT PLATE, SST, FULL MULTIGRID STARTUP
     turb_flatplate_sst_fullmg           = TestCase('turb_flatplate_sst_fullmg')
     turb_flatplate_sst_fullmg.cfg_dir   = "rans/flatplate"
     turb_flatplate_sst_fullmg.cfg_file  = "turb_SST_flatplate_fullmg.cfg"
     turb_flatplate_sst_fullmg.test_iter = 20
-    turb_flatplate_sst_fullmg.test_vals = [-5.453351, -2.313177, 6.600400, -0.187291, 0.001174]
+    turb_flatplate_sst_fullmg.test_vals = [-5.512196, -1.899595, 6.677366, -0.187313, 0.001365]
     test_list.append(turb_flatplate_sst_fullmg)
 
     # Flat plate with SA and the Full-MG startup

@@ -119,12 +119,10 @@ private:
   /*!
    * \brief Set the value of the corrected fine grid solution.
    * \param[out] sol_fine - Pointer to the solution on the fine grid.
-   * \param[in] sol_flow - Flow solver on the fine grid, which flags the points that get no correction.
    * \param[in] geo_fine - Geometrical definition of the fine grid.
    * \param[in] config - Definition of the particular problem.
    */
-  void SetProlongated_Correction(CSolver *sol_fine, CSolver *sol_flow, CGeometry *geo_fine, CConfig *config,
-                                 unsigned short iMesh);
+  void SetProlongated_Correction(CSolver *sol_fine, CGeometry *geo_fine, CConfig *config, unsigned short iMesh);
 
   /*!
    * \brief Compute the gradient in coarse grid using the fine grid information.
@@ -476,18 +474,6 @@ private:
     vector<char> onWall;          /*!< \brief CVs on a wall or symmetry plane, whose velocity gradient is dropped. */
   };
   vector<CProlongStencil> prolongStencil;
-  vector<vector<passivedouble>> correctionWeight; /*!< \brief Per level, weight of the correction near wall ends. */
-  unsigned long correctionWeightVersion = std::numeric_limits<unsigned long>::max(); /*!< \brief Wall-end flag version the weights belong to. */
-  CSysVector<su2double> correctionHops;           /*!< \brief Coarse CVs from the nearest wall end, a CSysVector for its halo exchange. */
-
-  /*!
-   * \brief Weight each level's prolongated correction from zero where a wall ends to one a few coarse CVs away.
-   * Must be called by all threads.
-   * \param[in] geometry - Geometry of all levels of this zone and instance.
-   * \param[in] flowNodes - Flow variables of the finest grid, which flag the wall ends.
-   * \param[in] config - Definition of the particular problem.
-   */
-  void ComputeCorrectionWeights(CGeometry** geometry, const CVariable* flowNodes, const CConfig* config);
 
   /*! \brief Coarse cells per level whose gradient fit is too ill-conditioned and keep the constant
    *  operator, and whether that level has been reported. */

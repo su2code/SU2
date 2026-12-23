@@ -662,13 +662,6 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
 
   unsigned short iRKLimit = config->GetnRKStep();
 
-  /*--- Wall end weights for every level, once the hierarchy exists. ---*/
-  if (iMesh == MESH_0) {
-    const CVariable* flowNodes = solver_container_fine[FLOW_SOL]->GetNodes();
-    if (flowNodes->GetWallEndFlagsVersion() != correctionWeightVersion)
-      ComputeCorrectionWeights(geometry[iZone][iInst], flowNodes, config);
-  }
-
   /*--- Do a presmoothing on the grid iMesh to be restricted to the grid iMesh+1 ---*/
 
   PreSmoothing(RunTime_EqSystem, geometry, solver_container, config_container, solver_fine, numerics_fine,
@@ -772,7 +765,7 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
 
     SmoothProlongated_Correction(RunTime_EqSystem, solver_fine, geometry_fine, mgOpts.MG_CorrecSmooth[iMesh], mgOpts.MG_Smooth_Coeff, config, iMesh);
 
-    SetProlongated_Correction(solver_fine, solver_container_fine[FLOW_SOL], geometry_fine, config, iMesh);
+    SetProlongated_Correction(solver_fine, geometry_fine, config, iMesh);
 
     /*--- Solution post-smoothing in the prolongated grid. ---*/
 
@@ -1524,79 +1517,7 @@ void CMultiGridIntegration::SmoothProlongated_Correction(unsigned short RunTime_
   }
 }
 
-void CMultiGridIntegration::ComputeCorrectionWeights(CGeometry** geometry, const CVariable* flowNodes,
-                                                     const CConfig* config) {
-  /*--- Coarse CVs over which the correction fades in from a wall end. ---*/
-  constexpr unsigned long nBlend = 4;
-  const auto nLevels = config->GetnMGLevels();
-
-  const unsigned long version = flowNodes->GetWallEndFlagsVersion();
-
-  if (!config->GetMUSCL_FirstOrderWallEnds()) {
-    SU2_OMP_SAFE_GLOBAL_ACCESS(correctionWeightVersion = version;)
-    return;
-  }
-
-  /*--- Points of each level holding a wall end, passed down from the finest grid. ---*/
-  vector<char> wallEnd;
-  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
-    correctionWeight.assign(nLevels, {});
-    wallEnd.assign(geometry[MESH_0]->GetnPoint(), 0);
-    for (auto iPoint = 0ul; iPoint < geometry[MESH_0]->GetnPointDomain(); iPoint++)
-      wallEnd[iPoint] = flowNodes->GetSkipMGCorrection(iPoint);
-  }
-  END_SU2_OMP_SAFE_GLOBAL_ACCESS
-
-  auto hopsOf = [&](unsigned long iPoint) { return static_cast<unsigned long>(SU2_TYPE::Int(correctionHops(iPoint, 0))); };
-
-  /*--- The distance grows one layer per pass on every rank, and each pass hands the halos their
-   *    owner's value, so a front crosses partition interfaces as if there were none. ---*/
-
-  for (unsigned short iMesh = 0; iMesh < nLevels; iMesh++) {
-    auto* coarse = geometry[iMesh + 1];
-    const auto nDomain = coarse->GetnPointDomain();
-
-    BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
-      correctionHops.Initialize(coarse->GetnPoint(), nDomain, 1, su2double(nBlend));
-      for (auto iCoarse = 0ul; iCoarse < nDomain; iCoarse++)
-        for (auto iChild = 0u; iChild < coarse->nodes->GetnChildren_CV(iCoarse); iChild++)
-          if (wallEnd[coarse->nodes->GetChildren_CV(iCoarse, iChild)]) correctionHops(iCoarse, 0) = 0.0;
-    }
-    END_SU2_OMP_SAFE_GLOBAL_ACCESS
-
-    for (unsigned long d = 0; d < nBlend; d++) {
-      if (d > 0) {
-        BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
-          for (auto iCoarse = 0ul; iCoarse < nDomain; iCoarse++) {
-            if (hopsOf(iCoarse) < d) continue;
-            for (auto jCoarse : coarse->nodes->GetPoints(iCoarse))
-              if (hopsOf(jCoarse) + 1 == d) correctionHops(iCoarse, 0) = d;
-          }
-        }
-        END_SU2_OMP_SAFE_GLOBAL_ACCESS
-      }
-      CSysMatrixComms::Initiate(correctionHops, coarse, config);
-      CSysMatrixComms::Complete(correctionHops, coarse, config);
-    }
-
-    BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
-      auto& weight = correctionWeight[iMesh];
-      weight.assign(geometry[iMesh]->GetnPoint(), 1.0);
-      for (auto iCoarse = 0ul; iCoarse < nDomain; iCoarse++) {
-        const auto w = SU2_TYPE::GetValue(correctionHops(iCoarse, 0)) / nBlend;
-        for (auto iChild = 0u; iChild < coarse->nodes->GetnChildren_CV(iCoarse); iChild++)
-          weight[coarse->nodes->GetChildren_CV(iCoarse, iChild)] = w;
-      }
-      wallEnd.assign(coarse->GetnPoint(), 0);
-      for (auto iCoarse = 0ul; iCoarse < coarse->GetnPoint(); iCoarse++) wallEnd[iCoarse] = (hopsOf(iCoarse) == 0);
-    }
-    END_SU2_OMP_SAFE_GLOBAL_ACCESS
-  }
-
-  SU2_OMP_SAFE_GLOBAL_ACCESS(correctionWeightVersion = version;)
-}
-
-void CMultiGridIntegration::SetProlongated_Correction(CSolver *sol_fine, CSolver *sol_flow, CGeometry *geo_fine,
+void CMultiGridIntegration::SetProlongated_Correction(CSolver *sol_fine, CGeometry *geo_fine,
                                                       CConfig *config, unsigned short iMesh) {
   SU2_ZONE_SCOPED
 
@@ -1604,22 +1525,20 @@ void CMultiGridIntegration::SetProlongated_Correction(CSolver *sol_fine, CSolver
 
   /*--- Use the adaptive damping factor uniformly across all prolongation levels. ---*/
   const su2double factor = config->GetDamp_Correc_Prolong();
-  const bool skipHere = config->GetMUSCL_FirstOrderWallEnds() && (sol_fine == sol_flow);
 
   SU2_OMP_FOR_STAT(roundUpDiv(geo_fine->GetnPointDomain(), omp_get_num_threads()))
   for (auto Point_Fine = 0ul; Point_Fine < geo_fine->GetnPointDomain(); Point_Fine++) {
-    if (skipHere && sol_flow->GetNodes()->GetSkipMGCorrection(Point_Fine)) continue;
     auto* Residual_Fine = sol_fine->LinSysRes.GetBlock(Point_Fine);
     auto* Solution_Fine = sol_fine->GetNodes()->GetSolution(Point_Fine);
+    for (auto iVar = 0u; iVar < nVar; iVar++) {
+      /*--- Prevent a fine grid divergence due to a coarse grid divergence ---*/
+      if (Residual_Fine[iVar] != Residual_Fine[iVar])
+        Residual_Fine[iVar] = 0.0;
 
-    /*--- Prevent a fine grid divergence due to a coarse grid divergence ---*/
-    for (auto iVar = 0u; iVar < nVar; iVar++)
-      if (std::isnan(SU2_TYPE::GetValue(Residual_Fine[iVar]))) Residual_Fine[iVar] = 0.0;
+      su2double correction = factor * Residual_Fine[iVar];
 
-    su2double relax = factor;
-    if ((iMesh < correctionWeight.size()) && !correctionWeight[iMesh].empty()) relax *= correctionWeight[iMesh][Point_Fine];
-
-    for (auto iVar = 0u; iVar < nVar; iVar++) Solution_Fine[iVar] += relax * Residual_Fine[iVar];
+      Solution_Fine[iVar] += correction;
+    }
   }
   END_SU2_OMP_FOR
 
