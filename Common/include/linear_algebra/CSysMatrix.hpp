@@ -386,9 +386,8 @@ class CSysMatrix {
     }
   };
 
-  /*!< \brief Sparse table of the other threads a thread waits for before a step of a level sweep, and
-   * how many steps each of them must have completed. Entry (step, thread) is [ptr[k], ptr[k+1]) with
-   * k = step * nThreads + thread. Empty when barriers separate the levels. */
+  /*!< \brief Per (step, thread), the other threads to wait for and their required step counts.
+   * Entry k = step * nThreads + thread spans [ptr[k], ptr[k+1]). */
   struct LevelWaits {
     std::vector<uint32_t> ptr, thread, steps;
     bool empty() const { return ptr.empty(); }
