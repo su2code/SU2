@@ -27,6 +27,7 @@
 
 #include "../../include/iteration/CFluidIteration.hpp"
 #include "../../include/output/COutput.hpp"
+#include "../../include/solvers/CEulerSolver.hpp"
 
 void CFluidIteration::Preprocess(COutput* output, CIntegration**** integration, CGeometry**** geometry,
                                  CSolver***** solver, CNumerics****** numerics, CConfig** config,
@@ -147,8 +148,12 @@ void CFluidIteration::CommonAuxiliarySolvers(CIntegration**** integration, CGeom
     // Flow-Pre has to be called upfront. The updated eddy-visc are copied into the flow-solver Primitive in another
     // Flow-Pre call which is done at the start of the next iteration.
     if (config[val_iZone]->GetKind_Turb_Model() != TURB_MODEL::NONE) {
-      solver[val_iZone][val_iInst][MESH_0][FLOW_SOL]->Preprocessing(geometry[val_iZone][val_iInst][MESH_0], solver[val_iZone][val_iInst][MESH_0], config[val_iZone], MESH_0, NO_RK_ITER, RUNTIME_FLOW_SYS, true);
-      solver[val_iZone][val_iInst][MESH_0][TURB_SOL]->Postprocessing(geometry[val_iZone][val_iInst][MESH_0], solver[val_iZone][val_iInst][MESH_0], config[val_iZone], MESH_0);
+      /*--- During the Full-MG startup the active level is a coarse grid. ---*/
+      const auto iMesh = config[val_iZone]->GetFinestMesh();
+      auto* geo = geometry[val_iZone][val_iInst][iMesh];
+      auto** solvers = solver[val_iZone][val_iInst][iMesh];
+      solvers[FLOW_SOL]->Preprocessing(geo, solvers, config[val_iZone], iMesh, NO_RK_ITER, RUNTIME_FLOW_SYS, true);
+      solvers[TURB_SOL]->Postprocessing(geo, solvers, config[val_iZone], iMesh);
     }
   }
 
@@ -258,6 +263,10 @@ bool CFluidIteration::Monitor(COutput* output, CIntegration**** integration, CGe
 
   if (config[val_iZone]->GetMUSCLRamp())
     UpdateRamps(geometry, config, config[val_iZone]->GetInnerIter(), val_iZone, RAMP_TYPE::MUSCL);
+
+  /*--- Report fallback states of static-pressure outlets in the residual evaluations of this iteration. ---*/
+  if (auto* flow = dynamic_cast<CEulerSolver*>(solver[val_iZone][val_iInst][MESH_0][FLOW_SOL]))
+    flow->MonitorPressureOutletFallbacks(config[val_iZone]);
 
   /*--- During Full-MG startup FinestMesh > 0: read residuals from the active (coarse) level. ---*/
   const unsigned short finestMesh = config[val_iZone]->GetFinestMesh();

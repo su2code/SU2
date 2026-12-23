@@ -602,7 +602,7 @@ void CTecplotBinaryFileWriter::WriteData(string val_filename){
 
   /*--- Compute and store the bandwidth ---*/
 
-  bandwidth = fileSize/(1.0e6)/usedTime;
+  UpdateBandwidth(SU2_TYPE::GetValue(usedTime));
 }
 
 
