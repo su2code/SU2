@@ -275,11 +275,15 @@ void CMultizoneDriver::Preprocess(unsigned long TimeIter) {
 
   DynamicMeshUpdate(TimeIter);
 
-  /*--- Updating zone interface communication patterns for unsteady problems with pre-fixed motion in the config file ---*/
+  /*--- Updating zone interface communication patterns for unsteady problems with pre-fixed motion in the config file.
+   *    The coefficients of the transfer from iZone (donor) to jZone (target) depend on the relative position of the
+   *    two zones, so they must be updated when either of them moves (e.g. a static zone with GRID_MOVEMENT= NONE
+   *    donating to a rotating one). ---*/
   if (driver_config->GetTime_Domain()) {
     for (iZone = 0; iZone < nZone; iZone++) {
       for (unsigned short jZone = 0; jZone < nZone; jZone++){
-        if(jZone != iZone && interpolator_container[iZone][jZone] != nullptr && prefixed_motion[iZone])
+        if(jZone != iZone && interpolator_container[iZone][jZone] != nullptr &&
+           (prefixed_motion[iZone] || prefixed_motion[jZone]))
           interpolator_container[iZone][jZone]->SetTransferCoeff(geometry_container, config_container);
       }
     }
@@ -565,7 +569,8 @@ bool CMultizoneDriver::TransferData(unsigned short donorZone, unsigned short tar
         geometry_container[donorZone][INST_0][MESH_0],
         geometry_container[targetZone][INST_0][MESH_0],
         config_container[donorZone],
-        config_container[targetZone]);
+        config_container[targetZone],
+        donorSol == FLOW_SOL && targetSol == FLOW_SOL);
     };
 
     switch (interface_type) {

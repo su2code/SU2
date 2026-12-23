@@ -67,6 +67,7 @@ protected:
   su2double *Donor_Variable = nullptr;
   su2double *Target_Variable = nullptr;
   bool valAggregated = false;
+  bool flowPrimitives = false; /*!< \brief Whether the current transfer carries the flow primitives. */
 
   unsigned short InterfaceType; /*!< \brief The type of interface. */
 
@@ -105,11 +106,14 @@ public:
    * \param[in] target_geometry - Geometry of the target mesh.
    * \param[in] donor_config - Definition of the problem at the donor mesh.
    * \param[in] target_config - Definition of the problem at the target mesh.
+   * \param[in] transferFlowPrimitives - Whether the transferred variables are the flow primitives (velocity in 1..nDim):
+   *            only then is the velocity rotated (rotating frame, rotated periodic images of the donor interface), and
+   *            the sliding interface reads primitives instead of the solution (turbulence, species).
    */
   void BroadcastData(const CInterpolator& interpolator,
                      CSolver *donor_solution, CSolver *target_solution,
                      CGeometry *donor_geometry, CGeometry *target_geometry,
-                     const CConfig *donor_config, const CConfig *target_config);
+                     const CConfig *donor_config, const CConfig *target_config, bool transferFlowPrimitives);
 
 protected:
   /*!
@@ -160,6 +164,14 @@ protected:
   inline virtual void RecoverTarget_Variable(const su2double *bcastVariable, su2double donorCoeff) {
     for (auto iVar = 0u; iVar < nVar; iVar++) Target_Variable[iVar] += donorCoeff * bcastVariable[iVar];
   }
+
+  /*!
+   * \brief Rotate the velocity of the flow donor state just recovered (donor taken from a rotated periodic image of
+   *        the donor interface). Default: nothing to rotate.
+   * \param[in] R - Rotation matrix.
+   * \param[in] nDim - Number of dimensions.
+   */
+  inline virtual void RotateTarget_Velocity(const su2double /*R*/[][3], unsigned short /*nDim*/) {}
 
   /*!
    * \brief Recovers the target variable at the endwall from the buffer of su2doubles that was broadcast for mixing plane interfaces.

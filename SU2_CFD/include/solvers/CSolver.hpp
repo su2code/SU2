@@ -1508,6 +1508,15 @@ public:
   inline virtual int GetnSlidingStates(unsigned short val_marker, unsigned long val_vertex) const { return 0; }
 
   /*!
+   * \brief Numerical flux through a fluid (zone) interface marker, as added to the residual by BC_Fluid_Interface:
+   *        sum over the local domain vertices of the marker, convective minus viscous contribution.
+   * \param[in] val_marker - Marker index.
+   * \param[in] val_var - Index of the conservation equation.
+   * \return Local (this rank) value; reduce over ranks to get the total.
+   */
+  inline virtual su2double GetFluidInterfaceFlux(unsigned short val_marker, unsigned short val_var) const { return 0.0; }
+
+  /*!
    * \brief Set the number of outer states for fluid interface nodes.
    * \param[in] val_marker - marker index
    * \param[in] val_vertex - vertex index

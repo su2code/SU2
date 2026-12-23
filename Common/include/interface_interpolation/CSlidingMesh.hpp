@@ -27,6 +27,9 @@
 #pragma once
 
 #include "CInterpolator.hpp"
+#include "sliding_mesh_geometry.hpp"
+#include <unordered_map>
+#include <utility>
 
 /*!
  * \brief Sliding mesh approach.
@@ -51,79 +54,137 @@ class CSlidingMesh final : public CInterpolator {
    */
   void SetTransferCoeff(CGeometry**** geometry, const CConfig* const* config) override;
 
+  /*!
+   * \brief Print statistics of the weights: donors per target point, sum of the weights, coverage of the target
+   *        dual elements (overlapped length or area / dual length or area, before the weights are normalized), the
+   *        number of target points that overlap no donor (they take the nearest donor) and the periodic images.
+   */
+  void PrintStatistics(void) const override;
+
  private:
   /*!
-   * \brief For 3-Dimensional grids, build the dual surface element
-   * \param[in] map         - array containing the index of the boundary points connected to the node
-   * \param[in] startIndex  - for each vertex specifies the corresponding index in the global
-   *                          array containing the indexes of all its neighbouring vertexes
-   * \param[in] nNeighbour  - for each vertex specifies the number of its neighbouring vertexes (on the boundary)
-   * \param[in] coord       - array containing the coordinates of all the boundary vertexes
-   * \param[in] centralNode - label of the vertex around which the dual surface element is built
-   * \param[out] element  - double array where element node coordinates will be stored
-   * \return Number of points included in the element.
+   * \brief One side (target or donor) of an interface, gathered on every rank by ReconstructBoundary.
    */
-  static int Build_3D_surface_element(const su2vector<unsigned long>& map, const su2vector<unsigned long>& startIndex,
-                                      const su2vector<unsigned long>& nNeighbor, const su2activematrix& coord,
-                                      unsigned long centralNode, su2double** element);
+  struct InterfaceSide {
+    unsigned long nVertex = 0;                /*!< \brief Number of vertices (all ranks). */
+    su2activematrix coord;                    /*!< \brief Coordinates. */
+    su2vector<unsigned long> globalPoint;     /*!< \brief Global point index of each vertex. */
+    su2vector<unsigned long> nLinked;         /*!< \brief Number of surface neighbours of each vertex. */
+    su2vector<unsigned long> startLinked;     /*!< \brief Start of the neighbours of each vertex in linked. */
+    su2vector<unsigned long> linked;          /*!< \brief Surface neighbours (vertex indices). */
+    su2vector<unsigned long> proc;            /*!< \brief Rank that owns each vertex. */
+    su2vector<unsigned long> nFaceNodes;      /*!< \brief 3D: number of nodes of each face. */
+    su2vector<unsigned long> faceNodes;       /*!< \brief 3D: face nodes, 4 slots per face. */
+    su2vector<unsigned long> vertexFaceStart; /*!< \brief 3D: faces of each vertex (CSR start). */
+    su2vector<unsigned long> vertexFaces;     /*!< \brief 3D: faces of each vertex. */
+    unordered_map<unsigned long, unsigned long> indexOfGlobalPoint; /*!< \brief Vertex of each global point. */
+    /*--- Periodic images (donor side only, empty otherwise), see BuildPeriodicImages. ---*/
+    vector<long> partner;         /*!< \brief Coincident vertex of the adjacent image across the seam, or -1. */
+    vector<unsigned short> image; /*!< \brief 0, or 1 + index in periodicRotations of the image rotation. */
+  };
+
+  using PeriodicTransform = SlidingMeshGeometry::PeriodicTransform;
+  using SeamPairs = vector<std::pair<unsigned long, unsigned long>>; /*!< \brief Vertex pairs (a, b), T(x_a) = x_b. */
 
   /*!
-   * \brief For 2-Dimensional grids, compute intersection length of two segments projected along a given direction
-   * \param[in] nDim - Number of dimensions
-   * \param[in] A1 - first  point of segment A
-   * \param[in] A2 - second point of segment A
-   * \param[in] B1 - first  point of segment B
-   * \param[in] B2 - second point of segment B
-   * \param[in] Direction - along which segments are projected
+   * \brief Reconstruct one side of the interface (all ranks) and store it.
+   * \param[in] zone - Zone index.
+   * \param[in] marker - Marker index (-1 if the zone has no part of the interface on this rank).
+   * \param[out] side - Gathered interface side.
    */
-  static su2double ComputeLineIntersectionLength(unsigned short nDim, const su2double* A1, const su2double* A2,
-                                                 const su2double* B1, const su2double* B2, const su2double* Direction);
+  void GatherInterfaceSide(unsigned long zone, int marker, InterfaceSide& side);
 
   /*!
-   * \brief For 3-Dimensional grids, compute intersection area between two triangle projected on a given plane
-   * \param[in] A1 - first  point of triangle A
-   * \param[in] A2 - second point of triangle A
-   * \param[in] A3 - third  point of triangle A
-   * \param[in] B1 - first  point of triangle B
-   * \param[in] B2 - second point of triangle B
-   * \param[in] B3 - third  point of triangle B
-   * \param[in] Direction - vector normal to projection plane
+   * \brief Periodic images of the donor interface (sliding across periodic boundaries): if a periodic transformation
+   *        T of MARKER_PERIODIC pairs donor vertices (T(x_a) = x_b, the two periodic edges of the donor interface),
+   *        replace the donor side by its images T^k, k = k0 - 1, k0, k0 + 1 (k0: period offset between the donor and
+   *        the target interfaces), with the coincident vertices of adjacent images linked as partners (the 2D march
+   *        and the 3D layer growth cross the seam through them). Images keep the global index and rank of their
+   *        original vertex; rotated images register the rotation of their vector quantities in periodicRotations.
+   *        Stops with an error if the target interface is periodic with a different pitch (unequal pitch).
+   * \param[in] donorConfig - Configuration of the donor zone.
+   * \param[in] targetConfig - Configuration of the target zone.
+   * \param[in] target - Target side of the interface.
+   * \param[in,out] donor - Donor side, replaced by its images if periodic.
+   * \return Whether images were built.
    */
-  static su2double Compute_Triangle_Intersection(const su2double* A1, const su2double* A2, const su2double* A3,
-                                                 const su2double* B1, const su2double* B2, const su2double* B3,
-                                                 const su2double* Direction);
+  bool BuildPeriodicImages(const CConfig* donorConfig, const CConfig* targetConfig, const InterfaceSide& target,
+                           InterfaceSide& donor);
 
   /*!
-   * \brief For 3-Dimensional grids, compute intersection area between two triangle projected on a given plane
-   * P1 from triangle P MUST be inside triangle Q, points order doesn't matter
-   * \param[in] P1 - first  point of triangle A
-   * \param[in] P2 - second point of triangle A
-   * \param[in] P3 - third  point of triangle A
-   * \param[in] Q1 - first  point of triangle B
-   * \param[in] Q2 - second point of triangle B
-   * \param[in] Q3 - third  point of triangle B
+   * \brief The periodic transformation of a zone (its own MARKER_PERIODIC entries) that pairs the most vertices of an
+   *        interface side: T(x_a) = x_b for vertices a and b on the two periodic edges of the side. Collective.
+   * \param[in] config - Configuration of the zone.
+   * \param[in] side - Interface side.
+   * \param[out] T - The transformation (unchanged if none pairs vertices).
+   * \param[out] seam - The vertex pairs (empty if no transformation pairs vertices).
+   * \return Matching tolerance: a small fraction of the shortest edge of the side (0 for a degenerate side).
    */
-  static su2double ComputeIntersectionArea(const su2double* P1, const su2double* P2, const su2double* P3,
-                                           const su2double* Q1, const su2double* Q2, const su2double* Q3);
+  su2double FindPeriodicSeam(const CConfig* config, const InterfaceSide& side, PeriodicTransform& T,
+                             SeamPairs& seam) const;
 
   /*!
-   * \brief For 2-Dimensional grids, check whether, and compute, two lines are intersecting
-   * \param[in] A1 - first  defining first line
-   * \param[in] A2 - second defining first line
-   * \param[in] B1 - first  defining second line
-   * \param[in] B2 - second defining second line
-   * \param[out] IntersectionPoint - Container for intersection coordinates
+   * \brief Stop with an error if the target interface is periodic (its own periodic edges) with a pitch that the
+   *        donor transformation T (or its inverse) does not map: unequal pitch.
+   * \param[in] targetConfig - Configuration of the target zone.
+   * \param[in] target - Target side of the interface.
+   * \param[in] T - Periodic transformation of the donor side.
    */
-  static void ComputeLineIntersectionPoint(const su2double* A1, const su2double* A2, const su2double* B1,
-                                           const su2double* B2, su2double* IntersectionPoint);
+  void CheckEqualPitch(const CConfig* targetConfig, const InterfaceSide& target, const PeriodicTransform& T) const;
 
   /*!
-   * \brief For N-Dimensional grids, check whether a point is inside a triangle specified by 3 T points
-   * \param[in] Point - query point
-   * \param[in] T1 - first  point of triangle T
-   * \param[in] T2 - second point of triangle T
-   * \param[in] T3 - third  point of triangle T
+   * \brief Replace the donor side by its images T^k, k = k0 - 1, k0, k0 + 1, linking the coincident vertices of
+   *        adjacent images as partners; rotated images register their rotation in periodicRotations.
+   * \param[in] T - Periodic transformation of the donor side.
+   * \param[in] k0 - Period offset between the donor and the target interfaces.
+   * \param[in] seam - Vertex pairs of T on the donor side.
+   * \param[in,out] donor - Donor side, replaced by its images.
    */
-  static bool CheckPointInsideTriangle(const su2double* Point, const su2double* T1, const su2double* T2,
-                                       const su2double* T3);
+  void ReplicatePeriodicImages(const PeriodicTransform& T, long k0, const SeamPairs& seam, InterfaceSide& donor);
+
+  /*!
+   * \brief Store the donors of a target vertex and their weights (and, for periodic images, their rotations).
+   * \param[in] donors - Donor vertices (indices in the donor side).
+   * \param[in] weights - Their weights, before normalization.
+   * \param[in] normalization - The weights are divided by it.
+   * \param[in] donor - Donor side of the interface.
+   * \param[out] info - Donor information of the target vertex.
+   */
+  static void StoreDonors(const vector<unsigned long>& donors, const vector<su2double>& weights,
+                          su2double normalization, const InterfaceSide& donor, CDonorInfo& info);
+
+  /*!
+   * \brief 2D: weights of the target vertices of a marker (overlap of the target and donor dual segments).
+   * \param[in] markTarget - Target marker.
+   * \param[in] target, donor - The two sides of the interface.
+   * \param[in,out] coverage - Coverage of each processed target dual element (statistics).
+   */
+  void Supermesh2D(int markTarget, const InterfaceSide& target, const InterfaceSide& donor,
+                   vector<passivedouble>& coverage);
+
+  /*!
+   * \brief 3D: weights of the target vertices of a marker (overlap of the target and donor dual surface elements).
+   * \param[in] markTarget - Target marker.
+   * \param[in] target, donor - The two sides of the interface.
+   * \param[in,out] coverage - Coverage of each processed target dual element (statistics).
+   */
+  void Supermesh3D(int markTarget, const InterfaceSide& target, const InterfaceSide& donor,
+                   vector<passivedouble>& coverage);
+
+  /*!
+   * \brief Statistics of the weights over all ranks (PrintStatistics); stops on non-finite weights.
+   * \param[in] coverage - Coverage of the local target dual elements.
+   */
+  void ComputeStatistics(const vector<passivedouble>& coverage);
+
+  /*--- Statistics of the last call to SetTransferCoeff (all ranks). ---*/
+  unsigned long MinDonors = 0, MaxDonors = 0, nNoDonor = 0;
+  unsigned long nNoOverlap = 0;      /*!< \brief Target points without any overlap (all ranks): nearest donor used. */
+  unsigned long nNoOverlapLocal = 0; /*!< \brief Same, this rank, current update. */
+  passivedouble AvgDonors = 0.0, MinWeightSum = 0.0, MaxWeightSum = 0.0;
+  passivedouble MinCoverage = 0.0, AvgCoverage = 0.0, MaxCoverage = 0.0;
+  /*--- Periodic images of the last update (same on all ranks). ---*/
+  bool PeriodicImages = false, PeriodicRotation = false;
+  long PeriodOffset = 0;
+  unsigned long nSeamPairs = 0;
 };

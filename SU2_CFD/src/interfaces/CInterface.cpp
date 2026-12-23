@@ -64,8 +64,10 @@ CInterface::~CInterface() {
 void CInterface::BroadcastData(const CInterpolator& interpolator,
                                CSolver *donor_solution, CSolver *target_solution,
                                CGeometry *donor_geometry, CGeometry *target_geometry,
-                               const CConfig *donor_config, const CConfig *target_config) {
+                               const CConfig *donor_config, const CConfig *target_config, bool transferFlowPrimitives) {
   static_assert(su2activematrix::Storage == StorageType::RowMajor);
+
+  flowPrimitives = transferFlowPrimitives;
 
   GetPhysical_Constants(donor_solution, target_solution, donor_geometry, target_geometry,
                         donor_config, target_config);
@@ -128,10 +130,9 @@ void CInterface::BroadcastData(const CInterpolator& interpolator,
           GetDonor_Variable(donor_solution, donor_geometry, donor_config, markDonor, iVertex, iPoint);
 
           /*--- Rotate the velocity if the relative-frame sliding plane is active on either side. ---*/
-          if (donor_config->GetBoolRelFrame_SlidingPlane() || target_config->GetBoolRelFrame_SlidingPlane()) {
-            if (donor_solution->GetnPrimVar() > 2){
-              GetDonor_Velocity_RotatingFrame(donor_config, donor_geometry, target_config, target_geometry);
-            }
+          if (flowPrimitives &&
+              (donor_config->GetBoolRelFrame_SlidingPlane() || target_config->GetBoolRelFrame_SlidingPlane())) {
+            GetDonor_Velocity_RotatingFrame(donor_config, donor_geometry, target_config, target_geometry);
           }
 
           /*--- If in AD test recording mode, we manually adapt the tag to the target (this) zone and return to strict tag mismatch handling. ---*/
@@ -209,6 +210,11 @@ void CInterface::BroadcastData(const CInterpolator& interpolator,
 
         /*--- Recover the Target_Variable from the buffer of variables. ---*/
         RecoverTarget_Variable(donorVar[idx], donorCoeff);
+
+        /*--- Flow donor found in a rotated periodic image of the donor interface: rotate its velocity. ---*/
+        if (flowPrimitives && !targetVertex.rotation.empty() && targetVertex.rotation[iDonorPoint] > 0)
+          RotateTarget_Velocity(interpolator.periodicRotations[targetVertex.rotation[iDonorPoint] - 1].matrix,
+                                target_geometry->GetnDim());
 
         /*--- If the value is not directly aggregated in the previous function. ---*/
         if (!valAggregated)

@@ -216,6 +216,12 @@ CSolver** CSolverFactory::CreateSolverContainer(MAIN_SOLVER kindMainSolver, CCon
       solver = nullptr;
   }
 
+  /*--- Initial primitive variables of the laminar flow solvers, as EULER (CreateFlowSolver) and RANS (CreateTurbSolver)
+   * get them: zone couplings read them before the first iteration of the zone. ---*/
+  if (kindMainSolver == MAIN_SOLVER::NAVIER_STOKES || kindMainSolver == MAIN_SOLVER::INC_NAVIER_STOKES) {
+    solver[FLOW_SOL]->Preprocessing(geometry, solver, config, iMGLevel, NO_RK_ITER, RUNTIME_FLOW_SYS, false);
+  }
+
   solver[MESH_SOL]    = CreateSubSolver(SUB_SOLVER_TYPE::MESH, solver, geometry, config, iMGLevel);
   solver[ADJMESH_SOL] = CreateSubSolver(SUB_SOLVER_TYPE::DISC_ADJ_MESH, solver, geometry, config, iMGLevel);
 
