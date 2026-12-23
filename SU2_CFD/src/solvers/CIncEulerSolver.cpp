@@ -30,7 +30,7 @@
 #include "../../include/fluid/CConstantDensity.hpp"
 #include "../../include/fluid/CIncIdealGas.hpp"
 #include "../../include/fluid/CIncIdealGasPolynomial.hpp"
-#include "../../include/fluid/CIdealGasNASA.hpp"
+#include "../../include/fluid/CIncIdealGasNASA.hpp"
 #include "../../include/variables/CIncNSVariable.hpp"
 #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
 #include "../../include/fluid/CFluidScalar.hpp"
@@ -356,7 +356,7 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
     case INC_IDEAL_GAS_POLY:
       
       if(cp_poly_options.nasa_model) 
-        auxFluidModel = new CIdealGasNASA(config->GetGas_Constant(), Pressure_Thermodynamic, STD_REF_TEMP);
+        auxFluidModel = new CIncIdealGasNASA(config->GetGas_Constant(), Pressure_Thermodynamic, STD_REF_TEMP);
       else 
         auxFluidModel = new CIncIdealGasPolynomial<N_POLY_COEFFS>(config->GetGas_Constant(), Pressure_Thermodynamic, STD_REF_TEMP);
       
@@ -577,7 +577,7 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
 
       case INC_IDEAL_GAS_POLY:
         if(cp_poly_options.nasa_model)
-          fluidModel = new CIdealGasNASA(Gas_ConstantND, Pressure_ThermodynamicND, STD_REF_TEMP / config->GetTemperature_Ref());
+          fluidModel = new CIncIdealGasNASA(Gas_ConstantND, Pressure_ThermodynamicND, STD_REF_TEMP / config->GetTemperature_Ref());
         else
           fluidModel = new CIncIdealGasPolynomial<N_POLY_COEFFS>(Gas_ConstantND, Pressure_ThermodynamicND, STD_REF_TEMP / config->GetTemperature_Ref());
           
@@ -585,7 +585,7 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
         
         /*--- Non-dimensionalization of NASA model is different due to the enthalpy and entropy constants. ---*/
         if(cp_poly_options.nasa_model) {
-          CIdealGasNASA::SetNonDimCoefficients(config, Temperature_Ref);
+          CIncIdealGasNASA::SetNonDimCoefficients(config, Temperature_Ref);
         } else {
           for(iVar = 0; iVar < cp_poly_options.n_coeffs; iVar++)
             config->SetCp_PolyCoeffND(cp_coeffs[iVar]*pow(Temperature_Ref, iVar)/Gas_Constant_Ref, iVar);

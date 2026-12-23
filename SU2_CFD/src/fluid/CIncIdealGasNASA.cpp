@@ -1,5 +1,5 @@
 /*!
- * \file CIdealGasNASA.cpp
+ * \file CIncIdealGasNASA.cpp
  * \brief Source of the ideal gas with NASA 9-coefficient polynomial model.
  * \author E. L. Gevard
  * \version 8.6.0 "Harrier"
@@ -25,9 +25,9 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "../../include/fluid/CIdealGasNASA.hpp"
+#include "../../include/fluid/CIncIdealGasNASA.hpp"
 
-CIdealGasNASA::CIdealGasNASA(su2double val_gas_constant, su2double val_operating_pressure, su2double val_Temperature_Ref)
+CIncIdealGasNASA::CIncIdealGasNASA(su2double val_gas_constant, su2double val_operating_pressure, su2double val_Temperature_Ref)
     : CFluidModel()
 {
   /*--- In the incompressible ideal gas model, the thermodynamic pressure is decoupled
@@ -42,7 +42,7 @@ CIdealGasNASA::CIdealGasNASA(su2double val_gas_constant, su2double val_operating
   Std_Ref_Temp_ND = val_Temperature_Ref;
 }
 
-void CIdealGasNASA::SetNonDimCoefficients(CConfig* config, su2double Temperature_Ref)
+void CIncIdealGasNASA::SetNonDimCoefficients(CConfig* config, su2double Temperature_Ref)
 {
   const auto& cp_poly_options = config->GetCpPolynomialParsedOptions();
   const auto* cp_coeffs = cp_poly_options.coefficients;
@@ -67,7 +67,7 @@ void CIdealGasNASA::SetNonDimCoefficients(CConfig* config, su2double Temperature
   /*--- Non-dim. of temperature limits is done in SetCpModel by passing reference temperature---*/
 }
 
-void CIdealGasNASA::SetCpModel(const CConfig* config, su2double val_Temperature_Ref)
+void CIncIdealGasNASA::SetCpModel(const CConfig* config, su2double val_Temperature_Ref)
 {
   const auto& cp_poly_options = config->GetCpPolynomialParsedOptions();
   
@@ -89,7 +89,7 @@ void CIdealGasNASA::SetCpModel(const CConfig* config, su2double val_Temperature_
 }
 
 
-void CIdealGasNASA::SetTDState_T(su2double t, const su2double *val_scalars)
+void CIncIdealGasNASA::SetTDState_T(su2double t, const su2double *val_scalars)
 {
   /*--- The EoS only depends upon temperature. ---*/
   Temperature = t;
@@ -102,12 +102,12 @@ void CIdealGasNASA::SetTDState_T(su2double t, const su2double *val_scalars)
 }
 
 
-void CIdealGasNASA::SetTDState_h(su2double val_enthalpy, const su2double* val_scalars) 
+void CIncIdealGasNASA::SetTDState_h(su2double val_enthalpy, const su2double* val_scalars) 
 {
   SolveTDState_h(val_enthalpy, 0.0, val_scalars);
 }
 
-bool CIdealGasNASA::SolveTDState_h(su2double val_enthalpy, su2double val_temperature_guess,
+bool CIncIdealGasNASA::SolveTDState_h(su2double val_enthalpy, su2double val_temperature_guess,
                       const su2double* val_scalars) {
   Enthalpy = val_enthalpy;
   /*--- The guess is passive, the converged temperature does not depend on it. ---*/
@@ -133,7 +133,7 @@ bool CIdealGasNASA::SolveTDState_h(su2double val_enthalpy, su2double val_tempera
 }
   
 
-void CIdealGasNASA::ComputeCaloricProperties(su2double t, su2double& cp, su2double& h)
+void CIncIdealGasNASA::ComputeCaloricProperties(su2double t, su2double& cp, su2double& h)
 {
   /*--- Offset the starting index of the coefficients for current range ---*/
   const auto* coeff = coeffs_.data() + GetRangeIndex(t); 

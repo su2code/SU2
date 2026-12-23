@@ -1,5 +1,5 @@
 ﻿/*!
- * \file CIdealGasNASA.hpp
+ * \file CIncIdealGasNASA.hpp
  * \brief Defines the ideal gas with NASA 9-coefficient polynomial model.
  * \author E. L. Gevard
  * \version 8.6.0 "Harrier"
@@ -32,14 +32,14 @@
 using namespace std;
 
 /*!
- * \class CIdealGasNASA
+ * \class CIncIdealGasNASA
  * \brief Child class for defining the ideal gas with NASA 9-coefficient polynomial model (https://ntrs.nasa.gov/citations/20020085330)
  * \author: E. L. Gevard
  */
 
-class CIdealGasNASA final : public CFluidModel{
+class CIncIdealGasNASA final : public CFluidModel{
  public:
-  CIdealGasNASA(su2double val_gas_constant, su2double val_operating_pressure, su2double val_Temperature_Ref);
+  CIncIdealGasNASA(su2double val_gas_constant, su2double val_operating_pressure, su2double val_Temperature_Ref);
 
   /*!
   * \brief Set the non-dimensional NASA coefficients in config from the dimensional ones.
