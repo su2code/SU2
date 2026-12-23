@@ -72,7 +72,7 @@ def main():
     sharp_corner.cfg_dir = "euler/sharp_corner"
     sharp_corner.cfg_file = "sharp_corner.cfg"
     sharp_corner.test_iter = 9
-    sharp_corner.test_vals = [0.0, 0.0, 0.0, 0.0]
+    sharp_corner.test_vals = [0.783803, 6.253844, 6.334815, 0.000000]
     test_list.append(sharp_corner)
 
     # NACA0012
