@@ -601,7 +601,8 @@ private:
   MUSCL_Heat,              /*!< \brief MUSCL scheme for the (fvm) heat equation.*/
   MUSCL_AdjFlow,           /*!< \brief MUSCL scheme for the adj flow equations.*/
   MUSCL_AdjTurb,           /*!< \brief MUSCL scheme for the adj turbulence equations.*/
-  MUSCL_Species;           /*!< \brief MUSCL scheme for the species equations.*/
+  MUSCL_Species,           /*!< \brief MUSCL scheme for the species equations.*/
+  MUSCL_FirstOrderWallEnds; /*!< \brief First-order reconstruction at no-slip wall ends and sharp wall edges.*/
   su2double MUSCL_Kappa,   /*!< \brief Blending coefficient for U-MUSCL scheme (for the runtime eq. system). */
   MUSCL_Kappa_Flow,        /*!< \brief Blending coefficient for U-MUSCL scheme for the flow equations.*/
   MUSCL_Kappa_Turb,        /*!< \brief Blending coefficient for U-MUSCL scheme for the turbulence equations.*/
@@ -4920,6 +4921,11 @@ public:
 
   /*! \brief Whether the heat equation reconstructs. */
   bool GetMUSCL_Heat(void) const { return MUSCL_Heat; }
+
+  /*!
+   * \brief Get if edges at no-slip wall ends and sharp wall edges are reconstructed to first order.
+   */
+  bool GetMUSCL_FirstOrderWallEnds(void) const { return MUSCL_FirstOrderWallEnds; }
 
   /*!
    * \brief Get if the upwind scheme used MUSCL or not.

@@ -1597,6 +1597,7 @@ void CSolver::GetCommCountAndType(const CConfig* config,
       break;
     case MPI_QUANTITIES::MAX_EIGENVALUE:
     case MPI_QUANTITIES::SENSOR:
+    case MPI_QUANTITIES::FIRST_ORDER_RECONSTRUCTION:
       COUNT_PER_POINT  = 1;
       MPI_TYPE         = COMM_TYPE::DOUBLE;
       break;
@@ -1802,6 +1803,9 @@ void CSolver::InitiateComms(CGeometry *geometry,
           case MPI_QUANTITIES::SENSOR:
             bufDSend[buf_offset] = base_nodes->GetSensor(iPoint);
             break;
+          case MPI_QUANTITIES::FIRST_ORDER_RECONSTRUCTION:
+            bufDSend[buf_offset] = base_nodes->GetFirstOrderReconstruction(iPoint);
+            break;
           case MPI_QUANTITIES::SENSOR_ADAPT:
             for (iVar = 0; iVar < GetnAdaptiveMetricSensor(); iVar++)
               bufDSend[buf_offset+iVar] = base_nodes->GetSensor_Adapt(iPoint, iVar);
@@ -1980,6 +1984,9 @@ void CSolver::CompleteComms(CGeometry *geometry,
             break;
           case MPI_QUANTITIES::SENSOR:
             base_nodes->SetSensor(iPoint,bufDRecv[buf_offset]);
+            break;
+          case MPI_QUANTITIES::FIRST_ORDER_RECONSTRUCTION:
+            base_nodes->SetFirstOrderReconstruction(iPoint, SU2_TYPE::GetValue(bufDRecv[buf_offset]) > 0.5);
             break;
           case MPI_QUANTITIES::SENSOR_ADAPT:
             for (iVar = 0; iVar < GetnAdaptiveMetricSensor(); iVar++)

@@ -683,6 +683,15 @@ def main():
     turb_oneram6.timeout   = 3200
     test_list.append(turb_oneram6)
 
+    # ONERA M6 Wing, first-order reconstruction at the wall ends
+    turb_oneram6_wall_ends           = TestCase('turb_oneram6_wall_ends')
+    turb_oneram6_wall_ends.cfg_dir   = "rans/oneram6"
+    turb_oneram6_wall_ends.cfg_file  = "turb_ONERAM6_wall_ends.cfg"
+    turb_oneram6_wall_ends.test_iter = 10
+    turb_oneram6_wall_ends.test_vals = [-2.419980, -6.631989, 0.238568, 0.159695, 0.000000]
+    turb_oneram6_wall_ends.timeout   = 3200
+    test_list.append(turb_oneram6_wall_ends)
+
     # ONERA M6 Wing - vorticity confinement
     turb_oneram6_vc = TestCase('turb_oneram6_vc')
     turb_oneram6_vc.cfg_dir = "rans/oneram6"

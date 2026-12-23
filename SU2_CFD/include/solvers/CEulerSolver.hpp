@@ -395,6 +395,13 @@ protected:
   ~CEulerSolver(void) override;
 
   /*!
+   * \brief Flag the points reconstructed to first order at no-slip wall ends and sharp wall edges.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void SetWallEndFlags(CGeometry *geometry, const CConfig *config) final;
+
+  /*!
    * \brief Compute the pressure at the infinity.
    * \return Value of the pressure at the infinity.
    */

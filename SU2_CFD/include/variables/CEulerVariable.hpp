@@ -385,4 +385,16 @@ class CEulerVariable : public CFlowVariable {
    */
   su2vector<uint8_t> OutlierMitigation;
 
+  /*!
+   * \brief Points whose edges are reconstructed to first order (1), others use MUSCL (0).
+   */
+  su2vector<uint8_t> FirstOrderReconstruction;
+
+  inline uint8_t GetFirstOrderReconstruction(unsigned long iPoint) const final {
+    return FirstOrderReconstruction(iPoint);
+  }
+  inline void SetFirstOrderReconstruction(unsigned long iPoint, uint8_t val) final {
+    FirstOrderReconstruction(iPoint) = val;
+  }
+
 };

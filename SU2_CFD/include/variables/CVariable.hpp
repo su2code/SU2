@@ -1636,6 +1636,12 @@ public:
   inline virtual void SetVelocity_Old(unsigned long iPoint, const su2double *val_velocity) {}
 
   /*!
+   * \brief First-order reconstruction flag of a point (1) or MUSCL (0).
+   */
+  inline virtual uint8_t GetFirstOrderReconstruction(unsigned long iPoint) const { return 0; }
+  inline virtual void SetFirstOrderReconstruction(unsigned long iPoint, uint8_t val) {}
+
+  /*!
    * \brief A virtual member.
    * \param[in] laminarViscosity
    */

@@ -344,6 +344,15 @@ def main():
     turb_oneram6.timeout   = 3200
     test_list.append(turb_oneram6)
 
+    # ONERA M6 Wing, first-order reconstruction at the wall ends
+    turb_oneram6_wall_ends           = TestCase('turb_oneram6_wall_ends')
+    turb_oneram6_wall_ends.cfg_dir   = "rans/oneram6"
+    turb_oneram6_wall_ends.cfg_file  = "turb_ONERAM6_wall_ends.cfg"
+    turb_oneram6_wall_ends.test_iter = 10
+    turb_oneram6_wall_ends.test_vals = [-2.419981, -6.631990, 0.238568, 0.159695, 0.000000]
+    turb_oneram6_wall_ends.timeout   = 3200
+    test_list.append(turb_oneram6_wall_ends)
+
     # NACA0012 (SA, FUN3D results for finest grid: CL=1.0983, CD=0.01242)
     turb_naca0012_sa           = TestCase('turb_naca0012_sa')
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"

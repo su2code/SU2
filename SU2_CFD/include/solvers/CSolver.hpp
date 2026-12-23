@@ -666,6 +666,13 @@ public:
   inline virtual void SetPrimitive_Limiter(CGeometry *geometry, const CConfig *config) { }
 
   /*!
+   * \brief Flag the points reconstructed to first order at no-slip wall ends and sharp wall edges.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   */
+  inline virtual void SetWallEndFlags(CGeometry *geometry, const CConfig *config) { }
+
+  /*!
    * \brief Copy PRIMITIVE sensor values from primitive variable array into Sensor_Adapt.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] config - Definition of the particular problem.
