@@ -25,6 +25,7 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "../../../include/output/filewriter/CParaviewFieldLayout.hpp"
 #include "../../../include/output/filewriter/CParaviewBinaryFileWriter.hpp"
 #include "../../../../Common/include/toolboxes/SwapBytes.hpp"
 #include <cstdint>
@@ -95,7 +96,7 @@ void CParaviewBinaryFileWriter::WritePointArray(vector<float>& buffer, unsigned 
                         sizeInBytesPerPoint*dataSorter->GetnPointCumulative(rank));
 }
 
-void CParaviewBinaryFileWriter::WriteVectorArray(unsigned short firstVar) {
+void CParaviewBinaryFileWriter::WriteVectorArray(unsigned long firstVar) {
 
   /*--- There are always 3 components, the third one is 0 in 2D. ---*/
 
@@ -113,6 +114,21 @@ void CParaviewBinaryFileWriter::WriteVectorArray(unsigned short firstVar) {
     }
   }
   WritePointArray(buffer, NCOORDS);
+}
+
+void CParaviewBinaryFileWriter::WriteTensorArray(unsigned long firstVar) {
+
+  constexpr unsigned short NTENSOR = 9;
+  const unsigned long myPoint = dataSorter->GetnPoints();
+
+  vector<float> buffer(myPoint*NTENSOR);
+  for (auto iPoint = 0ul; iPoint < myPoint; iPoint++) {
+    passivedouble tensor[3][3];
+    GetSymmetricTensor(firstVar, iPoint, tensor);
+    for (unsigned short i = 0; i < 3; i++)
+      for (unsigned short j = 0; j < 3; j++) buffer[iPoint*NTENSOR + 3*i + j] = (float)tensor[i][j];
+  }
+  WritePointArray(buffer, NTENSOR);
 }
 
 void CParaviewBinaryFileWriter::WritePoints() {
@@ -225,43 +241,27 @@ void CParaviewBinaryFileWriter::WritePointData() {
 
   WriteMPIString("\nPOINT_DATA " + std::to_string(dataSorter->GetnPointsGlobal()) + "\n", MASTER_NODE);
 
-  /*--- Skip the coordinates, which are the first fields. ---*/
+  for (const auto& field : GetParaviewFields(fieldNames, dataSorter->GetnDim())) {
+    switch (field.kind) {
+      case FieldKind::TENSOR:
+        /*--- Tensors are written as full 3x3 matrices. ---*/
+        WriteMPIString("\nTENSORS " + field.name + " float\n", MASTER_NODE);
+        WriteTensorArray(field.first);
+        break;
 
-  const unsigned short varStart = (dataSorter->GetnDim() == 3) ? 3 : 2;
+      case FieldKind::VECTOR:
+        WriteMPIString("\nVECTORS " + field.name + " float\n", MASTER_NODE);
+        WriteVectorArray(field.first);
+        break;
 
-  /*--- Loop over all variables that have been registered in the output. A field ending in "_x" starts a
-   vector, written with its "_y" (and "_z") components, which are then skipped. ---*/
-
-  unsigned short VarCounter = varStart;
-  for (unsigned long iField = varStart; iField < fieldNames.size(); iField++) {
-
-    string fieldname = fieldNames[iField];
-    fieldname.erase(remove(fieldname.begin(), fieldname.end(), '"'), fieldname.end());
-
-    const bool isVector = fieldNames[iField].find("_x") != string::npos;
-    const bool isY = fieldNames[iField].find("_y") != string::npos;
-    const bool isZ = fieldNames[iField].find("_z") != string::npos;
-
-    if (isY || isZ) {
-      VarCounter += isY + isZ;
-    } else if (isVector) {
-
-      /*--- Remove the "_x" from the name. ---*/
-
-      fieldname.erase(fieldname.end()-2, fieldname.end());
-      WriteMPIString("\nVECTORS " + fieldname + " float\n", MASTER_NODE);
-      WriteVectorArray(VarCounter);
-      VarCounter++;
-
-    } else {
-
-      WriteMPIString("\nSCALARS " + fieldname + " float 1\n", MASTER_NODE);
-      WriteMPIString("LOOKUP_TABLE default\n", MASTER_NODE);
-
-      vector<float> buffer(myPoint);
-      for (auto iPoint = 0ul; iPoint < myPoint; iPoint++) buffer[iPoint] = (float)dataSorter->GetData(VarCounter, iPoint);
-      WritePointArray(buffer, 1);
-      VarCounter++;
+      default: {
+        WriteMPIString("\nSCALARS " + field.name + " float 1\nLOOKUP_TABLE default\n", MASTER_NODE);
+        vector<float> buffer(myPoint);
+        for (auto iPoint = 0ul; iPoint < myPoint; iPoint++)
+          buffer[iPoint] = static_cast<float>(dataSorter->GetData(field.first, iPoint));
+        WritePointArray(buffer, 1);
+        break;
+      }
     }
   }
 }

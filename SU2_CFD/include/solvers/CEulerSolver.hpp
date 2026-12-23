@@ -323,7 +323,7 @@ protected:
    * \param[in] geometry - Geometrical definition.
    * \param[in] config - Definition of the particular problem.
    */
-  inline virtual void SetRoe_Dissipation(CGeometry *geometry, CConfig *config) { }
+  inline virtual void SetRoe_Dissipation(CGeometry *geometry, CConfig *config, CSolver** solver_container) { }
 
   /*!
    * \brief Compute the velocity^2, SoundSpeed, Pressure, Enthalpy, Viscosity.
@@ -489,6 +489,33 @@ protected:
                        unsigned short iMesh) final;
 
   /*!
+   * \brief Get the turbulent kinetic energy of a node, which the total energy contains with SST.
+   * \note Add or subtract it only inside if (tkeNeeded), so runs without SST keep their rounding.
+   * \param[in] solver_container - Container vector with all the solutions.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iPoint - Index of the node.
+   * \return k of the node with SST, zero otherwise.
+   */
+  static inline su2double GetNodeTke(CSolver **solver_container, const CConfig *config, unsigned long iPoint) {
+    if (config->GetKind_Turb_Model() != TURB_MODEL::SST) return 0.0;
+    return solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint, 0);
+  }
+
+  /*!
+   * \brief Hydrostatic factor for the pressure specified on inlet, outlet and Riemann boundaries with GRAVITY_FORCE.
+   * \details The boundary value is taken at z = 0 and follows an isothermal column at the free-stream state,
+   *          p(z) = p(0) * exp(-rho_inf * g * z / p_inf). For small heights this is p(0) - rho_inf * g * z.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] iPoint - Index of the node.
+   * \return Factor p(z) / p(0).
+   */
+  static inline su2double HydrostaticFactor(const CConfig *config, const CGeometry *geometry, unsigned long iPoint) {
+    const su2double z = geometry->nodes->GetCoord(iPoint, geometry->GetnDim() - 1);
+    return exp(-config->GetDensity_FreeStream() * STANDARD_GRAVITY * z / config->GetPressure_FreeStream());
+  }
+
+  /*!
    * \brief Recompute the extrapolated quantities, after MUSCL reconstruction,
    *        in a more thermodynamically consistent way.
    * \note This method is static to improve the chances of it being used in a
@@ -497,11 +524,13 @@ protected:
    * \param[in] nDim - Number of physical dimensions.
    * \param[in,out] primitive - Primitive variables.
    * \param[out] secondary - Secondary variables.
+   * \param[in] tke - Turbulent kinetic energy included in the total enthalpy (SST), zero otherwise.
    */
   static void ComputeConsistentExtrapolation(CFluidModel *fluidModel,
                                              unsigned short nDim,
                                              su2double *primitive,
-                                             su2double *secondary);
+                                             su2double *secondary,
+                                             su2double tke = 0.0);
 
   /*!
    * \brief Apply low Mach number correction to the primitives at two points,
@@ -512,11 +541,15 @@ protected:
    * \param[in] nDim - Number of physical dimensions.
    * \param[in,out] primitive_i - Primitive variables at point i.
    * \param[in,out] primitive_j - Primitive variables at point j.
+   * \param[in] tke_i - Turbulent kinetic energy included in the total enthalpy at point i (SST), zero otherwise.
+   * \param[in] tke_j - Same at point j.
    */
   static void LowMachPrimitiveCorrection(CFluidModel *fluidModel,
                                          unsigned short nDim,
                                          su2double *primitive_i,
-                                         su2double *primitive_j);
+                                         su2double *primitive_j,
+                                         su2double tke_i = 0.0,
+                                         su2double tke_j = 0.0);
 
   /*!
    * \brief Outcome of ComputePressureOutletState.
@@ -1013,8 +1046,9 @@ protected:
    * \brief Compute a suitable under-relaxation parameter to limit the change in the solution variables over
    * a nonlinear iteration for stability.
    * \param[in] config - Definition of the particular problem.
+   * \param[in] solver_container - Container vector with all the solutions.
    */
-  void ComputeUnderRelaxationFactor(const CConfig *config) final;
+  void ComputeUnderRelaxationFactor(const CConfig *config, CSolver **solver_container) final;
 
   /*!
    * \brief Identify points where the static temperature is an outlier to treat them

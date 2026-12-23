@@ -139,10 +139,11 @@ void TurboPressureOutlet(unsigned short dim, unsigned short kind, std::initializ
           OutwardNormal(*test.geometry, marker, oldVertex, dim, normal, unused);
           turbo->GetNormal(unit);
           if (ExpectedSteadyOutletState(*gas, dim, state, unit, GeometryToolbox::DotProduct(dim, grid, unit),
-                                        target(span), 0, kind == 0, 1.4, boundary, hasReservoir ? &reservoir : nullptr))
+                                        target(span), turbulentK, kind == 0, 1.4, boundary,
+                                        hasReservoir ? &reservoir : nullptr))
             ++fallbacks;
           // The moving-grid transport term appears once, in the explicit and the implicit path.
-          PhysicalOutletFlux(*gas, numerics, dim, boundary, normal, moving ? grid : nullptr, flux);
+          PhysicalOutletFlux(*gas, numerics, dim, boundary, normal, moving ? grid : nullptr, flux, turbulentK);
           for (auto row = 0u; row < dim + 2u; ++row)
             CHECK(SU2_TYPE::GetValue(solver->LinSysRes(point, row)) ==
                   Approx(SU2_TYPE::GetValue(flux[row])).epsilon(1e-8).margin(1e-7));
@@ -152,7 +153,7 @@ void TurboPressureOutlet(unsigned short dim, unsigned short kind, std::initializ
             CHECK(SU2_TYPE::GetValue(primitive[dim + 1]) == Approx(target(span)).epsilon(1e-8));
           if (implicit)
             CheckRiemannOutletJacobian(solver->Jacobian.GetBlock(point, point), *gas, numerics, dim, state, boundary,
-                                       unit, normal, moving ? grid : nullptr);
+                                       unit, normal, moving ? grid : nullptr, turbulentK);
         }
       // Full backflow without a reservoir and an invalid pressure use the steady fallback states, which the monitor
       // counts.
@@ -227,6 +228,9 @@ TEST_CASE("TurboRiemann pressure outlets take backflow from the reservoir", "[Pr
           TurboPressureOutlet(3, kind, {-1.4, -.3, .3}, {.95}, true, true, true, false, false, 0,
                               "MARKER_OUTLET_BACKFLOW= (z_plus," + temperature.str() + ",0,0,0,0)\n" + type);
     }
+    // The SST energy stays out of the reservoir state.
+    TurboPressureOutlet(3, kind, {-1.4, -.3}, {.95}, true, true, true, false, false, 13,
+                        "MARKER_OUTLET_BACKFLOW= (z_plus," + temperature.str() + ",1575117.6,0,0,0)\n");
     // Unsteady runs use the reservoir as well.
     if (kind == 1)
       TurboPressureOutlet(2, 1, {-1.4, -.3}, {.95}, false, false, true, false, false, 0,
