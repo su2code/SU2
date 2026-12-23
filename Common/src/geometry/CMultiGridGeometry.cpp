@@ -121,20 +121,9 @@ class CMultiGridGeometry::CCoarseRepair {
                 const vector<char>& onPeriodic, const vector<char>& onPhysBoundary,
                 const vector<unsigned long>& neverGrewCV, unsigned long firstLineCV, unsigned long endLineCV);
 
-  /*--- A CV with a single coarse neighbour is merged into it. ---*/
-  void MergeIsolated();
-
   /*--- A CV left holding a single child joins the neighbour it shares the most face with, even where
    *    that takes the neighbour one past maxAgglomSize. ---*/
   void MergeSingleChildren();
-
-  /*--- A paved CV of at most SMALL_STACK_CV children merges into an equally small neighbour it joins
-   *    compactly, which the two passes above do not reach. ---*/
-  void MergeSmallStacks();
-
-  /*--- In 2D, a CV of three nodes bent round a corner takes the fourth node of its quadrilateral from
-   *    a neighbouring three-node CV that can spare it, which turns staggered seams into rectangles. ---*/
-  void SquareBends();
 
   /*--- An interior CV losing more than a quarter of its surface to faces that cancel against one
    *    interior neighbour merges into that neighbour. ---*/
@@ -146,9 +135,6 @@ class CMultiGridGeometry::CCoarseRepair {
   void FreeEnclosedHalos(unsigned long& Index_CoarseCV);
 
  private:
-  /*--- The block size a narrow stack emits between flushes; see BlockFor. ---*/
-  static constexpr unsigned short SMALL_STACK_CV = 2;
-
   CMultiGridGeometry& coarse;
   CPoint* nodes;
   CGeometry* fine;
@@ -160,7 +146,6 @@ class CMultiGridGeometry::CCoarseRepair {
   vector<bool> mustStayAlone;    /*!< \brief CVs left exactly as the agglomeration made them. */
   vector<bool> cvOnBoundary;     /*!< \brief CVs holding a physical boundary node. */
   vector<bool> neverGrew;        /*!< \brief Paved columns that never advanced past their seed layer. */
-  vector<bool> touchesPartition; /*!< \brief CVs with a child next to a halo point of no parent. */
   vector<unsigned long> cvMarkerClass;
 
   bool IsPaved(unsigned long iCV) const { return (iCV >= firstLineCV) && (iCV < endLineCV); }
@@ -196,15 +181,13 @@ class CMultiGridGeometry::CCoarseRepair {
     nodes->SetnChildren_CV(fromCV, kept.size());
   }
 
-  /*--- Dual-face area and number of fine edges between the children of two coarse CVs. ---*/
-  std::pair<su2double, unsigned short> SharedFaces(unsigned long iCV, unsigned long jCV) const;
+  /*--- Dual-face area between the children of two coarse CVs. ---*/
+  su2double SharedFaceArea(unsigned long iCV, unsigned long jCV) const;
 
   /*--- Neighbour sharing the most dual-face area that may take this CV, the one with fewer children on
-   *    a tie, NO_CV if there is none. A compact merge must join the two through at least as many fine
-   *    edges as the smaller one has children. Neighbours an earlier merge in the same pass emptied are
-   *    not revived. ---*/
-  unsigned long BestPartner(unsigned long iCV, unsigned short maxPartnerSize, bool keepOffPartition,
-                            bool compact) const;
+   *    a tie, NO_CV if there is none. Neighbours an earlier merge in the same pass emptied are not
+   *    revived. ---*/
+  unsigned long BestPartner(unsigned long iCV) const;
 
   /*--- Whether the children of a CV other than one excluded point form one connected set. ---*/
   bool ConnectedWithout(unsigned long iCV, unsigned long except) const;
@@ -225,8 +208,7 @@ CMultiGridGeometry::CCoarseRepair::CCoarseRepair(CMultiGridGeometry& coarse_, CG
       endLineCV(endLineCV_),
       mustStayAlone(nCV, false),
       cvOnBoundary(nCV, false),
-      neverGrew(nCV, false),
-      touchesPartition(nCV, false) {
+      neverGrew(nCV, false) {
   for (auto iCV = 0ul; iCV < nCV; iCV++)
     for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(iCV); iChildren++) {
       const auto iFinePoint = nodes->GetChildren_CV(iCV, iChildren);
@@ -248,52 +230,31 @@ CMultiGridGeometry::CCoarseRepair::CCoarseRepair(CMultiGridGeometry& coarse_, CG
 
   for (auto iCV : neverGrewCV)
     if (iCV < nCV) neverGrew[iCV] = true;
-
-  /*--- The coarse connectivity only knows about CVs of this rank, so a CV reaching over a partition
-   *    boundary can look isolated. ---*/
-  for (auto iCV = 0ul; iCV < nCV; iCV++) {
-    for (auto iChildren = 0u; (iChildren < nodes->GetnChildren_CV(iCV)) && !touchesPartition[iCV]; iChildren++) {
-      for (auto jFinePoint : fine->nodes->GetPoints(nodes->GetChildren_CV(iCV, iChildren))) {
-        if (fine->nodes->GetParent_CV(jFinePoint) == NO_CV) {
-          touchesPartition[iCV] = true;
-          break;
-        }
-      }
-    }
-  }
 }
 
-std::pair<su2double, unsigned short> CMultiGridGeometry::CCoarseRepair::SharedFaces(unsigned long iCV,
-                                                                                    unsigned long jCV) const {
+su2double CMultiGridGeometry::CCoarseRepair::SharedFaceArea(unsigned long iCV, unsigned long jCV) const {
   su2double area = 0.0;
-  unsigned short nEdges = 0;
   for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(iCV); iChildren++) {
     const auto iFinePoint = nodes->GetChildren_CV(iCV, iChildren);
     for (auto iNeigh = 0u; iNeigh < fine->nodes->GetnPoint(iFinePoint); iNeigh++) {
       if (fine->nodes->GetParent_CV(fine->nodes->GetPoint(iFinePoint, iNeigh)) != jCV) continue;
       area += GeometryToolbox::Norm(nDim, fine->edges->GetNormal(fine->nodes->GetEdge(iFinePoint, iNeigh)));
-      nEdges++;
     }
   }
-  return std::make_pair(area, nEdges);
+  return area;
 }
 
-unsigned long CMultiGridGeometry::CCoarseRepair::BestPartner(unsigned long iCV, unsigned short maxPartnerSize,
-                                                             bool keepOffPartition, bool compact) const {
+unsigned long CMultiGridGeometry::CCoarseRepair::BestPartner(unsigned long iCV) const {
   auto best = NO_CV;
   auto best_nChildren = std::numeric_limits<unsigned short>::max();
   su2double best_area = -1.0;
   for (auto jCV : nodes->GetPoints(iCV)) {
     const auto nChildren = nodes->GetnChildren_CV(jCV);
-    if ((nChildren == 0) || (nChildren > maxPartnerSize)) continue;
-    if (keepOffPartition && touchesPartition[jCV]) continue;
-    if (!MayMerge(iCV, jCV)) continue;
-    const auto shared = SharedFaces(iCV, jCV);
-    if (compact && (shared.second < min(nChildren, nodes->GetnChildren_CV(iCV)))) continue;
-    if ((shared.first > best_area * (1.0 + 1e-6)) ||
-        ((shared.first >= best_area * (1.0 - 1e-6)) && (nChildren < best_nChildren))) {
+    if ((nChildren == 0) || !MayMerge(iCV, jCV)) continue;
+    const auto area = SharedFaceArea(iCV, jCV);
+    if ((area > best_area * (1.0 + 1e-6)) || ((area >= best_area * (1.0 - 1e-6)) && (nChildren < best_nChildren))) {
       best_nChildren = nChildren;
-      best_area = shared.first;
+      best_area = area;
       best = jCV;
     }
   }
@@ -324,116 +285,14 @@ bool CMultiGridGeometry::CCoarseRepair::ConnectedWithout(unsigned long iCV, unsi
   return reached.size() + 1 == nodes->GetnChildren_CV(iCV);
 }
 
-void CMultiGridGeometry::CCoarseRepair::MergeIsolated() {
-  for (auto iCoarsePoint = 0ul; iCoarsePoint < nCV; iCoarsePoint++) {
-    if (mustStayAlone[iCoarsePoint] || touchesPartition[iCoarsePoint]) continue;
-    if (nodes->GetnPoint(iCoarsePoint) != 1) continue;
-
-    const auto iTarget = nodes->GetPoint(iCoarsePoint, 0);
-    if (IsStackBase(iCoarsePoint) || !MayMerge(iCoarsePoint, iTarget)) continue;
-    /*--- Two boundary rows that already hold more than one node each must never fuse into one
-     *    oversized CV. A genuine singleton leftover may still be absorbed. ---*/
-    if (cvOnBoundary[iCoarsePoint] && cvOnBoundary[iTarget] && (nodes->GetnChildren_CV(iCoarsePoint) > 1)) continue;
-
-    /*--- Make room in the target by handing its last children to its other neighbours. The merge
-     *    runs whether or not that succeeds, so the size limit can still be exceeded. ---*/
-    int nAfterMerge = nodes->GetnChildren_CV(iTarget) + nodes->GetnChildren_CV(iCoarsePoint);
-    for (auto jCoarsePoint : nodes->GetPoints(iTarget)) {
-      if (nAfterMerge <= maxAgglomSize) break;
-      /*--- The isolated CV hands anything it takes straight back below. ---*/
-      if ((jCoarsePoint == iCoarsePoint) || !MayMerge(iTarget, jCoarsePoint)) continue;
-
-      while ((nAfterMerge > maxAgglomSize) && (nodes->GetnChildren_CV(jCoarsePoint) < maxAgglomSize)) {
-        const auto nChildren = nodes->GetnChildren_CV(iTarget);
-        if (nChildren == 0) break;
-        GiveChild(nodes->GetChildren_CV(iTarget, nChildren - 1), jCoarsePoint);
-        nodes->SetnChildren_CV(iTarget, nChildren - 1);
-        nAfterMerge--;
-      }
-    }
-
-    MergeInto(iCoarsePoint, iTarget);
-  }
-}
-
 void CMultiGridGeometry::CCoarseRepair::MergeSingleChildren() {
   for (auto iCoarsePoint = 0ul; iCoarsePoint < nCV; iCoarsePoint++) {
     if (nodes->GetnChildren_CV(iCoarsePoint) != 1) continue;
     if (mustStayAlone[iCoarsePoint] || IsStackBase(iCoarsePoint)) continue;
-    /*--- Already handled above, or truly islanded. ---*/
     if (nodes->GetnPoint(iCoarsePoint) <= 1) continue;
 
-    const auto iTarget = BestPartner(iCoarsePoint, std::numeric_limits<unsigned short>::max(), false, false);
+    const auto iTarget = BestPartner(iCoarsePoint);
     if (iTarget != NO_CV) MergeInto(iCoarsePoint, iTarget);
-  }
-}
-
-void CMultiGridGeometry::CCoarseRepair::MergeSmallStacks() {
-  for (auto iCoarsePoint = 0ul; iCoarsePoint < nCV; iCoarsePoint++) {
-    const auto nChildren = nodes->GetnChildren_CV(iCoarsePoint);
-    if ((nChildren == 0) || (nChildren > SMALL_STACK_CV)) continue;
-    if (mustStayAlone[iCoarsePoint] || IsStackBase(iCoarsePoint) || touchesPartition[iCoarsePoint]) continue;
-    /*--- Interior stack fragments only, a boundary row keeps its footprint. ---*/
-    if (cvOnBoundary[iCoarsePoint]) continue;
-
-    const auto iTarget = BestPartner(iCoarsePoint, SMALL_STACK_CV, true, true);
-    if (iTarget != NO_CV) MergeInto(iCoarsePoint, iTarget);
-  }
-}
-
-void CMultiGridGeometry::CCoarseRepair::SquareBends() {
-  auto adjacent = [&](unsigned long iFinePoint, unsigned long jFinePoint) {
-    return AreNeighbors(fine, iFinePoint, jFinePoint);
-  };
-  auto mayReshape = [&](unsigned long iCV) {
-    return (nodes->GetnChildren_CV(iCV) == 3) && !mustStayAlone[iCV] && !IsStackBase(iCV) && !touchesPartition[iCV] &&
-           !IsPaved(iCV);
-  };
-
-  for (auto iPass = 0u; iPass < 4; iPass++) {
-    bool changed = false;
-
-    for (auto iCoarsePoint = 0ul; iCoarsePoint < nCV; iCoarsePoint++) {
-      if (!mayReshape(iCoarsePoint)) continue;
-
-      /*--- The middle node of the bend touches the other two, which do not touch each other. ---*/
-      unsigned long child[3];
-      for (auto k = 0u; k < 3; k++) child[k] = nodes->GetChildren_CV(iCoarsePoint, k);
-      long corner = -1;
-      for (auto k = 0u; k < 3; k++) {
-        const auto a = child[(k + 1) % 3], b = child[(k + 2) % 3];
-        if (adjacent(child[k], a) && adjacent(child[k], b) && !adjacent(a, b)) corner = k;
-      }
-      if (corner < 0) continue;
-      const auto a = child[(corner + 1) % 3], b = child[(corner + 2) % 3];
-
-      /*--- The node closing the quadrilateral touches both ends of the bend, not its middle. ---*/
-      auto donor = NO_CV;
-      unsigned long fourth = NO_CV;
-      for (auto m : fine->nodes->GetPoints(a)) {
-        const auto jCoarsePoint = fine->nodes->GetParent_CV(m);
-        if ((jCoarsePoint == NO_CV) || (jCoarsePoint >= nCV) || (jCoarsePoint == iCoarsePoint)) continue;
-        if (!adjacent(m, b) || adjacent(m, child[corner])) continue;
-        if (!mayReshape(jCoarsePoint) || (cvMarkerClass[jCoarsePoint] != cvMarkerClass[iCoarsePoint])) continue;
-
-        /*--- What the donor keeps must stay connected. ---*/
-        vector<unsigned long> kept;
-        for (auto k = 0u; k < 3; k++)
-          if (nodes->GetChildren_CV(jCoarsePoint, k) != m) kept.push_back(nodes->GetChildren_CV(jCoarsePoint, k));
-        if (!adjacent(kept[0], kept[1])) continue;
-
-        donor = jCoarsePoint;
-        fourth = m;
-        break;
-      }
-      if (donor == NO_CV) continue;
-
-      RemoveChild(donor, fourth);
-      GiveChild(fourth, iCoarsePoint);
-      changed = true;
-    }
-
-    if (!changed) break;
   }
 }
 
@@ -1135,10 +994,7 @@ CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, un
   {
     CCoarseRepair repair(*this, fine_grid, config, mixedBC, onPeriodic, onPhysBoundary, neverGrewCV, firstLineCV,
                          endLineCV);
-    repair.MergeIsolated();
     repair.MergeSingleChildren();
-    repair.MergeSmallStacks();
-    if (nDim == 2) repair.SquareBends();
     repair.MergeTrapped();
     repair.FreeEnclosedHalos(Index_CoarseCV);
   }
