@@ -443,6 +443,26 @@ def main():
     inc_poly_cylinder.test_vals_aarch64 = [-8.260165, -2.445453, 0.027209, 1.915447, -171.620000]
     test_list.append(inc_poly_cylinder)
 
+    # Laminar heated cylinder with NASA polynomial fluid model (dimensional)
+    
+    inc_nasa_cylinder           = TestCase('inc_nasa_cylinder')
+    inc_nasa_cylinder.cfg_dir   = "incomp_navierstokes/cylinder"
+    inc_nasa_cylinder.cfg_file  = "poly_cylinder_nasa.cfg"
+    inc_nasa_cylinder.test_iter = 20
+    inc_nasa_cylinder.test_vals = [-7.389812, -1.613673, 0.049728, 1.601567, -275.340000]
+
+    test_list.append(inc_nasa_cylinder)
+
+    # Laminar heated cylinder with NASA polynomial fluid model (nondimensional)
+
+    inc_nasa_cylinder_nd           = TestCase('inc_nasa_cylinder_nd')
+    inc_nasa_cylinder_nd.cfg_dir   = "incomp_navierstokes/cylinder"
+    inc_nasa_cylinder_nd.cfg_file  = "poly_cylinder_nasa_nd.cfg"
+    inc_nasa_cylinder_nd.test_iter = 20
+    inc_nasa_cylinder_nd.test_vals = [-4.244679, 0.467674, 0.049695, 1.604098, -275.320000]
+
+    test_list.append(inc_nasa_cylinder_nd)
+
     # X-coarse laminar bend as a mixed element CGNS test
     inc_lam_bend          = TestCase('inc_lam_bend')
     inc_lam_bend.cfg_dir   = "incomp_navierstokes/bend"
