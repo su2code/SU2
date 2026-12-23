@@ -616,13 +616,6 @@ void CGeometry::GetCommCountAndType(const CConfig* config, MPI_QUANTITIES commTy
       COUNT_PER_POINT = nDim;
       MPI_TYPE = COMM_TYPE::DOUBLE;
       break;
-    case MPI_QUANTITIES::COORDINATES_OLD:
-      if (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND)
-        COUNT_PER_POINT = nDim * 2;
-      else
-        COUNT_PER_POINT = nDim;
-      MPI_TYPE = COMM_TYPE::DOUBLE;
-      break;
     case MPI_QUANTITIES::MAX_LENGTH:
       COUNT_PER_POINT = 1;
       MPI_TYPE = COMM_TYPE::DOUBLE;
@@ -706,18 +699,6 @@ void CGeometry::InitiateComms(CGeometry* geometry, const CConfig* config, MPI_QU
         case MPI_QUANTITIES::GRID_VELOCITY:
           vector = nodes->GetGridVel(iPoint);
           for (iDim = 0; iDim < nDim; iDim++) bufDSend[buf_offset + iDim] = vector[iDim];
-          break;
-        case MPI_QUANTITIES::COORDINATES_OLD:
-          vector = nodes->GetCoord_n(iPoint);
-          for (iDim = 0; iDim < nDim; iDim++) {
-            bufDSend[buf_offset + iDim] = vector[iDim];
-          }
-          if (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND) {
-            vector = nodes->GetCoord_n1(iPoint);
-            for (iDim = 0; iDim < nDim; iDim++) {
-              bufDSend[buf_offset + nDim + iDim] = vector[iDim];
-            }
-          }
           break;
         case MPI_QUANTITIES::MAX_LENGTH:
           bufDSend[buf_offset] = nodes->GetMaxLength(iPoint);
@@ -810,11 +791,6 @@ void CGeometry::CompleteComms(CGeometry* geometry, const CConfig* config, MPI_QU
           break;
         case MPI_QUANTITIES::GRID_VELOCITY:
           for (iDim = 0; iDim < nDim; iDim++) nodes->SetGridVel(iPoint, iDim, bufDRecv[buf_offset + iDim]);
-          break;
-        case MPI_QUANTITIES::COORDINATES_OLD:
-          nodes->SetCoord_n(iPoint, &bufDRecv[buf_offset]);
-          if (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND)
-            nodes->SetCoord_n1(iPoint, &bufDRecv[buf_offset + nDim]);
           break;
         case MPI_QUANTITIES::MAX_LENGTH:
           nodes->SetMaxLength(iPoint, bufDRecv[buf_offset]);
