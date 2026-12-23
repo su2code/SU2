@@ -29,6 +29,7 @@
 #include <sstream>
 #include "../../../SU2_CFD/include/fluid/CFluidModel.hpp"
 #include "../../../SU2_CFD/include/fluid/CIdealGas.hpp"
+#include "../../../SU2_CFD/include/fluid/CPengRobinson.hpp"
 #include "../../../SU2_CFD/include/fluid/CDataDrivenFluid.hpp"
 #include "../../../SU2_CFD/include/fluid/CIncIdealGasPolynomial.hpp"
 
@@ -92,6 +93,21 @@ TEST_CASE("Test case for ideal gas fluid model") {
   FluidModelChecks(fluid_model, 1e6, 600.0);
 
   delete fluid_model;
+}
+
+TEST_CASE("Peng-Robinson state from pressure and temperature after a dense state") {
+  /*--- MDM, the iteration for the compressibility factor starts from the previous state. From the dense state it does
+   * not converge directly for these conditions, for some of them it used to iterate forever. ---*/
+  const su2double conditions[][2] = {{850000.0, 592.0}, {500000.0, 582.0}, {750000.0, 574.0}, {50000.0, 566.0}};
+
+  for (const auto& condition : conditions) {
+    CPengRobinson fluid_model(1.0165, 35.23, 1415000.0, 564.1, 0.529);
+    fluid_model.SetTDState_PT(1500000.0, 570.0);
+    fluid_model.SetTDState_PT(condition[0], condition[1]);
+
+    CHECK(fluid_model.GetPressure() == Approx(condition[0]));
+    CHECK(fluid_model.GetTemperature() == Approx(condition[1]));
+  }
 }
 
 TEST_CASE("Test case for data-driven fluid model") {
