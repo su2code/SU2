@@ -44,22 +44,30 @@ class CParaviewPVTUFileWriter final : public CFileWriter {
   const bool doublePrecision;
 
   /*!
-   * \brief Collect the points used by the elements of this rank and get their data from the ranks that own
-   *        them, so that the piece of this rank is self-contained.
-   * \param[out] usedPoints - Global indices of the points of the piece, sorted.
-   * \param[out] pieceData - Fields of the points of the piece, field by field.
+   * \brief Points of the piece of this rank and where their data is.
    */
-  void CollectExternalPoints(vector<unsigned long>& usedPoints, vector<passivedouble>& pieceData) const;
+  struct PiecePoints {
+    vector<unsigned long> globalIndex;  /*!< \brief Global indices of the points, sorted. */
+    vector<unsigned long> source;       /*!< \brief Local index in the unsorted data of the sorter if smaller than
+                                             nLocal, otherwise nLocal plus the position in externalData. */
+    unsigned long nLocal = 0;           /*!< \brief Number of points of this rank in the unsorted data. */
+    unsigned long nExternal = 0;        /*!< \brief Number of points whose data comes from other ranks. */
+    vector<passivedouble> externalData; /*!< \brief Data of the external points, field by field. */
+  };
+
+  /*!
+   * \brief Find the points used by the elements of this rank. The data of the points of this rank stays in the sorter,
+   *        only the data of the other points is requested from the ranks that own them after sorting.
+   */
+  PiecePoints CollectPoints() const;
 
   /*!
    * \brief Write the piece of this rank.
    * \param[in] val_filename - Name of the piece file.
-   * \param[in] usedPoints - Global indices of the points of the piece, sorted.
-   * \param[in] pieceData - Fields of the points of the piece, field by field.
+   * \param[in] points - Points of the piece.
    * \returns True if the piece was written and closed without errors.
    */
-  bool WritePiece(const string& val_filename, const vector<unsigned long>& usedPoints,
-                  const vector<passivedouble>& pieceData);
+  bool WritePiece(const string& val_filename, const PiecePoints& points);
 
   /*!
    * \brief Write the .pvtu file that lists the pieces, only the master node writes it.
