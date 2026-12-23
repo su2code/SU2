@@ -35,8 +35,8 @@ using namespace GeometryToolbox;
 
 namespace {
 /*!
- * \brief Re-apply prescribed MOVING_WALL velocities on MESH_0 after volume grid velocity
- * updates and restrict all grid velocities to coarser multigrid levels.
+ * \brief Re-apply prescribed MOVING_WALL velocities on all multigrid levels around
+ * volume grid velocity updates and restriction.
  */
 void ApplyMovingWallAndRestrictGridVel(CGeometry** geometry, const CConfig* config) {
   if (config->GetSurface_Movement(MOVING_WALL)) {
@@ -48,6 +48,14 @@ void ApplyMovingWallAndRestrictGridVel(CGeometry** geometry, const CConfig* conf
 
   for (auto iMGlevel = 1u; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
     geometry[iMGlevel]->SetRestricted_GridVelocity(geometry[iMGlevel - 1]);
+
+  if (config->GetSurface_Movement(MOVING_WALL)) {
+    BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+      for (auto iMGlevel = 1u; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
+        geometry[iMGlevel]->SetWallVelocity(config, false);
+    }
+    END_SU2_OMP_SAFE_GLOBAL_ACCESS
+  }
 }
 }  // namespace
 

@@ -1317,6 +1317,15 @@ def main():
     spinning_cylinder.test_vals = [-7.471322, -2.007082, 2.183565, 1.847848]
     test_list.append(spinning_cylinder)
 
+    # Lid-driven cavity with a translating deforming cylinder (MOVING_WALL + DEFORMING, MG > 0)
+    cavity_deforming           = TestCase('cavity_deforming')
+    cavity_deforming.cfg_dir   = "moving_wall/cavity_deforming"
+    cavity_deforming.cfg_file  = "lam_cavity_deforming.cfg"
+    cavity_deforming.test_iter = 4
+    cavity_deforming.test_vals = [-6.265442, -0.878932, -0.235305, -0.195800]
+    cavity_deforming.unsteady  = True
+    test_list.append(cavity_deforming)
+
     ######################################
     ### Unsteady                       ###
     ######################################

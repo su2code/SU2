@@ -185,30 +185,14 @@ TEST_CASE("Compressible wall projection commutes with a Galilean boost", "[HLLC-
 
 TEST_CASE("Moving wall velocity is preserved during mesh deformation", "[MovingWall]") {
   UnitQuadTestCase test;
-  test.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
-  test.SetOption("MESH_FORMAT= RECTANGLE");
-  test.SetOption("MARKER_HEATFLUX= (y_minus, 0.0, y_plus, 0.0)");
-  test.SetOption("MARKER_CUSTOM= (x_minus, x_plus)");
-  test.AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
-  test.AddOption("TIME_DOMAIN= YES");
-  test.AddOption("TIME_MARCHING= DUAL_TIME_STEPPING-1ST_ORDER");
-  test.AddOption("TIME_STEP= 0.5");
-  test.AddOption("TIME_ITER= 2");
-  test.AddOption("SURFACE_MOVEMENT= MOVING_WALL DEFORMING");
-  test.AddOption("MARKER_MOVING= (y_plus, y_minus)");
-  test.AddOption("SURFACE_TRANSLATION_RATE= 10.0 0.0 0.0  0.0 0.2 0.0");
-  test.AddOption("DEFORM_STIFFNESS_TYPE= WALL_DISTANCE");
-  test.InitConfig();
-  test.InitGeometry();
-  test.InitSolver();
+  test.InitMovingDeformingQuad("10.0 0.0 0.0  0.0 0.2 0.0", "DEFORM_STIFFNESS_TYPE= WALL_DISTANCE");
 
   auto* geom = test.geometry.get();
   auto* cfg = test.config.get();
   auto* meshSolver = static_cast<CMeshSolver*>(test.solver[MESH_SOL]);
   REQUIRE(meshSolver != nullptr);
 
-  std::unique_ptr<CNumerics> meshElast(
-      new CFEAMeshElasticity(geom->GetnDim(), geom->GetnDim(), geom->GetnElem(), cfg));
+  std::unique_ptr<CNumerics> meshElast(new CFEAMeshElasticity(geom->GetnDim(), geom->GetnDim(), geom->GetnElem(), cfg));
   std::vector<CNumerics*> meshNum(omp_get_max_threads(), meshElast.get());
   CGeometry* meshes[] = {geom};
 
@@ -218,14 +202,8 @@ TEST_CASE("Moving wall velocity is preserved during mesh deformation", "[MovingW
   meshSolver->SetMesh_Stiffness(meshNum.data(), cfg);
   meshSolver->DeformMesh(meshes, meshNum.data(), cfg);
 
-  auto findMarker = [&](const std::string& tag) {
-    for (auto m = 0u; m < cfg->GetnMarker_All(); ++m) {
-      if (cfg->GetMarker_All_TagBound(m) == tag) return m;
-    }
-    return static_cast<unsigned int>(cfg->GetnMarker_All());
-  };
-  const auto upper = findMarker("y_plus");
-  const auto lower = findMarker("y_minus");
+  const auto upper = test.FindMarker("y_plus");
+  const auto lower = test.FindMarker("y_minus");
   REQUIRE(upper < cfg->GetnMarker_All());
   REQUIRE(lower < cfg->GetnMarker_All());
 
