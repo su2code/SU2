@@ -72,7 +72,8 @@ class CScalarFluxSpeciesBase : public CUpwScalarBase<Double, Derived, FlowIndice
     if (!correctionVelocity) return;
 
     const size_t nEqn = this->nEqn;
-    auto faceDiffusivity = [&](size_t iVar) {
+    /*--- The return type must be explicit, with AD types the expression would refer to the local variables. ---*/
+    auto faceDiffusivity = [&](size_t iVar) -> Double {
       const Double D_i = gatherVariables(iPoint, side_i.scalarNodes.GetDiffusivity(), iVar);
       const Double D_j = gatherVariables(jPoint, side_j.scalarNodes.GetDiffusivity(), iVar);
       return 0.5 * (rho.i * D_i + rho.j * D_j);

@@ -97,6 +97,7 @@ def run(
     own_mpp=True,
     own_cool=True,
     own_cantera=False,
+    own_cantera_ad=False,
     own_mel=True,
     own_fado=True,
     own_mlpcpp=True,
@@ -112,6 +113,7 @@ def run(
         own_mpp=own_mpp,
         own_cool=own_cool,
         own_cantera=own_cantera,
+        own_cantera_ad=own_cantera_ad,
         own_mel=own_mel,
         own_fado=own_fado,
         own_mlpcpp=own_mlpcpp,
@@ -161,6 +163,12 @@ if __name__ == "__main__":
         action="store_true",
     )
     parser.add_argument(
+        "--with-cantera-ad",
+        help="download own copy of the AD (CoDiPack) build of Cantera, needed for "
+        "-Denable-cantera=true together with -Denable-autodiff=true",
+        action="store_true",
+    )
+    parser.add_argument(
         "--no-mel", help="do not download own copy of MEL", action="store_false"
     )
     parser.add_argument(
@@ -184,6 +192,7 @@ if __name__ == "__main__":
         own_mpp=args.no_mpp,
         own_cool=args.no_coolprop,
         own_cantera=args.with_cantera,
+        own_cantera_ad=args.with_cantera_ad,
         own_mel=args.no_mel,
         own_fado=args.no_fado,
         own_mlpcpp=args.no_mlpcpp,

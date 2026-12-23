@@ -393,6 +393,18 @@ def main():
     discadj_flamelet_ch4_cht.test_vals        = [-1.545086, 0.628721, -6.533534, -18.651002, -18.648552, -3.794724, -6.572494, 11.000000]
     test_list.append(discadj_flamelet_ch4_cht)
 
+    #######################################
+    ### Disc. adj. Cantera fluid model  ###
+    #######################################
+
+    # Hydrogen-air mixture reacting along a hot wall, AD build of Cantera
+    discadj_cantera_h2_channel           = TestCase('discadj_cantera_h2_channel')
+    discadj_cantera_h2_channel.cfg_dir   = "combustion/disc_adj_h2_channel"
+    discadj_cantera_h2_channel.cfg_file  = "h2_channel.cfg"
+    discadj_cantera_h2_channel.test_iter = 10
+    discadj_cantera_h2_channel.test_vals = [-5.828786, -4.979663, -5.066320, -10.369855, -2.215466, -5.033795, -2.671321]
+    test_list.append(discadj_cantera_h2_channel)
+
     ######################################
     ### RUN TESTS                      ###
     ######################################
@@ -447,6 +459,27 @@ def main():
     dot_flamelet_ch4_cht.tol_file_percent = 0.1
     pass_list.append(dot_flamelet_ch4_cht.run_filediff())
     test_list.append(dot_flamelet_ch4_cht)
+
+    #####################################################
+    ### Gradient check (dot) for Cantera fluid model  ###
+    #####################################################
+
+    # Hydrogen-air mixture reacting along a hot wall, AD build of Cantera
+    # This test restarts on the output of test discadj_cantera_h2_channel and
+    # will only pass if test discadj_cantera_h2_channel passes.
+    # The gradient is that of an unconverged adjoint, gradient_validation.py checks the converged one.
+    dot_cantera_h2_channel                  = TestCase('dot_cantera_h2_channel')
+    dot_cantera_h2_channel.cfg_dir          = "combustion/disc_adj_h2_channel"
+    dot_cantera_h2_channel.cfg_file         = "h2_channel.cfg"
+    dot_cantera_h2_channel.test_iter        = 10
+    dot_cantera_h2_channel.command          = TestCase.Command("mpirun -n 2", "SU2_DOT_AD")
+    dot_cantera_h2_channel.timeout          = 1600
+    dot_cantera_h2_channel.reference_file   = "of_grad.csv.ref"
+    dot_cantera_h2_channel.test_file        = "of_grad.csv"
+    dot_cantera_h2_channel.comp_threshold   = 1e-6
+    dot_cantera_h2_channel.tol_file_percent = 0.1
+    pass_list.append(dot_cantera_h2_channel.run_filediff())
+    test_list.append(dot_cantera_h2_channel)
 
     ##################################################
     ### Structural Adjoint - Topology Optimization ###
