@@ -1306,18 +1306,16 @@ class Interface:
                 self.MappingMatrixA_T.setValue(
                     jGlobalVertexSolid, iGlobalVertexSolid, phi
                 )
-            self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes, 1.0)
-            self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 1, posX)
-            self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 2, posY)
+            # Polynomial terms (columns) and the matching constraints on the kernel
+            # loadings (rows). The matrix is symmetric, its transpose has the same terms.
+            polynomial = [1.0, posX, posY]
             if self.nDim == 3:
-                self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 3, posZ)
-            self.MappingMatrixA_T.setValue(nSolidNodes, iGlobalVertexSolid, 1.0)
-            self.MappingMatrixA_T.setValue(nSolidNodes + 1, iGlobalVertexSolid, posX)
-            self.MappingMatrixA_T.setValue(nSolidNodes + 2, iGlobalVertexSolid, posY)
-            if self.nDim == 3:
-                self.MappingMatrixA_T.setValue(
-                    nSolidNodes + 3, iGlobalVertexSolid, posZ
-                )
+                polynomial.append(posZ)
+            for iTerm, value in enumerate(polynomial):
+                iPolynomial = nSolidNodes + iTerm
+                for matrix in (self.MappingMatrixA, self.MappingMatrixA_T):
+                    matrix.setValue(iGlobalVertexSolid, iPolynomial, value)
+                    matrix.setValue(iPolynomial, iGlobalVertexSolid, value)
 
     def RBFMeshMapping_B(
         self,
@@ -1451,18 +1449,16 @@ class Interface:
                 self.MappingMatrixA_T.setValue(
                     jGlobalVertexSolid, iGlobalVertexSolid, phi
                 )
-            self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes, 1.0)
-            self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 1, posX)
-            self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 2, posY)
+            # Polynomial terms (columns) and the matching constraints on the kernel
+            # loadings (rows). The matrix is symmetric, its transpose has the same terms.
+            polynomial = [1.0, posX, posY]
             if self.nDim == 3:
-                self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 3, posZ)
-            self.MappingMatrixA_T.setValue(nSolidNodes, iGlobalVertexSolid, 1.0)
-            self.MappingMatrixA_T.setValue(nSolidNodes + 1, iGlobalVertexSolid, posX)
-            self.MappingMatrixA_T.setValue(nSolidNodes + 2, iGlobalVertexSolid, posY)
-            if self.nDim == 3:
-                self.MappingMatrixA_T.setValue(
-                    nSolidNodes + 3, iGlobalVertexSolid, posZ
-                )
+                polynomial.append(posZ)
+            for iTerm, value in enumerate(polynomial):
+                iPolynomial = nSolidNodes + iTerm
+                for matrix in (self.MappingMatrixA, self.MappingMatrixA_T):
+                    matrix.setValue(iGlobalVertexSolid, iPolynomial, value)
+                    matrix.setValue(iPolynomial, iGlobalVertexSolid, value)
 
     def TPSMeshMapping_B(
         self,
