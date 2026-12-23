@@ -1341,8 +1341,8 @@ def main():
     mms_fvm_vortex_jst           = TestCase('mms_fvm_vortex_jst')
     mms_fvm_vortex_jst.cfg_dir   = "mms/fvm_euler"
     mms_fvm_vortex_jst.cfg_file  = "inv_mms_vortex_jst.cfg"
-    mms_fvm_vortex_jst.test_iter = 10
-    mms_fvm_vortex_jst.test_vals = [0.000000, 0.000000, 0.000000, 0.000000]
+    mms_fvm_vortex_jst.test_iter = 49
+    mms_fvm_vortex_jst.test_vals = [-5.837339, -4.912853, 0.000000, 0.000000]
     mms_fvm_vortex_jst.unsteady  = True
     test_list.append(mms_fvm_vortex_jst)
 
