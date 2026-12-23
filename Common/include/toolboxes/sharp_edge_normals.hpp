@@ -29,39 +29,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <vector>
-#include "../basic_types/datatype_structure.hpp"
+#include "../containers/C2DContainer.hpp"
 
-/*--- The vertex normal of a boundary point is the sum of the dual area pieces ("corner vectors" N_f) of its incident
- * boundary faces. Where the wall folds sharply at the point (e.g. a sharp trailing edge, whose upper and lower faces
- * have nearly opposite normals) these vectors almost cancel and their sum is a small residue whose direction is set by
- * the local face sizes, not by the geometry. The faces of a point are therefore grouped.
- *
- * Compatibility: N_f . N_g > c0 |N_f| |N_g|, c0 = COMPATIBLE_COS. For a group G of nonzero, pairwise compatible corner
- * vectors the summed normal n_G = sum_{g in G} N_g satisfies, for every face f of G and any number of faces,
- *   n_G . N_f = |N_f|^2 + sum_{g != f} N_f . N_g >= |N_f|^2 > 0        (inside the dual cone of the faces), and
- *   |n_G|^2 = sum_g |N_g|^2 + sum_{f != g} N_f . N_g >= sum_g |N_g|^2   (no cancellation),
- * whatever the face areas. For a pair with N_f . N_g < 0 both fail for some area ratio (scaling N_g by
- * t > |N_f|^2 / (-N_f . N_g) gives n . N_f < 0), so 90 degrees is the bound; c0 > 0 is a round-off guard above it, so
- * that a nominal right angle is a sharp edge whatever the round-off.
- *
- * Rule: links are the pairs of faces that are adjacent (they share an edge through the point; in 2D the two segments of
- * a point), permitted (same link class) and compatible, weighted by their cosine. The groups are the maximal pairwise
- * compatible clusters of the single-linkage hierarchy of the links: the connected components of the links, where every
- * component that is not pairwise compatible loses all its weakest links (smallest cosine, exact ties together) and is
- * split into its components, recursively. Each pass removes at least one link of every incompatible component and a
- * single face is compatible, so this terminates, with any number of groups (1 to nFaces). The result depends only on
- * the set of faces, their adjacency, link classes and cosines (each computed by the same symmetric expression for every
- * pair), not on the order of the faces; only the numbering of the groups and the summation order of their normals
- * follow that order. Where every link component is pairwise compatible the groups are the components (the result of a
- * greedy merge with the same compatibility test). A face compatible with two mutually incompatible neighbours of an
- * otherwise isolated chain joins the one with the larger cosine, and forms its own group if the cosines are equal; in a
- * longer component weaker links elsewhere are removed first.
- *
- * Implied feature angle: pairwise compatible faces (less than 90 degrees apart) are averaged into one group, exactly as
- * the vertex normal averages all faces of a point. 90 degrees is not a tuned threshold but the largest fold angle for
- * which the averaged normal can never cancel and stays inside the dual cone for any face areas. ---*/
+/*--- At a sharp edge the dual area pieces ("corner vectors") of the faces of a point nearly cancel, and the vertex
+ * normal, which is their sum, has no meaningful direction. The faces are therefore split into groups that are pairwise
+ * less than 90 degrees apart, for which the summed normal cannot cancel. ---*/
 
 namespace SharpEdgeNormals {
 
@@ -69,23 +42,6 @@ namespace SharpEdgeNormals {
 inline bool BetterNeighbor(bool found, const su2double& cosine, const su2double& bestCosine, unsigned long globalIndex,
                            unsigned long bestGlobalIndex) {
   return !found || cosine > bestCosine || (cosine == bestCosine && globalIndex < bestGlobalIndex);
-}
-
-/*! \brief Check a reconstructed sum, including roundoff and the zero-normal placeholder. */
-inline bool ConsistentCornerSum(unsigned short nDim, const su2double* sum, const su2double* normal,
-                                const su2double& faceMagnitude, size_t nFaces, passivedouble placeholder) {
-  su2double diff2 = 0.0, normal2 = 0.0;
-  bool isPlaceholder = normal[0] == placeholder;
-  for (unsigned short d = 0; d < nDim; ++d) {
-    const auto delta = sum[d] - normal[d];
-    diff2 += delta * delta;
-    normal2 += normal[d] * normal[d];
-    if (d > 0) isPlaceholder = isPlaceholder && (normal[d] == 0.0);
-  }
-  const su2double tolerance = 1e-6 * sqrt(normal2) +
-                              16.0 * std::numeric_limits<passivedouble>::epsilon() * nFaces * faceMagnitude +
-                              (isPlaceholder ? placeholder : 0.0);
-  return diff2 <= tolerance * tolerance;
 }
 
 /*! \brief Compatibility threshold c0 of the cosine of two corner vectors (the parallel tolerance of
@@ -96,7 +52,9 @@ constexpr passivedouble COMPATIBLE_COS = 0.001;
 constexpr passivedouble PARALLEL_SIN2 = 2.0 * 0.001 - 0.001 * 0.001;
 
 /*!
- * \brief Groups of the nFaces incident faces of a point (see the rule above).
+ * \brief Groups of the nFaces incident faces of a point. Adjacent faces are linked if they are compatible. A connected
+ *        set of faces that is not pairwise compatible loses its weakest links until it is, so that the groups do not
+ *        depend on the order of the faces.
  * \param[in] nDim - Number of dimensions.
  * \param[in] nFaces - Number of faces.
  * \param[in] N - Nonzero corner area vectors of the faces at the point, consistently oriented.
@@ -108,21 +66,22 @@ constexpr passivedouble PARALLEL_SIN2 = 2.0 * 0.001 - 0.001 * 0.001;
  * \param[in] linkClass - Link class of every face (optional): two faces can only be linked if their classes are equal.
  * \return Number of groups.
  */
-inline size_t FaceGroups(unsigned short nDim, size_t nFaces, const su2double (*N)[3], const unsigned long (*edge)[2],
-                         const unsigned short* nEdge, su2double (*groupN)[3], size_t* faceGroup = nullptr,
+template <class Normals, class Edges, class GroupNormals>
+inline size_t FaceGroups(unsigned short nDim, size_t nFaces, const Normals& N, const Edges& edge,
+                         const unsigned short* nEdge, GroupNormals& groupN, size_t* faceGroup = nullptr,
                          const unsigned short* linkClass = nullptr) {
   /*--- Products and lengths; the test is symmetric in f and g (c0 multiplies the product of the lengths). ---*/
-  std::vector<std::vector<su2double>> dotFG(nFaces, std::vector<su2double>(nFaces));
+  su2activematrix dotFG(nFaces, nFaces);
   std::vector<su2double> len(nFaces);
   for (size_t f = 0; f < nFaces; ++f) {
     for (size_t g = 0; g < nFaces; ++g) {
       su2double d = 0.0;
       for (unsigned short k = 0; k < nDim; ++k) d += N[f][k] * N[g][k];
-      dotFG[f][g] = d;
+      dotFG(f, g) = d;
     }
-    len[f] = sqrt(dotFG[f][f]);
+    len[f] = sqrt(dotFG(f, f));
   }
-  auto compatible = [&](size_t f, size_t g) { return dotFG[f][g] > COMPATIBLE_COS * (len[f] * len[g]); };
+  auto compatible = [&](size_t f, size_t g) { return dotFG(f, g) > COMPATIBLE_COS * (len[f] * len[g]); };
 
   /*--- Links: adjacent, permitted and compatible pairs, with their cosine. ---*/
   std::vector<size_t> linkA, linkB;
@@ -137,7 +96,7 @@ inline size_t FaceGroups(unsigned short nDim, size_t nFaces, const su2double (*N
       if (!adjacent || !compatible(f, g)) continue;
       linkA.push_back(f);
       linkB.push_back(g);
-      linkCos.push_back(dotFG[f][g] / (len[f] * len[g]));
+      linkCos.push_back(dotFG(f, g) / (len[f] * len[g]));
       active.push_back(true);
     }
   }
@@ -198,7 +157,8 @@ inline size_t FaceGroups(unsigned short nDim, size_t nFaces, const su2double (*N
  * when its orthogonalized squared norm (relative to its own) is below PARALLEL_SIN2. \return Rank (number of rows of Q,
  * at most nDim).
  */
-inline unsigned short Basis(unsigned short nDim, size_t nNormals, const su2double (*normals)[3], su2double (*Q)[3]) {
+template <class Normals, class Rows>
+inline unsigned short Basis(unsigned short nDim, size_t nNormals, const Normals& normals, Rows& Q) {
   unsigned short rank = 0;
   for (size_t a = 0; a < nNormals && rank < nDim; ++a) {
     su2double v[3] = {0.0, 0.0, 0.0}, norm2 = 0.0;
@@ -220,20 +180,6 @@ inline unsigned short Basis(unsigned short nDim, size_t nNormals, const su2doubl
     ++rank;
   }
   return rank;
-}
-
-/*!
- * \brief vec[iVel + d] <- ((I - Q^T Q) vec)[iVel + d], the components of vec[iVel..iVel+nDim-1] along the orthonormal
- * rows of Q removed.
- */
-template <class VecType>
-inline void Project(unsigned short nDim, unsigned short rank, const su2double (*Q)[3], unsigned short iVel,
-                    VecType& vec) {
-  for (unsigned short r = 0; r < rank; ++r) {
-    su2double proj = 0.0;
-    for (unsigned short d = 0; d < nDim; ++d) proj += Q[r][d] * vec[iVel + d];
-    for (unsigned short d = 0; d < nDim; ++d) vec[iVel + d] -= proj * Q[r][d];
-  }
 }
 
 }  // namespace SharpEdgeNormals

@@ -122,10 +122,7 @@ void correctGradientsSymmetry(CGeometry& geometry, const CConfig& config, const 
 
       const auto iPoint = geometry.vertex[iMarker][iVertex]->GetNode();
 
-      /*--- Where the point has a slip basis (CGeometry::ComputeBoundaryFaceGroups: several face groups, e.g. at a sharp
-       * edge, or several slip markers), the correction is applied once per vector of the orthonormal basis, as for the
-       * orthogonalized normals of two plane markers; the corrections commute and repeated calls (one per marker of the
-       * point) change nothing. ---*/
+      /*--- At a sharp edge apply the correction for every direction of the basis of the face group normals. ---*/
       su2double Q[3][3] = {};
       const auto slipRank = geometry.GetSlipBasis(iMarker, iVertex, Q);
       if (slipRank > 0) {

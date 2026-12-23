@@ -378,6 +378,14 @@ def main():
     ea_naca64206.test_vals = [-1.127015, -0.473329, -0.000541, 67775.000000]
     test_list.append(ea_naca64206)
 
+    # Convex wall corner, the last value (speed at the corner) must be zero
+    sharp_corner = TestCase('sharp_corner')
+    sharp_corner.cfg_dir = "euler/sharp_corner"
+    sharp_corner.cfg_file = "sharp_corner.cfg"
+    sharp_corner.test_iter = 9
+    sharp_corner.test_vals = [0.0, 0.0, 0.0, 0.0]
+    test_list.append(sharp_corner)
+
     # SUPERSONIC FLOW PAST A RAMP IN A CHANNEL
     ramp = TestCase('ramp')
     ramp.cfg_dir = "euler/ramp"

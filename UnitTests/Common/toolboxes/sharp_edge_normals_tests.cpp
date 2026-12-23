@@ -94,11 +94,10 @@ TEST_CASE("Sharp-edge normals: face groups", "[SharpEdgeNormals]") {
     for (int d = 0; d < 3; ++d) unit[q][d] = g[q][d] / n;
   }
   REQUIRE(se::Basis(3, 2, unit, Q) == 2);
-  double m[5] = {0.0, 0.3, -0.7, 0.4, 0.0};
-  se::Project(3, 2, Q, 1, m);
-  CHECK(std::fabs(m[2]) < 1e-14);
-  CHECK(std::fabs(m[3]) < 1e-14);
-  CHECK(m[1] == Approx(0.3).margin(1e-14));
+  /*--- The basis spans the plane normal to the edge (the x axis), i.e. Q^T Q = diag(0, 1, 1). ---*/
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j)
+      CHECK(Q[0][i] * Q[0][j] + Q[1][i] * Q[1][j] == Approx((i == j && i > 0) ? 1.0 : 0.0).margin(1e-14));
 
   /*--- A chain of positive adjacent products with a negative pair (0, 2): face 2 stays apart, and every group normal
    * lies in the dual cone of its faces. ---*/
@@ -456,16 +455,4 @@ TEST_CASE("Sharp-edge normals: equal-cosine neighbour tie", "[SharpEdgeNormals]"
     CHECK(SharpEdgeNormals::BetterNeighbor(found, 0.9, bestCosine, 19, best));
     CHECK_FALSE(SharpEdgeNormals::BetterNeighbor(found, 0.7, bestCosine, 1, best));
   }
-}
-
-TEST_CASE("Sharp-edge normals: consistency at an exactly cancelling cusp", "[SharpEdgeNormals]") {
-  const double placeholder = EPS * EPS;
-  const double substituted[3] = {placeholder, 0.0, 0.0};
-  const double cancelling[3] = {0.0, 0.0, 0.0};
-  CHECK(SharpEdgeNormals::ConsistentCornerSum(2, cancelling, substituted, 2.0, 2, placeholder));
-  const double normal[3] = {0.1, 0.2, 0.0};
-  const double matching[3] = {0.1 + 1e-15, 0.2, 0.0};
-  CHECK(SharpEdgeNormals::ConsistentCornerSum(2, matching, normal, 2.0, 2, placeholder));
-  const double missingFace[3] = {0.5, 0.0, 0.0};
-  CHECK_FALSE(SharpEdgeNormals::ConsistentCornerSum(2, missingFace, substituted, 2.0, 2, placeholder));
 }

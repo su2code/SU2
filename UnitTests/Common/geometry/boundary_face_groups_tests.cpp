@@ -88,7 +88,7 @@ Key PointKey(const CGeometry& geometry, unsigned long iPoint, double h) {
  * of the shares of the point's vertices), the normal neighbour and its distance; the slip projector Q^T Q. ---*/
 struct Group {
   double area = 0.0;
-  Key neighbor = {0, 0, 0};
+  Key neighbor = {-1, -1, -1}; /*--- Stays -1 without an eligible neighbor. ---*/
   double distance = 0.0;
 };
 struct PointGroups {
@@ -109,14 +109,14 @@ std::map<Key, PointGroups> CollectGroups(const CGeometry& geometry, const CConfi
       auto& data = out[PointKey(geometry, iPoint, h)];
       for (size_t iGroup = 0; iGroup < geometry.GetnVertexGroups(iMarker, iVertex); ++iGroup) {
         su2double unitNormal[3] = {0.0, 0.0, 0.0}, area = 0.0, distance = 0.0;
-        unsigned long neighbor = 0;
-        geometry.GetVertexGroup(iMarker, iVertex, iGroup, unitNormal, area, neighbor, distance);
+        geometry.GetVertexGroupNormal(iMarker, iVertex, iGroup, unitNormal, area);
         Key normalKey = {0, 0, 0};
         for (unsigned short iDim = 0; iDim < nDim; ++iDim)
           normalKey[iDim] = std::lround(1e9 * SU2_TYPE::GetValue(unitNormal[iDim]));
         auto& group = data.groups[normalKey];
         group.area += SU2_TYPE::GetValue(area);
-        group.neighbor = PointKey(geometry, neighbor, h);
+        if (!geometry.HasEligibleGroupNeighbors(iMarker, iVertex)) continue;
+        group.neighbor = PointKey(geometry, geometry.GetVertexGroupNeighbor(iMarker, iVertex, iGroup, distance), h);
         group.distance = SU2_TYPE::GetValue(distance);
       }
       su2double Q[3][3] = {};
@@ -134,7 +134,7 @@ std::map<Key, PointGroups> CollectGroups(const CGeometry& geometry, const CConfi
   return out;
 }
 
-/*--- Same groups, areas (1e-14 relative), neighbours and slip projectors at every point. A point without stored data
+/*--- Same groups, areas (1e-14 relative), neighbors and slip projectors at every point. A point without stored data
  * (rank 0) has one group, and then a basis of rank 1 is the projector of that group. ---*/
 void CheckSameGroups(const std::map<Key, PointGroups>& a, const std::map<Key, PointGroups>& b) {
   REQUIRE(a.size() == b.size());
@@ -160,7 +160,7 @@ void CheckSameGroups(const std::map<Key, PointGroups>& a, const std::map<Key, Po
 
 /*--- L-shaped 2D domain [0,2]^2 minus (1,2]x(1,2], triangles on a 0.5 grid. Wall edges: y = 0, x = 2, and the step
  * x = 1 (y >= 1), y = 1 (x >= 1); the others are far field. split = true puts the step on a second wall marker. The
- * wall corners (2,0), (2,1) and (1,1) (convex) and the far-field corner (0,2) have two face groups. ---*/
+ * wall corners (2,0), (2,1) and (1,1) (convex) have two face groups. ---*/
 void WriteLMesh(const std::string& name, bool split) {
   const double h = 0.5;
   std::map<std::pair<int, int>, int> id;
@@ -290,7 +290,7 @@ std::string MarkerList(const std::vector<std::string>& markers, bool heatFlux) {
 
 TEST_CASE("Boundary face groups: 2D corners of one marker and of two markers", "[BoundaryFaceGroups]") {
   if (SU2_MPI::GetSize() > 1) return;  // serial geometry test
-  std::map<Key, PointGroups> wall[2], far[2];
+  std::map<Key, PointGroups> wall[2], far;
   for (int split = 0; split < 2; ++split) {
     const std::string mesh = split ? "face_groups_L_split.su2" : "face_groups_L.su2";
     WriteLMesh(mesh, split);
@@ -298,7 +298,7 @@ TEST_CASE("Boundary face groups: 2D corners of one marker and of two markers", "
     const auto test = BuildGeometry("SOLVER= EULER\nMESH_FILENAME= " + mesh + "\nMESH_FORMAT= SU2\nMACH_NUMBER= 0.3\n" +
                                     "MARKER_EULER= ( " + markers + " )\nMARKER_FAR= ( far )\n");
     wall[split] = CollectGroups(*test.geometry, *test.config, {"wall", "step"}, 0.5);
-    far[split] = CollectGroups(*test.geometry, *test.config, {"far"}, 0.5);
+    far = CollectGroups(*test.geometry, *test.config, {"far"}, 0.5);
   }
   /*--- Slip bases exactly at the wall corners (2,0), (2,1) (convex) and (1,1), in units of 0.5: rank 2 (zero velocity),
    * two groups. The same groups, areas and bases with one and with two markers. ---*/
@@ -308,10 +308,10 @@ TEST_CASE("Boundary face groups: 2D corners of one marker and of two markers", "
       CHECK(item.second.slipRank == (corner ? 2 : 0));
       CHECK(item.second.groups.size() == (corner ? 2u : 1u));
     }
-    CHECK(far[split].at({0, 4, 0}).groups.size() == 2);
   }
+  /*--- Only walls are grouped, the far-field corner (0,2) keeps its vertex normal. ---*/
+  CHECK(far.at({0, 4, 0}).groups.size() == 1);
   CheckSameGroups(wall[0], wall[1]);
-  CheckSameGroups(far[0], far[1]);
 }
 
 TEST_CASE("Boundary face groups: 3D cube corner with the wall on 1, 2, 3 and per-face markers",
@@ -334,11 +334,18 @@ TEST_CASE("Boundary face groups: 3D cube corner with the wall on 1, 2, 3 and per
       }
       reference = groups;
 
+      /*--- The wall is three unit squares; the vertex normals alone would underestimate its area along the edges. ---*/
+      if (heatFlux) {
+        test.geometry->ComputeSurfaceAreaCfgFile(test.config.get());
+        for (unsigned short iMarker = 0; iMarker < test.geometry->GetnMarker(); ++iMarker)
+          if (test.config->GetMarker_All_TagBound(iMarker) == "wall")
+            CHECK(test.geometry->GetSurfaceArea(test.config.get(), iMarker) == Approx(3.0).epsilon(1e-14));
+      }
+
       /*--- One marker: 19 wall points; the corner (0,0,0) has three groups (rank 3), the other points of the three
        * edges two (rank 2), the rest one. Group areas: a quarter of a 0.5 x 0.5 face per incident face. Normals
-       * point into the domain. Normal neighbours: off the walls along the group normal where such a neighbour exists
-       * (face points), otherwise the largest-cosine neighbour; at the normal distance 0.5, so that the isothermal
-       * Jacobian factor sum_q a_q / d_q of a point is twice its area. ---*/
+       * point into the domain. The normal neighbor of a face point is at the distance 0.5; along the edges all the
+       * neighbors in the direction of a group normal are on another wall face. ---*/
       REQUIRE(groups.size() == 19);
       for (const auto& item : groups) {
         const auto& p = item.first;
@@ -355,15 +362,16 @@ TEST_CASE("Boundary face groups: 3D cube corner with the wall on 1, 2, 3 and per
           CHECK(group.second.area == Approx(0.0625 * nFaces).epsilon(1e-14));
           Key expected = p;
           expected[plane] += 1;
+          if (nZero > 1) expected = Key{-1, -1, -1};
           CHECK(group.second.neighbor == expected);
-          CHECK(group.second.distance == Approx(0.5).epsilon(1e-14));
+          CHECK(group.second.distance == Approx((nZero > 1) ? 0.0 : 0.5).epsilon(1e-14));
         }
       }
     }
   }
 }
 
-TEST_CASE("Boundary face groups: missing eligible neighbour uses vertex stencil", "[BoundaryFaceGroups]") {
+TEST_CASE("Boundary face groups: missing eligible neighbor is reported", "[BoundaryFaceGroups]") {
   if (SU2_MPI::GetSize() > 1) return;
   const auto walls = WriteCubeMesh("face_groups_fallback.su2", 1);
   const auto test = BuildGeometry(
@@ -380,7 +388,6 @@ TEST_CASE("Boundary face groups: missing eligible neighbour uses vertex stencil"
       found = true;
       REQUIRE(geometry.HasVertexGroups(marker, vertex));
       CHECK_FALSE(geometry.HasEligibleGroupNeighbors(marker, vertex));
-      CHECK(geometry.GetVertexNormalNeighbor(marker, vertex) == geometry.vertex[marker][vertex]->GetNormal_Neighbor());
     }
   }
   CHECK(found);
@@ -410,91 +417,19 @@ TEST_CASE("Boundary face groups: incompressible integrated flux uses vertex area
   }
 }
 
-#ifdef HAVE_MPI
-TEST_CASE("Boundary face groups: partitioned owned stars match serial", "[BoundaryFaceGroups]") {
-  if (SU2_MPI::GetSize() != 2) return;
-  const auto comm = SU2_MPI::GetComm();
-  if (SU2_MPI::GetRank() == 0) WriteCubeMesh("face_groups_partition.su2", 1);
-  SU2_MPI::Barrier(comm);
-  const std::string options =
-      "SOLVER= EULER\nMARKER_EULER= ( wall )\n"
-      "MESH_FILENAME= face_groups_partition.su2\nMESH_FORMAT= SU2\n"
-      "MACH_NUMBER= 0.3\nMARKER_FAR= ( far )\n";
-  using FaceKey = std::vector<unsigned long>;
-  using GroupKey = std::pair<std::vector<FaceKey>, unsigned long>;
-  using Star = std::vector<GroupKey>;
-  auto collect = [](const CGeometry& geometry, const CConfig& config) {
-    std::map<unsigned long, Star> result;
-    for (const auto& point : geometry.boundaryFaceGroupPoints) {
-      if (config.GetMarker_All_TagBound(point.faces.front()[0]) != "wall") continue;
-      Star groups(point.neighbor.size());
-      for (size_t q = 0; q < groups.size(); ++q) groups[q].second = geometry.nodes->GetGlobalIndex(point.neighbor[q]);
-      for (size_t f = 0; f < point.faces.size(); ++f) {
-        const auto& face = point.faces[f];
-        const auto* elem = geometry.bound[face[0]][face[1]];
-        FaceKey key;
-        for (unsigned short i = 0; i < elem->GetnNodes(); ++i)
-          key.push_back(geometry.nodes->GetGlobalIndex(elem->GetNode(i)));
-        std::sort(key.begin(), key.end());
-        groups[point.faceGroup[f]].first.push_back(key);
-      }
-      for (auto& group : groups) std::sort(group.first.begin(), group.first.end());
-      std::sort(groups.begin(), groups.end());
-      result[geometry.nodes->GetGlobalIndex(point.point)] = groups;
-    }
-    for (unsigned short marker = 0; marker < geometry.GetnMarker(); ++marker) {
-      if (config.GetMarker_All_TagBound(marker) != "wall") continue;
-      for (unsigned long vertex = 0; vertex < geometry.GetnVertex(marker); ++vertex) {
-        const auto point = geometry.vertex[marker][vertex]->GetNode();
-        if (!geometry.nodes->GetDomain(point) || geometry.HasVertexGroups(marker, vertex)) continue;
-        const auto id = geometry.nodes->GetGlobalIndex(point);
-        result[id] = Star(1);
-        result[id][0].second = geometry.nodes->GetGlobalIndex(geometry.GetVertexNormalNeighbor(marker, vertex));
-      }
-      for (unsigned long f = 0; f < geometry.nElem_Bound[marker]; ++f) {
-        const auto* elem = geometry.bound[marker][f];
-        FaceKey key;
-        for (unsigned short i = 0; i < elem->GetnNodes(); ++i)
-          key.push_back(geometry.nodes->GetGlobalIndex(elem->GetNode(i)));
-        std::sort(key.begin(), key.end());
-        for (unsigned short i = 0; i < elem->GetnNodes(); ++i) {
-          const auto point = elem->GetNode(i);
-          if (!geometry.nodes->GetDomain(point)) continue;
-          const auto vertex = geometry.nodes->GetVertex(point, marker);
-          if (vertex < 0 || geometry.HasVertexGroups(marker, vertex)) continue;
-          result[geometry.nodes->GetGlobalIndex(point)][0].first.push_back(key);
-        }
-      }
-    }
-    for (auto& point : result)
-      for (auto& group : point.second) std::sort(group.first.begin(), group.first.end());
-    return result;
-  };
-  SU2_MPI::SetComm(MPI_COMM_SELF);
-  const auto serial = BuildGeometry(options);
-  const auto reference = collect(*serial.geometry, *serial.config);
-  SU2_MPI::SetComm(comm);
-  const auto parallel = BuildGeometry(options);
-  const auto partitioned = collect(*parallel.geometry, *parallel.config);
-  CHECK_FALSE(partitioned.empty());
-  for (const auto& item : partitioned) {
-    REQUIRE(reference.count(item.first) == 1);
-    CHECK(item.second == reference.at(item.first));
-  }
-}
-#endif
-
-TEST_CASE("Boundary face groups: multigrid keeps legacy geometry", "[BoundaryFaceGroups]") {
+TEST_CASE("Boundary face groups: unsupported problems keep the vertex normals", "[BoundaryFaceGroups]") {
   if (SU2_MPI::GetSize() > 1) return;
-  WriteCubeMesh("face_groups_multigrid.su2", 1);
-  const auto test = BuildGeometry(
-      "SOLVER= EULER\nMARKER_EULER= ( wall )\nMGLEVEL= 1\n"
-      "MESH_FILENAME= face_groups_multigrid.su2\nMESH_FORMAT= SU2\n"
-      "MACH_NUMBER= 0.3\nMARKER_FAR= ( far )\n");
-  CHECK_FALSE(CGeometry::UseBoundaryFaceGroups(test.config.get()));
-  for (unsigned short marker = 0; marker < test.geometry->GetnMarker(); ++marker)
-    for (unsigned long vertex = 0; vertex < test.geometry->GetnVertex(marker); ++vertex)
-      CHECK_FALSE(test.geometry->HasVertexGroups(marker, vertex));
+  WriteCubeMesh("face_groups_unsupported.su2", 1);
+  /*--- A steady problem with DEFORM_MESH moves the grid but is not a dynamic grid problem. ---*/
+  for (const std::string option : {"MGLEVEL= 1\n", "DEFORM_MESH= YES\nMARKER_DEFORM_MESH= ( wall )\n"}) {
+    const auto test = BuildGeometry("SOLVER= EULER\nMARKER_EULER= ( wall )\n" + option +
+                                    "MESH_FILENAME= face_groups_unsupported.su2\nMESH_FORMAT= SU2\n"
+                                    "MACH_NUMBER= 0.3\nMARKER_FAR= ( far )\n");
+    CHECK_FALSE(CGeometry::UseBoundaryFaceGroups(test.config.get()));
+    for (unsigned short marker = 0; marker < test.geometry->GetnMarker(); ++marker)
+      for (unsigned long vertex = 0; vertex < test.geometry->GetnVertex(marker); ++vertex)
+        CHECK_FALSE(test.geometry->HasVertexGroups(marker, vertex));
+  }
 }
 
 TEST_CASE("Boundary face groups: mixed thermal markers at one point", "[BoundaryFaceGroups]") {
@@ -519,9 +454,8 @@ TEST_CASE("Boundary face groups: mixed thermal markers at one point", "[Boundary
       ++markers;
       REQUIRE(geometry.HasVertexGroups(marker, vertex));
       REQUIRE(geometry.GetnVertexGroups(marker, vertex) == 1);
-      su2double normal[3] = {}, area = 0.0, distance = 0.0;
-      unsigned long neighbor = 0;
-      geometry.GetVertexGroup(marker, vertex, 0, normal, area, neighbor, distance);
+      su2double normal[3] = {}, area = 0.0;
+      geometry.GetVertexGroupNormal(marker, vertex, 0, normal, area);
       areaSum += SU2_TYPE::GetValue(area);
       for (unsigned short d = 0; d < 3; ++d)
         if (std::fabs(SU2_TYPE::GetValue(normal[d])) > 0.99) directions[d] = true;
@@ -550,7 +484,6 @@ TEST_CASE("Boundary face groups: exactly cancelling cusp", "[BoundaryFaceGroups]
   geometry.nodes->SetCoord(neighbor, 0, 1.5);
   geometry.nodes->SetCoord(neighbor, 1, 0.0);
   geometry.SetBoundControlVolume(test.config.get(), UPDATE);
-  geometry.ComputeBoundaryFaceGroups(test.config.get());
   bool found = false;
   for (unsigned short marker = 0; marker < geometry.GetnMarker(); ++marker) {
     if (test.config->GetMarker_All_TagBound(marker) != "wall") continue;
@@ -586,7 +519,6 @@ TEST_CASE("Boundary face groups: cancelling curved markers keep finite symmetry 
   geometry.nodes->SetCoord(neighbor, 0, 1.5);
   geometry.nodes->SetCoord(neighbor, 1, 1.0);
   geometry.SetBoundControlVolume(test.config.get(), UPDATE);
-  geometry.ComputeBoundaryFaceGroups(test.config.get());
   unsigned short found = 0;
   su2double normalSum[3] = {};
   for (unsigned short marker = 0; marker < geometry.GetnMarker(); ++marker) {

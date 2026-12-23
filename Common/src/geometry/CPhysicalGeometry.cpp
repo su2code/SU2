@@ -6949,14 +6949,7 @@ void CPhysicalGeometry::SetBoundControlVolume(const CConfig* config, unsigned sh
   /*--- Allocate on the whole team before the master computes periodic slip normals. ---*/
   if (nPeriodicSend || nPeriodicRecv) AllocatePeriodicComms(nDim);
   SU2_OMP_SAFE_GLOBAL_ACCESS(ComputeModifiedSymmetryNormals(config);)
-
-  /*--- Face groups of the boundary points: topology and values on ALLOCATE, values from the current coordinates on
-   * every update (e.g. inside the geometry recordings of the discrete adjoint). ---*/
-  if (action == ALLOCATE) {
-    SU2_OMP_SAFE_GLOBAL_ACCESS(ComputeBoundaryFaceGroups(config);)
-  } else {
-    SU2_OMP_SAFE_GLOBAL_ACCESS(UpdateBoundaryFaceGroups(config);)
-  }
+  SU2_OMP_SAFE_GLOBAL_ACCESS(ComputeBoundaryFaceGroups(config);)
 }
 
 void CPhysicalGeometry::VisualizeControlVolume(const CConfig* config) const {

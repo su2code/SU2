@@ -414,6 +414,10 @@ class CFVMFlowSolverBase : public CSolver {
   void LoadRestart_impl(CGeometry **geometry, CSolver ***solver, CConfig *config, int iter, bool update_geo,
                         su2double* RestartSolution = nullptr, unsigned short nVar_Restart = 0);
 
+  /*!
+   * \brief Convective spectral radius of a boundary vertex summed over its face groups.
+   * \param[out] areaSquared - Sum of the products of the group area and the share of the marker (optional).
+   */
   template <class SoundSpeedFunc>
   FORCEINLINE su2double GroupedBoundaryLambda(const SoundSpeedFunc& soundSpeed, CGeometry* geometry,
                                                unsigned short iMarker, unsigned long iVertex, unsigned long iPoint,
@@ -421,9 +425,8 @@ class CFVMFlowSolverBase : public CSolver {
     const su2double sound = soundSpeed(*nodes, iPoint);
     su2double lambda = 0.0;
     for (size_t iGroup = 0; iGroup < geometry->GetnVertexGroups(iMarker, iVertex); ++iGroup) {
-      su2double normal[MAXNDIM] = {}, area = 0.0, distance = 0.0;
-      unsigned long neighbor = 0;
-      geometry->GetVertexGroup(iMarker, iVertex, iGroup, normal, area, neighbor, distance);
+      su2double normal[MAXNDIM] = {}, area = 0.0;
+      geometry->GetVertexGroupNormal(iMarker, iVertex, iGroup, normal, area);
       lambda += (fabs(nodes->GetProjVel(iPoint, normal)) + sound) * area;
       if (areaSquared) *areaSquared += geometry->GetVertexGroupArea(iMarker, iVertex, iGroup) * area;
     }
@@ -553,11 +556,7 @@ class CFVMFlowSolverBase : public CSolver {
 
           if (!geometry->nodes->GetDomain(iPoint)) continue;
 
-          /*--- Where face groups are stored (CGeometry::ComputeBoundaryFaceGroups; static grids) the vertex normal
-           * can be the nearly cancelling sum of the group normals: the faces of the vertex contribute
-           * sum_k (|u.n_k| + c) a_k, a_k the vertex's share of group k, and to the viscous term
-           * lambdaVisc sum_k A_k a_k, A_k the area of group k (one boundary face set per group: summed over the markers
-           * of the point this is lambdaVisc sum_q A_q^2). One group and one marker: the terms below. ---*/
+          /*--- The vertex normal can vanish at a sharp edge, sum over the face groups instead. ---*/
           if (geometry->HasVertexGroups(iMarker, iVertex)) {
             su2double Area2 = 0.0;
             const auto Lambda = GroupedBoundaryLambda(soundSpeed, geometry, iMarker, iVertex, iPoint, &Area2);
@@ -779,7 +778,7 @@ class CFVMFlowSolverBase : public CSolver {
 
           if (!geometry->nodes->GetDomain(iPoint)) continue;
 
-          /*--- Where face groups are stored: sum_k (|u.n_k| + c) a_k, as in SetTime_Step_impl. ---*/
+          /*--- Sum over the face groups at sharp edges, as in SetTime_Step_impl. ---*/
           if (geometry->HasVertexGroups(iMarker, iVertex)) {
             const auto Lambda = GroupedBoundaryLambda(soundSpeed, geometry, iMarker, iVertex, iPoint);
             nodes->AddLambda(iPoint, Lambda);
