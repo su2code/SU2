@@ -602,14 +602,6 @@ def main():
     turb_flatplate.test_vals = [-0.187618, 0.004042, 10.000000, -0.781225]
     test_list.append(turb_flatplate)
 
-    # FLAT PLATE, LINEAR MULTIGRID PROLONGATION, FIRST ORDER AT THE WALL END, ANISOTROPIC PARTITIONING
-    turb_flatplate_mg_linear           = TestCase('turb_flatplate_mg_linear')
-    turb_flatplate_mg_linear.cfg_dir   = "rans/flatplate"
-    turb_flatplate_mg_linear.cfg_file  = "turb_SA_flatplate_mg_linear.cfg"
-    turb_flatplate_mg_linear.test_iter = 20
-    turb_flatplate_mg_linear.test_vals = [-2.937254, -6.086068, -0.186089, 0.003047, 10.000000, -2.131082]
-    test_list.append(turb_flatplate_mg_linear)
-
     # FLAT PLATE, SST, FULL MULTIGRID STARTUP
     turb_flatplate_sst_fullmg           = TestCase('turb_flatplate_sst_fullmg')
     turb_flatplate_sst_fullmg.cfg_dir   = "rans/flatplate"

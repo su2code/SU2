@@ -26,7 +26,6 @@
  */
 
 #include "CIntegration.hpp"
-#include "../../../Common/include/containers/container_decorators.hpp"
 
 /*!
  * \class CMultiGridIntegration
@@ -157,23 +156,17 @@ private:
    * \param[in] geo_fine - Geometrical definition of the fine grid.
    * \param[in] geo_coarse - Geometrical definition of the coarse grid.
    * \param[in] config - Definition of the particular problem.
-   * \param[in] iMesh - Index of the coarse mesh.
    */
   void SetProlongated_Solution(unsigned short RunTime_EqSystem, CSolver *sol_fine, CSolver *sol_coarse,
-                               CGeometry *geo_fine, CGeometry *geo_coarse, CConfig *config, unsigned short iMesh);
+                               CGeometry *geo_fine, CGeometry *geo_coarse, CConfig *config);
 
   /*!
-   * \brief Set the solution of every fine child from its coarse parent, constant or linearly reconstructed.
+   * \brief Set the solution of every fine child to the solution of its coarse parent.
    * \param[in,out] sol_fine - Solver on the fine grid.
    * \param[in] sol_coarse - Solver on the coarse grid.
-   * \param[in] geo_fine - Geometrical definition of the fine grid.
    * \param[in] geo_coarse - Geometrical definition of the coarse grid.
-   * \param[in] config - Definition of the particular problem.
-   * \param[in] iMesh - Index of the coarse mesh.
    */
-  void InterpolateSolutionToChildren(CSolver *sol_fine, CSolver *sol_coarse, CGeometry *geo_fine,
-                                     CGeometry *geo_coarse, CConfig *config, unsigned short iMesh);
-
+  void InjectSolutionToChildren(CSolver *sol_fine, CSolver *sol_coarse, CGeometry *geo_coarse);
 
   /*!
    * \brief Apply post-smoothing iterations on the fine grid after prolongation.
@@ -220,46 +213,19 @@ private:
    * \param[in] config - Definition of the particular problem.
    */
   void GetProlongated_Correction(unsigned short RunTime_EqSystem, CSolver *sol_fine, CSolver *sol_coarse,
-                                 CGeometry *geo_fine, CGeometry *geo_coarse, CConfig *config,
-                                 unsigned short iMesh);
+                                 CGeometry *geo_fine, CGeometry *geo_coarse, CConfig *config);
 
   /*!
-   * \brief Least-squares gradient of the coarse-grid correction, limited so no child value
-   * leaves the range of the coarse stencil.
-   * \param[in] sol_coarse - Solver holding the correction in Solution_Old, or the solution itself.
-   * \param[in] geo_coarse - Geometrical definition of the coarse grid.
-   * \param[in] geo_fine - Geometrical definition of the fine grid.
-   * \param[in] config - Definition of the particular problem.
-   * \param[in] iMesh - Index of the coarse mesh.
-   * \param[in] useSolution - Differentiate Solution instead of Solution_Old.
-   */
-  void ComputeProlongationGradient(CSolver *sol_coarse, CGeometry *geo_coarse, CGeometry *geo_fine,
-                                   const CConfig *config, unsigned short iMesh, bool useSolution);
-
-  /*!
-   * \brief Least-squares coefficients of the prolongation gradient of a coarse level, which depend on the grid only.
-   * Must be called by all threads.
-   * \param[in] geo_coarse - Geometrical definition of the coarse grid.
-   * \param[in] config - Definition of the particular problem.
-   * \param[in] iMesh - Index of the coarse mesh.
-   */
-  void BuildProlongationStencil(const CGeometry *geo_coarse, const CConfig *config, unsigned short iMesh);
-
-  /*!
-   * \brief Pass the parent value, plus the gradient times the child offset if a gradient is given, to every
-   * child of the first nCoarse coarse CVs.
+   * \brief Pass the parent value to every child of the first nCoarse coarse CVs.
    * \param[in] sol_coarse - Solver on the coarse grid.
    * \param[in] geo_coarse - Geometrical definition of the coarse grid.
-   * \param[in] geo_fine - Geometrical definition of the fine grid.
-   * \param[in] gradient - Gradient per coarse CV, nullptr for constant injection.
    * \param[in] useSolution - Read Solution instead of Solution_Old.
    * \param[in] nCoarse - Number of coarse CVs to visit.
    * \param[in] store - Called with each fine point and its values.
    */
   template <class StoreFn>
-  void ReconstructAtChildren(CSolver *sol_coarse, CGeometry *geo_coarse, CGeometry *geo_fine,
-                             const CVectorOfMatrix *gradient, bool useSolution, unsigned long nCoarse,
-                             StoreFn&& store) const;
+  void InjectAtChildren(CSolver *sol_coarse, CGeometry *geo_coarse, bool useSolution, unsigned long nCoarse,
+                        StoreFn&& store) const;
 
   /*!
    * \brief Do an implicit smoothing of the prolongated correction.
@@ -365,11 +331,9 @@ private:
    * \param[in]     geo_coarse     - Geometry of the level handing over.
    * \param[in]     config         - Definition of the particular problem.
    * \param[in]     eddy_viscosity - Carry the eddy viscosity across as well.
-   * \param[in]     iMesh          - Index of the coarse mesh.
    */
   void SetProlongated_ScalarSolution(CSolver *sol_fine, CSolver *sol_coarse, CGeometry *geo_fine,
-                                     CGeometry *geo_coarse, CConfig *config, bool eddy_viscosity,
-                                     unsigned short iMesh);
+                                     CGeometry *geo_coarse, CConfig *config, bool eddy_viscosity);
 
   /*!
    * \brief Helper function for early-exit logic during pre/post-smoothing.
@@ -461,24 +425,6 @@ private:
   /*! \brief Why the active level was last promoted, for the report message. */
   enum class MGStartupPromote { NONE, BUDGET, CONVERGENCE, STAGNATION };
   MGStartupPromote mg_startup_promote_reason = MGStartupPromote::NONE;
-
-  /*! \brief Limited least-squares gradient of the correction, indexed by coarse level.
-   *  Allocated on first use, only when MG_LINEAR_PROLONGATION is on. */
-  vector<CVectorOfMatrix> prolongGradient;
-
-  /*! \brief Per coarse level, the gradient is the sum over the neighbours of coeff times the difference to
-   *  them, nDim coefficients per neighbour in the order of GetPoints. */
-  struct CProlongStencil {
-    vector<unsigned long> offset; /*!< \brief Start of each coarse CV's coefficients. */
-    vector<su2double> coeff;      /*!< \brief Zero for a CV that keeps the constant operator. */
-    vector<char> onWall;          /*!< \brief CVs on a wall or symmetry plane, whose velocity gradient is dropped. */
-  };
-  vector<CProlongStencil> prolongStencil;
-
-  /*! \brief Coarse cells per level whose gradient fit is too ill-conditioned and keep the constant
-   *  operator, and whether that level has been reported. */
-  unsigned long prolongIllConditioned[MAX_MGLEVELS + 1] = {};
-  bool prolongReported[MAX_MGLEVELS + 1] = {};
 
   vector<passivedouble> mg_startup_conv_start; /*!< \brief Field values when the active level became active. */
   vector<passivedouble> mg_startup_conv_prev;  /*!< \brief Field values on the previous iteration. */

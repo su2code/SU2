@@ -1254,8 +1254,6 @@ struct CMGOptions {
   bool MG_Smooth_Output{false};           /*!< \brief Output compact per-cycle smoothing summary. */
   su2double MG_Smooth_StagnationTol{0.0}; /*!< \brief Stagnation early exit: stop if current_rms >= prev_rms * tol. 0 = disabled. */
   bool MG_Implicit_Lines{false};          /*!< \brief Enable implicit-lines agglomeration from walls. */
-  bool MG_Linear_Prolongation{false};     /*!< \brief Prolong the correction with a limited least-squares
-                                                 gradient instead of piecewise-constant injection. */
   bool MG_Galerkin_Viscous{false};        /*!< \brief Coarse viscous fluxes from the summed |n|/d of the fine edges
                                                  crossing each face instead of the coarse centroid distance. */
   su2double MG_Galerkin_Viscous_Scale{0.75}; /*!< \brief Factor applied per level to the summed |n|/d. */

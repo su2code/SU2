@@ -2155,10 +2155,6 @@ void CConfig::SetConfig_Options() {
   /*!\brief MG_IMPLICIT_LINES\n DESCRIPTION: Pave the coarse grid with advancing fronts raised from boundaries
    * that carry a stretched layer normal to themselves. DEFAULT: NO \ingroup Config*/
   addBoolOption("MG_IMPLICIT_LINES", MGOptions.MG_Implicit_Lines, false);
-  /*!\brief MG_LINEAR_PROLONGATION\n DESCRIPTION: Prolong the multigrid correction with a limited least-squares
-   * gradient over the coarse control volume instead of injecting the parent value into every child. Coarse CVs on
-   * walls and symmetry planes keep the constant operator. DEFAULT: NO \ingroup Config*/
-  addBoolOption("MG_LINEAR_PROLONGATION", MGOptions.MG_Linear_Prolongation, false);
   /*!\brief MG_GALERKIN_VISCOUS\n DESCRIPTION: On coarse MG levels, give each face the sum of the two-point viscous
    * coefficients |n|/d of the fine edges crossing it, instead of using the distance between coarse centroids.
    * DEFAULT: NO \ingroup Config*/
