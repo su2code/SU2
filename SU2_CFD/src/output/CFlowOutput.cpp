@@ -252,13 +252,17 @@ void CFlowOutput::SetAnalyzeSurface(const CSolver* const*solver, const CGeometry
           }
           else{
             Mach              = sqrt(Velocity2)/SoundSpeed;
+            /*--- With SST the enthalpy of the node includes the turbulent kinetic energy. ---*/
             Enthalpy          = flow_nodes->GetEnthalpy(iPoint);
             if (useFluidModel) {
-              /*--- Total state from the total enthalpy and the static entropy (isentropic stagnation). ---*/
+              /*--- Total state from the total enthalpy and the static entropy (isentropic stagnation).
+               The total enthalpy is computed without the turbulent kinetic energy, as in the boundary
+               conditions and the turbomachinery output. ---*/
               Temperature     = flow_nodes->GetTemperature(iPoint);
               fluidModel->SetTDState_Prho(Pressure, Density);
               const su2double Entropy = fluidModel->GetEntropy();
-              fluidModel->SetTDState_hs(Enthalpy, Entropy);
+              const su2double TotalEnthalpy = fluidModel->GetStaticEnergy() + Pressure / Density + 0.5 * Velocity2;
+              fluidModel->SetTDState_hs(TotalEnthalpy, Entropy);
               TotalTemperature = fluidModel->GetTemperature();
               TotalPressure    = fluidModel->GetPressure();
             }
