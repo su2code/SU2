@@ -449,6 +449,28 @@ TEST_CASE("Sharp-edge normals: slip normals of 3D corners", "[SharpEdgeNormals]"
   }
 }
 
+TEST_CASE("Sharp-edge normals: slip normals of a convex fold of 120 degrees", "[SharpEdgeNormals]") {
+  const double pi = 4.0 * std::atan(1.0);
+  /*--- Tip of an equilateral triangle: two normals for every orientation. ---*/
+  for (int trial = 0; trial < 360; ++trial) {
+    std::vector<std::array<su2double, 3>> N(2), center(2), groupN(2), slipN(2);
+    for (int f = 0; f < 2; ++f) {
+      const double angle = 0.0123 + trial * pi / 180.0 + f * pi / 3.0;
+      const double sign = f ? 1.0 : -1.0;
+      center[f] = {0.5 * std::cos(angle), 0.5 * std::sin(angle), 0.0};
+      N[f] = {-sign * 0.5 * std::sin(angle), sign * 0.5 * std::cos(angle), 0.0};
+    }
+    const std::vector<std::array<unsigned long, 2>> edge(2);
+    const std::vector<unsigned short> nEdge(2, 0), linkClass(2, 0);
+    std::vector<size_t> faceGroup(2);
+    const auto nGroups =
+        SharpEdgeNormals::FaceGroups(2, 2, N, edge, nEdge.data(), groupN, faceGroup.data(), linkClass.data());
+    REQUIRE(nGroups == 2);
+    REQUIRE(SharpEdgeNormals::MergeConvexNormals(2, 2, N, center, edge, nEdge.data(), linkClass.data(),
+                                                 faceGroup.data(), nGroups, groupN, slipN) == 2);
+  }
+}
+
 TEST_CASE("Sharp-edge normals: gradient correction over the basis", "[SharpEdgeNormals]") {
   std::mt19937 gen(515);
   std::uniform_real_distribution<double> uni(-1.0, 1.0);

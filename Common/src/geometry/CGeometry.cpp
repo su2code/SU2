@@ -3095,16 +3095,36 @@ void CGeometry::ComputeBoundaryFaceGroups(const CConfig* config) {
     const CPrimalGrid* elem;
     std::array<su2double, 3> N; /*--- Dual area piece of the face at the point. ---*/
   };
-  /*--- Class 0: Euler walls, 1: curved symmetry markers, above: planar symmetry markers (planar on all ranks). ---*/
-  ComputeSurfStraightness(config, false);
+  /*--- A symmetry marker is planar if the range of its unit normals over all ranks is zero. ---*/
+  constexpr passivedouble PLANAR_TOLERANCE = 1e-4;
   const auto nMarkerCfg = config->GetnMarker_CfgFile();
-  vector<int> localPlanar(nMarkerCfg, 1), planar(nMarkerCfg, 1);
+  su2activematrix localMin(nMarkerCfg, MAXNDIM), localMax(nMarkerCfg, MAXNDIM);
+  su2activematrix normalMin(nMarkerCfg, MAXNDIM), normalMax(nMarkerCfg, MAXNDIM);
+  localMin = su2double(1.0);
+  localMax = su2double(-1.0);
   for (auto iMarker = 0u; iMarker < nMarker; ++iMarker) {
-    if (config->GetMarker_All_KindBC(iMarker) == SYMMETRY_PLANE)
-      localPlanar[config->GetMarker_CfgFile_TagBound(config->GetMarker_All_TagBound(iMarker))] =
-          boundIsStraight[iMarker];
+    if (config->GetMarker_All_KindBC(iMarker) != SYMMETRY_PLANE) continue;
+    const auto markerCfg = config->GetMarker_CfgFile_TagBound(config->GetMarker_All_TagBound(iMarker));
+    for (auto iVertex = 0ul; iVertex < nVertex[iMarker]; ++iVertex) {
+      const auto* normal = vertex[iMarker][iVertex]->GetNormal();
+      const su2double area = GeometryToolbox::Norm(nDim, normal);
+      if (!(area > 0.0)) continue;
+      for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
+        const su2double n = normal[iDim] / area;
+        localMin(markerCfg, iDim) = min(localMin(markerCfg, iDim), n);
+        localMax(markerCfg, iDim) = max(localMax(markerCfg, iDim), n);
+      }
+    }
   }
-  SU2_MPI::Allreduce(localPlanar.data(), planar.data(), nMarkerCfg, MPI_INT, MPI_MIN, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(localMin.data(), normalMin.data(), localMin.size(), MPI_DOUBLE, MPI_MIN, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(localMax.data(), normalMax.data(), localMax.size(), MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+  auto planar = [&](unsigned short markerCfg) {
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim)
+      if (normalMax(markerCfg, iDim) - normalMin(markerCfg, iDim) > PLANAR_TOLERANCE) return false;
+    return true;
+  };
+
+  /*--- Class 0: Euler walls, 1: curved symmetry markers, above: planar symmetry markers. ---*/
   vector<unsigned short> markerClass(nMarker, 0);
 
   vector<Face> faces;
@@ -3114,7 +3134,7 @@ void CGeometry::ComputeBoundaryFaceGroups(const CConfig* config) {
     boundaryFaceGroupVertices[iMarker].resize(nVertex[iMarker]);
     const auto markerCfg = config->GetMarker_CfgFile_TagBound(config->GetMarker_All_TagBound(iMarker));
     if (config->GetMarker_All_KindBC(iMarker) == SYMMETRY_PLANE)
-      markerClass[iMarker] = planar[markerCfg] ? 2 + markerCfg : 1;
+      markerClass[iMarker] = planar(markerCfg) ? 2 + markerCfg : 1;
     for (auto iElem = 0ul; iElem < nElem_Bound[iMarker]; ++iElem) {
       const auto* elem = bound[iMarker][iElem];
       std::array<unsigned long, 4> key;
@@ -3178,8 +3198,8 @@ void CGeometry::ComputeBoundaryFaceGroups(const CConfig* config) {
     faceGroup.resize(nFaces);
     markers.clear();
 
-    /*--- Faces link across markers because the division of a curved wall into markers is arbitrary, but every plane of
-     * symmetry is a constraint of its own. ---*/
+    /*--- Faces link across markers because the division of a curved wall into markers is arbitrary, but every planar
+     * symmetry marker is a constraint of its own. ---*/
     for (size_t f = 0; f < nFaces; ++f) {
       const auto& face = faces[begin + f];
       N[f] = face.N;

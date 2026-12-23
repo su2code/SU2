@@ -55,7 +55,7 @@ constexpr passivedouble PARALLEL_SIN2 = 2.0 * 0.001 - 0.001 * 0.001;
  * normal. */
 constexpr passivedouble MIN_COS_CONVEX_SLIP = -0.5;
 
-/*! \brief Links whose cosines differ by less than this are equally weak, the groups do not depend on round-off. */
+/*! \brief Tolerance for comparing cosines, so that the groups do not depend on round-off. */
 constexpr passivedouble TIE_COS = 1e-6;
 
 /*! \brief Whether two faces of a point share an edge (see FaceGroups for edge and nEdge). */
@@ -235,7 +235,7 @@ inline size_t MergeConvexNormals(unsigned short nDim, size_t nFaces, const Norma
   }
   auto linked = [&](size_t p, size_t q) { return bool(convex[p * nGroups + q]); };
   auto compatible = [&](size_t p, size_t q) {
-    return !separate[p * nGroups + q] && cosine(p, q) > MIN_COS_CONVEX_SLIP;
+    return !separate[p * nGroups + q] && cosine(p, q) > MIN_COS_CONVEX_SLIP + TIE_COS;
   };
   const auto group = CompatibleGroups(nGroups, linked, compatible, cosine);
 
