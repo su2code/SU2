@@ -25,11 +25,9 @@
  */
 
 #include "catch.hpp"
-#include <cstdlib>
+#include <iostream>
 #include <memory>
-#include <new>
-#include <sstream>
-#include "../../../Common/include/geometry/CPhysicalGeometry.hpp"
+#include "../../UnitQuadTestCase.hpp"
 #include "../../../SU2_CFD/include/solvers/CNEMOEulerSolver.hpp"
 
 TEST_CASE("NEMO under-relaxation limits species and total-energy updates", "[NEMO][Solver]") {
@@ -65,67 +63,42 @@ TEST_CASE("NEMO under-relaxation limits species and total-energy updates", "[NEM
 
 TEST_CASE("CNEMOEulerSolver initializes omp_chunk_size to a positive static chunk size", "[NEMO][Solver]") {
   struct TestNEMOEulerSolver : public CNEMOEulerSolver {
-    TestNEMOEulerSolver(CGeometry* geometry, CConfig* config, unsigned short iMesh)
-        : CNEMOEulerSolver(geometry, config, iMesh, false) {}
-    unsigned long GetOmpChunkSize() const { return omp_chunk_size; }
-    static constexpr size_t GetOmpMaxSize() { return OMP_MAX_SIZE; }
+    using CNEMOEulerSolver::CNEMOEulerSolver;
+    using CNEMOEulerSolver::omp_chunk_size;
+    using CNEMOEulerSolver::OMP_MAX_SIZE;
   };
 
-  auto* origBuf = std::cout.rdbuf();
-  std::cout.rdbuf(nullptr);
+  UnitQuadTestCase test;
+  test.SetOption("SOLVER= NEMO_EULER");
+  test.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
+  test.SetOption("MARKER_HEATFLUX= NONE");
+  test.SetOption("MARKER_CUSTOM= NONE");
+  test.AddOption("MARKER_FAR= (x_minus, x_plus, y_minus, y_plus, z_minus, z_plus)");
+  test.AddOption("GAS_MODEL= AIR-5");
+  test.AddOption("GAS_COMPOSITION= (0.77, 0.23, 0.0, 0.0, 0.0)");
+  test.AddOption("FLUID_MODEL= SU2_NONEQ");
+  test.AddOption("FREESTREAM_PRESSURE= 1000.0");
+  test.AddOption("FREESTREAM_TEMPERATURE= 300.0");
+  test.AddOption("FREESTREAM_TEMPERATURE_VE= 300.0");
+  test.AddOption("CONV_NUM_METHOD_FLOW= AUSM");
+  test.AddOption("MUSCL_FLOW= NO");
+  test.AddOption("TIME_DISCRE_FLOW= EULER_EXPLICIT");
 
-  std::stringstream ss(
-      "SOLVER= NEMO_EULER\n"
-      "GAS_MODEL= AIR-5\n"
-      "GAS_COMPOSITION= (0.77, 0.23, 0.0, 0.0, 0.0)\n"
-      "FLUID_MODEL= SU2_NONEQ\n"
-      "MESH_FORMAT= BOX\n"
-      "MESH_BOX_SIZE= 4,4,4\n"
-      "MESH_BOX_LENGTH= 1,1,1\n"
-      "MESH_BOX_OFFSET= 0,0,0\n"
-      "MARKER_FAR= (x_minus, x_plus, y_minus, y_plus, z_minus, z_plus)\n"
-      "INIT_OPTION= TD_CONDITIONS\n"
-      "MACH_NUMBER= 0.3\n"
-      "FREESTREAM_PRESSURE= 1000.0\n"
-      "FREESTREAM_TEMPERATURE= 300.0\n"
-      "FREESTREAM_TEMPERATURE_VE= 300.0\n"
-      "CONV_NUM_METHOD_FLOW= AUSM\n"
-      "MUSCL_FLOW= NO\n"
-      "TIME_DISCRE_FLOW= EULER_EXPLICIT\n");
-  auto config = std::make_unique<CConfig>(ss, SU2_COMPONENT::SU2_CFD, false);
-  std::unique_ptr<CGeometry> geometry;
+  std::unique_ptr<TestNEMOEulerSolver> solver;
   {
-    auto aux_geometry = std::make_unique<CPhysicalGeometry>(config.get(), 0, 1);
-    geometry = std::make_unique<CPhysicalGeometry>(aux_geometry.get(), config.get());
-  }
-  geometry->SetSendReceive(config.get());
-  geometry->SetBoundaries(config.get());
-  geometry->SetPoint_Connectivity();
-  geometry->SetElement_Connectivity();
-  geometry->SetBoundVolume();
-  geometry->Check_IntElem_Orientation(config.get());
-  geometry->Check_BoundElem_Orientation(config.get());
-  geometry->SetEdges();
-  geometry->SetVertex(config.get());
-  geometry->SetControlVolume(config.get(), ALLOCATE);
-  geometry->SetBoundControlVolume(config.get(), ALLOCATE);
-  geometry->FindNormal_Neighbor(config.get());
-  geometry->SetGlobal_to_Local_Point();
-  geometry->PreprocessP2PComms(geometry.get(), config.get());
+    struct RestoreCout {
+      std::streambuf* buffer = std::cout.rdbuf();
+      ~RestoreCout() { std::cout.rdbuf(buffer); }
+    } restoreCout;
 
-  /*--- Zero-fill heap storage via calloc so an uninitialized omp_chunk_size deterministically reads 0. ---*/
-  void* raw = std::calloc(1, sizeof(TestNEMOEulerSolver));
-  REQUIRE(raw != nullptr);
-  auto* solver = ::new (raw) TestNEMOEulerSolver(geometry.get(), config.get(), MESH_0);
+    test.InitConfig();
+    test.InitGeometry();
+    std::cout.rdbuf(nullptr);
+    solver = std::make_unique<TestNEMOEulerSolver>(test.geometry.get(), test.config.get(), MESH_0);
+  }
 
   const auto expected =
-      computeStaticChunkSize(geometry->GetnPoint(), omp_get_max_threads(), TestNEMOEulerSolver::GetOmpMaxSize());
-  const auto actual = solver->GetOmpChunkSize();
-
-  solver->~TestNEMOEulerSolver();
-  std::free(raw);
-  std::cout.rdbuf(origBuf);
-
-  CHECK(actual > 0);
-  CHECK(actual == expected);
+      computeStaticChunkSize(test.geometry->GetnPoint(), omp_get_max_threads(), TestNEMOEulerSolver::OMP_MAX_SIZE);
+  CHECK(solver->omp_chunk_size > 0);
+  CHECK(solver->omp_chunk_size == expected);
 }

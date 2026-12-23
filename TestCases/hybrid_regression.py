@@ -55,6 +55,20 @@ def main():
     cfd_flamelet_ch4.new_output = True
     test_list.append(cfd_flamelet_ch4)
 
+    ###################
+    ### NEMO solver ###
+    ###################
+
+    # Exercise NEMO point loops in an OpenMP build, including the first time step.
+    thermalbath           = TestCase('thermalbath')
+    thermalbath.cfg_dir   = "nonequilibrium/thermalbath/finitechemistry"
+    thermalbath.cfg_file  = "thermalbath.cfg"
+    thermalbath.unsteady  = True
+    thermalbath.test_iter = 10
+    thermalbath.test_vals = [0.945997, 0.945997, -11.897761, -11.867806, -32.000000, 10.013239]
+    thermalbath.timeout   = 60
+    test_list.append(thermalbath)
+
     ##########################
     ### Compressible Euler ###
     ##########################
