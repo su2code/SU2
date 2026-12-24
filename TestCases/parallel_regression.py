@@ -1554,6 +1554,24 @@ def main():
     flatplate_unsteady.unsteady  = True
     test_list.append(flatplate_unsteady)
 
+    # Restart of the running averages: reference run of 20 time steps, compared with restart_avg_restart
+    restart_avg_full           = TestCase('restart_avg_full')
+    restart_avg_full.cfg_dir   = "navierstokes/restart_averages"
+    restart_avg_full.cfg_file  = "lam_channel_avg_full.cfg"
+    restart_avg_full.test_iter = 19
+    restart_avg_full.test_vals = [-7.741941, -8.748607, -7.320126, -7.139971]
+    restart_avg_full.unsteady  = True
+    test_list.append(restart_avg_full)
+
+    # Restart of the running averages: first 10 time steps, writes the averages file
+    restart_avg_first           = TestCase('restart_avg_first')
+    restart_avg_first.cfg_dir   = "navierstokes/restart_averages"
+    restart_avg_first.cfg_file  = "lam_channel_avg_first.cfg"
+    restart_avg_first.test_iter = 9
+    restart_avg_first.test_vals = [-7.659297, -8.439091, -7.240887, -7.057268]
+    restart_avg_first.unsteady  = True
+    test_list.append(restart_avg_first)
+
     ######################################
     ### NICFD                          ###
     ######################################
@@ -2487,6 +2505,25 @@ def main():
                                ("flow/flow_1.vtu", "flow_1.vtu.ref", True)]
     pass_list.append(pvtu_writer.run_filediff())
     test_list.append(pvtu_writer)
+
+    # Restart of the running averages: restart restart_avg_first with its averages,
+    # the solution and the averages must match those of restart_avg_full.
+    restart_avg_restart = TestCase('restart_avg_restart')
+    restart_avg_restart.cfg_dir = "navierstokes/restart_averages"
+    restart_avg_restart.cfg_file = "lam_channel_avg_restart.cfg"
+    restart_avg_restart.test_iter = 19
+    restart_avg_restart.unsteady = True
+    restart_avg_restart.command = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    restart_avg_restart.timeout = 1600
+    restart_avg_restart.reference_file = "flow_full_00019.csv"
+    restart_avg_restart.test_file = "flow_restart_00019.csv"
+    restart_avg_restart.tol_file_percent = 0.01
+    restart_avg_restart.comp_threshold = 1e-10
+    # The sanitizers shorten restart_avg_first, whose files this restart reads.
+    restart_avg_restart.enabled_with_tsan = False
+    restart_avg_restart.enabled_with_asan = False
+    pass_list.append(restart_avg_restart.run_filediff())
+    test_list.append(restart_avg_restart)
 
     ######################################
     ### RUN SU2_DEF TESTS              ###
