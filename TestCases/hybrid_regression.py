@@ -119,6 +119,24 @@ def main():
     flatplate.test_vals = [-8.265204, -2.790380, 0.001084, 0.036280, 2.361500, -2.325300, 0.000000, 0.000000]
     test_list.append(flatplate)
 
+    # Laminar flat plate with level-scheduled ILU
+    flatplate_ilu_levels           = TestCase('flatplate_ilu_levels')
+    flatplate_ilu_levels.cfg_dir   = "navierstokes/flatplate"
+    flatplate_ilu_levels.cfg_file  = "lam_flatplate_ilu_levels.cfg"
+    flatplate_ilu_levels.test_iter = 20
+    flatplate_ilu_levels.test_vals = [-5.084443, 0.393768, 0.001146, 0.030074, 2.360900, -2.330800, 0.000000, 0.000000]
+    test_list.append(flatplate_ilu_levels)
+
+    # Same case on two ranks, for the level-scheduled ILU with halo points
+    flatplate_ilu_levels_mpi           = TestCase('flatplate_ilu_levels_mpi')
+    flatplate_ilu_levels_mpi.cfg_dir   = "navierstokes/flatplate"
+    flatplate_ilu_levels_mpi.cfg_file  = "lam_flatplate_ilu_levels.cfg"
+    flatplate_ilu_levels_mpi.test_iter = 20
+    flatplate_ilu_levels_mpi.test_vals = [-5.333761, 0.144461, 0.001142, 0.029664, 2.361100, -2.331400, 0.000000, 0.000000]
+    flatplate_ilu_levels_mpi.command   = TestCase.Command("mpirun --bind-to none -n 2", "SU2_CFD", "-t 2")
+    flatplate_ilu_levels_mpi.enabled_with_tsan = False
+    test_list.append(flatplate_ilu_levels_mpi)
+
     # Laminar cylinder (steady)
     cylinder           = TestCase('cylinder')
     cylinder.cfg_dir   = "navierstokes/cylinder"
