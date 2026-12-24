@@ -130,12 +130,12 @@ def process_surface_adjoint(
     mesh_data = libSU2_mesh.Read_Mesh(mesh_filename)
 
     # proces adjoint data
-    P = map(int, adj_data[:, 0])
+    P = adj_data[:, 0].astype(int)
     X = adj_data[:, 6].copy()
     Y = adj_data[:, 7].copy()
     Sens = adj_data[:, 1].copy()
     PsiRho = adj_data[:, 2].copy()
-    I = range(0, len(P))  # important - for unsorting durring write
+    I = np.arange(len(P))  # Restore the input order after filtering.
 
     # store in dict by point index
     adj_data_dict = dict(zip(P, zip(X, Y, Sens, PsiRho, I)))
