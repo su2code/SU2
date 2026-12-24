@@ -417,6 +417,7 @@ def main():
 
     binary_restart = config.get("READ_BINARY_RESTART", "YES")
     file_ext = ".dat" if binary_restart == "YES" else ".csv"
+    solution_file = config.SOLUTION_FILENAME + file_ext
 
     firstSweepPoint = True
     # iterate mach
@@ -487,20 +488,10 @@ def main():
                 if os.path.isdir(caseName):
 
                     print("config option READ_BINARY_RESTART=", binary_restart)
-                    command = (
-                        "cp "
-                        + caseName
-                        + "/"
-                        + config.SOLUTION_FILENAME
-                        + file_ext
-                        + " ."
-                    )
+                    command = "cp " + caseName + "/" + solution_file + " ."
                     if options.verbose:
                         print(command)
-                    shutil.copy2(
-                        caseName + "/" + config.SOLUTION_FILENAME + file_ext,
-                        os.getcwd(),
-                    )
+                    shutil.copy2(caseName + "/" + solution_file, os.getcwd())
                     konfig.RESTART_SOL = "YES"
                 else:
                     konfig.RESTART_SOL = "NO"
@@ -508,7 +499,7 @@ def main():
             else:
                 konfig.RESTART_SOL = "YES"
             if konfig.RESTART_SOL == "YES":
-                ztate.FILES.DIRECT = config.SOLUTION_FILENAME + file_ext
+                ztate.FILES.DIRECT = solution_file
             # run su2
             if options.Wind:
                 drag = SU2.eval.func("DRAG", konfig, ztate)
@@ -573,7 +564,7 @@ def main():
             SU2.io.save_data("results.pkl", results)
             shutil.copy2("results.pkl", "DIRECT")
 
-            shutil.copy2(config.SOLUTION_FILENAME + file_ext, "DIRECT")
+            shutil.copy2(solution_file, "DIRECT")
 
             if os.path.isdir(caseName):
                 command = (
@@ -596,8 +587,8 @@ def main():
     f.close()
     if os.path.isdir("DIRECT"):
         shutil.rmtree("DIRECT")
-    if os.path.isfile(config.SOLUTION_FILENAME + file_ext):
-        os.remove(config.SOLUTION_FILENAME + file_ext)
+    if os.path.isfile(solution_file):
+        os.remove(solution_file)
     if os.path.isfile("results.pkl"):
         os.remove("results.pkl")
     print("Post sweep cleanup completed")
