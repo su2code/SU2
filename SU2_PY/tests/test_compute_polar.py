@@ -18,7 +18,7 @@ ROOT = Path(__file__).parents[2]
 
 
 class ComputePolarTests(unittest.TestCase):
-    def sweep(self, options, extension):
+    def sweep(self, options, extension, solution="solution_flow"):
         """sweep of the QuickStart case, returns the angles given to the solver"""
         angles = []
 
@@ -37,9 +37,12 @@ class ComputePolarTests(unittest.TestCase):
             os.chdir(folder)
             shutil.copy(ROOT / "TestCases/polar/naca0012/polarCtrl.in", folder)
             config = (ROOT / "QuickStart/inv_NACA0012.cfg").read_text()
-            Path("inv_NACA0012.cfg").write_text(
-                config.replace("OUTPUT_FILES= (RESTART,", options)
+            config = config.replace("OUTPUT_FILES= (RESTART,", options)
+            config = config.replace(
+                "\nSOLUTION_FILENAME= solution_flow", "\nSOLUTION_FILENAME= " + solution
             )
+            self.assertIn("\nSOLUTION_FILENAME= " + solution + "\n", config)
+            Path("inv_NACA0012.cfg").write_text(config)
             Path("mesh_NACA0012_inv.su2").touch()
             argv = ["compute_polar.py", "-n", "1"]
             with unittest.mock.patch.object(sys, "argv", argv):
@@ -62,6 +65,12 @@ class ComputePolarTests(unittest.TestCase):
             self.sweep(
                 "READ_BINARY_RESTART= NO\nOUTPUT_FILES= (RESTART_ASCII,", ".csv"
             ),
+            [0.0, 2.0, 4.0, 6.0, 8.0],
+        )
+
+    def test_solution_name_with_extension(self):
+        self.assertEqual(
+            self.sweep("OUTPUT_FILES= (RESTART,", ".dat", "solution_flow.dat"),
             [0.0, 2.0, 4.0, 6.0, 8.0],
         )
 

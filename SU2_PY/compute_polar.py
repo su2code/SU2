@@ -417,7 +417,7 @@ def main():
 
     binary_restart = config.get("READ_BINARY_RESTART", "YES")
     file_ext = ".dat" if binary_restart == "YES" else ".csv"
-    solution_file = config.SOLUTION_FILENAME + file_ext
+    solution_file = SU2.io.trim_extension(config.SOLUTION_FILENAME) + file_ext
 
     firstSweepPoint = True
     # iterate mach
