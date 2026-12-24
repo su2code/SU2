@@ -1134,15 +1134,13 @@ void CSysMatrix<ScalarType>::BuildLevelWaits() {
     }
   };
 
-  LevelWaits fwd, bwd;
-  build(true, fwd);
-  build(false, bwd);
+  build(true, level_waits_fwd);
+  build(false, level_waits_bwd);
 
-  /*--- The backward sweep needs a symmetric pattern, otherwise keep the barriers. ---*/
-  if (!valid) return;
+  if (!valid) {
+    SU2_MPI::Error("ILU level scheduling requires a structurally symmetric sparse pattern.", CURRENT_FUNCTION);
+  }
 
-  level_waits_fwd = std::move(fwd);
-  level_waits_bwd = std::move(bwd);
   level_num_threads = nThreads;
   level_progress = std::vector<LevelProgress>(nThreads);
 }
