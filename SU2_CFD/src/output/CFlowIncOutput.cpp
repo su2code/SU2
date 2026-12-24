@@ -189,6 +189,9 @@ void CFlowIncOutput::SetHistoryOutputFields(CConfig *config){
   AddHistoryOutput("MAX_CFL", "Max CFL", ScreenOutputFormat::SCIENTIFIC, "CFL_NUMBER", "Current maximum of the local CFL numbers");
   AddHistoryOutput("AVG_CFL", "Avg CFL", ScreenOutputFormat::SCIENTIFIC, "CFL_NUMBER", "Current average of the local CFL numbers");
 
+  if (config->GetInc_Outlet_BackflowPrevention())
+    AddHistoryOutput("BACKFLOW_FACES", "Backflow", ScreenOutputFormat::INTEGER, "BACKFLOW", "Number of outlet faces with reversed normal velocity");
+
   if (config->GetDeform_Mesh()){
     AddHistoryOutput("DEFORM_MIN_VOLUME", "MinVolume", ScreenOutputFormat::SCIENTIFIC, "DEFORM", "Minimum volume in the mesh");
     AddHistoryOutput("DEFORM_MAX_VOLUME", "MaxVolume", ScreenOutputFormat::SCIENTIFIC, "DEFORM", "Maximum volume in the mesh");
@@ -290,6 +293,13 @@ void CFlowIncOutput::LoadHistoryData(CConfig *config, CGeometry *geometry, CSolv
   SetHistoryOutputValue("MIN_CFL", flow_solver->GetMin_CFL_Local());
   SetHistoryOutputValue("MAX_CFL", flow_solver->GetMax_CFL_Local());
   SetHistoryOutputValue("AVG_CFL", flow_solver->GetAvg_CFL_Local());
+
+  if (config->GetInc_Outlet_BackflowPrevention()) {
+    const unsigned long nBackflowLocal = flow_solver->GetnBackflowFaces();
+    unsigned long nBackflowGlobal = 0;
+    SU2_MPI::Allreduce(&nBackflowLocal, &nBackflowGlobal, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
+    SetHistoryOutputValue("BACKFLOW_FACES", nBackflowGlobal);
+  }
 
   LoadHistoryDataScalar(config, solver);
 

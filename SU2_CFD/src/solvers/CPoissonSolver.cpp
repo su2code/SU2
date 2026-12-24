@@ -368,6 +368,7 @@ void CPoissonSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
   unsigned long  iMarker, iVertex, iPoint;
   string Marker_Tag;
   su2double MassFlux_corr = 0.0, Normal[MAXNDIM];
+  const bool backflow_prevention = config->GetInc_Outlet_BackflowPrevention_Active();
 
   /*--- Loop boundary edges ---*/
   for (iMarker = 0; iMarker < geometry->GetnMarker(); iMarker++) {
@@ -465,6 +466,13 @@ void CPoissonSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
                 else
                   for (iDim = 0; iDim < nDim; iDim++)
                     MassFlux_corr -= flow_nodes->GetDensity(iPoint) * (flow_nodes->GetVelocity(iPoint, iDim)) * Normal[iDim];
+
+                /*--- On backflow faces, mirror the normal velocity as the flow outlet BC does. ---*/
+                if (backflow_prevention) {
+                  su2double ProjVelocity = 0.0;
+                  for (iDim = 0; iDim < nDim; iDim++) ProjVelocity -= flow_nodes->GetVelocity(iPoint, iDim) * Normal[iDim];
+                  if (ProjVelocity < 0.0) MassFlux_corr -= 2.0 * flow_nodes->GetDensity(iPoint) * ProjVelocity;
+                }
 
                 auto residual = CNumerics::ResidualType<>(&MassFlux_corr, nullptr, nullptr);
 

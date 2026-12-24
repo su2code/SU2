@@ -73,6 +73,15 @@ def main():
     cfd_flamelet_ch4.new_output = True
     test_list.append(cfd_flamelet_ch4)
 
+    # 2D planar laminar premixed methane flame, outlet backflow prevention for the first 5 iterations
+    cfd_flamelet_ch4_backflow = TestCase('cfd_flamelet_ch4_backflow')
+    cfd_flamelet_ch4_backflow.cfg_dir = "flamelet/01_laminar_premixed_ch4_flame_cfd"
+    cfd_flamelet_ch4_backflow.cfg_file = "lam_prem_ch4_cfd_backflow.cfg"
+    cfd_flamelet_ch4_backflow.test_iter = 10
+    cfd_flamelet_ch4_backflow.test_vals = [-7.333368, -8.008769, -6.883737, -5.320382, -1.457503, 41.000000]
+    cfd_flamelet_ch4_backflow.new_output = True
+    test_list.append(cfd_flamelet_ch4_backflow)
+
    # axisymmetric 2D planar laminar premixed methane flame on isothermal burner (restart)
     cfd_flamelet_ch4_axi = TestCase('cfd_flamelet_ch4_axi')
     cfd_flamelet_ch4_axi.cfg_dir = "flamelet/05_laminar_premixed_ch4_flame_cfd_axi"
@@ -91,6 +100,15 @@ def main():
     cfd_flamelet_ch4_partial_premix.test_vals = [-10.482684, -3.621055, -12.932224, -10.154389, 10.000000]
     cfd_flamelet_ch4_partial_premix.new_output = True
     test_list.append(cfd_flamelet_ch4_partial_premix)
+
+    # 2D planar laminar partially premixed methane flame, outlet backflow prevention with mixture fraction
+    cfd_flamelet_ch4_partial_premix_backflow = TestCase('cfd_flamelet_ch4_partial_premix_backflow')
+    cfd_flamelet_ch4_partial_premix_backflow.cfg_dir = "flamelet/06_laminar_partial_premixed_ch4_flame_cfd"
+    cfd_flamelet_ch4_partial_premix_backflow.cfg_file = "lam_partial_prem_ch4_cfd_backflow.cfg"
+    cfd_flamelet_ch4_partial_premix_backflow.test_iter = 10
+    cfd_flamelet_ch4_partial_premix_backflow.test_vals = [-6.127865, -7.401936, -6.904827, -7.360877, 0.343345, -9.145683, 87.000000]
+    cfd_flamelet_ch4_partial_premix_backflow.new_output = True
+    test_list.append(cfd_flamelet_ch4_partial_premix_backflow)
 
     # 2D planar laminar premixed hydrogen flame on isothermal burner with heat exchanger emulator (restart)
     cfd_flamelet_h2 = TestCase('cfd_flamelet_h2')
@@ -1026,6 +1044,14 @@ def main():
     inc_lam_bend_pb.test_iter = 10
     inc_lam_bend_pb.test_vals = [-4.137886, -3.477106, -0.014099, 0.306589]
     test_list.append(inc_lam_bend_pb)
+
+    # X-coarse laminar bend, pressure-based, outlet backflow prevention from a reversed initial velocity
+    inc_lam_bend_pb_backflow = TestCase('inc_lam_bend_pb_backflow')
+    inc_lam_bend_pb_backflow.cfg_dir = "incomp_navierstokes/bend"
+    inc_lam_bend_pb_backflow.cfg_file = "pb_lam_bend_backflow.cfg"
+    inc_lam_bend_pb_backflow.test_iter = 10
+    inc_lam_bend_pb_backflow.test_vals = [-4.764021, -3.428984, -0.000491, 0.116720, 0.000000]
+    test_list.append(inc_lam_bend_pb_backflow)
 
     # X-coarse laminar bend, pressure-based, variable density with a heated inlet
     inc_lam_bend_pb_heated = TestCase('inc_lam_bend_pb_heated')

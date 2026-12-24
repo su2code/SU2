@@ -52,6 +52,10 @@ CSpeciesFlameletSolver::CSpeciesFlameletSolver(CGeometry* geometry, CConfig* con
 
   Initialize(geometry, config, iMesh, nVar);
 
+  if (config->GetInc_Outlet_BackflowPrevention())
+    GetEnthFromTemp(flow_solver->GetFluidModel(), config->GetInc_Temperature_Init(), config->GetSpecies_Init(),
+                    &enth_backflow);
+
   /*--- Initialize the solution to the far-field state everywhere. ---*/
 
   nodes = new CSpeciesFlameletVariable(Solution_Inf, nPoint, nDim, nVar, config);
@@ -526,6 +530,55 @@ void CSpeciesFlameletSolver::BC_Inlet(CGeometry* geometry, CSolver** solver_cont
 
   /*--- Call the general inlet boundary condition implementation. ---*/
   CSpeciesSolver::BC_Inlet(geometry, solver_container, conv_numerics, visc_numerics, config, val_marker);
+}
+
+void CSpeciesFlameletSolver::BC_Outlet(CGeometry* geometry, CSolver** solver_container, CNumerics* conv_numerics,
+                                       CNumerics* visc_numerics, CConfig* config, unsigned short val_marker) {
+  SU2_ZONE_SCOPED
+
+  /*--- On weak outlets the mirrored flow velocity alone blocks scalar inflow on backflow faces. ---*/
+  CSpeciesSolver::BC_Outlet(geometry, solver_container, conv_numerics, visc_numerics, config, val_marker);
+
+  if (!config->GetInc_Outlet_BackflowPrevention_Active() ||
+      !config->GetMarker_StrongBC(config->GetMarker_All_TagBound(val_marker)))
+    return;
+
+  auto* flow_solver = solver_container[FLOW_SOL];
+
+  const su2double vel_ref = GeometryToolbox::Norm(nDim, flow_solver->GetVelocity_Inf());
+  const su2double temp_unburnt = config->GetInc_Temperature_Init();
+  const su2double prog_unburnt = config->GetSpecies_Init()[I_PROGVAR];
+
+  /*--- With controlling variables beyond progress variable and enthalpy, the unburnt enthalpy depends on the node. ---*/
+  const bool enth_per_node = flamelet_config_options.n_control_vars > 2;
+
+  SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
+  for (auto iVertex = 0u; iVertex < geometry->nVertex[val_marker]; iVertex++) {
+    const auto iPoint = geometry->vertex[val_marker][iVertex]->GetNode();
+
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+
+    const auto* Normal = geometry->vertex[val_marker][iVertex]->GetNormal();
+    const auto V_domain = flow_solver->GetNodes()->GetPrimitive(iPoint);
+    const su2double Area = GeometryToolbox::Norm(nDim, Normal);
+    const su2double Vn = -GeometryToolbox::DotProduct(nDim, &V_domain[prim_idx.Velocity()], Normal) / Area;
+
+    if (Vn >= 0.0) continue;
+
+    /*--- Interior scalars, unburnt progress variable, enthalpy blended toward the unburnt value. ---*/
+    su2double scalar_backflow[MAXNVAR];
+    for (auto iVar = 0u; iVar < nVar; iVar++) scalar_backflow[iVar] = nodes->GetSolution(iPoint, iVar);
+    scalar_backflow[I_PROGVAR] = prog_unburnt;
+
+    su2double enth_unburnt = enth_backflow;
+    if (enth_per_node) GetEnthFromTemp(flow_solver->GetFluidModel(), temp_unburnt, scalar_backflow, &enth_unburnt);
+
+    const su2double alpha = (vel_ref > EPS) ? min(-Vn / vel_ref, su2double(1.0)) : su2double(1.0);
+    scalar_backflow[I_ENTH] = (1.0 - alpha) * scalar_backflow[I_ENTH] + alpha * enth_unburnt;
+
+    nodes->SetSolution_Old(iPoint, scalar_backflow);
+  }
+  END_SU2_OMP_FOR
 }
 
 void CSpeciesFlameletSolver::BC_Isothermal_Wall_Generic(CGeometry* geometry, CSolver** solver_container,
