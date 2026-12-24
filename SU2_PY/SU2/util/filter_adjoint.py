@@ -532,7 +532,8 @@ def window(t, x, window_delta, window="hanning"):
     y_lin = np.convolve(w / w.sum(), s, mode="valid")
 
     # remove padding
-    y_lin = y_lin[((window_len - 1) / 2) : -(window_len / 2)]
+    start = (window_len - 1) // 2
+    y_lin = y_lin[start : start + len(t_lin)]
 
     # interpolate back to given t
     y = np.interp(t, t_lin, y_lin)
