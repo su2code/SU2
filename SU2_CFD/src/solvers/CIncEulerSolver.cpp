@@ -3686,7 +3686,7 @@ void CIncEulerSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConf
   auto nVar_Restart = nVar;
   if (!(config->GetEnergy_Equation() || config->GetWeakly_Coupled_Heat())) {
     nVar_Restart--;
-    Solution[nVar-1] = GetTemperature_Inf();
+    Solution[nVar-1] = Enthalpy_Inf;
   }
 
   LoadRestart_impl(geometry, solver, config, val_iter, val_update_geo, Solution, nVar_Restart);
