@@ -2157,6 +2157,14 @@ void CConfig::SetConfig_Options() {
   /*!\brief MG_IMPLICIT_LINES\n DESCRIPTION: Pave the coarse grid with advancing fronts raised from boundaries
    * that carry a stretched layer normal to themselves. DEFAULT: NO \ingroup Config*/
   addBoolOption("MG_IMPLICIT_LINES", MGOptions.MG_Implicit_Lines, false);
+  /*!\brief MG_GALERKIN_VISCOUS\n DESCRIPTION: On coarse MG levels, give each face the sum of the two-point viscous
+   * coefficients |n|/d of the fine edges crossing it, instead of using the distance between coarse centroids.
+   * DEFAULT: YES \ingroup Config*/
+  addBoolOption("MG_GALERKIN_VISCOUS", MGOptions.MG_Galerkin_Viscous, true);
+  /*!\brief MG_GALERKIN_VISCOUS_SCALE\n DESCRIPTION: Factor applied per coarsening to the summed coefficients of
+   * MG_GALERKIN_VISCOUS, so level k uses the factor to the power k. 0.5 reproduces the centroid coefficient on
+   * regular 2x2(x2) agglomeration, larger values stiffen the coarse viscous terms. DEFAULT: 0.75 \ingroup Config*/
+  addDoubleOption("MG_GALERKIN_VISCOUS_SCALE", MGOptions.MG_Galerkin_Viscous_Scale, 0.75);
   /*!\brief MG_STARTUP_ITER\n DESCRIPTION: Max number of iterations spent on each mesh during the Full
    * Multigrid (FMG) startup phase. DEFAULT: 100 \ingroup Config*/
   addUnsignedLongOption("MG_STARTUP_ITER", MGOptions.MG_Startup_Iter, 100);
@@ -5489,6 +5497,9 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       for (unsigned short i = 0; i < nMGLevels; ++i)
         MGOptions.MG_CflScaling[i] = 0.25;
     }
+
+    if (MGOptions.MG_Galerkin_Viscous && MGOptions.MG_Galerkin_Viscous_Scale <= 0.0)
+      SU2_MPI::Error("MG_GALERKIN_VISCOUS_SCALE must be positive.", CURRENT_FUNCTION);
   }
 
   /*--- Override MG Smooth parameters ---*/
