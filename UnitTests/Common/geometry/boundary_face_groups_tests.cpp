@@ -703,7 +703,12 @@ TEST_CASE("Grouped isothermal wall assembles its temperature linearization", "[B
 
 TEST_CASE("Isothermal wall: the integrated heat flux equals the energy residual", "[BoundaryFaceGroups]") {
   if (SU2_MPI::GetSize() > 1) return;
-  WriteCubeMesh("face_groups_isothermal_total.su2", 1);
+  /*--- The edges of the cube have no neighbor off the wall for their face groups, corners of the 2D mesh do. ---*/
+  const bool cube = GENERATE(true, false);
+  if (cube)
+    WriteCubeMesh("face_groups_isothermal_total.su2", 1);
+  else
+    WriteLMesh("face_groups_isothermal_total.su2", false);
   auto test = BuildGeometry(
       "SOLVER= NAVIER_STOKES\nREYNOLDS_NUMBER= 1000000\nMARKER_ISOTHERMAL= ( wall, 300.0 )\n"
       "MARKER_MONITORING= ( wall )\nMESH_FILENAME= face_groups_isothermal_total.su2\nMESH_FORMAT= SU2\n"
@@ -727,15 +732,17 @@ TEST_CASE("Isothermal wall: the integrated heat flux equals the energy residual"
   solver.BC_Isothermal_Wall(geometry, solvers, nullptr, nullptr, config, wall);
   solver.Friction_Forces(geometry, config);
 
-  /*--- The corner of the cube has no neighbor off the wall for its face groups. ---*/
-  bool fallback = false;
+  bool fallback = false, eligible = false;
   double residual = 0.0;
   for (unsigned long vertex = 0; vertex < geometry->GetnVertex(wall); ++vertex) {
-    fallback = fallback || !geometry->HasEligibleGroupNeighbors(wall, vertex);
+    if (!geometry->HasEligibleGroupNeighbors(wall, vertex))
+      fallback = true;
+    else if (geometry->HasVertexGroups(wall, vertex))
+      eligible = true;
     residual +=
         SU2_TYPE::GetValue(solver.LinSysRes(geometry->vertex[wall][vertex]->GetNode(), geometry->GetnDim() + 1));
   }
-  REQUIRE(fallback);
+  REQUIRE((cube ? fallback : eligible));
   REQUIRE(std::fabs(residual) > 0.0);
   const double total = SU2_TYPE::GetValue(solver.GetTotal_HeatFlux() / config->GetHeat_Flux_Ref());
   CHECK(total == Approx(residual).epsilon(1e-10));
