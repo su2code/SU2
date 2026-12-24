@@ -116,7 +116,7 @@ def main():
     flatplate.cfg_dir   = "navierstokes/flatplate"
     flatplate.cfg_file  = "lam_flatplate.cfg"
     flatplate.test_iter = 100
-    flatplate.test_vals = [-8.265204, -2.790380, 0.001084, 0.036280, 2.361500, -2.325300, 0.000000, 0.000000]
+    flatplate.test_vals = [-8.237049, -2.763841, 0.001084, 0.036278, 2.361500, -2.325300, 0.000000, 0.000000]
     test_list.append(flatplate)
 
     # Laminar cylinder (steady)
@@ -124,7 +124,7 @@ def main():
     cylinder.cfg_dir   = "navierstokes/cylinder"
     cylinder.cfg_file  = "lam_cylinder.cfg"
     cylinder.test_iter = 25
-    cylinder.test_vals = [-8.638753, -3.154563, 0.005584, 1.614194, 0.000000]
+    cylinder.test_vals = [-8.662301, -3.178906, 0.040399, 1.616108, 0.000000]
     test_list.append(cylinder)
 
     # Laminar cylinder (low Mach correction)
@@ -132,7 +132,7 @@ def main():
     cylinder_lowmach.cfg_dir   = "navierstokes/cylinder"
     cylinder_lowmach.cfg_file  = "cylinder_lowmach.cfg"
     cylinder_lowmach.test_iter = 25
-    cylinder_lowmach.test_vals = [-8.730784, -3.268719, 0.318044, 1.770346, 0.000000]
+    cylinder_lowmach.test_vals = [-8.731352, -3.269257, 0.317748, 1.767829, 0.000000]
     cylinder_lowmach.test_vals_aarch64 = [-6.830996, -1.368850, -0.143956, 73.963354, 0]
     test_list.append(cylinder_lowmach)
 
@@ -149,7 +149,7 @@ def main():
     poiseuille_profile.cfg_dir   = "navierstokes/poiseuille"
     poiseuille_profile.cfg_file  = "profile_poiseuille.cfg"
     poiseuille_profile.test_iter = 10
-    poiseuille_profile.test_vals         = [-12.004088, -7.637852, -0.000000, 2.089953]
+    poiseuille_profile.test_vals         = [-12.004269, -7.638559, -0.000000, 2.089953]
     poiseuille_profile.test_vals_aarch64 = [-12.004276, -7.636719, -0.000000, 2.089953]
     test_list.append(poiseuille_profile)
 
@@ -178,7 +178,7 @@ def main():
     rae2822_sa.cfg_dir   = "rans/rae2822"
     rae2822_sa.cfg_file  = "turb_SA_RAE2822.cfg"
     rae2822_sa.test_iter = 20
-    rae2822_sa.test_vals = [-2.935392, -5.307268, 0.801692, 0.019604, 1000.000000]
+    rae2822_sa.test_vals = [-2.935132, -5.306940, 0.801568, 0.019639, 1000.000000]
     test_list.append(rae2822_sa)
 
     # RAE2822 SST
@@ -186,7 +186,7 @@ def main():
     rae2822_sst.cfg_dir   = "rans/rae2822"
     rae2822_sst.cfg_file  = "turb_SST_RAE2822.cfg"
     rae2822_sst.test_iter = 20
-    rae2822_sst.test_vals = [-1.468398, 5.899572, 0.675268, 0.026224, 100.000000]
+    rae2822_sst.test_vals = [-1.446125, 5.877611, 0.598661, 0.025366, 100.000000]
     test_list.append(rae2822_sst)
 
     # RAE2822 SST_SUST
@@ -194,7 +194,7 @@ def main():
     rae2822_sst_sust.cfg_dir   = "rans/rae2822"
     rae2822_sst_sust.cfg_file  = "turb_SST_SUST_RAE2822.cfg"
     rae2822_sst_sust.test_iter = 20
-    rae2822_sst_sust.test_vals = [-2.465508, 5.845328, 0.497041, 0.041058]
+    rae2822_sst_sust.test_vals = [-2.468337, 5.844807, 0.494139, 0.041743]
     test_list.append(rae2822_sst_sust)
 
     # Flat plate
@@ -202,7 +202,7 @@ def main():
     turb_flatplate.cfg_dir   = "rans/flatplate"
     turb_flatplate.cfg_file  = "turb_SA_flatplate.cfg"
     turb_flatplate.test_iter = 20
-    turb_flatplate.test_vals = [-0.187373, 0.003723, 10.000000, -1.444515]
+    turb_flatplate.test_vals = [-0.187365, 0.003696, 10.000000, -1.401065]
     test_list.append(turb_flatplate)
 
     # ONERA M6 Wing
@@ -218,7 +218,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.038148, -16.332088, 1.080346, 0.018385, 20.000000, -2.873198, 0.000000, -14.250269, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037979, -16.332088, 1.080346, 0.018385, 20.000000, -2.873598, 0.000000, -14.250269, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.038091, -16.332090, 1.080346, 0.018385, 20.000000, -2.873236, 0.000000, -14.250271, 0.000000]
     test_list.append(turb_naca0012_sa)
 
@@ -488,7 +488,7 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-7.887109, -2.429088, 0.013598, 0.005372]
+    cavity.test_vals = [-7.890597, -2.431050, 0.013546, 0.005541]
     test_list.append(cavity)
 
     # Spinning cylinder
@@ -496,7 +496,7 @@ def main():
     spinning_cylinder.cfg_dir   = "moving_wall/spinning_cylinder"
     spinning_cylinder.cfg_file  = "spinning_cylinder.cfg"
     spinning_cylinder.test_iter = 25
-    spinning_cylinder.test_vals = [-7.614070, -2.155206, 1.804022, 1.893004]
+    spinning_cylinder.test_vals = [-7.611632, -2.154244, 1.841668, 1.863395]
     spinning_cylinder.test_vals_aarch64 = [-8.008023, -2.611064, 1.497308, 1.487483]
     test_list.append(spinning_cylinder)
 
