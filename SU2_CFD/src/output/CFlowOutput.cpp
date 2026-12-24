@@ -164,6 +164,11 @@ void CFlowOutput::SetAnalyzeSurface(const CSolver* const*solver, const CGeometry
   const auto flow_nodes = solver[FLOW_SOL]->GetNodes();
   const CVariable* species_nodes = species ? solver[SPECIES_SOL]->GetNodes() : nullptr;
 
+  /*--- The fluid model is used to compute the thermodynamic state of compressible flows, so that
+   *    non-ideal gases are handled correctly. NEMO uses its own gas model and keeps the ideal relations. ---*/
+  const bool useFluidModel = compressible && !config->GetNEMOProblem();
+  CFluidModel* fluidModel = useFluidModel ? solver[FLOW_SOL]->GetFluidModel() : nullptr;
+
   vector<su2double> Surface_MassFlow          (nMarker,0.0);
   vector<su2double> Surface_Mach              (nMarker,0.0);
   vector<su2double> Surface_Temperature       (nMarker,0.0);
@@ -251,10 +256,25 @@ void CFlowOutput::SetAnalyzeSurface(const CSolver* const*solver, const CGeometry
           }
           else{
             Mach              = sqrt(Velocity2)/SoundSpeed;
-            Temperature       = Pressure / (Gas_Constant * Density);
+            /*--- With SST the enthalpy of the node includes the turbulent kinetic energy. ---*/
             Enthalpy          = flow_nodes->GetEnthalpy(iPoint);
-            TotalTemperature  = Temperature * (1.0 + Mach * Mach * 0.5 * (Gamma - 1.0));
-            TotalPressure     = Pressure * pow( 1.0 + Mach * Mach * 0.5 * (Gamma - 1.0), Gamma / (Gamma - 1.0));
+            if (useFluidModel) {
+              /*--- Total state from the total enthalpy and the static entropy (isentropic stagnation).
+               The total enthalpy is computed without the turbulent kinetic energy, as in the boundary
+               conditions and the turbomachinery output. ---*/
+              Temperature     = flow_nodes->GetTemperature(iPoint);
+              fluidModel->SetTDState_Prho(Pressure, Density);
+              const su2double Entropy = fluidModel->GetEntropy();
+              const su2double TotalEnthalpy = fluidModel->GetStaticEnergy() + Pressure / Density + 0.5 * Velocity2;
+              fluidModel->SetTDState_hs(TotalEnthalpy, Entropy);
+              TotalTemperature = fluidModel->GetTemperature();
+              TotalPressure    = fluidModel->GetPressure();
+            }
+            else {
+              Temperature       = Pressure / (Gas_Constant * Density);
+              TotalTemperature  = Temperature * (1.0 + Mach * Mach * 0.5 * (Gamma - 1.0));
+              TotalPressure     = Pressure * pow( 1.0 + Mach * Mach * 0.5 * (Gamma - 1.0), Gamma / (Gamma - 1.0));
+            }
           }
 
           /*--- Compute the mass Surface_MassFlow ---*/
