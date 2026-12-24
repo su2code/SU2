@@ -415,6 +415,9 @@ def main():
     else:
         f.write("        Cmz \n")
 
+    binary_restart = config.get("READ_BINARY_RESTART", "YES")
+    file_ext = ".dat" if binary_restart == "YES" else ".csv"
+
     firstSweepPoint = True
     # iterate mach
     for MachNumber in MachList:
@@ -483,13 +486,7 @@ def main():
                 # Continue from previous sweep point if this is not he first
                 if os.path.isdir(caseName):
 
-                    print(
-                        "config option READ_BINARY_RESTART=", config.READ_BINARY_RESTART
-                    )
-                    if config.READ_BINARY_RESTART == "YES":
-                        file_ext = ".dat"
-                    else:
-                        file_ext = ".csv"
+                    print("config option READ_BINARY_RESTART=", binary_restart)
                     command = (
                         "cp "
                         + caseName
@@ -511,7 +508,7 @@ def main():
             else:
                 konfig.RESTART_SOL = "YES"
             if konfig.RESTART_SOL == "YES":
-                ztate.FILES.DIRECT = config.SOLUTION_FILENAME
+                ztate.FILES.DIRECT = config.SOLUTION_FILENAME + file_ext
             # run su2
             if options.Wind:
                 drag = SU2.eval.func("DRAG", konfig, ztate)
@@ -576,10 +573,6 @@ def main():
             SU2.io.save_data("results.pkl", results)
             shutil.copy2("results.pkl", "DIRECT")
 
-            if config.READ_BINARY_RESTART == "YES":
-                file_ext = ".dat"
-            else:
-                file_ext = ".csv"
             shutil.copy2(config.SOLUTION_FILENAME + file_ext, "DIRECT")
 
             if os.path.isdir(caseName):
@@ -603,10 +596,6 @@ def main():
     f.close()
     if os.path.isdir("DIRECT"):
         shutil.rmtree("DIRECT")
-    if config.READ_BINARY_RESTART == "YES":
-        file_ext = ".dat"
-    else:
-        file_ext = ".csv"
     if os.path.isfile(config.SOLUTION_FILENAME + file_ext):
         os.remove(config.SOLUTION_FILENAME + file_ext)
     if os.path.isfile("results.pkl"):
