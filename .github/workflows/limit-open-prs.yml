@@ -1,0 +1,63 @@
+name: Limit Open Pull Requests
+
+# Closes a new PR when its author has no write access and already has an older open PR.
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  limit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const MAX_OPEN = 1;
+            const pr = context.payload.pull_request;
+            const author = pr.user.login;
+            const { owner, repo } = context.repo;
+
+            if (pr.user.type === 'Bot') return;
+
+            async function hasWriteAccess(username) {
+              try {
+                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+                  owner, repo, username,
+                });
+                return ['admin', 'write'].includes(data.permission);
+              } catch (e) {
+                core.info(`Permission lookup failed for ${username}: ${e.message}`);
+                return false;
+              }
+            }
+
+            if (await hasWriteAccess(author)) return;
+
+            // A reopen by someone with write access overrides the limit.
+            const sender = context.payload.sender.login;
+            if (context.payload.action === 'reopened' && sender !== author &&
+                await hasWriteAccess(sender)) return;
+
+            // Only older PRs count, so the oldest open PR of an author is never closed.
+            const open = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: 'open', per_page: 100,
+            });
+            const older = open.filter(p => p.user.login === author && p.number < pr.number);
+            if (older.length < MAX_OPEN) return;
+
+            const list = older.map(p => `#${p.number}`).join(', ');
+            await github.rest.issues.createComment({
+              owner, repo, issue_number: pr.number,
+              body: `Thanks for your contribution! Contributors without write access to this ` +
+                    `repository can have at most ${MAX_OPEN} open pull request at a time, and ` +
+                    `you already have ${list} open. Please reopen this pull request once that ` +
+                    `one is merged or closed.`,
+            });
+            await github.rest.pulls.update({
+              owner, repo, pull_number: pr.number, state: 'closed',
+            });
