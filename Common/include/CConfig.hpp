@@ -754,6 +754,8 @@ private:
   Wrt_Restart_Compact,                /*!< \brief Write compact restart files with minimum nr. of variables. */
   Read_Binary_Restart,                /*!< \brief Read binary SU2 native restart files.*/
   Wrt_Restart_Overwrite,              /*!< \brief Overwrite restart files or append iteration number.*/
+  Wrt_Restart_Averages,               /*!< \brief RESTART_AVERAGES is in OUTPUT_FILES. */
+  Restart_Average,                    /*!< \brief Restore the running averages from the companion file on restart. */
   Wrt_Surface_Overwrite,              /*!< \brief Overwrite surface output files or append iteration number.*/
   Wrt_Volume_Overwrite,               /*!< \brief Overwrite volume output files or append iteration number.*/
   Wrt_History_Overwrite,              /*!< \brief Overwrite the history file or append the restart iteration to its name.*/
@@ -1290,6 +1292,8 @@ private:
   *HistoryOutput, *VolumeOutput;  /*!< \brief Kind of the output printed to the history file. */
   unsigned short nScreenOutput,   /*!< \brief Number of screen output variables (max: 6). */
   nHistoryOutput, nVolumeOutput;  /*!< \brief Number of variables printed to the history file. */
+  TIME_AVG_METHOD Kind_TimeAvgMethod; /*!< \brief Running-average method of the TIME_AVERAGE volume output fields. */
+  su2double TimeAvg_Exp_Const;        /*!< \brief Weight of a new sample when Kind_TimeAvgMethod == EXPONENTIAL. */
   bool Multizone_Residual;        /*!< \brief Determines if memory should be allocated for the multizone residual. */
   SST_ParsedOptions sstParsedOptions; /*!< \brief Additional parameters for the SST turbulence model. */
   su2double sstDomainLength;   /*!< \brief Domain length of SST_OPTIONS= TMR_FREESTREAM (dimensional). */
@@ -5888,6 +5892,26 @@ public:
    * \return Flag for overwriting. If Flag=false, iteration nr is appended to filename
    */
   bool GetWrt_Restart_Overwrite(void) const { return Wrt_Restart_Overwrite; }
+
+  /*!
+   * \brief Flag for writing the running averages file (RESTART_AVERAGES in OUTPUT_FILES).
+   */
+  bool GetWrt_Restart_Averages(void) const { return Wrt_Restart_Averages; }
+
+  /*!
+   * \brief Flag for restoring the running averages from the companion file on restart (unsteady only).
+   */
+  bool GetRestart_Average(void) const { return Restart_Average; }
+
+  /*!
+   * \brief Get the running-average method of the TIME_AVERAGE volume output fields.
+   */
+  TIME_AVG_METHOD GetKind_TimeAvgMethod(void) const { return Kind_TimeAvgMethod; }
+
+  /*!
+   * \brief Get the weight of a new sample when TIME_AVG_METHOD= EXPONENTIAL.
+   */
+  su2double GetTimeAvg_Exp_Const(void) const { return TimeAvg_Exp_Const; }
 
     /*!
    * \brief Flag for whether visualization files are overwritten.
