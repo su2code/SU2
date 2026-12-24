@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "SU2_PY/monitor.py"
+      - "SU2_PY/compute_polar.py"
       - "SU2_PY/SU2_LIVE"
       - "SU2_PY/tests/**"
       - ".github/workflows/python-tests.yml"
@@ -19,7 +20,5 @@ jobs:
           python-version: '3.10'
       - name: Install dependencies
         run: pip install numpy pandas matplotlib
-      - name: Run monitor tests
-        run: python3 SU2_PY/tests/test_monitor.py
-      - name: Run SU2_LIVE tests
-        run: python3 SU2_PY/tests/test_live.py
+      - name: Run tests
+        run: python3 -m unittest discover -s SU2_PY/tests -v

@@ -51,6 +51,7 @@ class CFluidCantera final : public CFluidModel {
   const size_t n_species_mixture;           /*!< \brief Number of species in mixture. */
   const su2double Pressure_Thermodynamic; /*!< \brief Constant pressure thermodynamic. */
   const su2double Prandtl_Turb_Number;    /*!< \brief Prandlt turbulent number.*/
+  const bool turbulent_conductivity;      /*!< \brief Add the eddy conductivity (CONSTANT_PRANDTL_TURB). */
   const su2double Schmidt_Turb_Number;    /*!< \brief Schmidt turbulent number.*/
   const string Transport_Model;           /*!< \brief Transport model used for computing mixture properties*/
   const string Chemical_MechanismFile;    /*!< \brief Chemical reaction mechanism used for in cantera*/
@@ -60,10 +61,8 @@ class CFluidCantera final : public CFluidModel {
   const bool Correction_Velocity;            /*!< \brief The diffusive species fluxes are corrected to sum to zero. */
 
   su2double Heat_Release{0.0};                 /*!< \brief heat release due to combustion */
-  bool temperatureIterationFailed{false};                     /*!< \brief The last temperature-from-enthalpy iteration did not converge. */
   double minTemperature{0.0};                  /*!< \brief Lower temperature bound of the Newton iteration. */
   double maxTemperature{0.0};                  /*!< \brief Upper temperature bound of the Newton iteration. */
-  double temperatureGuess{0.0};                /*!< \brief Start of the next temperature iteration, 0 if unset. */
   const std::shared_ptr<Cantera::Solution> sol;      /*!< \brief Object needed to describe a chemically-reacting solution*/
   std::vector<size_t> speciesIndices;          /*!< \brief Mechanism index of each transported species. */
   std::vector<su2double> chemicalSourceTerm;   /*!< \brief Chemical source term of the transported species. */
@@ -128,7 +127,7 @@ class CFluidCantera final : public CFluidModel {
    */
   inline su2double GetThermalConductivity() override {
     UpdateTransport();
-    return laminarConductivity + Mu_Turb * Cp / Prandtl_Turb_Number;
+    return turbulent_conductivity ? laminarConductivity + Mu_Turb * Cp / Prandtl_Turb_Number : laminarConductivity;
   }
 
   /*!
@@ -164,11 +163,6 @@ class CFluidCantera final : public CFluidModel {
   inline su2double GetHeatRelease() override { return Heat_Release; }
 
   /*!
-   * \brief Whether the last state evaluation failed to converge or needed a temperature far outside the data range.
-   */
-  inline bool GetTemperatureIterationFailed() const override { return temperatureIterationFailed; }
-
-  /*!
    * \brief Get enthalpy diffusivity terms.
    */
   void GetEnthalpyDiffusivity(su2double* enthalpy_diffusions) const override;
@@ -186,18 +180,21 @@ class CFluidCantera final : public CFluidModel {
   void SetTDState_T(su2double val_temperature, const su2double* val_scalars) override;
 
   /*!
-   * \brief Set the state from enthalpy by Newton iteration on temperature.
+   * \brief Set the state from enthalpy, starting the temperature iteration from the reference temperature.
+   * \note A failed iteration is not reported, use SolveTDState_h where that matters.
    * \param[in] val_enthalpy - Enthalpy value at the point.
    * \param[in] val_scalars - Scalar mass fractions.
    */
   void SetTDState_h(su2double val_enthalpy, const su2double* val_scalars) override;
 
   /*!
-   * \brief Set the start of the next temperature iteration of SetTDState_h, used once.
-   * \param[in] val_temperature - Temperature guess.
+   * \brief Set the state from enthalpy by Newton iteration on temperature.
+   * \param[in] val_enthalpy - Enthalpy value at the point.
+   * \param[in] val_temperature_guess - Start of the iteration, <= 0 to start from the reference temperature.
+   * \param[in] val_scalars - Scalar mass fractions.
+   * \return True if the iteration converged inside the range of the thermodynamic data.
    */
-  inline void SetTemperatureGuess(su2double val_temperature) override {
-    temperatureGuess = SU2_TYPE::GetValue(val_temperature);
-  }
+  bool SolveTDState_h(su2double val_enthalpy, su2double val_temperature_guess,
+                      const su2double* val_scalars) override;
 #endif
 };
