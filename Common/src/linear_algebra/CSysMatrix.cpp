@@ -1085,7 +1085,7 @@ void CSysMatrix<ScalarType>::BuildLevelWaits() {
   for (unsigned long iLevel = 0; iLevel < nLevels; ++iLevel) {
     const unsigned long n = levels_ilu.getNumNonZeros(iLevel);
     for (unsigned long iThread = 0; iThread < nThreads; ++iThread) {
-      for (auto k = n * iThread / nThreads; k < n * (iThread + 1) / nThreads; ++k) {
+      for (auto k = LevelSliceBegin(n, iThread, nThreads); k < LevelSliceBegin(n, iThread + 1, nThreads); ++k) {
         const auto iPoint = levels_ilu.getInnerIdx(iLevel, k);
         level[iPoint] = iLevel;
         owner[iPoint] = iThread;
@@ -1107,7 +1107,7 @@ void CSysMatrix<ScalarType>::BuildLevelWaits() {
       for (unsigned long iThread = 0; iThread < nThreads; ++iThread) {
         std::fill(wait.begin(), wait.end(), 0);
 
-        for (auto k = n * iThread / nThreads; k < n * (iThread + 1) / nThreads; ++k) {
+        for (auto k = LevelSliceBegin(n, iThread, nThreads); k < LevelSliceBegin(n, iThread + 1, nThreads); ++k) {
           const auto iPoint = levels_ilu.getInnerIdx(iLevel, k);
           if (forward) {
             for (auto kl = ilu.row_ptr_l[iPoint]; kl < ilu.row_ptr_l[iPoint + 1]; ++kl) {
@@ -1174,7 +1174,7 @@ void CSysMatrix<ScalarType>::LevelSweep(bool forward, bool barrier_before, const
 
     const auto iLevel = forward ? iStep : nLevels - 1 - iStep;
     const unsigned long n = levels_ilu.getNumNonZeros(iLevel);
-    for (auto k = n * iThread / nThreads; k < n * (iThread + 1) / nThreads; ++k) {
+    for (auto k = LevelSliceBegin(n, iThread, nThreads); k < LevelSliceBegin(n, iThread + 1, nThreads); ++k) {
       row_func(levels_ilu.getInnerIdx(iLevel, k));
     }
     progress.store(base + iStep + 1, std::memory_order_release);

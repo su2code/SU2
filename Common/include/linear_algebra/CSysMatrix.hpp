@@ -718,6 +718,13 @@ class CSysMatrix {
   void LevelSweep(bool forward, bool barrier_before, const F& row_func) const;
 
   /*!
+   * \brief Start of the contiguous slice of a level of n rows owned by a thread, the slice ends at the next start.
+   */
+  static inline unsigned long LevelSliceBegin(unsigned long n, unsigned long iThread, unsigned long nThreads) {
+    return n * iThread / nThreads;
+  }
+
+  /*!
    * \brief Whether the calling thread team matches the one the wait tables were built for.
    */
   inline bool UseLevelWaits() const {
