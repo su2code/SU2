@@ -87,6 +87,22 @@ class RestartNameTests(unittest.TestCase):
 
         self.for_each_name(check)
 
+    def test_unsteady_restart_files(self):
+        for binary, extension in (("YES", ".dat"), ("NO", ".csv"), (None, ".dat")):
+            for name, stem in self.NAMES:
+                config = SU2.io.Config({"RESTART_FILENAME": name, "RESTART_ITER": 10})
+                if binary:
+                    config.READ_BINARY_RESTART = binary
+                with self.subTest(name=name, binary=binary):
+                    last = stem + "_00009" + extension
+                    before = stem + "_00008" + extension
+                    config.TIME_MARCHING = "DUAL_TIME_STEPPING-1ST_ORDER"
+                    self.assertEqual(SU2.io.unsteady_restart_files(config), [last])
+                    config.TIME_MARCHING = "DUAL_TIME_STEPPING-2ND_ORDER"
+                    self.assertEqual(
+                        SU2.io.unsteady_restart_files(config), [last, before]
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

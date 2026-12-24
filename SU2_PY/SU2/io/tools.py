@@ -1194,6 +1194,22 @@ def trim_extension(filename):
     return filename
 
 
+def unsteady_restart_files(config):
+    """names of the files that SU2_CFD reads to restart an unsteady run:
+    the last time step, and the one before it for second order time integration
+    """
+    restart = trim_extension(config["RESTART_FILENAME"])
+    binary_restart = config.get("READ_BINARY_RESTART", "YES") == "YES"
+    extension = ".dat" if binary_restart else ".csv"
+    steps = [1]
+    if config.get("TIME_MARCHING", "NO") == "DUAL_TIME_STEPPING-2ND_ORDER":
+        steps.append(2)
+    return [
+        restart + "_" + str(int(config["RESTART_ITER"]) - step).zfill(5) + extension
+        for step in steps
+    ]
+
+
 def restart2solution(config, state=None):
     """restart2solution(config, state=None)
     moves restart file to solution file,
