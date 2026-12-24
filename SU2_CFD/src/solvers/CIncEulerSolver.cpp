@@ -3126,16 +3126,16 @@ void CIncEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container,
       conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint),
                                 geometry->nodes->GetGridVel(iPoint));
 
-    /*--- Set the edge mass flux ---*/
+    /*--- Set the edge mass flux from the ghost velocity, which equals the interior one unless mirrored. ---*/
 
     if (pressure_based) {
       su2double ProjVelocity = 0.0;
       if (dynamic_grid)
         for (iDim = 0; iDim < nDim; iDim++)
-          ProjVelocity += (V_domain[iDim+prim_idx.Velocity()] - geometry->nodes->GetGridVel(iPoint)[iDim]) * Normal[iDim];
+          ProjVelocity += (V_outlet[iDim+prim_idx.Velocity()] - geometry->nodes->GetGridVel(iPoint)[iDim]) * Normal[iDim];
       else
         for (iDim = 0; iDim < nDim; iDim++)
-          ProjVelocity += V_domain[iDim+prim_idx.Velocity()] * Normal[iDim];
+          ProjVelocity += V_outlet[iDim+prim_idx.Velocity()] * Normal[iDim];
       su2double MeanDensity = 0.5 * (V_domain[prim_idx.Density()] + V_outlet[prim_idx.Density()]);
       su2double MassFlux = MeanDensity * ProjVelocity;
       conv_numerics->SetMassFlux(MassFlux);

@@ -42,6 +42,7 @@ class CSpeciesFlameletSolver final : public CSpeciesSolver {
   su2double global_flame_thickness;
   bool calc_flame_thickness{false};
   bool include_mixture_fraction = false; /*!< \brief include mixture fraction as a controlling variable. */
+  su2double enth_backflow = 0.0; /*!< \brief Unburnt enthalpy at INC_TEMPERATURE_INIT and SPECIES_INIT, for outlet backflow. */
   /*!< \brief Number of points outside the manifold domain, shared across OpenMP threads so it can be
    *          accumulated atomically and reduced by the master thread alone in Preprocessing. */
   unsigned long n_not_in_domain_local = 0;
