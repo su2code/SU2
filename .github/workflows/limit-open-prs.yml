@@ -50,8 +50,8 @@ jobs:
               owner, repo, issue_number: pr.number,
               body: `Thanks for your contribution! Contributors without write access to this ` +
                     `repository can have at most ${MAX_OPEN} open pull request at a time, and ` +
-                    `you already have ${list} open. Please reopen this pull request once that ` +
-                    `one is merged or closed.`,
+                    `you already have ${list} open. Once ${older.length > 1 ? 'those are' : 'that one is'} ` +
+                    `merged or closed, please open a new pull request or ask a maintainer to reopen this one.`,
             });
             await github.rest.pulls.update({
               owner, repo, pull_number: pr.number, state: 'closed',
