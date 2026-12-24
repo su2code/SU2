@@ -1184,6 +1184,16 @@ def make_link(src, dst):
             os.symlink(src, dst)
 
 
+def trim_extension(filename):
+    """removes a trailing .dat or .csv, as SU2_CFD does with the names of
+    solution and restart files
+    """
+    for extension in (".dat", ".csv"):
+        if filename.endswith(extension):
+            filename = filename[: -len(extension)]
+    return filename
+
+
 def restart2solution(config, state=None):
     """restart2solution(config, state=None)
     moves restart file to solution file,
@@ -1194,8 +1204,8 @@ def restart2solution(config, state=None):
 
     # direct solution
     if config.MATH_PROBLEM == "DIRECT":
-        restart = config.RESTART_FILENAME
-        solution = config.SOLUTION_FILENAME
+        restart = trim_extension(config.RESTART_FILENAME)
+        solution = trim_extension(config.SOLUTION_FILENAME)
 
         if "RESTART_ASCII" in config.get("OUTPUT_FILES", ["RESTART_BINARY"]):
             restart += ".csv"
@@ -1228,10 +1238,8 @@ def restart2solution(config, state=None):
             config.MATH_PROBLEM == "DISCRETE_ADJOINT",
         ]
     ):
-        restart = config.RESTART_ADJ_FILENAME
-        solution = config.SOLUTION_ADJ_FILENAME
-        restart = restart.split(".")[0]
-        solution = solution.split(".")[0]
+        restart = trim_extension(config.RESTART_ADJ_FILENAME)
+        solution = trim_extension(config.SOLUTION_ADJ_FILENAME)
 
         if "RESTART_ASCII" in config.get("OUTPUT_FILES", ["RESTART_BINARY"]):
             restart += ".csv"

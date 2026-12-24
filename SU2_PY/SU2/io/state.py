@@ -40,6 +40,7 @@ from ..io import (
     Config,
     expand_multipoint,
     optnames_multi,
+    trim_extension,
 )
 from ..util import bunch
 from ..util import ordered_bunch
@@ -266,8 +267,8 @@ class State(ordered_bunch):
                 )
                 sys.exit()
 
-        direct_name = config.SOLUTION_FILENAME
-        adjoint_name = config.SOLUTION_ADJ_FILENAME
+        direct_name = trim_extension(config.SOLUTION_FILENAME)
+        adjoint_name = trim_extension(config.SOLUTION_ADJ_FILENAME)
 
         if "RESTART_ASCII" in config.get("OUTPUT_FILES", ["RESTART"]):
             direct_name = direct_name + ".csv"

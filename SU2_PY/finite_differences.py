@@ -103,7 +103,7 @@ def finite_differences(filename, partitions=0, quiet=False, nzones=1):
         config.get("TIME_DOMAIN", "NO") == "YES"
         and config.get("RESTART_SOL", "NO") == "YES"
     ):
-        restart_name = config["RESTART_FILENAME"].split(".")[0]
+        restart_name = SU2.io.trim_extension(config["RESTART_FILENAME"])
         restart_filename = (
             restart_name + "_" + str(int(config["RESTART_ITER"]) - 1).zfill(5) + ".dat"
         )

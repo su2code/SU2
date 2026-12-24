@@ -121,7 +121,7 @@ def direct_differentiation(filename, partitions=0, quiet=False, nzones=1):
                 os.mkdir("DIRECTDIFF")
             os.mkdir("DIRECTDIFF/DIRECT")
 
-        restart_name = config["RESTART_FILENAME"].split(".")[0]
+        restart_name = SU2.io.trim_extension(config["RESTART_FILENAME"])
         restart_filename = (
             restart_name + "_" + str(int(config["RESTART_ITER"]) - 1).zfill(5) + ".dat"
         )
