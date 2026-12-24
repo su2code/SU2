@@ -700,3 +700,43 @@ TEST_CASE("Grouped isothermal wall assembles its temperature linearization", "[B
   // The existing implicit wall linearization uses the negative temperature-residual derivative.
   CHECK(center.jacobian == Approx(-dResidualdT * (center.gamma - 1.0) / (center.gas * center.density)).epsilon(1e-7));
 }
+
+TEST_CASE("Isothermal wall: the integrated heat flux equals the energy residual", "[BoundaryFaceGroups]") {
+  if (SU2_MPI::GetSize() > 1) return;
+  WriteCubeMesh("face_groups_isothermal_total.su2", 1);
+  auto test = BuildGeometry(
+      "SOLVER= NAVIER_STOKES\nREYNOLDS_NUMBER= 1000000\nMARKER_ISOTHERMAL= ( wall, 300.0 )\n"
+      "MARKER_MONITORING= ( wall )\nMESH_FILENAME= face_groups_isothermal_total.su2\nMESH_FORMAT= SU2\n"
+      "MACH_NUMBER= 0.3\nMARKER_FAR= ( far )\n");
+  auto* geometry = test.geometry.get();
+  auto* config = test.config.get();
+  geometry->SetGlobal_to_Local_Point();
+  geometry->PreprocessP2PComms(geometry, config);
+  CNSSolver solver(geometry, config, MESH_0);
+  auto* nodes = static_cast<CNSVariable*>(solver.GetNodes());
+  for (unsigned long point = 0; point < geometry->GetnPoint(); ++point) {
+    nodes->SetPrimVar(point, 0.0, 0.0, solver.GetFluidModel());
+    nodes->SetSecondaryVar(point, solver.GetFluidModel());
+  }
+  unsigned short wall = 0;
+  while (wall < geometry->GetnMarker() && config->GetMarker_All_TagBound(wall) != "wall") ++wall;
+  REQUIRE(wall < geometry->GetnMarker());
+  solver.LinSysRes.SetValZero();
+  CSolver* solvers[MAX_SOLS] = {};
+  solvers[FLOW_SOL] = &solver;
+  solver.BC_Isothermal_Wall(geometry, solvers, nullptr, nullptr, config, wall);
+  solver.Friction_Forces(geometry, config);
+
+  /*--- The corner of the cube has no neighbor off the wall for its face groups. ---*/
+  bool fallback = false;
+  double residual = 0.0;
+  for (unsigned long vertex = 0; vertex < geometry->GetnVertex(wall); ++vertex) {
+    fallback = fallback || !geometry->HasEligibleGroupNeighbors(wall, vertex);
+    residual +=
+        SU2_TYPE::GetValue(solver.LinSysRes(geometry->vertex[wall][vertex]->GetNode(), geometry->GetnDim() + 1));
+  }
+  REQUIRE(fallback);
+  REQUIRE(std::fabs(residual) > 0.0);
+  const double total = SU2_TYPE::GetValue(solver.GetTotal_HeatFlux() / config->GetHeat_Flux_Ref());
+  CHECK(total == Approx(residual).epsilon(1e-10));
+}

@@ -2744,6 +2744,7 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
       /*--- The wall shear stress and heat flux are averages over the face groups of the vertex, weighted by area. ---*/
       const auto nGroups = geometry->GetnVertexGroups(iMarker, iVertex);
       const su2double WettedArea = geometry->GetVertexWettedArea(iMarker, iVertex);
+      su2double HeatArea = WettedArea;
 
       /*--- Evaluate Tau ---*/
       su2double Tau[3][3] = {{0.0}};
@@ -2831,6 +2832,8 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
             const su2double dist_ij = GeometryToolbox::NormalDistance(nDim, UnitNormal, Coord, Coord_Normal);
             const su2double There = nodes->GetTemperature(iPointNormal);
             HeatFlux[iMarker][iVertex] = thermal_conductivity * (There - Twall_local) / dist_ij * RefHeatFlux;
+            /*--- Same area as the residual of BC_Isothermal_Wall. ---*/
+            HeatArea = Area;
           }
         } else {
           su2double dTdn = 0.0;
@@ -2898,7 +2901,7 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
         AccumulateMoment(nDim, RefLength, Force, MomentDist, Coord, MomentViscous, MomentX_Force, MomentY_Force,
                          MomentZ_Force);
 
-        HF_Visc_Local += HeatFlux[iMarker][iVertex] * WettedArea;
+        HF_Visc_Local += HeatFlux[iMarker][iVertex] * HeatArea;
         MaxHF_Visc_Local += pow(HeatFlux[iMarker][iVertex], MaxNorm);
       }
     }
