@@ -2550,10 +2550,9 @@ string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, co
 
           /*--- A column follows the stiff direction of the mesh. A step whose edges couple far more
            *    weakly than the stiffest edge at their node runs along a thin layer, not across it,
-           *    and is left to a column crossing that layer. A column rising from a no-slip wall
-           *    stops only at a much thinner layer, so moderate stretching does not cut it short. ---*/
+           *    and is left to a column crossing that layer. ---*/
           auto stiffStep = [&](const vector<unsigned long>& set) {
-            const passivedouble STIFF_FRACTION = (tierOf[iColumn] <= 1) ? 0.01 : 0.1;
+            constexpr passivedouble STIFF_FRACTION = 0.1;
             passivedouble ratio = 0.0;
             for (auto iPoint : layer[iColumn]) {
               passivedouble wStep = 0.0, wMax = 0.0;
@@ -2571,26 +2570,7 @@ string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, co
             return ratio >= STIFF_FRACTION * passivedouble(layer[iColumn].size());
           };
 
-          /*--- Whether every node of the step reaches a physical boundary within a few steps on the
-           *    way it travels. A band two coarse cells thin is taken, the domain pass tiles it poorly. ---*/
-          auto nearBoundary = [&](const vector<unsigned long>& set,
-                                  const vector<std::array<su2double, MAXNDIM>>& dirs) {
-            constexpr unsigned short THIN_BAND = 4;
-            for (size_t k = 0; k < set.size(); ++k) {
-              auto iPoint = set[k];
-              bool reached = false;
-              for (unsigned short iStep = 0; (iStep < THIN_BAND) && !reached; ++iStep) {
-                const auto next = NextAlong(fine_grid, iPoint, dirs[k].data());
-                if (next == NO_CV) return false;
-                reached = onPhysBoundary[next];
-                iPoint = next;
-              }
-              if (!reached) return false;
-            }
-            return true;
-          };
-
-          if (complete(candidates) && (stiffStep(candidates) || nearBoundary(candidates, stepDir))) {
+          if (complete(candidates) && stiffStep(candidates)) {
             for (auto jPoint : candidates) {
               columnOf[jPoint] = iColumn;
               layerOf[jPoint] = iRound;
