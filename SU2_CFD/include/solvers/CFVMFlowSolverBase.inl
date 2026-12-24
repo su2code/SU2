@@ -964,7 +964,7 @@ void CFVMFlowSolverBase<V, R>::SetCompressibleNonDimValues(CConfig *config, su2d
 template <class V, ENUM_REGIME R>
 void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver ***solver, CConfig *config, int iter,
                                                 bool update_geo, su2double* SolutionRestart,
-                                                unsigned short nVar_Restart) {
+                                                unsigned short nVar_Restart, unsigned short nVar_Flow) {
   SU2_ZONE_SCOPED
 
   /*--- Restart the solution from file information ---*/
@@ -976,6 +976,7 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
 
     if (nVar_Restart == 0) nVar_Restart = nVar;
+    if (nVar_Flow == 0) nVar_Flow = nVar_Restart;
 
     /*--- Skip coordinates ---*/
 
@@ -1018,12 +1019,12 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
         auto index = counter * Restart_Vars[1] + skipVars;
 
         if (SolutionRestart == nullptr) {
-          for (auto iVar = 0u; iVar < nVar_Restart; iVar++)
+          for (auto iVar = 0u; iVar < nVar_Flow; iVar++)
             nodes->SetSolution(iPoint_Local, iVar, Restart_Data[index+iVar]);
         }
         else {
-          /*--- Used as buffer, allows defaults for nVar > nVar_Restart. ---*/
-          for (auto iVar = 0u; iVar < nVar_Restart; iVar++)
+          /*--- Preserve defaults for any remaining flow variables. ---*/
+          for (auto iVar = 0u; iVar < nVar_Flow; iVar++)
             SolutionRestart[iVar] = Restart_Data[index + iVar];
           nodes->SetSolution(iPoint_Local, SolutionRestart);
         }
