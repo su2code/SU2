@@ -1254,7 +1254,7 @@ struct CMGOptions {
   bool MG_Smooth_Output{false};           /*!< \brief Output compact per-cycle smoothing summary. */
   su2double MG_Smooth_StagnationTol{0.0}; /*!< \brief Stagnation early exit: stop if current_rms >= prev_rms * tol. 0 = disabled. */
   bool MG_Implicit_Lines{false};          /*!< \brief Enable implicit-lines agglomeration from walls. */
-  bool MG_Galerkin_Viscous{false};        /*!< \brief Coarse viscous fluxes from the summed |n|/d of the fine edges
+  bool MG_Galerkin_Viscous{true};         /*!< \brief Coarse viscous fluxes from the summed |n|/d of the fine edges
                                                  crossing each face instead of the coarse centroid distance. */
   su2double MG_Galerkin_Viscous_Scale{0.75}; /*!< \brief Factor applied per level to the summed |n|/d. */
   unsigned long MG_Startup_Iter{100};     /*!< \brief Iterations per mesh during FMG startup, and the length of each level's CFL ramp. 0 = no iteration budget. */
