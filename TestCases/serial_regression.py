@@ -66,7 +66,7 @@ def main():
     invwedge.cfg_dir = "nonequilibrium/invwedge"
     invwedge.cfg_file = "invwedge_ausm.cfg"
     invwedge.test_iter = 10
-    invwedge.test_vals = [-1.085516, -1.610279, -18.299901, -18.627313, -18.573325, 2.230829, 1.850866, 5.274272, 0.833227]
+    invwedge.test_vals = [-1.088336, -1.613099, -18.301530, -18.628913, -18.574957, 2.228646, 1.836898, 5.270311, 0.829094]
     invwedge.test_vals_aarch64 = [-1.085516, -1.610279, -18.299901, -18.627313, -18.573325, 2.230829, 1.850866, 5.274272, 0.833227]
     test_list.append(invwedge)
 
@@ -75,8 +75,8 @@ def main():
     visc_cone.cfg_dir = "nonequilibrium/visc_wedge"
     visc_cone.cfg_file = "axi_visccone.cfg"
     visc_cone.test_iter = 10
-    visc_cone.test_vals = [-5.275039, -5.799179, -20.180464, -20.157030, -20.112497, 1.156763, -3.217449, -0.013710, 0.092250, 27878.000000]
-    visc_cone.test_vals_aarch64 = [-5.275039, -5.799179, -20.180464, -20.157030, -20.112496, 1.156764, -3.217451, -0.013710, 0.092250, 27878.000000]
+    visc_cone.test_vals = [-5.263455, -5.788218, -20.187879, -20.186425, -20.125264, 1.210221, -3.204979, -0.015101, 0.094345, 29052.000000]
+    visc_cone.test_vals_aarch64 = [-5.263455, -5.788218, -20.187879, -20.186425, -20.125264, 1.210221, -3.204979, -0.015101, 0.094345, 29052.000000]
     test_list.append(visc_cone)
 
     #########################
@@ -175,6 +175,22 @@ def main():
     inv_channel.test_iter = 20
     inv_channel.test_vals = [-4.418376, -1.269655, -2.009395, 1.032228, 5.000000, -0.424585, 0.000080, -0.002653, 1000.000000]
     test_list.append(inv_channel)
+
+    # Horizontal channel with gravity, hydrostatic pressure on the Riemann inlet and the outlet
+    gravity_channel           = TestCase('gravity_channel')
+    gravity_channel.cfg_dir   = "euler/gravity_channel"
+    gravity_channel.cfg_file  = "gravity_channel.cfg"
+    gravity_channel.test_iter = 200
+    gravity_channel.test_vals = [-5.483688, -0.018436, -39318.000000, -39318.000000, 288.460000, 288.460000]
+    test_list.append(gravity_channel)
+
+    # Same channel with a total conditions inlet and a static pressure Riemann outlet
+    gravity_channel_inlet           = TestCase('gravity_channel_inlet')
+    gravity_channel_inlet.cfg_dir   = "euler/gravity_channel"
+    gravity_channel_inlet.cfg_file  = "gravity_channel_inlet.cfg"
+    gravity_channel_inlet.test_iter = 200
+    gravity_channel_inlet.test_vals = [-7.703811, -2.238996, -39311.000000, -39311.000000, 288.460000, 288.460000]
+    test_list.append(gravity_channel_inlet)
 
     # CRM DPW4 wing-body, transonic
     inv_crm_jst           = TestCase('inv_crm_jst')
@@ -403,7 +419,7 @@ def main():
     turb_sst_flatplate.cfg_dir   = "rans/flatplate"
     turb_sst_flatplate.cfg_file  = "turb_SST_flatplate.cfg"
     turb_sst_flatplate.test_iter = 20
-    turb_sst_flatplate.test_vals = [-5.355794, -2.389965, -2.978049, 0.128709, -2.673382, 5.640897]
+    turb_sst_flatplate.test_vals = [-5.355794, -2.389965, -2.978049, 0.128709, -2.673536, 5.640896]
     test_list.append(turb_sst_flatplate)
 
     # S809 wind turbine airfoil, SA
@@ -857,6 +873,14 @@ def main():
     harmonic_balance.test_vals = [-1.557067, 0.839847, 0.943959, 3.956421]
     test_list.append(harmonic_balance)
 
+    # Restart of the case above: each time instance must read its own file (solution_flow_<iInst>.dat)
+    harmonic_balance_restart           = TestCase('harmonic_balance_restart')
+    harmonic_balance_restart.cfg_dir   = "harmonic_balance"
+    harmonic_balance_restart.cfg_file  = "HB_restart.cfg"
+    harmonic_balance_restart.test_iter = 5
+    harmonic_balance_restart.test_vals = [-1.394572, 1.126219, 0.985799, 4.105452, 0.005689]
+    test_list.append(harmonic_balance_restart)
+
     # Turbulent pitching NACA 64a010 airfoil
     hb_rans_preconditioning           = TestCase('hb_rans_preconditioning')
     hb_rans_preconditioning.cfg_dir   = "harmonic_balance/hb_rans_preconditioning"
@@ -1053,8 +1077,8 @@ def main():
     transonic_stator_restart.cfg_dir   = "turbomachinery/transonic_stator_2D"
     transonic_stator_restart.cfg_file  = "transonic_stator_restart.cfg"
     transonic_stator_restart.test_iter = 20
-    transonic_stator_restart.test_vals         = [-4.364091, -2.489509, -2.081581, 1.729990, -1.467009, 3.223101, -471620.000000, 94.839000, -0.071910]
-    transonic_stator_restart.test_vals_aarch64 = [-4.367784, -2.492912, -2.082414, 1.727491, -1.466974, 3.224730, -471620.000000, 94.839000, -0.052082]
+    transonic_stator_restart.test_vals         = [-4.364091, -2.489509, -2.081581, 1.729990, -1.467009, 3.223101, -471620.000000, 94.839000, -0.071910, 1184.300000, 592.290000, 592.010000, 2753800.000000, 1386900.000000, 1367000.000000]
+    transonic_stator_restart.test_vals_aarch64 = [-4.367784, -2.492912, -2.082414, 1.727491, -1.466974, 3.224730, -471620.000000, 94.839000, -0.052082, 1184.300000, 592.290000, 592.010000, 2753800.000000, 1386900.000000, 1367000.000000]
     test_list.append(transonic_stator_restart)
 
     # Multiple turbomachinery interface restart
@@ -1402,6 +1426,31 @@ def main():
     cgns_mesh_readback_bend.test_vals = [-3.254168, -2.756564, -3.006605, -3.572686, 4.308287]
     test_list.append(cgns_mesh_readback_bend)
 
+    # CGNS mesh whose boundaries are split in several sections, grouped into markers by the ZoneBC.
+    cgns_reader_sections = TestCase('cgns_reader_sections')
+    cgns_reader_sections.cfg_dir = "cgns_reader"
+    cgns_reader_sections.cfg_file = "channel_sections.cfg"
+    cgns_reader_sections.test_iter = 9
+    cgns_reader_sections.test_vals = [-4.344864, -1.284117, -3.081432, 0.924734]
+    test_list.append(cgns_reader_sections)
+
+    # Same case with the default marker names, one marker per section. Same results as cgns_reader_sections.
+    cgns_reader_section_names = TestCase('cgns_reader_section_names')
+    cgns_reader_section_names.cfg_dir = "cgns_reader"
+    cgns_reader_section_names.cfg_file = "channel_section_names.cfg"
+    cgns_reader_section_names.test_iter = 9
+    cgns_reader_section_names.test_vals = [-4.344864, -1.284117, -3.081432, 0.924734]
+    test_list.append(cgns_reader_section_names)
+
+    # Same case with boundary conditions given by lists, partly covered sections and conflicting names.
+    # Same results as cgns_reader_sections.
+    cgns_reader_lists = TestCase('cgns_reader_lists')
+    cgns_reader_lists.cfg_dir = "cgns_reader"
+    cgns_reader_lists.cfg_file = "channel_lists.cfg"
+    cgns_reader_lists.test_iter = 9
+    cgns_reader_lists.test_vals = [-4.344864, -1.284117, -3.081432, 0.924734]
+    test_list.append(cgns_reader_lists)
+
     ######################################
     ### RUN TESTS                      ###
     ######################################
@@ -1419,6 +1468,19 @@ def main():
             test.tol = 0.00001
 
     pass_list = [ test.run_test(args.tsan, args.asan) for test in test_list ]
+
+    # Check the surface CSV header and values when COMPACT omits SOLUTION.
+    surface_csv = TestCase('surface_csv_compact')
+    surface_csv.cfg_dir = "output_writers"
+    surface_csv.cfg_file = "surface_csv_compact.cfg"
+    surface_csv.test_iter = 0
+    surface_csv.command = TestCase.Command(exec = "SU2_CFD")
+    surface_csv.timeout = 1600
+    surface_csv.reference_file = "surface_csv_compact.csv.ref"
+    surface_csv.test_file = "surface_csv_compact.csv"
+    surface_csv.tol_file_percent = 0.00001
+    pass_list.append(surface_csv.run_filediff(args.tsan, args.asan))
+    test_list.append(surface_csv)
 
     # Nastran bulk data parser unit tests
     nastran_parser = TestCase('pysu2_nastran')

@@ -892,7 +892,8 @@ void CFVMFlowSolverBase<V, R>::SetCompressibleNonDimValues(CConfig *config, su2d
   const su2double Velocity_Ref     = sqrt(config->GetPressure_Ref()/config->GetDensity_Ref());
   const su2double Time_Ref         = Length_Ref/Velocity_Ref;
   const su2double Omega_Ref        = Velocity_Ref/Length_Ref;
-  const su2double Force_Ref        = config->GetDensity_Ref()*Velocity_Ref*Velocity_Ref*Length_Ref*Length_Ref;
+  /*--- Body forces (BODY_FORCE_VECTOR, gravity) are accelerations, as in the incompressible solver. ---*/
+  const su2double Force_Ref        = Velocity_Ref*Velocity_Ref/Length_Ref;
   const su2double Heat_Flux_Ref    = Density_Ref*Velocity_Ref*Velocity_Ref*Velocity_Ref;
   const su2double Gas_Constant_Ref = Velocity_Ref*Velocity_Ref/config->GetTemperature_Ref();
   const su2double Viscosity_Ref    = config->GetDensity_Ref()*Velocity_Ref*Length_Ref;
@@ -2769,7 +2770,7 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
       const su2double FrictionVel = sqrt(fabs(WallShearStress[iMarker][iVertex]) / Density);
 
       if (!wallfunctions && MGLevel == MESH_0 && geometry->nodes->GetDomain(iPoint)) {
-        // for CMultiGridGeometry and halos, the nearest neighbor distance is not set
+        // y+ is only evaluated on the owned points of the finest grid
         const su2double WallDistMod = geometry->vertex[iMarker][iVertex]->GetNearestNeighborDistance();
         YPlus[iMarker][iVertex] = WallDistMod * FrictionVel * Density / Viscosity;
       }
