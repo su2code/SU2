@@ -41,6 +41,7 @@
 #include <stdlib.h>
 #include <cmath>
 #include <map>
+#include <limits>
 #include <assert.h>
 
 #include "option_structure.hpp"
@@ -5461,9 +5462,12 @@ public:
   /*!
    * \brief Check whether backflow prevention at incompressible outlets applies to the current iteration.
    * \return True while the time, outer (multizone) or inner (steady single-zone) iteration is below the limit.
+   *         A steady discrete adjoint takes a finite limit as passed by the converged primal.
    */
   bool GetInc_Outlet_BackflowPrevention_Active(void) const {
     if (!Inc_Outlet_BackflowPrevention) return false;
+    if (DiscreteAdjoint && !Time_Domain)
+      return Inc_Outlet_BackflowPrevention_Iter == std::numeric_limits<unsigned long>::max();
     const unsigned long iter = Time_Domain ? TimeIter : (Multizone_Problem ? OuterIter : InnerIter);
     return iter < Inc_Outlet_BackflowPrevention_Iter;
   }
