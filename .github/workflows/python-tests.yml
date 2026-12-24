@@ -4,6 +4,7 @@ on:
     paths:
       - "SU2_PY/monitor.py"
       - "SU2_PY/compute_polar.py"
+      - "SU2_PY/SU2_LIVE"
       - "SU2_PY/tests/**"
       - ".github/workflows/python-tests.yml"
 
