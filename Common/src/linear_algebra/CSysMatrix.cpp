@@ -1147,14 +1147,16 @@ void CSysMatrix<ScalarType>::BuildLevelWaits() {
 
 template <class ScalarType>
 template <class F>
-void CSysMatrix<ScalarType>::LevelSweep(bool forward, const F& row_func) const {
+void CSysMatrix<ScalarType>::LevelSweep(bool forward, bool barrier_before, const F& row_func) const {
   const auto nThreads = level_num_threads;
   const auto iThread = static_cast<unsigned long>(omp_get_thread_num());
   const auto nLevels = levels_ilu.getOuterSize();
   const auto& waits = forward ? level_waits_fwd : level_waits_bwd;
 
   /*--- All counters are equal at the start of a sweep. ---*/
-  SU2_OMP_BARRIER
+  if (barrier_before) {
+    SU2_OMP_BARRIER
+  }
 
   auto& progress = level_progress[iThread].steps;
   const uint64_t base = progress.load(std::memory_order_relaxed);
@@ -1281,7 +1283,7 @@ void CSysMatrix<ScalarType>::BuildILUPreconditioner() {
   };
 
   if (UseLevelWaits()) {
-    LevelSweep(true, [&](const auto iPoint) {
+    LevelSweep(true, true, [&](const auto iPoint) {
       InitIluRow(iPoint);
       BuildIluRow(iPoint, 0ul, nPointDomain);
     });
@@ -1383,8 +1385,9 @@ void CSysMatrix<ScalarType>::ComputeILUPreconditioner(const CSysVector<ScalarTyp
   };
 
   if (UseLevelWaits()) {
-    LevelSweep(true, [&](const auto iPoint) { ForwardSolve(iPoint, 0ul); });
-    LevelSweep(false, [&](const auto iPoint) { BackwardSolve(iPoint, nPointDomain); });
+    /*--- The coherent-view barrier above and the end of the forward sweep synchronize the team. ---*/
+    LevelSweep(true, false, [&](const auto iPoint) { ForwardSolve(iPoint, 0ul); });
+    LevelSweep(false, false, [&](const auto iPoint) { BackwardSolve(iPoint, nPointDomain); });
   } else if (levels_ilu.empty()) {
     SU2_OMP_FOR_STAT(1)
     for (unsigned long thread = 0; thread < omp_num_parts; ++thread) {

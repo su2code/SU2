@@ -712,9 +712,10 @@ class CSysMatrix {
   /*!
    * \brief Apply a function to the rows of all levels in increasing or decreasing order, waiting only for
    * the threads owning the rows depended on. Must be called by all threads of the team.
+   * \param[in] barrier_before - False when the caller has just synchronized the team.
    */
   template <class F>
-  void LevelSweep(bool forward, const F& row_func) const;
+  void LevelSweep(bool forward, bool barrier_before, const F& row_func) const;
 
   /*!
    * \brief Whether the calling thread team matches the one the wait tables were built for.
