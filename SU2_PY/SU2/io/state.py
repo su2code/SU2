@@ -213,7 +213,7 @@ class State(ordered_bunch):
                 value = expand_zones(value, config)
                 value = expand_time(value, config)
                 link.extend(value)
-            elif "ADJOINT_" in key and (not "MULTIPOINT" in key):
+            elif "ADJOINT_" in key and ("MULTIPOINT" not in key):
                 # adjoint solution
                 value = expand_zones(value, config)
                 value = expand_time(value, config)
@@ -261,7 +261,7 @@ class State(ordered_bunch):
 
         mesh_name = config.MESH_FILENAME
         if config.get("READ_BINARY_RESTART", "YES") == "NO":
-            if not "RESTART_ASCII" in config.get("OUTPUT_FILES", ["RESTART"]):
+            if "RESTART_ASCII" not in config.get("OUTPUT_FILES", ["RESTART"]):
                 print(
                     "RESTART_ASCII must be in OUTPUT_FILES if READ_BINARY_RESTART is set to NO"
                 )
@@ -293,7 +293,7 @@ class State(ordered_bunch):
             multipoint = False
 
         def register_file(label, filename):
-            if not label in files:
+            if label not in files:
                 if label.split("_")[0] in ["DIRECT", "ADJOINT"]:
                     names = expand_zones(filename, config)
                     found = False
@@ -360,7 +360,7 @@ class State(ordered_bunch):
         register_file("MESH", mesh_name)
 
         # old style restart
-        if not "RESTART_FILE_1" in files.keys():
+        if "RESTART_FILE_1" not in files.keys():
             # direct solutions
             if restart:
                 register_file("DIRECT", direct_name)

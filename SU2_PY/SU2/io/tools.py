@@ -311,7 +311,7 @@ def update_persurface(config, state):
     for base in per_surface_map:
         base2 = per_surface_map[base]
         for marker in config["MARKER_MONITORING"]:
-            if not (base2 + "_" + marker) in header_map:
+            if (base2 + "_" + marker) not in header_map:
                 header_map[base2 + "_" + marker] = base2 + "_" + marker
     # Update the function values in state to include the per-surface quantities
     if "DIRECT" in state["HISTORY"]:
