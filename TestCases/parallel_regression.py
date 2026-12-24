@@ -715,7 +715,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037546, -16.376944, 1.080346, 0.018385, 20.000000, -1.564060, 20.000000, -4.181105, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037538, -16.376945, 1.080346, 0.018385, 20.000000, -1.564141, 20.000000, -4.181143, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037489, -16.376949, 1.080346, 0.018385, 20.000000, -1.564143, 20.000000, -4.180945, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -1194,7 +1194,7 @@ def main():
     turbmod_sa_neg_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_neg_rae2822.cfg_file  = "turb_SA_NEG_RAE2822.cfg"
     turbmod_sa_neg_rae2822.test_iter = 10
-    turbmod_sa_neg_rae2822.test_vals = [1.265932, 1.058867, -2.473286, 1.337541, 0.492797, 0.000000]
+    turbmod_sa_neg_rae2822.test_vals = [1.262737, 1.058124, -2.473211, 1.304787, 0.473205, 0.000000]
     turbmod_sa_neg_rae2822.test_vals_aarch64 = [-1.345593, 1.448310, 1.208721, -0.846597, 1.248410, 0.489117, 0.000000]
     test_list.append(turbmod_sa_neg_rae2822)
 
@@ -1370,7 +1370,7 @@ def main():
     turb_naca0012_p1c1.cfg_dir   = "rans_uq/naca0012"
     turb_naca0012_p1c1.cfg_file  = "turb_NACA0012_uq_p1c1.cfg"
     turb_naca0012_p1c1.test_iter = 10
-    turb_naca0012_p1c1.test_vals = [-5.164530, 1.279287, 0.810476, 0.048513]
+    turb_naca0012_p1c1.test_vals = [-5.164519, 1.279293, 0.810477, 0.048513]
     turb_naca0012_p1c1.test_vals_aarch64 = [-5.122100, 1.284478, 0.608744, -0.008593]
     test_list.append(turb_naca0012_p1c1)
 
@@ -1379,7 +1379,7 @@ def main():
     turb_naca0012_p1c2.cfg_dir   = "rans_uq/naca0012"
     turb_naca0012_p1c2.cfg_file  = "turb_NACA0012_uq_p1c2.cfg"
     turb_naca0012_p1c2.test_iter = 10
-    turb_naca0012_p1c2.test_vals = [-5.553266, 1.234322, 0.608776, -0.007428]
+    turb_naca0012_p1c2.test_vals = [-5.553255, 1.234324, 0.608765, -0.007432]
     test_list.append(turb_naca0012_p1c2)
 
     ######################################

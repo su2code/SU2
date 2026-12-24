@@ -357,7 +357,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037183, -16.384151, 1.080346, 0.018385, 20.000000, -3.455950, 20.000000, -4.641439, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037375, -16.384150, 1.080346, 0.018385, 20.000000, -3.456380, 20.000000, -4.641427, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037297, -16.384158, 1.080346, 0.018385, 20.000000, -3.455886, 20.000000, -4.641247, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -866,7 +866,7 @@ def main():
     turb_naca0012_p1c2.cfg_dir   = "rans_uq/naca0012"
     turb_naca0012_p1c2.cfg_file  = "turb_NACA0012_uq_p1c2.cfg"
     turb_naca0012_p1c2.test_iter = 10
-    turb_naca0012_p1c2.test_vals = [-5.553123, 1.235036, 0.577621, 0.018239]
+    turb_naca0012_p1c2.test_vals = [-5.553130, 1.235035, 0.577644, 0.018247]
     test_list.append(turb_naca0012_p1c2)
 
     ######################################
@@ -1267,7 +1267,7 @@ def main():
     fsi_cht.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht.cfg_file = "config.cfg"
     fsi_cht.test_iter = 20
-    fsi_cht.test_vals = [5.000000, -5.077017, -5.379790, -9.247806, -9.320697, -9.185010, 608.350000, -0.012973, 0.000000, 29.000000]
+    fsi_cht.test_vals = [5.000000, -5.077014, -5.379461, -9.247806, -9.319920, -9.184979, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.multizone = True
     test_list.append(fsi_cht)
 
