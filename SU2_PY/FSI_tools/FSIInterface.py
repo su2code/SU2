@@ -2151,7 +2151,7 @@ class Interface:
                 self.solidInterfaceIdentifier, iVertex
             )
             if GlobalIndex in self.SolidHaloNodeList[myid].keys():
-                pass  # TODO here, when the solid solver will run in parallel, we will need to pass the halo loads
+                pass  # halo loads must be passed once the solid solver runs in parallel
             else:
                 Fx = self.localSolidLoads_array_X[localIndex]
                 Fy = self.localSolidLoads_array_Y[localIndex]
