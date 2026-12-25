@@ -936,12 +936,12 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
 
       if (Y_Plus_Start < config->GetwallModel_MinYPlus()) {
         smallYPlusCounter++;
+        YPlus[iMarker][iVertex] = Y_Plus_Start;
+        nodes->SetTau_Wall(iPoint, -1.0);
         continue;
       }
 
-      /*--- Convergence criterion for the Newton solver, note that 1e-10 is too large. The tolerance is relative to y+
-       * because the round-off of diff grows with y+ (about 1e-12 at y+ = 400), an absolute tolerance could not be met
-       * there and the converged values would be replaced by the fallback values below. ---*/
+      /*--- Newton convergence criterion, relative to y+ because the round-off of diff grows with y+. ---*/
       const su2double tol = 1e-12;
       while (fabs(diff) > tol * max(su2double(1.0), Y_Plus)) {
 
@@ -1013,8 +1013,8 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
           notConvergedCounter++;
           // use some safe values for convergence
           Y_Plus = 30.0;
-          Eddy_Visc_Wall = 1.0;
-          U_Tau = 1.0;
+          U_Tau = Y_Plus * Lam_Visc_Wall / (Density_Wall * WallDistMod);
+          Eddy_Visc_Wall = kappa * Y_Plus * Lam_Visc_Wall;
           break;
         }
       }
