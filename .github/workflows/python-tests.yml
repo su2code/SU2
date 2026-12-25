@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "SU2_PY/**"
+      - "TestCases/fea_topology/quick_start/**"
       - ".github/workflows/python-tests.yml"
 
 jobs:
