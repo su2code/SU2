@@ -180,6 +180,10 @@ protected:
   vector<unsigned long> OutletFallbackLastWarning; /*!< \brief Inner iteration + 1 of the last warning (0: none). */
   vector<unsigned long> OutletFallbackLastActive;  /*!< \brief Inner iteration + 1 of the last fallback (0: none). */
 
+  /*! \brief Reservoir total temperature per configuration-file marker whose MARKER_OUTLET_BACKFLOW total temperature
+   *         is zero, from the outgoing flow (SetOutletBackflowTotalTemperatures); empty without such markers. */
+  vector<su2double> OutletBackflowTotalTemperature;
+
   inline su2double GetTangGridVelIn(unsigned short val_blade, unsigned long val_span) {
     return TurboVelocityIn[val_blade][val_span][1] - RelTangVelocityIn[val_blade][val_span];
   }
@@ -420,6 +424,18 @@ protected:
   bool GetPressureOutletReservoir(const CConfig* config, unsigned short val_marker, bool idealGas,
                                   PressureOutletReservoir& reservoir) const;
 
+  /*!
+   * \brief Reservoir total temperature of the MARKER_OUTLET_BACKFLOW markers with a zero total temperature.
+   * \details Mass-flow average of the total enthalpy over the vertices where the flow leaves (relative to the grid),
+   *          summed over all ranks, converted by ReservoirTotalTemperature. Without outgoing flow, the free-stream
+   *          total enthalpy is used.
+   * \note Called by every rank, on the master thread.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] solver_container - Container vector with all the solutions.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void SetOutletBackflowTotalTemperatures(CGeometry* geometry, CSolver** solver_container, const CConfig* config);
+
  public:
   CEulerSolver() = delete;
 
@@ -639,6 +655,21 @@ protected:
    */
   static bool SetReservoirTotalState(CFluidModel* fluidModel, bool idealGas, su2double gamma,
                                      PressureOutletReservoir& reservoir);
+
+  /*!
+   * \brief Reservoir total temperature with a given total enthalpy: h = cp T for an ideal gas, otherwise the
+   *        temperature at which h(p, T) is the total enthalpy at the given pressure.
+   * \note Overwrites the thermodynamic state of the fluid model.
+   * \param[in,out] fluidModel - The fluid model.
+   * \param[in] idealGas - Use the closed form of an ideal gas.
+   * \param[in] cp - Specific heat at constant pressure, used only if idealGas is true.
+   * \param[in] totalEnthalpy - Total enthalpy, without turbulent kinetic energy.
+   * \param[in] pressure - Reservoir pressure, used only if idealGas is false.
+   * \param[in,out] temperature - Initial guess (used only if idealGas is false); the total temperature on output.
+   * \return False if no positive temperature was found.
+   */
+  static bool ReservoirTotalTemperature(CFluidModel* fluidModel, bool idealGas, su2double cp, su2double totalEnthalpy,
+                                        su2double pressure, su2double& temperature);
 
   /*!
    * \brief Boundary state of a static-pressure outlet where the flow enters from a reservoir at rest.

@@ -160,3 +160,81 @@ TEST_CASE("Reservoir backflow state derivatives match finite differences", "[Pre
       }
   }
 }
+
+namespace {
+// Derivative of a scalar map with respect to its input, by AD (reverse or forward mode).
+template <class Map>
+double MapDerivative(const Map& evaluate, double value) {
+  su2double input = value;
+#ifdef CODI_REVERSE_TYPE
+  AD::Reset();
+  AD::StartRecording();
+  AD::RegisterInput(input);
+#else
+  SU2_TYPE::SetDerivative(input, 1);
+#endif
+  su2double output = evaluate(input);
+#ifdef CODI_REVERSE_TYPE
+  AD::RegisterOutput(output);
+  AD::StopRecording();
+  SU2_TYPE::SetDerivative(output, 1);
+  AD::ComputeAdjoint();
+  const double derivative = SU2_TYPE::GetDerivative(input);
+  AD::Reset();
+  return derivative;
+#else
+  return SU2_TYPE::GetDerivative(output);
+#endif
+}
+}  // namespace
+
+TEST_CASE("Reservoir total temperature derivatives match finite differences", "[Pressure-outlet-AD]") {
+  for (auto kind : {0u, 1u, 2u}) {
+    auto gas = MakeOutletTestGas(kind);
+    gas->SetTDState_Prho(OUTLET_TEST_P, OUTLET_TEST_RHO);
+    const double guess = SU2_TYPE::GetValue(gas->GetTemperature()), a = SU2_TYPE::GetValue(gas->GetSoundSpeed());
+    const double enthalpy = SU2_TYPE::GetValue(gas->GetStaticEnergy()) + OUTLET_TEST_P / OUTLET_TEST_RHO + .125 * a * a;
+    const double pressure = 1.05 * OUTLET_TEST_P, cp = 1.4 * 35.152 / .4;
+    // Total temperature as a function of the total enthalpy (column 0) or of the pressure (column 1).
+    for (auto column = 0u; column < 2; ++column) {
+      CAPTURE(kind, column);
+      auto temperature = [&](su2double x) {
+        su2double T = guess;
+        REQUIRE(CEulerSolver::ReservoirTotalTemperature(gas.get(), kind == 0, cp, column == 0 ? x : su2double(enthalpy),
+                                                        column == 1 ? x : su2double(pressure), T));
+        return T;
+      };
+      const double x = column == 0 ? enthalpy : pressure, delta = 1e-5 * x;
+      const double expected = SU2_TYPE::GetValue(temperature(x + delta) - temperature(x - delta)) / (2 * delta);
+      // The temperature of the ideal gas does not depend on the pressure.
+      if (kind != 0 || column == 0) CHECK(fabs(expected) > 0);
+      CHECK(MapDerivative(temperature, x) == Approx(expected).epsilon(1e-5).margin(1e-12));
+    }
+  }
+}
+
+TEST_CASE("Backflow from the averaged reservoir is differentiated through the outgoing flow", "[Pressure-outlet-AD]") {
+  // The boundary density where the flow enters depends on the total energy of an outflow node only through the
+  // mass-averaged total temperature of the reservoir.
+  AveragedReservoirCase outlet(0, 1.6e6);
+  const auto& geometry = *outlet.test.geometry;
+  unsigned long outflowPoint = 0, backflowPoint = 0;
+  for (auto vertex = 0ul; vertex < geometry.nVertex[outlet.marker]; ++vertex) {
+    const auto point = geometry.vertex[outlet.marker][vertex]->GetNode();
+    const double y = SU2_TYPE::GetValue(geometry.nodes->GetCoord(point, 1));
+    if (fabs(y - .25) < 1e-6) outflowPoint = point;
+    if (fabs(y - .75) < 1e-6) backflowPoint = point;
+  }
+  REQUIRE(outflowPoint != backflowPoint);
+  su2double state[4];
+  outlet.State(.25, state);
+  const double energy = SU2_TYPE::GetValue(state[3]);
+  auto density = [&](su2double x) {
+    outlet.Run(outflowPoint, x);
+    return su2double(outlet.test.solver[FLOW_SOL]->LinSysRes(backflowPoint, 0));
+  };
+  const double delta = 1e-6 * energy;
+  const double expected = SU2_TYPE::GetValue(density(energy + delta) - density(energy - delta)) / (2 * delta);
+  CHECK(fabs(expected) > 1e-9);
+  CHECK(MapDerivative(density, energy) == Approx(expected).epsilon(1e-5));
+}

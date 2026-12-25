@@ -139,15 +139,18 @@ CEulerSolver::CEulerSolver(CGeometry *geometry, CConfig *config,
    * time-domain). The decision depends only on the configuration, so all ranks agree. The counters are indexed by
    * the configuration-file marker list, which is the same on every rank. ---*/
   outletFallbacks = !config->GetTime_Domain() && config->GetTime_Marching() != TIME_MARCHING::HARMONIC_BALANCE;
-  bool pressureOutlets = false, reservoirs = false;
+  bool pressureOutlets = false, reservoirs = false, averagedReservoirs = false;
   for (auto iMarkerCfg = 0u; iMarkerCfg < config->GetnMarker_CfgFile(); iMarkerCfg++) {
     const auto tag = config->GetMarker_CfgFile_TagBound(iMarkerCfg);
     const auto kind = config->GetMarker_CfgFile_KindBC(tag);
     pressureOutlets |=
         kind == OUTLET_FLOW || (kind == RIEMANN_BOUNDARY && (config->GetKind_Data_Riemann(tag) == STATIC_PRESSURE ||
                                                              config->GetKind_Data_Riemann(tag) == RADIAL_EQUILIBRIUM));
-    reservoirs |= config->GetOutletBackflowSpec(tag) != nullptr;
+    const auto* spec = config->GetOutletBackflowSpec(tag);
+    reservoirs |= spec != nullptr;
+    averagedReservoirs |= spec != nullptr && spec->totalTemperature == 0;
   }
+  if (averagedReservoirs) OutletBackflowTotalTemperature.assign(config->GetnMarker_CfgFile(), 0.0);
   if ((outletFallbacks && pressureOutlets) || reservoirs) {
     OutletFallbackCount.assign(N_OUTLET_FALLBACKS * config->GetnMarker_CfgFile(), 0);
     OutletFallbackCountGlobal = OutletFallbackCount;
@@ -1629,6 +1632,9 @@ void CEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_con
       SetActDisk_BCThrust(geometry, solver_container, config, iMesh, Output);
     }
 
+    /*--- Backflow reservoirs that take the total temperature of the outgoing flow (MARKER_OUTLET_BACKFLOW). ---*/
+
+    SetOutletBackflowTotalTemperatures(geometry, solver_container, config);
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
@@ -5498,6 +5504,9 @@ constexpr double BRACKET_STEP = .5;              /*!< \brief Bracketing step in 
 constexpr unsigned short SONIC_ITERATIONS = 100; /*!< \brief Iteration limit of the sonic pressure search. */
 constexpr double SONIC_TOL = 1e-12;              /*!< \brief Converged sonic residual (relative) and bracket. */
 constexpr double NORMAL_TOL = 1e-12;             /*!< \brief Tolerance of a direction along the normal. */
+constexpr unsigned short TEMPERATURE_ITERATIONS = 50; /*!< \brief Iteration limit of the temperature at an enthalpy. */
+constexpr double TEMPERATURE_TOL = 1e-12;             /*!< \brief Converged relative temperature step. */
+constexpr double TEMPERATURE_DELTA = 1e-6;            /*!< \brief Relative temperature offset of dh/dT. */
 }  // namespace OutletReservoir
 
 /*--- Reservoir at rest and the interior data that the inflow state must meet. ---*/
@@ -6080,12 +6089,117 @@ CEulerSolver::PressureOutletStatus CEulerSolver::ComputeReservoirInflowState(
   return OutletStatus::Valid;
 }
 
+bool CEulerSolver::ReservoirTotalTemperature(CFluidModel* fluidModel, bool idealGas, su2double cp,
+                                             su2double totalEnthalpy, su2double pressure, su2double& temperature) {
+  using namespace OutletReservoir;
+  if (idealGas) {
+    temperature = totalEnthalpy / cp;
+    return temperature > 0;
+  }
+  /*--- Newton steps in log(T) at fixed pressure on passive values, with a passive central slope dh/dT. ---*/
+  ReservoirInflow data;
+  auto enthalpy = [&](su2double p, su2double T, su2double& h) {
+    if (!(T > 0) || !SetReservoirTotalConditions(*fluidModel, p, T, data)) return false;
+    h = data.totalEnthalpy;
+    return true;
+  };
+  const su2double passivePressure = SU2_TYPE::GetValue(pressure), target = SU2_TYPE::GetValue(totalEnthalpy);
+  su2double T = SU2_TYPE::GetValue(temperature), h, hPlus, hMinus;
+  double slope = 0, previousStep = 1;
+  bool converged = false;
+  for (auto iteration = 0u; iteration < TEMPERATURE_ITERATIONS && !converged; ++iteration) {
+    const su2double delta = TEMPERATURE_DELTA * T;
+    if (!enthalpy(passivePressure, T + delta, hPlus) || !enthalpy(passivePressure, T - delta, hMinus) ||
+        !enthalpy(passivePressure, T, h))
+      return false;
+    slope = SU2_TYPE::GetValue((hPlus - hMinus) / (2 * delta));
+    if (!(slope > 0)) return false;
+    const double step = SU2_TYPE::GetValue((h - target) / (slope * T));
+    T *= exp(-fmax(-MAX_LOG_STEP, fmin(MAX_LOG_STEP, step)));
+    /*--- Stop at round-off, or where the steps stop shrinking at the accuracy of the EOS. ---*/
+    converged = fabs(step) < TEMPERATURE_TOL || (fabs(step) < SPEED_NOISE_TOL && fabs(step) > .5 * previousStep);
+    previousStep = fabs(step);
+  }
+  /*--- One Newton correction with the active data carries the derivatives of the root. ---*/
+  if (!converged || !enthalpy(pressure, T, h)) return false;
+  temperature = T - (h - totalEnthalpy) / slope;
+  return temperature > 0;
+}
+
+void CEulerSolver::SetOutletBackflowTotalTemperatures(CGeometry* geometry, CSolver** solver_container,
+                                                      const CConfig* config) {
+  if (OutletBackflowTotalTemperature.empty()) return;
+  const bool tkeNeeded = config->GetKind_Turb_Model() == TURB_MODEL::SST;
+  const bool idealGas = config->GetKind_FluidModel() == STANDARD_AIR || config->GetKind_FluidModel() == IDEAL_GAS;
+  const auto nMarkerCfg = config->GetnMarker_CfgFile();
+
+  /*--- Sums per configuration-file marker of the outgoing mass flow and its integrals of total enthalpy (absolute
+   * frame, without k), pressure and temperature. ---*/
+  constexpr unsigned short nSums = 4;
+  vector<su2double> localSums(nSums * nMarkerCfg, 0.0), sums(localSums.size(), 0.0);
+  for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
+    const auto tag = config->GetMarker_All_TagBound(iMarker);
+    const auto* spec = config->GetOutletBackflowSpec(tag);
+    if (spec == nullptr || spec->totalTemperature != 0) continue;
+    auto* local = &localSums[nSums * config->GetMarker_CfgFile_TagBound(tag)];
+    for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; iVertex++) {
+      const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
+      if (!geometry->nodes->GetDomain(iPoint)) continue;
+      /*--- Mass flux relative to the grid through the vertex normal, which points into the domain. ---*/
+      const auto* normal = geometry->vertex[iMarker][iVertex]->GetNormal();
+      su2double massFlux = 0.0;
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        const su2double gridVelocity = dynamic_grid ? geometry->nodes->GetGridVel(iPoint)[iDim] : su2double(0.0);
+        massFlux -= nodes->GetDensity(iPoint) * (nodes->GetVelocity(iPoint, iDim) - gridVelocity) * normal[iDim];
+      }
+      /*--- Only the flow that leaves counts, so that the backflow does not feed its own reservoir. ---*/
+      if (!(massFlux > 0)) continue;
+      su2double totalEnthalpy = nodes->GetEnthalpy(iPoint);
+      if (tkeNeeded) totalEnthalpy -= GetNodeTke(solver_container, config, iPoint);
+      local[0] += massFlux;
+      local[1] += massFlux * totalEnthalpy;
+      local[2] += massFlux * nodes->GetPressure(iPoint);
+      local[3] += massFlux * nodes->GetTemperature(iPoint);
+    }
+  }
+  SU2_MPI::Allreduce(localSums.data(), sums.data(), localSums.size(), MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
+
+  const su2double cp = Gamma * config->GetGas_ConstantND() / Gamma_Minus_One;
+  for (auto iMarkerCfg = 0u; iMarkerCfg < nMarkerCfg; iMarkerCfg++) {
+    const auto* spec = config->GetOutletBackflowSpec(config->GetMarker_CfgFile_TagBound(iMarkerCfg));
+    if (spec == nullptr || spec->totalTemperature != 0) continue;
+    const auto* sum = &sums[nSums * iMarkerCfg];
+    su2double totalEnthalpy, pressure, temperature;
+    if (sum[0] > 0) {
+      totalEnthalpy = sum[1] / sum[0];
+      pressure = sum[2] / sum[0];
+      temperature = sum[3] / sum[0];
+    } else {
+      /*--- Without outgoing flow, the free-stream total enthalpy. ---*/
+      totalEnthalpy = Energy_Inf + Pressure_Inf / Density_Inf;
+      if (tkeNeeded) totalEnthalpy -= config->GetTke_FreeStreamND();
+      pressure = Pressure_Inf;
+      temperature = Temperature_Inf;
+    }
+    /*--- A non-ideal gas is evaluated at the reservoir total pressure; for a zero total pressure (the imposed outlet
+     * pressure) at the average pressure of the outgoing flow. A failure gives zero, which the boundary rejects. ---*/
+    if (spec->totalPressure > 0) pressure = spec->totalPressure / config->GetPressure_Ref();
+    if (!ReservoirTotalTemperature(GetFluidModel(), idealGas, cp, totalEnthalpy, pressure, temperature))
+      temperature = 0.0;
+    OutletBackflowTotalTemperature[iMarkerCfg] = temperature;
+  }
+}
+
 bool CEulerSolver::GetPressureOutletReservoir(const CConfig* config, unsigned short val_marker, bool idealGas,
                                               PressureOutletReservoir& reservoir) const {
-  const auto* spec = config->GetOutletBackflowSpec(config->GetMarker_All_TagBound(val_marker));
+  const auto tag = config->GetMarker_All_TagBound(val_marker);
+  const auto* spec = config->GetOutletBackflowSpec(tag);
   if (spec == nullptr) return false;
   reservoir.totalPressure = spec->totalPressure / config->GetPressure_Ref();
-  reservoir.totalTemperature = spec->totalTemperature / config->GetTemperature_Ref();
+  /*--- A zero total temperature follows the outgoing flow (SetOutletBackflowTotalTemperatures). ---*/
+  reservoir.totalTemperature = spec->totalTemperature > 0
+                                   ? su2double(spec->totalTemperature / config->GetTemperature_Ref())
+                                   : OutletBackflowTotalTemperature[config->GetMarker_CfgFile_TagBound(tag)];
   for (auto iDim = 0u; iDim < nDim; iDim++) reservoir.direction[iDim] = spec->direction[iDim];
   reservoir.interiorTangential = spec->type == OUTLET_BACKFLOW_TYPE::INTERIOR_TANGENTIAL;
   /*--- A positive total pressure gives the same total state at every vertex (without gravity). If it cannot be built

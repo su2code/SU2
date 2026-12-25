@@ -24,6 +24,7 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <tuple>
 #include <utility>
 #include "catch.hpp"
 #include "pressure_outlet_test_utils.hpp"
@@ -328,4 +329,80 @@ TEST_CASE("Reservoir backflow takes the rest state when the grid outruns sound",
           CHECK(Value(gas->GetTemperature()) == Approx(Value(T)).epsilon(1e-6));
         }
       }
+}
+
+namespace {
+// Total enthalpy (lab frame) of the boundary state where the flow enters, which a reservoir at rest keeps, and the
+// fallback count, after one preprocessing and outlet call.
+void CheckAveragedReservoir(AveragedReservoirCase& outlet, double expected) {
+  outlet.Run();
+  unsigned long checked = 0;
+  for (auto vertex = 0ul; vertex < outlet.test.geometry->nVertex[outlet.marker]; ++vertex) {
+    const auto point = outlet.test.geometry->vertex[outlet.marker][vertex]->GetNode();
+    const double y = Value(outlet.test.geometry->nodes->GetCoord(point, 1));
+    if (!outlet.test.geometry->nodes->GetDomain(point) || !outlet.Backflow(y)) continue;
+    CAPTURE(y);
+    const auto* primitive = outlet.test.solver[FLOW_SOL]->GetCharacPrimVar(outlet.marker, vertex);
+    // Inflow relative to the grid, with the total enthalpy h + |v|^2/2 of the reservoir.
+    CHECK(Value(primitive[1]) - outlet.grid < -1e-3 * outlet.sound);
+    CHECK(Value(primitive[5]) == Approx(expected).epsilon(1e-8));
+    ++checked;
+  }
+  CHECK(checked >= 4);
+  std::string warnings;
+  CHECK(CountOutletFallbacks(outlet.test.solver[FLOW_SOL], outlet.test.config.get(), &warnings) == 0);
+  CHECK(warnings.empty());
+}
+}  // namespace
+
+TEST_CASE("A zero reservoir total temperature takes the mass-averaged total enthalpy of the outgoing flow",
+          "[Pressure-outlet][Outlet-backflow]") {
+  // MARKER_OUTLET with the ideal gas (with a positive and a zero total pressure, on a fixed grid and on a grid that
+  // moves outward faster than the slowest outflow), MARKER_RIEMANN with Peng-Robinson.
+  for (const auto& [kind, totalPressure, gridMach] : {std::tuple<unsigned short, double, double>{0, 1.6e6, 0},
+                                                      {0, 0, 0},
+                                                      {0, 1.6e6, .15},
+                                                      {1, 1.6e6, 0},
+                                                      {1, 0, 0}}) {
+    CAPTURE(kind, totalPressure, gridMach);
+    AveragedReservoirCase outlet(kind, totalPressure, gridMach);
+    using Weights = AveragedReservoirCase::Weights;
+    const double expected = outlet.AverageTotalEnthalpy();
+    // The test fails if the backflow vertices are averaged as well, with area weights, or with lab-frame mass flow.
+    if (kind == 0) {
+      CHECK(fabs(outlet.AverageTotalEnthalpy(Weights::AllVertices) / expected - 1) > 1e-2);
+      CHECK(fabs(outlet.AverageTotalEnthalpy(Weights::Area) / expected - 1) > 1e-3);
+      if (gridMach != 0) CHECK(fabs(outlet.AverageTotalEnthalpy(Weights::LabFrame) / expected - 1) > 1e-3);
+    }
+    CheckAveragedReservoir(outlet, expected);
+  }
+}
+
+TEST_CASE("A zero reservoir total temperature takes the free-stream value without outgoing flow",
+          "[Pressure-outlet][Outlet-backflow]") {
+  AveragedReservoirCase outlet(0, 1.6e6, 0, true);
+  // Free stream of the test options: the reference p and rho at Mach 0.3 (gamma = 1.4): h_t = a^2 (1/0.4 + 0.045).
+  const double a = sqrt(1.4 * OUTLET_TEST_P / OUTLET_TEST_RHO), expected = a * a * (1 / .4 + .045);
+  CHECK(fabs(outlet.AverageTotalEnthalpy(AveragedReservoirCase::Weights::AllVertices) / expected - 1) > 1e-2);
+  CheckAveragedReservoir(outlet, expected);
+}
+
+TEST_CASE("Reservoir total temperature from a total enthalpy", "[Pressure-outlet][Outlet-backflow]") {
+  for (auto kind : {0u, 1u, 2u}) {
+    CAPTURE(kind);
+    auto gas = MakeOutletTestGas(kind);
+    gas->SetTDState_Prho(OUTLET_TEST_P, OUTLET_TEST_RHO);
+    const su2double T = gas->GetTemperature(), a = gas->GetSoundSpeed();
+    // Total enthalpy of the reference state at Mach 0.5, at a pressure 5% higher.
+    const su2double totalEnthalpy = gas->GetStaticEnergy() + OUTLET_TEST_P / OUTLET_TEST_RHO + .125 * a * a;
+    const su2double pressure = 1.05 * OUTLET_TEST_P, cp = 1.4 * 35.152 / .4;
+    su2double temperature = T;
+    REQUIRE(CEulerSolver::ReservoirTotalTemperature(gas.get(), kind == 0, cp, totalEnthalpy, pressure, temperature));
+    // The EOS at that pressure and temperature has the total enthalpy, to the tolerance of the real-gas (p,T)
+    // inversion.
+    gas->SetTDState_PT(pressure, temperature);
+    CHECK(Value(gas->GetStaticEnergy() + gas->GetPressure() / gas->GetDensity()) ==
+          Approx(Value(totalEnthalpy)).epsilon(1e-7));
+    if (kind == 0) CHECK(Value(temperature) == Approx(Value(totalEnthalpy / cp)).epsilon(1e-14));
+  }
 }

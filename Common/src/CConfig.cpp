@@ -6435,9 +6435,11 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       SU2_MPI::Error("MARKER_OUTLET_BACKFLOW marker " + tag + " uses OUTLET_BACKFLOW_TYPE= INTERIOR_TANGENTIAL, which "
                      "needs a zero flow direction (the inflow is normal, plus the interior tangential velocity).",
                      CURRENT_FUNCTION);
-    if (!(spec.totalTemperature > 0.0) || !(spec.totalPressure >= 0.0))
-      SU2_MPI::Error("MARKER_OUTLET_BACKFLOW marker " + tag + " needs a positive total temperature and a positive "
-                     "(or zero: imposed outlet pressure) total pressure.", CURRENT_FUNCTION);
+    if (!(spec.totalTemperature >= 0.0) || !(spec.totalPressure >= 0.0))
+      SU2_MPI::Error("MARKER_OUTLET_BACKFLOW marker " + tag +
+                         " needs a positive (or zero: average of the outgoing flow) total temperature and a positive "
+                         "(or zero: imposed outlet pressure) total pressure.",
+                     CURRENT_FUNCTION);
     if (rank == MASTER_NODE && spec.totalPressure > 0.0 && spec.totalPressure < outletPressure)
       cout << "WARNING: The total pressure of MARKER_OUTLET_BACKFLOW marker " << tag
            << " is below the outlet pressure, so the backflow may enter at rest, below the outlet pressure." << endl;
