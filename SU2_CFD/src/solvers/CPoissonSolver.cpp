@@ -319,7 +319,7 @@ void CPoissonSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
                                   CConfig *config, unsigned short iMesh) {
   SU2_ZONE_SCOPED
 
-  su2double *GridVel_i;
+  su2double *GridVel_i = nullptr;
 
   const CSolver* flow_solver = solver_container[FLOW_SOL];
   const CVariable* flow_nodes = flow_solver->GetNodes();
