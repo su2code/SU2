@@ -38,6 +38,7 @@
 #include "../../../SU2_CFD/include/fluid/CIdealGas.hpp"
 #include "../../../SU2_CFD/include/fluid/CPengRobinson.hpp"
 #include "../../../SU2_CFD/include/fluid/CVanDerWaalsGas.hpp"
+#include "../../../SU2_CFD/include/numerics/flow/convection/hllc.hpp"
 #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
 
 /*--- Reference state of the tests: siloxane MDM near its critical point, or an ideal gas at the same p and rho. ---*/
@@ -210,15 +211,43 @@ inline void OutgoingOutletIncrement(CFluidModel& gas, unsigned short dim, const 
                        rho * GeometryToolbox::DotProduct(dim, velocity, projectedVelocity);
 }
 
+// Backflow reservoir of a marker from MARKER_OUTLET_BACKFLOW (dimensional test cases); false without one.
+inline bool OutletTestReservoir(const CConfig& config, const std::string& tag,
+                                CEulerSolver::PressureOutletReservoir& reservoir) {
+  const auto* spec = config.GetOutletBackflowSpec(tag);
+  if (spec == nullptr) return false;
+  reservoir.totalTemperature = spec->totalTemperature;
+  reservoir.totalPressure = spec->totalPressure;
+  for (auto d = 0u; d < 3; ++d) reservoir.direction[d] = spec->direction[d];
+  reservoir.interiorTangential = spec->type == OUTLET_BACKFLOW_TYPE::INTERIOR_TANGENTIAL;
+  return true;
+}
+
+// Expected ratio of the outlet and reservoir pressures at a point to their values at z = 0 (dimensional test cases).
+inline double OutletTestHeightFactor(const CConfig& config, const CGeometry& geometry, unsigned long point) {
+  if (!config.GetGravityForce()) return 1;
+  const double height = SU2_TYPE::GetValue(geometry.nodes->GetCoord(point, geometry.GetnDim() - 1));
+  return exp(-OUTLET_TEST_RHO * 9.80665 * height / OUTLET_TEST_P);
+}
+
 // Boundary state that the static-pressure outlets of a steady run use (CEulerSolver::BuildPressureOutletState):
-// the outlet state, the sonic backflow state for flow entering through every characteristic, or else the interior.
+// the outlet state, the reservoir inflow state where that state enters relative to the grid (if it can be built),
+// the sonic backflow state for flow entering through every characteristic, or else the interior.
 // Returns true if a fallback was used.
 inline bool ExpectedSteadyOutletState(CFluidModel& gas, unsigned short dim, const su2double* state,
                                       const su2double* normal, su2double gridNormal, su2double pressure,
-                                      su2double turbulentK, bool idealGas, su2double gamma, su2double* boundary) {
+                                      su2double turbulentK, bool idealGas, su2double gamma, su2double* boundary,
+                                      const CEulerSolver::PressureOutletReservoir* reservoir = nullptr) {
   using Status = CEulerSolver::PressureOutletStatus;
   auto status = CEulerSolver::ComputePressureOutletState(&gas, dim, state, normal, gridNormal, pressure, turbulentK,
                                                          idealGas, gamma, boundary);
+  if (reservoir != nullptr &&
+      (status == Status::Backflow ||
+       (status == Status::Valid &&
+        GeometryToolbox::DotProduct(dim, boundary + 1, normal) < gridNormal * boundary[0])) &&
+      CEulerSolver::ComputeReservoirInflowState(&gas, dim, state, normal, gridNormal, pressure, turbulentK, idealGas,
+                                                gamma, *reservoir, boundary) == Status::Valid)
+    return false;
   if (status == Status::Valid) return false;
   if (status == Status::Backflow)
     status = CEulerSolver::ComputeSonicBackflowState(&gas, dim, state, normal, gridNormal, pressure, turbulentK,
@@ -228,13 +257,14 @@ inline bool ExpectedSteadyOutletState(CFluidModel& gas, unsigned short dim, cons
   return true;
 }
 
-// Fallback count of the last boundary call: the monitor sums and resets it (its warnings are discarded here).
-inline unsigned long CountOutletFallbacks(CSolver* solver, const CConfig* config) {
+// Fallback count of the last boundary call: the monitor sums and resets it. Its warnings go to the given string.
+inline unsigned long CountOutletFallbacks(CSolver* solver, const CConfig* config, std::string* warnings = nullptr) {
   std::ostringstream quiet;
   auto* buffer = std::cout.rdbuf(quiet.rdbuf());
   auto* euler = static_cast<CEulerSolver*>(solver);
   euler->MonitorPressureOutletFallbacks(config);
   std::cout.rdbuf(buffer);
+  if (warnings != nullptr) *warnings = quiet.str();
   return euler->GetPressureOutletFallbacks();
 }
 
@@ -264,3 +294,110 @@ void CheckRiemannOutletJacobian(const Scalar* block, CFluidModel& gas, const CNu
             Approx(SU2_TYPE::GetValue((fp[row] - fm[row]) / (2 * delta))).epsilon(5e-4).margin(2e-5));
   }
 }
+
+// Outlet x_plus whose MARKER_OUTLET_BACKFLOW reservoir takes the total temperature of the outgoing flow: MARKER_OUTLET
+// with the ideal gas, or MARKER_RIEMANN (STATIC_PRESSURE) with Peng-Robinson. Below y = 0.6 the flow leaves with a
+// density and speed that grow with y; above it (or everywhere) it enters with another temperature. The grid can move
+// outward along x. Optionally with the SST k (a fraction of a^2) and with the free-stream scaling
+// FREESTREAM_PRESS_EQ_ONE. Velocities, k and the averages are dimensional; the solver works with the scaled values.
+struct AveragedReservoirCase {
+  UnitQuadTestCase test;
+  std::unique_ptr<CFluidModel> gas;
+  unsigned short kind, marker = 0;
+  bool allBackflow;
+  double sound = 0, grid = 0, turbulentK = 0, rhoRef = 1, uRef = 1;
+
+  AveragedReservoirCase(unsigned short gasKind, double totalPressure, double gridMach = 0, bool everywhere = false,
+                        double kFraction = 0, bool scaled = false)
+      : gas(MakeOutletTestGas(gasKind)), kind(gasKind), allBackflow(everywhere) {
+    gas->SetTDState_Prho(OUTLET_TEST_P, OUTLET_TEST_RHO);
+    sound = SU2_TYPE::GetValue(gas->GetSoundSpeed());
+    grid = gridMach * sound;
+    turbulentK = kFraction * sound * sound;
+    std::string base = OutletTestOptions(2, kind, turbulentK, true, "5,9,5");
+    const std::string dimensional = "REF_DIMENSIONALIZATION= DIMENSIONAL";
+    if (scaled)
+      base.replace(base.find(dimensional), dimensional.size(), "REF_DIMENSIONALIZATION= FREESTREAM_PRESS_EQ_ONE");
+    std::ostringstream options;
+    options << std::setprecision(17) << base << "MARKER_EULER= (x_minus,y_minus,y_plus)\nMARKER_MONITORING= (x_minus)\n"
+            << (kind == 0 ? "MARKER_OUTLET= (x_plus," : "MARKER_RIEMANN= (x_plus,STATIC_PRESSURE,") << OUTLET_TEST_P
+            << (kind == 0 ? ")\n" : ",0,0,0,0)\n") << "MARKER_OUTLET_BACKFLOW= (x_plus,0," << totalPressure
+            << ",0,0,0)\n";
+    if (grid != 0) options << "GRID_MOVEMENT= STEADY_TRANSLATION\nTRANSLATION_RATE= " << grid << ",0,0\n";
+    test.config_options = options.str();
+    test.InitConfig();
+    test.InitGeometry();
+    test.InitSolver();
+    marker = OutletTestMarker(*test.config, "x_plus");
+    rhoRef = SU2_TYPE::GetValue(test.config->GetDensity_Ref());
+    uRef = SU2_TYPE::GetValue(test.config->GetVelocity_Ref());
+  }
+
+  bool Backflow(double y) const { return allBackflow || y > .6; }
+
+  // Conservative state at height y; the velocity is in the lab frame.
+  void State(double y, su2double* state) const {
+    const double spread = kind == 0 ? .5 : .1;
+    const double rho = OUTLET_TEST_RHO * (Backflow(y) ? 1 - spread : 1 + spread * y);
+    const su2double velocity[2] = {(Backflow(y) ? -.2 : .1 + .4 * y) * sound, .1 * sound};
+    gas->SetTDState_Prho(OUTLET_TEST_P, rho);
+    state[0] = rho;
+    for (auto d = 0u; d < 2; ++d) state[d + 1] = rho * velocity[d];
+    state[3] = rho * (gas->GetStaticEnergy() + .5 * GeometryToolbox::SquaredNorm(2, velocity) + turbulentK);
+  }
+
+  // Sets the state at every point, changes the total energy of one point, then runs the flow preprocessing and the
+  // outlet as in an iteration.
+  void Run(unsigned long changedPoint = 0, su2double changedEnergy = 0) {
+    auto* solver = test.solver[FLOW_SOL];
+    const su2double gridVelocity[2] = {grid / uRef, 0};
+    for (auto point = 0ul; point < test.geometry->GetnPoint(); ++point) {
+      su2double state[4];
+      State(SU2_TYPE::GetValue(test.geometry->nodes->GetCoord(point, 1)), state);
+      state[0] /= rhoRef;
+      for (auto iVar = 1u; iVar < 4; ++iVar) state[iVar] /= rhoRef * (iVar < 3 ? uRef : uRef * uRef);
+      if (changedEnergy != 0 && point == changedPoint) state[3] = changedEnergy;
+      if (turbulentK) test.solver[TURB_SOL]->GetNodes()->SetSolution(point, 0, turbulentK / (uRef * uRef));
+      solver->GetNodes()->SetSolution(point, state);
+      solver->GetNodes()->SetSolution_Old(point, state);
+      if (grid != 0) test.geometry->nodes->SetGridVel(point, gridVelocity);
+    }
+    auto* config = test.config.get();
+    SU2_OMP_PARALLEL {
+      solver->Preprocessing(test.geometry.get(), test.solver, config, MESH_0, 0, RUNTIME_FLOW_SYS, false);
+      if (kind == 0) {
+        OutletFluxProbe probe(2, config);
+        solver->BC_Outlet(test.geometry.get(), test.solver, &probe, nullptr, config, marker);
+      } else {
+        CUpwGeneralHLLC_Flow numerics(2, 4, config);
+        solver->BC_Riemann(test.geometry.get(), test.solver, &numerics, nullptr, config, marker);
+      }
+    }
+  }
+
+  // Independent average of the total enthalpy (lab frame) of the outlet vertices: weighted by the mass flow relative
+  // to the grid over the vertices where it leaves (default), by the absolute mass flow over all vertices, by the area
+  // over the outflow vertices, or by the mass flow relative to the lab frame. NaN without weights.
+  enum class Weights { Outflow, AllVertices, Area, LabFrame };
+  double AverageTotalEnthalpy(Weights weights = Weights::Outflow) const {
+    double weightSum = 0, sum = 0;
+    for (auto vertex = 0ul; vertex < test.geometry->nVertex[marker]; ++vertex) {
+      const auto point = test.geometry->vertex[marker][vertex]->GetNode();
+      if (!test.geometry->nodes->GetDomain(point)) continue;
+      su2double normal[2], unit[2], state[4];
+      OutwardNormal(*test.geometry, marker, vertex, 2, normal, unit);
+      State(SU2_TYPE::GetValue(test.geometry->nodes->GetCoord(point, 1)), state);
+      const double rho = SU2_TYPE::GetValue(state[0]), u = SU2_TYPE::GetValue(state[1]) / rho;
+      const double v = SU2_TYPE::GetValue(state[2]) / rho, area = SU2_TYPE::GetValue(GeometryToolbox::Norm(2, normal));
+      const double frame = weights == Weights::LabFrame ? 0 : grid;
+      const double flux = rho * ((u - frame) * SU2_TYPE::GetValue(unit[0]) + v * SU2_TYPE::GetValue(unit[1])) * area;
+      if (!(flux > 0) && weights != Weights::AllVertices) continue;
+      gas->SetTDState_Prho(OUTLET_TEST_P, rho);
+      const double enthalpy = SU2_TYPE::GetValue(gas->GetStaticEnergy()) + OUTLET_TEST_P / rho + .5 * (u * u + v * v);
+      const double weight = weights == Weights::Area ? area : fabs(flux);
+      weightSum += weight;
+      sum += weight * enthalpy;
+    }
+    return weightSum > 0 ? sum / weightSum : std::nan("");
+  }
+};

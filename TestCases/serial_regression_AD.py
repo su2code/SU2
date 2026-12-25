@@ -318,6 +318,20 @@ def main():
     pass_list.append(discadj_euler_py.run_filediff(args.tsan, args.asan, args.tapetests))
     test_list.append(discadj_euler_py)
 
+    # test discrete_adjoint.py with outlet backflow from a reservoir (MARKER_OUTLET_BACKFLOW)
+    discadj_outlet_backflow_py = TestCase('discadj_outlet_backflow_py')
+    discadj_outlet_backflow_py.cfg_dir = "navierstokes/periodic2D"
+    discadj_outlet_backflow_py.cfg_file  = "no_limiter_backflow_tangential.cfg"
+    discadj_outlet_backflow_py.test_iter = 20
+    discadj_outlet_backflow_py.command   = TestCase.Command(exec = "discrete_adjoint.py", param = "-f")
+    discadj_outlet_backflow_py.timeout   = 1600
+    discadj_outlet_backflow_py.reference_file = "of_grad_mfr_backflow.csv.ref"
+    discadj_outlet_backflow_py.test_file = "of_grad_mfr.csv"
+    discadj_outlet_backflow_py.tol_file_percent = 0.1
+    discadj_outlet_backflow_py.enabled_with_asan = False
+    pass_list.append(discadj_outlet_backflow_py.run_filediff(args.tsan, args.asan, args.tapetests))
+    test_list.append(discadj_outlet_backflow_py)
+
     # test discrete_adjoint with multiple ffd boxes
     discadj_multiple_ffd_py = TestCase('discadj_multiple_ffd_py')
     discadj_multiple_ffd_py.cfg_dir = "multiple_ffd/naca0012"
