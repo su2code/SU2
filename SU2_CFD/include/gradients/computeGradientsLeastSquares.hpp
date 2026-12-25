@@ -192,12 +192,35 @@ FORCEINLINE void solveLeastSquares(size_t iPoint,
 /*!
  * \brief Rotation matrix of a periodic marker (rotation about x, then y, then z axis).
  * \ingroup FvmAlgos
+ * \note Points on a rotation axis apply the rotation nRot times (see
+ *       CGeometry::Local_Copy_PeriodicSend), as in CSolver::InitiatePeriodicComms.
  */
-FORCEINLINE void periodicRotationMatrix(const su2double* angles, su2double rotMatrix[][2]) {
-  GeometryToolbox::RotationMatrix(angles[2], rotMatrix);
+FORCEINLINE void periodicRotationMatrix(const su2double* angles, unsigned long nRot, su2double rotMatrix[][2]) {
+  if (nRot > 1) {
+    const su2double PsiTotal = nRot*angles[2];
+    GeometryToolbox::RotationMatrix(PsiTotal, rotMatrix);
+  } else {
+    GeometryToolbox::RotationMatrix(angles[2], rotMatrix);
+  }
 }
-FORCEINLINE void periodicRotationMatrix(const su2double* angles, su2double rotMatrix[][3]) {
+FORCEINLINE void periodicRotationMatrix(const su2double* angles, unsigned long nRot, su2double rotMatrix[][3]) {
   GeometryToolbox::RotationMatrix(angles[0], angles[1], angles[2], rotMatrix);
+
+  su2double rotOnce[3][3], rotPrev[3][3];
+  for (size_t iDim = 0; iDim < 3; ++iDim)
+    for (size_t jDim = 0; jDim < 3; ++jDim)
+      rotOnce[iDim][jDim] = rotMatrix[iDim][jDim];
+
+  for (auto iRot = 1ul; iRot < nRot; ++iRot) {
+    for (size_t iDim = 0; iDim < 3; ++iDim)
+      for (size_t jDim = 0; jDim < 3; ++jDim)
+        rotPrev[iDim][jDim] = rotMatrix[iDim][jDim];
+
+    for (size_t iDim = 0; iDim < 3; ++iDim)
+      for (size_t jDim = 0; jDim < 3; ++jDim)
+        rotMatrix[iDim][jDim] = rotOnce[iDim][0]*rotPrev[0][jDim] + rotOnce[iDim][1]*rotPrev[1][jDim] +
+                                rotOnce[iDim][2]*rotPrev[2][jDim];
+  }
 }
 
 /*!
@@ -261,8 +284,13 @@ void addPeriodicLSQMetricTerms(CGeometry& geometry, const CConfig& config, bool 
           const su2double* angles = config.GetPeriodicRotAngles(markerTag);
           const su2double* trans = config.GetPeriodicTranslation(markerTag);
 
+          /*--- Points on a rotation axis are their own periodic match, they send once for every
+           *    other copy of their control volume, i.e. with the rotation applied nRot times. ---*/
+
+          const auto nRot = geometry.Local_Copy_PeriodicSend[msg_offset + iSend];
+
           su2double rotMatrix[nDim][nDim] = {{0.0}};
-          periodicRotationMatrix(angles, rotMatrix);
+          periodicRotationMatrix(angles, nRot, rotMatrix);
 
           su2double translation[nDim] = {0.0};
           for (size_t iDim = 0; iDim < nDim; ++iDim) translation[iDim] = center[iDim] + trans[iDim];
@@ -271,6 +299,18 @@ void addPeriodicLSQMetricTerms(CGeometry& geometry, const CConfig& config, bool 
             su2double distance[nDim] = {0.0};
             GeometryToolbox::Distance(nDim, coord, center, distance);
             GeometryToolbox::Rotate(rotMatrix, translation, distance, rotCoord);
+          };
+
+          /*--- Same stencil as the right-hand sides of CSolver::InitiatePeriodicComms: from the
+           *    second copy of a point on a rotation axis onwards, the edges on the face of this
+           *    marker (not along the axis) are new. ---*/
+
+          const auto donorMarker = (nRot > 1) ? config.GetMarker_Periodic_Donor(markerTag) : 0;
+
+          auto sharedEdge = [&](unsigned long jPoint) {
+            if (!geometry.nodes->GetPeriodicBoundary(jPoint)) return false;
+            return (nRot < 2) || (geometry.nodes->GetVertex(jPoint, iMarker) < 0) ||
+                   (geometry.nodes->GetVertex(jPoint, donorMarker) >= 0);
           };
 
           su2double rotCoord_i[nDim] = {0.0};
@@ -285,7 +325,7 @@ void addPeriodicLSQMetricTerms(CGeometry& geometry, const CConfig& config, bool 
             /*--- Avoid periodic boundary points so that we do not
              *    duplicate edges on both sides of the periodic BC. ---*/
 
-            if (geometry.nodes->GetPeriodicBoundary(jPoint)) continue;
+            if (sharedEdge(jPoint)) continue;
 
             su2double rotCoord_j[nDim] = {0.0};
             transform(geometry.nodes->GetCoord(jPoint), rotCoord_j);
@@ -337,7 +377,10 @@ void addPeriodicLSQMetricTerms(CGeometry& geometry, const CConfig& config, bool 
         const auto msg_offset = geometry.nPoint_PeriodicRecv[jRecv];
         const auto nRecv = geometry.nPoint_PeriodicRecv[jRecv+1] - msg_offset;
 
-        SU2_OMP_FOR_STAT(32)
+        /*--- Points on a rotation axis receive more than once, in that case
+         *    the loop is not shared by the threads (one chunk). ---*/
+
+        SU2_OMP_FOR_STAT(geometry.PeriodicAxisPoints ? nRecv + 1 : 32)
         for (int iRecv = 0; iRecv < nRecv; ++iRecv) {
 
           const auto iPoint = geometry.Local_Point_PeriodicRecv[msg_offset + iRecv];
