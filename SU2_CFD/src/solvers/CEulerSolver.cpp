@@ -147,8 +147,10 @@ CEulerSolver::CEulerSolver(CGeometry *geometry, CConfig *config,
         kind == OUTLET_FLOW || (kind == RIEMANN_BOUNDARY && (config->GetKind_Data_Riemann(tag) == STATIC_PRESSURE ||
                                                              config->GetKind_Data_Riemann(tag) == RADIAL_EQUILIBRIUM));
     const auto* spec = config->GetOutletBackflowSpec(tag);
-    reservoirs |= spec != nullptr;
-    averagedReservoirs |= spec != nullptr && spec->totalTemperature == 0;
+    if (spec != nullptr) {
+      reservoirs = true;
+      averagedReservoirs |= spec->totalTemperature == 0;
+    }
   }
   if (averagedReservoirs) OutletBackflowTotalTemperature.assign(config->GetnMarker_CfgFile(), 0.0);
   if ((outletFallbacks && pressureOutlets) || reservoirs) {
