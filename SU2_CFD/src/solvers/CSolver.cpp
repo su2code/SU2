@@ -3419,7 +3419,8 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
   /*--- Read the variable names from the file. Note that we are adopting a
    fixed length of 33 for the string length to match with CGNS. This is
    needed for when we read the strings later. We pad the beginning of the
-   variable string vector with the Point_ID tag that wasn't written. ---*/
+   variable string vector with the Point_ID tag that wasn't written.
+   The names are quoted, as in the ASCII and in the parallel binary readers. ---*/
 
   fields.push_back("Point_ID");
   for (auto iVar = 0u; iVar < nFields; iVar++) {
@@ -3427,7 +3428,7 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
     if (ret != (unsigned long)CGNS_STRING_SIZE) {
       SU2_MPI::Error("Error reading restart file.", CURRENT_FUNCTION);
     }
-    fields.push_back(str_buf);
+    fields.push_back("\"" + string(str_buf) + "\"");
   }
 
   /*--- For now, create a temp 1D buffer to read the data from file. ---*/
@@ -3623,6 +3624,13 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
   }
 }
 
+long CSolver::GetRestartGridVelIndex() const {
+  const auto field = find(fields.begin(), fields.end(), string("\"Grid_Velocity_x\""));
+
+  /*--- The first field is the point ID, which is not part of Restart_Data. ---*/
+  return field == fields.end() ? -1 : distance(fields.begin(), field) - 1;
+}
+
 void CSolver::ReadSU2BinaryPointData(CGeometry *geometry, const CConfig *config, const string& val_filename,
                                      vector<string>& fieldNames, su2passivematrix& data) {
 
@@ -3631,7 +3639,7 @@ void CSolver::ReadSU2BinaryPointData(CGeometry *geometry, const CConfig *config,
 
   Read_SU2_Restart_Binary(geometry, config, val_filename);
 
-  /*--- Skip Point_ID, the MPI reader wraps the names in quotes. ---*/
+  /*--- Skip Point_ID, the reader wraps the names in quotes. ---*/
   const unsigned long nFields = Restart_Vars[1];
   fieldNames.clear();
   for (size_t iField = 1; iField < fields.size(); iField++) {

@@ -3608,6 +3608,13 @@ public:
                                string val_filename);
 
   /*!
+   * \brief Find the grid velocities in the restart data. They are found by name, because other solvers
+   *        (e.g. transition, species) write their variables before them.
+   * \return Column of the x grid velocity in Restart_Data, -1 if the file does not contain grid velocities.
+   */
+  long GetRestartGridVelIndex() const;
+
+  /*!
    * \brief Read the owned points of a native SU2 binary file of point data (e.g. the averages file),
    *        with Read_SU2_Restart_Binary, without changing the data of the solver.
    * \param[in] geometry - Geometrical definition of the problem.

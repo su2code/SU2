@@ -3680,16 +3680,14 @@ void CIncEulerSolver::PrintVerificationError(const CConfig *config) const {
 void CIncEulerSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConfig *config, int val_iter, bool val_update_geo) {
   SU2_ZONE_SCOPED
 
-  /*--- With energy disabled the flow keeps its initial enthalpy. A weakly coupled
-   heat solver writes its own temperature column before the remaining fields. ---*/
+  /*--- With energy disabled the flow keeps its initial enthalpy. ---*/
 
   const bool energy = config->GetEnergy_Equation();
   const unsigned short nVar_Flow = energy ? nVar : nVar - 1;
-  const unsigned short nVar_Restart = config->GetWeakly_Coupled_Heat() ? nVar : nVar_Flow;
   su2double Solution[MAXNVAR] = {0.0};
   if (!energy) Solution[nVar-1] = Enthalpy_Inf;
 
-  LoadRestart_impl(geometry, solver, config, val_iter, val_update_geo, Solution, nVar_Restart, nVar_Flow);
+  LoadRestart_impl(geometry, solver, config, val_iter, val_update_geo, Solution, nVar_Flow);
 
   if (pressure_based) {
 
