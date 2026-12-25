@@ -642,13 +642,25 @@ def main():
     turb_wallfunction_flatplate_sa_restart.test_vals = [-3.603550, -1.991111, -1.848187, 1.875995, -5.284151, 10.000000, -2.255938, -0.064941, 0.002054]
     test_list.append(turb_wallfunction_flatplate_sa_restart)
 
-    # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SA, multigrid
+    # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SA, multigrid, converged lift and drag
+    # rms[Rho] is checked loosely: it only shows that multigrid converges, its digits depend on round-off
     turb_wallfunction_flatplate_sa_mg = TestCase('turb_sa_wallfunction_flatplate_multigrid')
     turb_wallfunction_flatplate_sa_mg.cfg_dir = "wallfunctions/flatplate/compressible_SA"
     turb_wallfunction_flatplate_sa_mg.cfg_file = "turb_SA_flatplate_multigrid.cfg"
-    turb_wallfunction_flatplate_sa_mg.test_iter = 10
-    turb_wallfunction_flatplate_sa_mg.test_vals = [-3.620661, -1.911053, -1.531709, 1.857839, -5.216788, 10.000000, -2.470324, -0.285473, 0.002440]
+    turb_wallfunction_flatplate_sa_mg.test_iter = 150
+    turb_wallfunction_flatplate_sa_mg.test_vals = [-11.605661, -0.309908, 0.002189]
+    turb_wallfunction_flatplate_sa_mg.tol = [1.0, 1e-5, 1e-5]
     test_list.append(turb_wallfunction_flatplate_sa_mg)
+
+    # FLAT PLATE, WALL FUNCTIONS, INCOMPRESSIBLE SA, high Reynolds number (large y+), converged lift and drag
+    # rms[P] is checked loosely: it only shows that the solution converges, its digits depend on round-off
+    turb_wallfunction_flatplate_inc_sa_high_re = TestCase('turb_sa_wallfunction_flatplate_inc_high_re')
+    turb_wallfunction_flatplate_inc_sa_high_re.cfg_dir = "wallfunctions/flatplate/incompressible_SA"
+    turb_wallfunction_flatplate_inc_sa_high_re.cfg_file = "turb_SA_flatplate_high_Re.cfg"
+    turb_wallfunction_flatplate_inc_sa_high_re.test_iter = 400
+    turb_wallfunction_flatplate_inc_sa_high_re.test_vals = [-14.491409, 0.000795, 0.001914]
+    turb_wallfunction_flatplate_inc_sa_high_re.tol = [1.0, 1e-5, 1e-5]
+    test_list.append(turb_wallfunction_flatplate_inc_sa_high_re)
 
     # ONERA M6 Wing
     turb_oneram6           = TestCase('turb_oneram6')
