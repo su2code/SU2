@@ -24,7 +24,7 @@ jobs:
 
     outputs:
       flags: ${{ steps.compute.outputs.flags }}
-      werror: ${{ steps.compute.outputs.flags }}
+      werror: ${{ steps.compute.outputs.werror }}
 
     steps:
       - id: compute
