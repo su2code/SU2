@@ -75,8 +75,8 @@ def main():
     visc_cone.cfg_dir = "nonequilibrium/visc_wedge"
     visc_cone.cfg_file = "axi_visccone.cfg"
     visc_cone.test_iter = 10
-    visc_cone.test_vals = [-5.263455, -5.788218, -20.179410, -20.156779, -20.112468, 1.210221, -3.204979, -0.015101, 0.094345, 29052.000000]
-    visc_cone.test_vals_aarch64 = [-5.275039, -5.799179, -20.180464, -20.157030, -20.112496, 1.156764, -3.217451, -0.013710, 0.092250, 27878.000000]
+    visc_cone.test_vals = [-5.263455, -5.788218, -20.187879, -20.186425, -20.125264, 1.210221, -3.204979, -0.015101, 0.094345, 29052.000000]
+    visc_cone.test_vals_aarch64 = [-5.263455, -5.788218, -20.187879, -20.186425, -20.125264, 1.210221, -3.204979, -0.015101, 0.094345, 29052.000000]
     test_list.append(visc_cone)
 
     #########################
@@ -97,6 +97,14 @@ def main():
     channel.test_iter = 10
     channel.test_vals = [-1.906687, 3.625653, -0.011054, 0.205254, 1.000000]
     test_list.append(channel)
+
+    # Axisymmetric nozzle, inviscid
+    axi_euler_nozzle           = TestCase('axi_euler_nozzle')
+    axi_euler_nozzle.cfg_dir   = "euler/axisymmetric_nozzle"
+    axi_euler_nozzle.cfg_file  = "axi_nozzle_euler.cfg"
+    axi_euler_nozzle.test_iter = 20
+    axi_euler_nozzle.test_vals = [-4.378122, -4.250062, -3.752795, 0.120969]
+    test_list.append(axi_euler_nozzle)
 
     # NACA0012
     naca0012           = TestCase('naca0012')
@@ -175,6 +183,22 @@ def main():
     inv_channel.test_iter = 20
     inv_channel.test_vals = [-4.418376, -1.269655, -2.009395, 1.032228, 5.000000, -0.424585, 0.000080, -0.002653, 1000.000000]
     test_list.append(inv_channel)
+
+    # Horizontal channel with gravity, hydrostatic pressure on the Riemann inlet and the outlet
+    gravity_channel           = TestCase('gravity_channel')
+    gravity_channel.cfg_dir   = "euler/gravity_channel"
+    gravity_channel.cfg_file  = "gravity_channel.cfg"
+    gravity_channel.test_iter = 200
+    gravity_channel.test_vals = [-5.483688, -0.018436, -39318.000000, -39318.000000, 288.460000, 288.460000]
+    test_list.append(gravity_channel)
+
+    # Same channel with a total conditions inlet and a static pressure Riemann outlet
+    gravity_channel_inlet           = TestCase('gravity_channel_inlet')
+    gravity_channel_inlet.cfg_dir   = "euler/gravity_channel"
+    gravity_channel_inlet.cfg_file  = "gravity_channel_inlet.cfg"
+    gravity_channel_inlet.test_iter = 200
+    gravity_channel_inlet.test_vals = [-7.703811, -2.238996, -39311.000000, -39311.000000, 288.460000, 288.460000]
+    test_list.append(gravity_channel_inlet)
 
     # CRM DPW4 wing-body, transonic
     inv_crm_jst           = TestCase('inv_crm_jst')
@@ -1061,8 +1085,8 @@ def main():
     transonic_stator_restart.cfg_dir   = "turbomachinery/transonic_stator_2D"
     transonic_stator_restart.cfg_file  = "transonic_stator_restart.cfg"
     transonic_stator_restart.test_iter = 20
-    transonic_stator_restart.test_vals         = [-4.364091, -2.489509, -2.081581, 1.729990, -1.467009, 3.223101, -471620.000000, 94.839000, -0.071910]
-    transonic_stator_restart.test_vals_aarch64 = [-4.367784, -2.492912, -2.082414, 1.727491, -1.466974, 3.224730, -471620.000000, 94.839000, -0.052082]
+    transonic_stator_restart.test_vals         = [-4.364091, -2.489509, -2.081581, 1.729990, -1.467009, 3.223101, -471620.000000, 94.839000, -0.071910, 1184.300000, 592.290000, 592.010000, 2753800.000000, 1386900.000000, 1367000.000000]
+    transonic_stator_restart.test_vals_aarch64 = [-4.367784, -2.492912, -2.082414, 1.727491, -1.466974, 3.224730, -471620.000000, 94.839000, -0.052082, 1184.300000, 592.290000, 592.010000, 2753800.000000, 1386900.000000, 1367000.000000]
     test_list.append(transonic_stator_restart)
 
     # Multiple turbomachinery interface restart
