@@ -379,7 +379,8 @@ void CNSSolver::AddDynamicGridResidualContribution(unsigned long iPoint, unsigne
 
     Jacobian_i[nDim+1][nDim+1] += (Gamma-1.0)*ProjGridVel;
 
-    /*--- Now the Jacobian contribution related to the shear stress ---*/
+    /*--- Now the Jacobian contribution related to the shear stress. The normal points out of the domain, so the
+     stress grows with the wall velocity, and its work is subtracted from the residual. ---*/
 
     /*--- Get coordinates of i & nearest normal and compute distance ---*/
 
@@ -401,9 +402,9 @@ void CNSSolver::AddDynamicGridResidualContribution(unsigned long iPoint, unsigne
       su2double pix = GridVel[0]*thetax + GridVel[1]*etaz;
       su2double piy = GridVel[0]*etaz   + GridVel[1]*thetay;
 
-      Jacobian_i[nDim+1][0] += factor*(-pix*GridVel[0]+piy*GridVel[1]);
-      Jacobian_i[nDim+1][1] += factor*pix;
-      Jacobian_i[nDim+1][2] += factor*piy;
+      Jacobian_i[nDim+1][0] += factor*(pix*GridVel[0]+piy*GridVel[1]);
+      Jacobian_i[nDim+1][1] -= factor*pix;
+      Jacobian_i[nDim+1][2] -= factor*piy;
     }
     else {
       su2double thetax = theta2 + UnitNormal[0]*UnitNormal[0]/3.0;
@@ -418,10 +419,10 @@ void CNSSolver::AddDynamicGridResidualContribution(unsigned long iPoint, unsigne
       su2double piy = GridVel[0]*etaz   + GridVel[1]*thetay + GridVel[2]*etax;
       su2double piz = GridVel[0]*etay   + GridVel[1]*etax   + GridVel[2]*thetaz;
 
-      Jacobian_i[nDim+1][0] += factor*(-pix*GridVel[0]+piy*GridVel[1]+piz*GridVel[2]);
-      Jacobian_i[nDim+1][1] += factor*pix;
-      Jacobian_i[nDim+1][2] += factor*piy;
-      Jacobian_i[nDim+1][3] += factor*piz;
+      Jacobian_i[nDim+1][0] += factor*(pix*GridVel[0]+piy*GridVel[1]+piz*GridVel[2]);
+      Jacobian_i[nDim+1][1] -= factor*pix;
+      Jacobian_i[nDim+1][2] -= factor*piy;
+      Jacobian_i[nDim+1][3] -= factor*piz;
     }
   }
 }
