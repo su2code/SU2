@@ -298,22 +298,28 @@ void CheckRiemannOutletJacobian(const Scalar* block, CFluidModel& gas, const CNu
 // Outlet x_plus whose MARKER_OUTLET_BACKFLOW reservoir takes the total temperature of the outgoing flow: MARKER_OUTLET
 // with the ideal gas, or MARKER_RIEMANN (STATIC_PRESSURE) with Peng-Robinson. Below y = 0.6 the flow leaves with a
 // density and speed that grow with y; above it (or everywhere) it enters with another temperature. The grid can move
-// outward along x.
+// outward along x. Optionally with the SST k (a fraction of a^2) and with the free-stream scaling
+// FREESTREAM_PRESS_EQ_ONE. Velocities, k and the averages are dimensional; the solver works with the scaled values.
 struct AveragedReservoirCase {
   UnitQuadTestCase test;
   std::unique_ptr<CFluidModel> gas;
   unsigned short kind, marker = 0;
   bool allBackflow;
-  double sound = 0, grid = 0;
+  double sound = 0, grid = 0, turbulentK = 0, rhoRef = 1, uRef = 1;
 
-  AveragedReservoirCase(unsigned short gasKind, double totalPressure, double gridMach = 0, bool everywhere = false)
+  AveragedReservoirCase(unsigned short gasKind, double totalPressure, double gridMach = 0, bool everywhere = false,
+                        double kFraction = 0, bool scaled = false)
       : gas(MakeOutletTestGas(gasKind)), kind(gasKind), allBackflow(everywhere) {
     gas->SetTDState_Prho(OUTLET_TEST_P, OUTLET_TEST_RHO);
     sound = SU2_TYPE::GetValue(gas->GetSoundSpeed());
     grid = gridMach * sound;
+    turbulentK = kFraction * sound * sound;
+    std::string base = OutletTestOptions(2, kind, turbulentK, true, "5,9,5");
+    const std::string dimensional = "REF_DIMENSIONALIZATION= DIMENSIONAL";
+    if (scaled)
+      base.replace(base.find(dimensional), dimensional.size(), "REF_DIMENSIONALIZATION= FREESTREAM_PRESS_EQ_ONE");
     std::ostringstream options;
-    options << std::setprecision(17) << OutletTestOptions(2, kind, 0, true, "5,9,5")
-            << "MARKER_EULER= (x_minus,y_minus,y_plus)\nMARKER_MONITORING= (x_minus)\n"
+    options << std::setprecision(17) << base << "MARKER_EULER= (x_minus,y_minus,y_plus)\nMARKER_MONITORING= (x_minus)\n"
             << (kind == 0 ? "MARKER_OUTLET= (x_plus," : "MARKER_RIEMANN= (x_plus,STATIC_PRESSURE,") << OUTLET_TEST_P
             << (kind == 0 ? ")\n" : ",0,0,0,0)\n") << "MARKER_OUTLET_BACKFLOW= (x_plus,0," << totalPressure
             << ",0,0,0)\n";
@@ -323,6 +329,8 @@ struct AveragedReservoirCase {
     test.InitGeometry();
     test.InitSolver();
     marker = OutletTestMarker(*test.config, "x_plus");
+    rhoRef = SU2_TYPE::GetValue(test.config->GetDensity_Ref());
+    uRef = SU2_TYPE::GetValue(test.config->GetVelocity_Ref());
   }
 
   bool Backflow(double y) const { return allBackflow || y > .6; }
@@ -335,18 +343,21 @@ struct AveragedReservoirCase {
     gas->SetTDState_Prho(OUTLET_TEST_P, rho);
     state[0] = rho;
     for (auto d = 0u; d < 2; ++d) state[d + 1] = rho * velocity[d];
-    state[3] = rho * (gas->GetStaticEnergy() + .5 * GeometryToolbox::SquaredNorm(2, velocity));
+    state[3] = rho * (gas->GetStaticEnergy() + .5 * GeometryToolbox::SquaredNorm(2, velocity) + turbulentK);
   }
 
   // Sets the state at every point, changes the total energy of one point, then runs the flow preprocessing and the
   // outlet as in an iteration.
   void Run(unsigned long changedPoint = 0, su2double changedEnergy = 0) {
     auto* solver = test.solver[FLOW_SOL];
-    const su2double gridVelocity[2] = {grid, 0};
+    const su2double gridVelocity[2] = {grid / uRef, 0};
     for (auto point = 0ul; point < test.geometry->GetnPoint(); ++point) {
       su2double state[4];
       State(SU2_TYPE::GetValue(test.geometry->nodes->GetCoord(point, 1)), state);
+      state[0] /= rhoRef;
+      for (auto k = 1u; k < 4; ++k) state[k] /= rhoRef * (k < 3 ? uRef : uRef * uRef);
       if (changedEnergy != 0 && point == changedPoint) state[3] = changedEnergy;
+      if (turbulentK) test.solver[TURB_SOL]->GetNodes()->SetSolution(point, 0, turbulentK / (uRef * uRef));
       solver->GetNodes()->SetSolution(point, state);
       solver->GetNodes()->SetSolution_Old(point, state);
       if (grid != 0) test.geometry->nodes->SetGridVel(point, gridVelocity);

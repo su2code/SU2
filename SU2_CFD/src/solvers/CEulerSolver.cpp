@@ -6182,7 +6182,8 @@ void CEulerSolver::SetOutletBackflowTotalTemperatures(CGeometry* geometry, CSolv
       temperature = Temperature_Inf;
     }
     /*--- A non-ideal gas is evaluated at the reservoir total pressure; for a zero total pressure (the imposed outlet
-     * pressure) at the average pressure of the outgoing flow. A failure gives zero, which the boundary rejects. ---*/
+     * pressure) at the average pressure of the outgoing flow. A failure gives zero: the backflow vertices then use
+     * the fallback, and MonitorPressureOutletFallbacks warns. ---*/
     if (spec->totalPressure > 0) pressure = spec->totalPressure / config->GetPressure_Ref();
     if (!ReservoirTotalTemperature(GetFluidModel(), idealGas, cp, totalEnthalpy, pressure, temperature))
       temperature = 0.0;
@@ -6204,7 +6205,8 @@ bool CEulerSolver::GetPressureOutletReservoir(const CConfig* config, unsigned sh
   reservoir.interiorTangential = spec->type == OUTLET_BACKFLOW_TYPE::INTERIOR_TANGENTIAL;
   /*--- A positive total pressure gives the same total state at every vertex (without gravity). If it cannot be built
    * here, the vertices with backflow try again, and MonitorPressureOutletFallbacks warns if they fail. ---*/
-  if (reservoir.totalPressure > 0) SetReservoirTotalState(GetFluidModel(), idealGas, Gamma, reservoir);
+  if (reservoir.totalPressure > 0 && reservoir.totalTemperature > 0)
+    SetReservoirTotalState(GetFluidModel(), idealGas, Gamma, reservoir);
   return true;
 }
 

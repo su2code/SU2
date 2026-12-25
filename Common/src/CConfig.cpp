@@ -1843,7 +1843,8 @@ void CConfig::SetConfig_Options() {
    * total-condition inlet from this reservoir, limited to sonic inflow.
    * \n Format: ( outlet marker, total temperature, total pressure, flow_direction_x, flow_direction_y,
    * flow_direction_z, ... ) where a zero flow direction means the inward boundary normal and a zero total pressure
-   * means the static pressure imposed at the outlet (a plenum at rest). \ingroup Config*/
+   * means the static pressure imposed at the outlet (a plenum at rest). A zero total temperature means the temperature
+   * with the mass-averaged total enthalpy of the flow that leaves through the marker. \ingroup Config*/
   addInletOption("MARKER_OUTLET_BACKFLOW", nMarker_Outlet_Backflow, Marker_Outlet_Backflow, OutletBackflow_Ttotal,
                  OutletBackflow_Ptotal, OutletBackflow_FlowDir);
   /*!\brief OUTLET_BACKFLOW_TYPE \n DESCRIPTION: Velocity of the backflow, one entry per MARKER_OUTLET_BACKFLOW marker.
