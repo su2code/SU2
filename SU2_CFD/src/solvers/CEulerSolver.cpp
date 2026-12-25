@@ -6130,6 +6130,8 @@ void CEulerSolver::SetOutletBackflowTotalTemperatures(CGeometry* geometry, CSolv
                                                       const CConfig* config) {
   if (OutletBackflowTotalTemperature.empty()) return;
   const bool tkeNeeded = config->GetKind_Turb_Model() == TURB_MODEL::SST;
+  /*--- The flow preprocessing also runs while the turbulence solver is created (CSolverFactory), without its k. ---*/
+  const bool nodeTke = tkeNeeded && solver_container[TURB_SOL] != nullptr;
   const bool idealGas = config->GetKind_FluidModel() == STANDARD_AIR || config->GetKind_FluidModel() == IDEAL_GAS;
   const auto nMarkerCfg = config->GetnMarker_CfgFile();
 
@@ -6155,7 +6157,7 @@ void CEulerSolver::SetOutletBackflowTotalTemperatures(CGeometry* geometry, CSolv
       /*--- Only the flow that leaves counts, so that the backflow does not feed its own reservoir. ---*/
       if (!(massFlux > 0)) continue;
       su2double totalEnthalpy = nodes->GetEnthalpy(iPoint);
-      if (tkeNeeded) totalEnthalpy -= GetNodeTke(solver_container, config, iPoint);
+      if (nodeTke) totalEnthalpy -= GetNodeTke(solver_container, config, iPoint);
       local[0] += massFlux;
       local[1] += massFlux * totalEnthalpy;
       local[2] += massFlux * nodes->GetPressure(iPoint);
