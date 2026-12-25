@@ -140,14 +140,26 @@ void CBaselineSolver::SetOutputVariables(CGeometry *geometry, CConfig *config) {
                      string("possible with the READ_BINARY_RESTART option."), CURRENT_FUNCTION);
     }
 
-    /*--- Close the file. ---*/
-
-    fclose(fhw);
-
     /*--- Set the number of variables, one per field in the
      restart file (without including the PointID) ---*/
 
     nVar = var_buf[1];
+
+    /*--- Read the variable names, with quotes as in the parallel reader. ---*/
+
+    fields.emplace_back("Point_ID");
+    for (unsigned short iVar = 0; iVar < nVar; iVar++) {
+      char str_buf[CGNS_STRING_SIZE];
+      ret = fread(str_buf, sizeof(char), CGNS_STRING_SIZE, fhw);
+      if (ret != (unsigned long)CGNS_STRING_SIZE) {
+        SU2_MPI::Error("Error reading restart file.", CURRENT_FUNCTION);
+      }
+      fields.push_back("\"" + string(str_buf) + "\"");
+    }
+
+    /*--- Close the file. ---*/
+
+    fclose(fhw);
 #else
 
     /*--- Parallel binary input using MPI I/O. ---*/
@@ -362,15 +374,10 @@ void CBaselineSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConf
   bool adjoint = ( config->GetContinuous_Adjoint() || config->GetDiscrete_Adjoint() );
   unsigned short iInst = config->GetiInst();
   bool steady_restart = config->GetSteadyRestart();
-  TURB_MODEL turb_model = config->GetKind_Turb_Model();
 
   auto *Coord = new su2double [nDim];
   for (iDim = 0; iDim < nDim; iDim++)
     Coord[iDim] = 0.0;
-
-  /*--- Skip coordinates ---*/
-
-  unsigned short skipVars = geometry[iInst]->GetnDim();
 
   /*--- Retrieve filename from config ---*/
 
@@ -396,6 +403,8 @@ void CBaselineSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConf
     restart_filename = config->GetFilename(restart_filename, ".csv", val_iter);
     Read_SU2_Restart_ASCII(geometry[iInst], config, restart_filename);
   }
+
+  const auto gridVelIndex = GetRestartGridVelIndex();
 
   int counter = 0;
   long iPoint_Local = 0; unsigned long iPoint_Global = 0;
@@ -423,29 +432,15 @@ void CBaselineSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConf
 
       if (dynamic_grid && val_update_geo) {
 
-        /*--- First, remove any variables for the turbulence model that
-         appear in the restart file before the grid velocities. ---*/
-
-        if (turb_model == TURB_MODEL::SA) {
-          index++;
-        } else if (turb_model == TURB_MODEL::SST) {
-          index+=2;
-        }
-
-        /*--- Read in the next 2 or 3 variables which are the grid velocities ---*/
+        /*--- Read the coordinates and the 2 or 3 grid velocities ---*/
         /*--- If we are restarting the solution from a previously computed static calculation (no grid movement) ---*/
         /*--- the grid velocities are set to 0. This is useful for FSI computations ---*/
 
+        for (iDim = 0; iDim < nDim; iDim++) { Coord[iDim] = Restart_Data[index+iDim]; }
+
         su2double GridVel[3] = {0.0,0.0,0.0};
-        if (!steady_restart) {
-
-          /*--- Rewind the index to retrieve the Coords. ---*/
-          index = counter*Restart_Vars[1];
-          for (iDim = 0; iDim < nDim; iDim++) { Coord[iDim] = Restart_Data[index+iDim]; }
-
-          /*--- Move the index forward to get the grid velocities. ---*/
-          index = counter*Restart_Vars[1] + skipVars + nVar;
-          for (iDim = 0; iDim < nDim; iDim++) { GridVel[iDim] = Restart_Data[index+iDim]; }
+        if (!steady_restart && gridVelIndex >= 0) {
+          for (iDim = 0; iDim < nDim; iDim++) { GridVel[iDim] = Restart_Data[index+gridVelIndex+iDim]; }
         }
 
         for (iDim = 0; iDim < nDim; iDim++) {

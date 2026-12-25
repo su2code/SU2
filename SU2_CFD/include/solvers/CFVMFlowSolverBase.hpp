@@ -408,13 +408,10 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] iter - Current external iteration number.
    * \param[in] update_geo - Flag for updating coords and grid velocity.
    * \param[in] SolutionRestart - Optional buffer with defaults for fields absent from the flow solution.
-   * \param[in] nVar_Restart - Number of columns before turbulence and grid velocity, excluding coordinates.
-   *                          Defaults to nVar.
-   * \param[in] nVar_Flow - Number of those columns to copy into the flow solution. Defaults to nVar_Restart.
+   * \param[in] nVar_Flow - Number of columns after the coordinates to copy into the flow solution. Defaults to nVar.
    */
   void LoadRestart_impl(CGeometry **geometry, CSolver ***solver, CConfig *config, int iter, bool update_geo,
-                        su2double* SolutionRestart = nullptr, unsigned short nVar_Restart = 0,
-                        unsigned short nVar_Flow = 0);
+                        su2double* SolutionRestart = nullptr, unsigned short nVar_Flow = 0);
 
   /*!
    * \brief Compute the reference values and the non-dimensional free-stream values that are common
