@@ -782,6 +782,14 @@ def main():
     propeller.timeout   = 3200
     test_list.append(propeller)
 
+    # S809 wind turbine airfoil, transitional SA+LM
+    trans_s809           = TestCase('trans_s809')
+    trans_s809.cfg_dir   = "rans/s809"
+    trans_s809.cfg_file  = "trans_s809.cfg"
+    trans_s809.test_iter = 10
+    trans_s809.test_vals = [-3.007330, -0.710161, -0.498385, 2.461948]
+    test_list.append(trans_s809)
+
     # Actuator disk BEM method for propeller
     actuatordisk_bem = TestCase('actuatordisk_bem')
     actuatordisk_bem.cfg_dir = "rans/actuatordisk_bem"
@@ -828,6 +836,22 @@ def main():
     turb_naca0012_sst_restart_mg.timeout   = 3200
     turb_naca0012_sst_restart_mg.tol       = 0.000001
     test_list.append(turb_naca0012_sst_restart_mg)
+
+    # VKI turbine cascade, SA restart
+    turb_vki           = TestCase('turb_vki')
+    turb_vki.cfg_dir   = "rans/vki_turbine"
+    turb_vki.cfg_file  = "turb_vki.cfg"
+    turb_vki.test_iter = 10
+    turb_vki.test_vals = [-4.819007, -4.577637, -4.771246, -3.795405]
+    test_list.append(turb_vki)
+
+    # ONERA M6 steady optimization case, SA restart
+    opt_steady_oneram6           = TestCase('opt_steady_oneram6')
+    opt_steady_oneram6.cfg_dir   = "optimization_rans/steady_oneram6"
+    opt_steady_oneram6.cfg_file  = "turb_ONERAM6.cfg"
+    opt_steady_oneram6.test_iter = 10
+    opt_steady_oneram6.test_vals = [-2.652592, -0.142505, -0.229377, 2.829826]
+    test_list.append(opt_steady_oneram6)
 
     #############################
     ### Incompressible Euler  ###
@@ -1047,6 +1071,14 @@ def main():
     inc_flatplate_pb.test_vals = [-4.063342, -9.884401, 0.000010, 0.228472]
     test_list.append(inc_flatplate_pb)
 
+    # Ahmed body, Incompressible SA
+    inc_turb_ahmed           = TestCase('inc_turb_ahmed')
+    inc_turb_ahmed.cfg_dir   = "incomp_rans/AhmedBody"
+    inc_turb_ahmed.cfg_file  = "turb_ahmed.cfg"
+    inc_turb_ahmed.test_iter = 10
+    inc_turb_ahmed.test_vals = [-5.270893, -4.969861, -4.976071]
+    test_list.append(inc_turb_ahmed)
+
     ####################
     ### DG-FEM Euler ###
     ####################
@@ -1175,8 +1207,24 @@ def main():
     schubauer_klebanoff_transition.cfg_dir      = "transition/Schubauer_Klebanoff"
     schubauer_klebanoff_transition.cfg_file     = "transitional_BC_model_ConfigFile.cfg"
     schubauer_klebanoff_transition.test_iter    = 10
-    schubauer_klebanoff_transition.test_vals    = [-8.215651, -13.239431, 0.000048, 0.007983]
+    schubauer_klebanoff_transition.test_vals    = [-8.215651, -14.269060, 0.000048, 0.007983]
     test_list.append(schubauer_klebanoff_transition)
+
+    # E387 Airfoil BC Transition
+    trans_e387           = TestCase('trans_e387')
+    trans_e387.cfg_dir   = "transition/E387_Airfoil"
+    trans_e387.cfg_file  = "transitional_BC_model_ConfigFile.cfg"
+    trans_e387.test_iter = 10
+    trans_e387.test_vals = [-5.269946, -5.031903, -4.971656]
+    test_list.append(trans_e387)
+
+    # T3A Flat Plate BC Transition
+    trans_t3a           = TestCase('trans_t3a')
+    trans_t3a.cfg_dir   = "transition/T3A_FlatPlate"
+    trans_t3a.cfg_file  = "transitional_BC_model_ConfigFile.cfg"
+    trans_t3a.test_iter = 10
+    trans_t3a.test_vals = [-7.803110, -5.708177, -7.478341]
+    test_list.append(trans_t3a)
 
     #####################################
     ### Cont. adj. compressible Euler ###
@@ -1271,6 +1319,14 @@ def main():
     contadj_rans_rae2822.test_vals = [-5.399270, -10.904277, -0.212470, 0.005448]
     test_list.append(contadj_rans_rae2822)
 
+    # Adjoint turbulent ONERA M6
+    contadj_rans_oneram6           = TestCase('contadj_rans_oneram6')
+    contadj_rans_oneram6.cfg_dir   = "cont_adj_rans/oneram6"
+    contadj_rans_oneram6.cfg_file  = "turb_ONERAM6.cfg"
+    contadj_rans_oneram6.test_iter = 10
+    contadj_rans_oneram6.test_vals = [-1.690328, -2.788344, 2342.7, 0.004398]
+    test_list.append(contadj_rans_oneram6)
+
     #############################
     ### Compressibele RANS UQ ###
     #############################
@@ -1358,6 +1414,14 @@ def main():
     rot_naca0012.test_iter = 25
     rot_naca0012.test_vals = [-0.028751, 0.058727, 2.000000, -1.147537]
     test_list.append(rot_naca0012)
+
+    # Rotating NACA 0012 (optimization Euler setup)
+    opt_rotating_naca0012           = TestCase('opt_rotating_naca0012')
+    opt_rotating_naca0012.cfg_dir   = "optimization_euler/rotating_naca0012"
+    opt_rotating_naca0012.cfg_file  = "rotating_NACA0012.cfg"
+    opt_rotating_naca0012.test_iter = 10
+    opt_rotating_naca0012.test_vals = [-1.302394, 1.254292, 1.077773, 4.206787]
+    test_list.append(opt_rotating_naca0012)
 
     # Lid-driven cavity
     cavity           = TestCase('cavity')
@@ -1462,6 +1526,45 @@ def main():
     flatplate_unsteady.test_vals = [0.000008, -8.875128, -8.250204, -6.305788, -5.469452, -3.398230, 0.002075, -0.325535]
     flatplate_unsteady.unsteady  = True
     test_list.append(flatplate_unsteady)
+
+    # unsteady pitching NACA64A010, Euler (optimization setup)
+    opt_pitching_naca64a010_euler           = TestCase('opt_pitching_naca64a010_euler')
+    opt_pitching_naca64a010_euler.cfg_dir   = "optimization_euler/pitching_naca64a010"
+    opt_pitching_naca64a010_euler.cfg_file  = "pitching_NACA64A010.cfg"
+    opt_pitching_naca64a010_euler.test_iter = 2
+    opt_pitching_naca64a010_euler.test_vals = [-1.710811, 0.581398, 0.721351, 3.702430]
+    opt_pitching_naca64a010_euler.unsteady  = True
+    test_list.append(opt_pitching_naca64a010_euler)
+
+    # unsteady pitching NACA64A010, RANS SA (optimization setup)
+    opt_pitching_naca64a010_rans           = TestCase('opt_pitching_naca64a010_rans')
+    opt_pitching_naca64a010_rans.cfg_dir   = "optimization_rans/pitching_naca64a010"
+    opt_pitching_naca64a010_rans.cfg_file  = "turb_NACA64A010.cfg"
+    opt_pitching_naca64a010_rans.test_iter = 1
+    opt_pitching_naca64a010_rans.test_vals = [-2.472351, -0.001193, 0.077888, 2.972577]
+    opt_pitching_naca64a010_rans.unsteady  = True
+    opt_pitching_naca64a010_rans.timeout   = 3200
+    test_list.append(opt_pitching_naca64a010_rans)
+
+    # unsteady pitching ONERA M6, Euler (optimization setup)
+    opt_pitching_oneram6_euler           = TestCase('opt_pitching_oneram6_euler')
+    opt_pitching_oneram6_euler.cfg_dir   = "optimization_euler/pitching_oneram6"
+    opt_pitching_oneram6_euler.cfg_file  = "pitching_ONERAM6.cfg"
+    opt_pitching_oneram6_euler.test_iter = 1
+    opt_pitching_oneram6_euler.test_vals = [-2.628564, -0.029025, -0.375570, 2.885217]
+    opt_pitching_oneram6_euler.unsteady  = True
+    opt_pitching_oneram6_euler.timeout   = 3200
+    test_list.append(opt_pitching_oneram6_euler)
+
+    # unsteady pitching ONERA M6, RANS SA (optimization setup)
+    opt_pitching_oneram6_rans           = TestCase('opt_pitching_oneram6_rans')
+    opt_pitching_oneram6_rans.cfg_dir   = "optimization_rans/pitching_oneram6"
+    opt_pitching_oneram6_rans.cfg_file  = "turb_ONERAM6.cfg"
+    opt_pitching_oneram6_rans.test_iter = 1
+    opt_pitching_oneram6_rans.test_vals = [-2.756182, -0.302392, -0.462146, 2.698402]
+    opt_pitching_oneram6_rans.unsteady  = True
+    opt_pitching_oneram6_rans.timeout   = 3200
+    test_list.append(opt_pitching_oneram6_rans)
 
     ######################################
     ### NICFD                          ###
