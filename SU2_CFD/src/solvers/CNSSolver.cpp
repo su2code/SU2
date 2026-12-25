@@ -956,13 +956,13 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
         const su2double Phi  = asin(-1.0*Beta/Q);
 
         /*--- Crocco-Busemann equation for wall temperature (eq. 11 of Nichols and Nelson) ---*/
-        /*--- update T_Wall due to aerodynamic heating, unless the wall is isothermal      ---*/
+        /*--- update T_Wall due to aerodynamic heating, unless the wall is isothermal. It is only an input of  ---*/
+        /*--- the wall model, the state of the wall node comes from the flow solution.                         ---*/
 
         if (config->GetMarker_All_KindBC(iMarker) != ISOTHERMAL) {
           const su2double denum = (1.0 + Beta*U_Plus - Gam*U_Plus*U_Plus);
           if (denum > EPS){
             T_Wall = T_Normal / denum;
-            nodes->SetTemperature(iPoint,T_Wall);
           }
           else {
             SU2_OMP_CRITICAL
