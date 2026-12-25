@@ -730,6 +730,14 @@ def main():
     turb_naca0012_sst.timeout   = 3200
     test_list.append(turb_naca0012_sst)
 
+    # Use the SA restart on the same mesh and check the first SST residuals.
+    turb_sst_from_sa = TestCase('turb_sst_from_sa')
+    turb_sst_from_sa.cfg_dir = "rans/naca0012"
+    turb_sst_from_sa.cfg_file = "turb_NACA0012_sst_from_sa.cfg"
+    turb_sst_from_sa.test_iter = 0
+    turb_sst_from_sa.test_vals = [-3.822568, 0.145013, 6.637797, 1.080193, 0.018310]
+    test_list.append(turb_sst_from_sa)
+
     # NACA0012 with SST and the Full-MG startup (curved wall)
     turb_naca0012_sst_fullmg = TestCase('turb_naca0012_sst_fullmg')
     turb_naca0012_sst_fullmg.cfg_dir = "rans/naca0012"

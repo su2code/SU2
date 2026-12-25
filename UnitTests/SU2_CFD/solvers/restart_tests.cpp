@@ -1,0 +1,144 @@
+/*!
+ * \file restart_tests.cpp
+ * \brief Check solution values immediately after a restart.
+ * \version 8.6.0 "Harrier"
+ *
+ * SU2 Project Website: https://su2code.github.io
+ *
+ * The SU2 Project is maintained by the SU2 Foundation
+ * (http://su2foundation.org)
+ *
+ * Copyright 2012-2026, SU2 Contributors (cf. AUTHORS.md)
+ *
+ * SU2 is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * SU2 is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "catch.hpp"
+#include <cstdio>
+#include <fstream>
+#include <random>
+#include <string>
+#include "../../UnitQuadTestCase.hpp"
+
+namespace {
+
+struct RestartCase : UnitQuadTestCase {
+  std::string name;
+  explicit RestartCase(const std::string& options) {
+    unsigned long id = 0;
+    if (SU2_MPI::GetRank() == MASTER_NODE) id = std::random_device{}();
+    SU2_MPI::Bcast(&id, 1, MPI_UNSIGNED_LONG, MASTER_NODE, SU2_MPI::GetComm());
+    name = "restart_test_" + std::to_string(id);
+    config_options =
+        "MESH_FORMAT= RECTANGLE\nMESH_BOX_SIZE= 5,5,5\n"
+        "MARKER_HEATFLUX= (x_minus,0,x_plus,0,y_minus,0,y_plus,0)\n"
+        "READ_BINARY_RESTART= NO\nSOLUTION_FILENAME= " +
+        name + "\n" + options;
+    InitConfig();
+    InitGeometry(true);
+    InitSolver();
+  }
+
+  ~RestartCase() {
+    if (solver) delete solver[TURB_SOL];
+  }
+
+  void Load(const std::string& fields, const std::string& values, unsigned short idx = TURB_SOL) {
+    INFO("Loading " << fields);
+    if (SU2_MPI::GetRank() == MASTER_NODE) {
+      std::ofstream file(name + ".csv");
+      file << "PointID,x,y," << fields << '\n';
+      for (auto p = 0ul; p < geometry->GetGlobal_nPointDomain(); ++p) file << p << ",0,0," << values << '\n';
+    }
+    SU2_MPI::Barrier(SU2_MPI::GetComm());
+    auto* mesh = geometry.get();
+    solver[idx]->LoadRestart(&mesh, &solver, config.get(), 0, false);
+    SU2_MPI::Barrier(SU2_MPI::GetComm());
+    if (SU2_MPI::GetRank() == MASTER_NODE) CHECK(std::remove((name + ".csv").c_str()) == 0);
+  }
+
+  void Check(unsigned short idx, unsigned short var, su2double expected) const {
+    for (auto p = 0ul; p < geometry->GetnPointDomain(); ++p)
+      CHECK(solver[idx]->GetNodes()->GetSolution(p, var) == expected);
+  }
+};
+
+const std::string rans = "SOLVER= RANS\nMACH_NUMBER= 0.5\nREYNOLDS_NUMBER= 1e6\n";
+const std::string flow = "Density,Momentum_x,Momentum_y,Energy";
+const std::string legacy = "Conservative_1,Conservative_2,Conservative_3,Conservative_4,Conservative_5";
+
+}  // namespace
+
+TEST_CASE("SST restart preserves missing fields", "[SST][Restart]") {
+  RestartCase test(rans + "KIND_TURB_MODEL= SST\n");
+  auto* turb = test.solver[TURB_SOL];
+  const auto k = turb->GetTke_Inf(), omega = turb->GetOmega_Inf();
+  const auto checkRestart = [&](const std::string& fields, const std::string& values, su2double expectedK,
+                                su2double expectedOmega) {
+    INFO(fields);
+    test.Load(fields, "1,0,0,3" + values);
+    test.Check(TURB_SOL, 0, expectedK);
+    test.Check(TURB_SOL, 1, expectedOmega);
+  };
+  SECTION("Laminar with and without trailing outputs") {
+    checkRestart(flow, "", k, omega);
+    checkRestart(flow + ",Pressure,Temperature", ",12,305", k, omega);
+  }
+  SECTION("SA with and without trailing output fields") {
+    checkRestart(flow + ",Nu_Tilde", ",0.125", k, omega);
+    checkRestart(flow + ",\"Nu_Tilde\",\"Pressure\"", ",0.125,12", k, omega);
+  }
+  SECTION("Numbered SA and SST with a pressure column") {
+    checkRestart(legacy + ",Pressure", ",0.125,12", k, omega);
+    checkRestart(legacy + ",Conservative_6,Pressure", ",0.125,12,20", 0.125, 12.0);
+  }
+  SECTION("Ambiguous numbering does not imply SST") {
+    checkRestart(flow + ",Conservative_5,Conservative_6", ",0.125,12", k, omega);
+    checkRestart(legacy + ",Conservative_6,Conservative_7", ",0.125,12,20", k, omega);
+    checkRestart(legacy + ",Conservative_6,Nu_Tilde", ",0.125,12,20", k, omega);
+  }
+  SECTION("SU2 v6 SST") { checkRestart("Density,X-Momentum,Y-Momentum,Energy,TKE,Omega", ",0.125,12", 0.125, 12.0); }
+  SECTION("Only the named SST field is read") {
+    checkRestart(flow + ",Turb_Kin_Energy,Pressure", ",0.125,12", 0.125, omega);
+  }
+  SECTION("Later loads keep the current value of each missing variable") {
+    checkRestart(flow + ",Omega,Turb_Kin_Energy", ",12,0.125", 0.125, 12.0);
+    checkRestart(flow + ",Nu_Tilde,Pressure", ",0.5,21", 0.125, 12.0);
+    checkRestart(flow + ",Pressure,Omega", ",0.5,22", 0.125, 22.0);
+    checkRestart(flow + ",Turb_Kin_Energy", ",0.25", 0.25, 22.0);
+  }
+}
+
+TEST_CASE("SA restart distinguishes Nu_Tilde from SST variables and output fields", "[SA][Restart]") {
+  RestartCase test(rans + "KIND_TURB_MODEL= SA\nFREESTREAM_NU_FACTOR= 4.25\n");
+  const auto nu = test.solver[TURB_SOL]->GetNuTilde_Inf();
+  const auto checkRestart = [&](const std::string& fields, const std::string& values, su2double expected) {
+    INFO(fields);
+    test.Load(fields, "1,0,0,3" + values);
+    test.Check(TURB_SOL, 0, expected);
+  };
+  SECTION("Laminar and SST files do not contain Nu_Tilde") {
+    checkRestart(flow, "", nu);
+    checkRestart(flow + ",Pressure,Temperature", ",12,305", nu);
+    checkRestart(flow + ",Turb_Kin_Energy,Omega", ",0.125,12", nu);
+    checkRestart(flow + ",TKE,Omega,Pressure", ",0.125,12,20", nu);
+    checkRestart(legacy + ",Conservative_6", ",0.125,12", nu);
+  }
+  SECTION("Read the named field, keep its current value on a later load") {
+    checkRestart(flow + ",Nu_Tilde,Pressure", ",0.125,12", 0.125);
+    checkRestart(flow + ",Pressure,\"Nu_Tilde\"", ",12,0.25", 0.25);
+    checkRestart(flow + ",Turb_Kin_Energy,Omega", ",0.5,12", 0.25);
+    checkRestart(legacy + ",Pressure", ",0.125,12", 0.125);
+  }
+}
