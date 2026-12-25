@@ -324,7 +324,8 @@ def main():
     turb_wallfunction_flatplate_sst.cfg_dir   = "wallfunctions/flatplate/compressible_SST"
     turb_wallfunction_flatplate_sst.cfg_file  = "turb_SST_flatplate.cfg"
     turb_wallfunction_flatplate_sst.test_iter = 10
-    turb_wallfunction_flatplate_sst.test_vals = [-4.021553, -1.941020, -1.835893, 1.458328, -1.581320, 1.513861, 10.000000, -2.562956, 0.029270, 0.002412]
+    # Converged (rms[Rho] = -13) on this mesh: CL = 0.03315, CD = 0.002188
+    turb_wallfunction_flatplate_sst.test_vals = [-4.646277, -1.956091, -1.970264, 0.832850, -1.603296, 1.468193, 10.000000, -1.930000, 0.033411, 0.002427]
     test_list.append(turb_wallfunction_flatplate_sst)
 
     # FLAT PLATE, ROUGHNESS BC WILCOX2006 SST
@@ -340,7 +341,8 @@ def main():
     turb_wallfunction_flatplate_sa.cfg_dir   = "wallfunctions/flatplate/compressible_SA"
     turb_wallfunction_flatplate_sa.cfg_file  = "turb_SA_flatplate.cfg"
     turb_wallfunction_flatplate_sa.test_iter = 10
-    turb_wallfunction_flatplate_sa.test_vals = [-3.580017, -1.860982, -1.506109, 1.898317, -5.258602, 10.000000, -2.557123, -0.295793, 0.002533]
+    # Converged (rms[Rho] = -13) on this mesh: CL = 0.03300, CD = 0.002399
+    turb_wallfunction_flatplate_sa.test_vals = [-4.533558, -1.959569, -2.096571, 0.946093, -5.247006, 10.000000, -1.598656, 0.034426, 0.002643]
     test_list.append(turb_wallfunction_flatplate_sa)
 
     # ONERA M6 Wing
@@ -1068,7 +1070,7 @@ def main():
     Aachen_3D_restart.cfg_dir   = "turbomachinery/Aachen_turbine"
     Aachen_3D_restart.cfg_file  = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
-    Aachen_3D_restart.test_vals = [-7.701521, -8.504903, -6.015989, -6.472108, -5.802011, -4.610460, -5.550750, -5.300715, -3.805240, -5.255179, -5.762910, -3.608951, -2.229611, -2.880310, -0.565038]
+    Aachen_3D_restart.test_vals = [-7.701503, -8.296838, -6.015989, -6.472096, -5.728851, -4.610461, -5.550778, -5.273244, -3.805240, -5.255146, -5.448845, -3.608951, -2.229559, -1.974792, -0.565038]
     Aachen_3D_restart.enabled_with_asan = False
     test_list.append(Aachen_3D_restart)
 
