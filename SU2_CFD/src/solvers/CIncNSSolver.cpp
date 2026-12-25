@@ -918,7 +918,7 @@ void CIncNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_containe
         U_Tau = U_Tau - relax*(diff / grad_diff);
 
         counter++;
-        if (counter > max_iter) {
+        if (counter > max_iter || !std::isfinite(SU2_TYPE::GetValue(U_Tau)) || U_Tau <= 0.0) {
           notConvergedCounter++;
           // use some safe values for convergence
           Y_Plus = 30.0;
