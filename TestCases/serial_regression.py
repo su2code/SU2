@@ -98,6 +98,14 @@ def main():
     channel.test_vals = [-1.906687, 3.625653, -0.011054, 0.205254, 1.000000]
     test_list.append(channel)
 
+    # Axisymmetric nozzle, inviscid
+    axi_euler_nozzle           = TestCase('axi_euler_nozzle')
+    axi_euler_nozzle.cfg_dir   = "euler/axisymmetric_nozzle"
+    axi_euler_nozzle.cfg_file  = "axi_nozzle_euler.cfg"
+    axi_euler_nozzle.test_iter = 20
+    axi_euler_nozzle.test_vals = [-4.378122, -4.250062, -3.752795, 0.120969]
+    test_list.append(axi_euler_nozzle)
+
     # NACA0012
     naca0012           = TestCase('naca0012')
     naca0012.cfg_dir   = "euler/naca0012"
@@ -1041,6 +1049,14 @@ def main():
     edge_PPR.test_iter = 20
     edge_PPR.test_vals = [-12.051128, -5.877603, -0.000034, 0.000000]
     test_list.append(edge_PPR)
+
+    # Peng-Robinson inlet state much lighter than the initial state, the iteration for it used to be endless
+    wedge_dense_start_PR           = TestCase('wedge_dense_start_PR')
+    wedge_dense_start_PR.cfg_dir   = "nicf/peng_robinson"
+    wedge_dense_start_PR.cfg_file  = "wedge_dense_start_PR.cfg"
+    wedge_dense_start_PR.test_iter = 20
+    wedge_dense_start_PR.test_vals = [1.367152, 7.454918, 849990.000000, 849990.000000, 51.535000, 51.535000]
+    test_list.append(wedge_dense_start_PR)
 
 
     ######################################

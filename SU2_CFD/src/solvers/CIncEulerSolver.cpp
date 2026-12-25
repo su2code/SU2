@@ -3680,20 +3680,16 @@ void CIncEulerSolver::PrintVerificationError(const CConfig *config) const {
 void CIncEulerSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConfig *config, int val_iter, bool val_update_geo) {
   SU2_ZONE_SCOPED
 
-  /*--- Adjust the number of solution variables in the restart. We always
-   carry a space in nVar for the energy equation in the solver, but we only
-   write it to the restart if it is active. Therefore, we must reduce nVar
-   here if energy is inactive so that the restart is read correctly. ---*/
+  /*--- With energy disabled the flow keeps its initial enthalpy. A weakly coupled
+   heat solver writes its own temperature column before the remaining fields. ---*/
 
+  const bool energy = config->GetEnergy_Equation();
+  const unsigned short nVar_Flow = energy ? nVar : nVar - 1;
+  const unsigned short nVar_Restart = config->GetWeakly_Coupled_Heat() ? nVar : nVar_Flow;
   su2double Solution[MAXNVAR] = {0.0};
+  if (!energy) Solution[nVar-1] = Enthalpy_Inf;
 
-  auto nVar_Restart = nVar;
-  if (!(config->GetEnergy_Equation() || config->GetWeakly_Coupled_Heat())) {
-    nVar_Restart--;
-    Solution[nVar-1] = GetTemperature_Inf();
-  }
-
-  LoadRestart_impl(geometry, solver, config, val_iter, val_update_geo, Solution, nVar_Restart);
+  LoadRestart_impl(geometry, solver, config, val_iter, val_update_geo, Solution, nVar_Restart, nVar_Flow);
 
   if (pressure_based) {
 
@@ -3730,7 +3726,7 @@ void CIncEulerSolver::SetFreeStream_Solution(const CConfig *config){
     for (unsigned short iDim = 0; iDim < nDim; iDim++){
       nodes->SetSolution(iPoint,iDim+1, Velocity_Inf[iDim]);
     }
-    nodes->SetSolution(iPoint,nDim+1, Temperature_Inf);
+    nodes->SetSolution(iPoint,nDim+1, Enthalpy_Inf);
   }
   END_SU2_OMP_FOR
 
