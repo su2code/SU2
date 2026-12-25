@@ -558,6 +558,14 @@ def main():
     turbo_diffuser_backflow.test_vals = [-3.961110, -1.417861, -1.644499, 1.513234, -1.051147, -812.320000]
     test_list.append(turbo_diffuser_backflow)
 
+    # Same diffuser with walls at 350 K; the backflow total temperature is taken from the outflow (zero T_total).
+    turbo_diffuser_backflow_ttavg = TestCase('turbo_diffuser_backflow_ttavg')
+    turbo_diffuser_backflow_ttavg.cfg_dir = "navierstokes/periodic2D"
+    turbo_diffuser_backflow_ttavg.cfg_file = "turbo_diffuser_backflow_ttavg.cfg"
+    turbo_diffuser_backflow_ttavg.test_iter = 100
+    turbo_diffuser_backflow_ttavg.test_vals = [-3.905452, -1.390785, -1.612938, 1.542542, -1.037910, -757.480000]
+    test_list.append(turbo_diffuser_backflow_ttavg)
+
     # 2D rotational periodic sector with multigrid
     periodic2d_multigrid = TestCase('periodic2d_multigrid')
     periodic2d_multigrid.cfg_dir = "navierstokes/periodic2D"
