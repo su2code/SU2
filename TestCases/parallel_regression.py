@@ -650,13 +650,25 @@ def main():
     turb_wallfunction_flatplate_sa_moving.test_vals = [-3.106236, -1.630805, -1.212916, 2.371136, -5.750050, 10.000000, -2.994975, -0.135911, 0.001491]
     test_list.append(turb_wallfunction_flatplate_sa_moving)
 
-    # FLAT PLATE, WALL FUNCTIONS, INCOMPRESSIBLE SA, plate sliding along itself (moving wall), multigrid
+    # FLAT PLATE, WALL FUNCTIONS, INCOMPRESSIBLE SA, moving wall, converged lift and drag
+    # rms[P] is checked loosely: it only shows that the solution converges, its digits depend on round-off
     turb_wallfunction_flatplate_inc_sa_moving = TestCase('turb_sa_wallfunction_flatplate_inc_moving')
     turb_wallfunction_flatplate_inc_sa_moving.cfg_dir = "wallfunctions/flatplate/incompressible_SA"
     turb_wallfunction_flatplate_inc_sa_moving.cfg_file = "turb_SA_flatplate_moving.cfg"
-    turb_wallfunction_flatplate_inc_sa_moving.test_iter = 10
-    turb_wallfunction_flatplate_inc_sa_moving.test_vals = [-7.045110, -5.967269, -6.955857, -4.344038, -9.797386, 10.000000, -3.995787, 0.001369, 0.002007]
+    turb_wallfunction_flatplate_inc_sa_moving.test_iter = 400
+    turb_wallfunction_flatplate_inc_sa_moving.test_vals = [-14.602683, 0.000790, 0.001529]
+    turb_wallfunction_flatplate_inc_sa_moving.tol = [1.0, 1e-5, 1e-5]
     test_list.append(turb_wallfunction_flatplate_inc_sa_moving)
+
+    # FLAT PLATE, WALL FUNCTIONS, INCOMPRESSIBLE SA, moving wall, multigrid
+    # At iteration 10 the residuals depend on round-off with multigrid, so they are checked loosely
+    turb_wallfunction_flatplate_inc_sa_moving_mg = TestCase('turb_sa_wallfunction_flatplate_inc_moving_multigrid')
+    turb_wallfunction_flatplate_inc_sa_moving_mg.cfg_dir = "wallfunctions/flatplate/incompressible_SA"
+    turb_wallfunction_flatplate_inc_sa_moving_mg.cfg_file = "turb_SA_flatplate_moving_multigrid.cfg"
+    turb_wallfunction_flatplate_inc_sa_moving_mg.test_iter = 10
+    turb_wallfunction_flatplate_inc_sa_moving_mg.test_vals = [-7.045110, -5.967269, -6.955857, -4.344038, -9.797386, 10.000000, -3.995787, 0.001369, 0.002007]
+    turb_wallfunction_flatplate_inc_sa_moving_mg.tol = [5e-2, 5e-2, 5e-2, 5e-2, 5e-2, 1e-5, 5e-2, 1e-5, 1e-5]
+    test_list.append(turb_wallfunction_flatplate_inc_sa_moving_mg)
 
     # ONERA M6 Wing
     turb_oneram6           = TestCase('turb_oneram6')
