@@ -2,7 +2,7 @@
  * \file option_structure.hpp
  * \brief Defines classes for referencing options for easy input in CConfig
  * \author J. Hicken, B. Tracey
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -97,6 +97,14 @@ constexpr passivedouble BOLTZMANN_CONSTANT = 1.3806503E-23;   /*!< \brief Boltzm
 constexpr passivedouble AVOGAD_CONSTANT = 6.0221415E26;       /*!< \brief Avogadro's constant, number of particles in one kmole. */
 constexpr passivedouble FUND_ELEC_CHARGE_CGS = 4.8032047E-10; /*!< \brief Fundamental electric charge in CGS units, cm^(3/2) g^(1/2) s^(-1). */
 constexpr passivedouble STD_REF_TEMP = 298.15;  /*!< \brief Standard reference temperature for enthalpy in Kelvin. */
+
+/*!
+ * \brief Maximum number of transported species (scalar equations of the species model).
+ * \note Sizes the stack storage of the species edge-flux kernel and the static arrays of the species solver. It
+ *       must not exceed the limits of the linear algebra (CSysMatrix::MAXNVAR), the multigrid and the limiters;
+ *       static_asserts at those places fail to compile when it does, and name the limit to raise.
+ */
+constexpr unsigned short MAX_TRANSPORTED_SPECIES = 20;
 constexpr passivedouble EPS = 1.0E-16;        /*!< \brief Error scale. */
 constexpr passivedouble TURB_EPS = 1.0E-16;   /*!< \brief Turbulent Error scale. */
 
@@ -651,6 +659,7 @@ enum ENUM_FLUIDMODEL {
   COOLPROP = 10,          /*!< \brief Thermodynamics library. */
   FLUID_FLAMELET = 11,    /*!< \brief lookup table (LUT) method for premixed flamelets. */
   DATADRIVEN_FLUID = 12,  /*!< \brief multi-layer perceptron driven fluid model. */
+  FLUID_CANTERA = 13,     /*!< \brief Reacting flows model. */
 };
 static const MapType<std::string, ENUM_FLUIDMODEL> FluidModel_Map = {
   MakePair("STANDARD_AIR", STANDARD_AIR)
@@ -666,6 +675,7 @@ static const MapType<std::string, ENUM_FLUIDMODEL> FluidModel_Map = {
   MakePair("COOLPROP", COOLPROP)
   MakePair("DATADRIVEN_FLUID", DATADRIVEN_FLUID)
   MakePair("FLUID_FLAMELET", FLUID_FLAMELET)
+  MakePair("FLUID_CANTERA", FLUID_CANTERA)
 };
 
 /*!
@@ -784,6 +794,7 @@ enum class VISCOSITYMODEL {
   POLYNOMIAL, /*!< \brief Polynomial viscosity. */
   FLAMELET, /*!< \brief LUT method for flamelets */
   COOLPROP, /*!< \brief CoolProp viscosity. */
+  CANTERA,  /*!< \brief Cantera viscosity. */
 };
 static const MapType<std::string, VISCOSITYMODEL> ViscosityModel_Map = {
   MakePair("CONSTANT_VISCOSITY", VISCOSITYMODEL::CONSTANT)
@@ -791,6 +802,7 @@ static const MapType<std::string, VISCOSITYMODEL> ViscosityModel_Map = {
   MakePair("POLYNOMIAL_VISCOSITY", VISCOSITYMODEL::POLYNOMIAL)
   MakePair("FLAMELET", VISCOSITYMODEL::FLAMELET)
   MakePair("COOLPROP", VISCOSITYMODEL::COOLPROP)
+  MakePair("CANTERA", VISCOSITYMODEL::CANTERA)
 };
 
 /*!
@@ -814,6 +826,7 @@ enum class CONDUCTIVITYMODEL {
   POLYNOMIAL, /*!< \brief Polynomial thermal conductivity. */
   FLAMELET, /*!< \brief LUT method for flamelets */
   COOLPROP, /*!< \brief COOLPROP thermal conductivity. */
+  CANTERA,  /*!< \brief CANTERA thermal conductivity. */
 };
 static const MapType<std::string, CONDUCTIVITYMODEL> ConductivityModel_Map = {
   MakePair("CONSTANT_CONDUCTIVITY", CONDUCTIVITYMODEL::CONSTANT)
@@ -821,6 +834,7 @@ static const MapType<std::string, CONDUCTIVITYMODEL> ConductivityModel_Map = {
   MakePair("POLYNOMIAL_CONDUCTIVITY", CONDUCTIVITYMODEL::POLYNOMIAL)
   MakePair("FLAMELET", CONDUCTIVITYMODEL::FLAMELET)
   MakePair("COOLPROP", CONDUCTIVITYMODEL::COOLPROP)
+  MakePair("CANTERA", CONDUCTIVITYMODEL::CANTERA)
 };
 
 /*!
@@ -844,6 +858,7 @@ enum class DIFFUSIVITYMODEL {
   UNITY_LEWIS,          /*!< \brief Unity Lewis model for mass diffusion in scalar transport. */
   CONSTANT_LEWIS,      /*!< \brief Different Lewis number model for mass diffusion in scalar transport. */
   FLAMELET,            /*!< \brief flamelet model for tabulated chemistry, diffusivity from lookup table */
+  CANTERA,    /*!< \brief Mixture average diffusivity from CANTERA */
 };
 
 static const MapType<std::string, DIFFUSIVITYMODEL> Diffusivity_Model_Map = {
@@ -852,6 +867,7 @@ static const MapType<std::string, DIFFUSIVITYMODEL> Diffusivity_Model_Map = {
   MakePair("UNITY_LEWIS", DIFFUSIVITYMODEL::UNITY_LEWIS)
   MakePair("CONSTANT_LEWIS", DIFFUSIVITYMODEL::CONSTANT_LEWIS)
   MakePair("FLAMELET", DIFFUSIVITYMODEL::FLAMELET)
+  MakePair("CANTERA", DIFFUSIVITYMODEL::CANTERA)
 };
 
 /*!
@@ -1113,14 +1129,14 @@ enum class SST_OPTIONS {
   COMP_Wilcox, /*!< \brief Menter k-w SST model with Compressibility correction of Wilcox. */
   COMP_Sarkar, /*!< \brief Menter k-w SST model with Compressibility correction of Sarkar. */
   DLL,         /*!< \brief Menter k-w SST model with dimensionless lower limit clipping of turbulence variables. */
+  TMR_FREESTREAM, /*!< \brief Free-stream omega = 10 U / SST_DOMAIN_LENGTH (NASA TMR). */
 };
 static const MapType<std::string, SST_OPTIONS> SST_Options_Map = {
   MakePair("NONE", SST_OPTIONS::NONE)
   MakePair("V1994m", SST_OPTIONS::V1994m)
   MakePair("V2003m", SST_OPTIONS::V2003m)
-  /// TODO: For now we do not support "unmodified" versions of SST.
-  //MakePair("V1994", SST_OPTIONS::V1994)
-  //MakePair("V2003", SST_OPTIONS::V2003)
+  MakePair("V1994", SST_OPTIONS::V1994)
+  MakePair("V2003", SST_OPTIONS::V2003)
   MakePair("SUSTAINING", SST_OPTIONS::SUST)
   MakePair("VORTICITY", SST_OPTIONS::V)
   MakePair("KATO-LAUNDER", SST_OPTIONS::KL)
@@ -1128,6 +1144,7 @@ static const MapType<std::string, SST_OPTIONS> SST_Options_Map = {
   MakePair("COMPRESSIBILITY-WILCOX", SST_OPTIONS::COMP_Wilcox)
   MakePair("COMPRESSIBILITY-SARKAR", SST_OPTIONS::COMP_Sarkar)
   MakePair("DIMENSIONLESS_LIMIT", SST_OPTIONS::DLL)
+  MakePair("TMR_FREESTREAM", SST_OPTIONS::TMR_FREESTREAM)
 };
 
 /*!
@@ -1142,6 +1159,8 @@ struct SST_ParsedOptions {
   bool compWilcox = false;                    /*!< \brief Bool for compressibility correction of Wilcox. */
   bool compSarkar = false;                    /*!< \brief Bool for compressibility correction of Sarkar. */
   bool dll = false;                           /*!< \brief Bool dimensionless lower limit. */
+  bool tmrFreeStream = false;                 /*!< \brief Bool for the free-stream k and omega of the NASA TMR. */
+  bool tkeInStress = false;                   /*!< \brief Bool for -2/3 rho k in the stress (standard, non-UQ). */
 };
 
 /*!
@@ -1180,6 +1199,7 @@ inline SST_ParsedOptions ParseSSTOptions(const SST_OPTIONS *SST_Options, unsigne
   const bool sst_compWilcox = IsPresent(SST_OPTIONS::COMP_Wilcox);
   const bool sst_compSarkar = IsPresent(SST_OPTIONS::COMP_Sarkar);
   const bool sst_dll = IsPresent(SST_OPTIONS::DLL);
+  const bool sst_tmrFreeStream = IsPresent(SST_OPTIONS::TMR_FREESTREAM);
 
   if (sst_1994 && sst_2003) {
     SU2_MPI::Error("Two versions (1994 and 2003) selected for SST_OPTIONS. Please choose only one.", CURRENT_FUNCTION);
@@ -1200,13 +1220,10 @@ inline SST_ParsedOptions ParseSSTOptions(const SST_OPTIONS *SST_Options, unsigne
     SSTParsedOptions.production = SST_OPTIONS::UQ;
   }
 
-  // Parse compressibility options
+  // Parse compressibility options, stored in compWilcox and compSarkar so that they can be combined with a
+  // production modifier
   if (sst_compWilcox && sst_compSarkar) {
     SU2_MPI::Error("Please select only one compressibility correction (COMPRESSIBILITY-WILCOX or COMPRESSIBILITY-SARKAR).", CURRENT_FUNCTION);
-  } else if (sst_compWilcox) {
-    SSTParsedOptions.production = SST_OPTIONS::COMP_Wilcox;
-  } else if (sst_compSarkar) {
-    SSTParsedOptions.production = SST_OPTIONS::COMP_Sarkar;
   }
 
   SSTParsedOptions.sust = sst_sust;
@@ -1215,7 +1232,8 @@ inline SST_ParsedOptions ParseSSTOptions(const SST_OPTIONS *SST_Options, unsigne
   SSTParsedOptions.compWilcox = sst_compWilcox;
   SSTParsedOptions.compSarkar = sst_compSarkar;
   SSTParsedOptions.dll = sst_dll;
-
+  SSTParsedOptions.tmrFreeStream = sst_tmrFreeStream;
+  SSTParsedOptions.tkeInStress = !sst_m && !sst_uq;
   return SSTParsedOptions;
 }
 
@@ -1533,6 +1551,7 @@ enum FLAMELET_LOOKUP_OPS {
   PREFDIF,  /*!< \brief Preferential diffusion scalars. */
   SOURCES,  /*!< \brief Scalar source terms (controlling variables, passive species).*/
   LOOKUP,   /*!< \brief Passive look-up variables specified in config. */
+  SOURCES_JACOBIAN,  /*!< \brief Scalar source terms and the derivative of the progress variable source. */
 };
 
 /*!
@@ -1608,6 +1627,43 @@ struct FluidFlamelet_ParsedOptions {
   bool thickenedflame_correction{true}; /*!< \brief Thickened flame correction. */
   su2double Flame_T_ignition = 5000;    /*!< \brief Ignition temperature for the flame, used for initialization. */
 
+  /*!
+   * \brief Whether the artificial spark is active at the given iteration.
+   * \param[in] iter - Iteration counter that times the spark, see CConfig::GetIgnitionIter().
+   */
+  bool SparkActive(unsigned long iter) const {
+    if (ignition_method != FLAMELET_INIT_TYPE::SPARK) return false;
+    const unsigned long start = static_cast<unsigned long>(std::ceil(SU2_TYPE::GetValue(spark_init[4])));
+    const unsigned long duration = static_cast<unsigned long>(std::ceil(SU2_TYPE::GetValue(spark_init[5])));
+    return (iter >= start) && (iter <= start + duration);
+  }
+
+  /*!
+   * \brief Whether a point is inside the spark region.
+   * \param[in] nDim - Number of dimensions.
+   * \param[in] coord - Coordinates of the point.
+   */
+  bool InSpark(unsigned short nDim, const su2double* coord) const {
+    su2double dist2 = 0.0;
+    for (unsigned short iDim = 0; iDim < nDim; iDim++) dist2 += (coord[iDim] - spark_init[iDim]) * (coord[iDim] - spark_init[iDim]);
+    return dist2 < spark_init[3] * spark_init[3];
+  }
+};
+
+/*!
+ * \brief Structure containing the parsed options of the Cantera detailed chemistry model (FLUID_CANTERA).
+ */
+struct CanteraOptions {
+  std::string mechanism_file;                      /*!< \brief Chemical reaction mechanism file, required. */
+  std::string phase_name;                          /*!< \brief Name of the phase in the mechanism file, required. */
+  std::string transport_model = "mixture-averaged"; /*!< \brief Cantera transport model. */
+  unsigned short n_species_names = 0;              /*!< \brief Number of species names. */
+  std::string* species_names = nullptr;            /*!< \brief Names of the species, the last one is the remainder. */
+  bool combustion = false;                         /*!< \brief Add the chemical source terms to the species equations. */
+  su2double spark_temperature = 1000.0;            /*!< \brief Temperature inside the spark region while it is active. */
+  bool source_jacobian = true;                     /*!< \brief Diagonal chemical sink Jacobian in the implicit species equations. */
+  su2double min_temperature = 500.0;               /*!< \brief Temperature below which the chemistry is skipped. */
+  bool correction_velocity = true;                 /*!< \brief Correction velocity of the species diffusion fluxes. */
 };
 
 /*!
@@ -1626,6 +1682,18 @@ static const MapType<std::string, TURB_SGS_MODEL> SGS_Model_Map = {
   MakePair("SMAGORINSKY",  TURB_SGS_MODEL::SMAGORINSKY)
   MakePair("WALE",         TURB_SGS_MODEL::WALE)
   MakePair("VREMAN",       TURB_SGS_MODEL::VREMAN)
+};
+
+/*!
+ * \brief Running-average methods for the TIME_AVERAGE volume output fields (see COutput::SetAvgVolumeOutputValue).
+ */
+enum class TIME_AVG_METHOD {
+  CUMULATIVE,   /*!< \brief Every sample has the same weight 1/N. */
+  EXPONENTIAL   /*!< \brief Exponential moving average, every new sample has the fixed weight TIME_AVG_EXP_CONST. */
+};
+static const MapType<std::string, TIME_AVG_METHOD> TimeAvgMethod_Map = {
+  MakePair("CUMULATIVE",  TIME_AVG_METHOD::CUMULATIVE)
+  MakePair("EXPONENTIAL", TIME_AVG_METHOD::EXPONENTIAL)
 };
 
 /*!
@@ -1649,10 +1717,14 @@ static const MapType<std::string, WINDOW_FUNCTION> Window_Map = {
  */
 enum ENUM_HYBRIDRANSLES {
   NO_HYBRIDRANSLES = 0,  /*!< \brief No turbulence model. */
-  SA_DES   = 1,          /*!< \brief Kind of Hybrid RANS/LES (SA - Detached Eddy Simulation (DES)). */
-  SA_DDES  = 2,          /*!< \brief Kind of Hybrid RANS/LES (SA - Delayed DES (DDES) with Delta_max SGS ). */
-  SA_ZDES  = 3,          /*!< \brief Kind of Hybrid RANS/LES (SA - Delayed DES (DDES) with Vorticity based SGS like Zonal DES). */
-  SA_EDDES = 4           /*!< \brief Kind of Hybrid RANS/LES (SA - Delayed DES (DDES) with Shear Layer Adapted SGS: Enhanced DDES). */
+  SA_DES           = 1,  /*!< \brief Kind of Hybrid RANS/LES (SA - Detached Eddy Simulation (DES)). */
+  SA_DDES          = 2,  /*!< \brief Kind of Hybrid RANS/LES (SA - Delayed DES (DDES) with Delta_max SGS ). */
+  SA_ZDES          = 3,  /*!< \brief Kind of Hybrid RANS/LES (SA - Delayed DES (DDES) with Vorticity based SGS like Zonal DES). */
+  SA_EDDES         = 4,  /*!< \brief Kind of Hybrid RANS/LES (SA - Delayed DES (DDES) with Shear Layer Adapted SGS: Enhanced DDES). */
+  SST_DDES         = 5,  /*!< \brief Kind of Hybrid RANS/LES (SST - Delayed DES (DDES): DDES). */
+  SST_IDDES        = 6,  /*!< \brief Kind of Hybrid RANS/LES (SST - Delayed DES (DDES): Improved DDES). */
+  SST_SIDDES       = 7,  /*!< \brief Kind of Hybrid RANS/LES (SST - Delayed DES (DDES): Simplified Improved DDES). */
+  SST_EDDES        = 8   /*!< \brief Kind of Hybrid RANS/LES (SST - Delayed DES (DDES): Enhanced (SLA) DDES). */
 };
 static const MapType<std::string, ENUM_HYBRIDRANSLES> HybridRANSLES_Map = {
   MakePair("NONE", NO_HYBRIDRANSLES)
@@ -1660,6 +1732,10 @@ static const MapType<std::string, ENUM_HYBRIDRANSLES> HybridRANSLES_Map = {
   MakePair("SA_DDES", SA_DDES)
   MakePair("SA_ZDES", SA_ZDES)
   MakePair("SA_EDDES", SA_EDDES)
+  MakePair("SST_DDES", SST_DDES)
+  MakePair("SST_IDDES", SST_IDDES)
+  MakePair("SST_SIDDES", SST_SIDDES)
+  MakePair("SST_EDDES", SST_EDDES)
 };
 
 /*!
@@ -2329,6 +2405,21 @@ static const MapType<std::string, ENUM_GRID> Input_Map = {
   MakePair("RECTANGLE", ENUM_GRID::RECTANGLE)
   MakePair("BOX", ENUM_GRID::BOX)
 };
+
+/*!
+ * \brief Source of the marker names of a CGNS mesh.
+ */
+enum class CGNS_MARKER_NAMES {
+  SECTION, /*!< \brief Name of the boundary section, one marker per section. */
+  BC,      /*!< \brief Name of the boundary condition (ZoneBC) that covers the section. */
+  FAMILY,  /*!< \brief Name of the family of the boundary condition, or of the boundary condition without a family. */
+};
+static const MapType<std::string, CGNS_MARKER_NAMES> CGNS_Marker_Names_Map = {
+  MakePair("SECTION", CGNS_MARKER_NAMES::SECTION)
+  MakePair("BC", CGNS_MARKER_NAMES::BC)
+  MakePair("FAMILY", CGNS_MARKER_NAMES::FAMILY)
+};
+
 static const MapType<std::string, ENUM_GRID> OutputMesh_Map = {
   MakePair("SU2", ENUM_GRID::SU2)
   MakePair("SU2B", ENUM_GRID::SU2_BIN)
@@ -2355,10 +2446,14 @@ enum class OUTPUT_TYPE {
   PARAVIEW_XML,            /*!< \brief Paraview XML with binary data format */
   SURFACE_PARAVIEW_XML,    /*!< \brief Surface Paraview XML with binary data format */
   PARAVIEW_MULTIBLOCK,     /*!< \brief Paraview XML Multiblock */
+  PARAVIEW_HDF,            /*!< \brief Paraview HDF5 time series with the mesh in one master file */
+  PARAVIEW_PARALLEL,       /*!< \brief Paraview parallel XML (.pvtu), one piece per rank. */
+  SURFACE_PARAVIEW_PARALLEL, /*!< \brief Surface Paraview parallel XML (.pvtu), one piece per rank. */
   CGNS,                    /*!< \brief CGNS format. */
   SURFACE_CGNS,            /*!< \brief CGNS format. */
   STL_ASCII,               /*!< \brief STL ASCII format for surface solution output. */
   STL_BINARY,              /*!< \brief STL binary format for surface solution output. Not implemented yet. */
+  RESTART_AVERAGES,        /*!< \brief SU2 binary file of the running averages, to continue them on restart. */
 };
 static const MapType<std::string, OUTPUT_TYPE> Output_Map = {
   MakePair("TECPLOT_ASCII", OUTPUT_TYPE::TECPLOT_ASCII)
@@ -2374,6 +2469,9 @@ static const MapType<std::string, OUTPUT_TYPE> Output_Map = {
   MakePair("PARAVIEW", OUTPUT_TYPE::PARAVIEW_XML)
   MakePair("SURFACE_PARAVIEW", OUTPUT_TYPE::SURFACE_PARAVIEW_XML)
   MakePair("PARAVIEW_MULTIBLOCK", OUTPUT_TYPE::PARAVIEW_MULTIBLOCK)
+  MakePair("PARAVIEW_HDF", OUTPUT_TYPE::PARAVIEW_HDF)
+  MakePair("PARAVIEW_PARALLEL", OUTPUT_TYPE::PARAVIEW_PARALLEL)
+  MakePair("SURFACE_PARAVIEW_PARALLEL", OUTPUT_TYPE::SURFACE_PARAVIEW_PARALLEL)
   MakePair("MESH", OUTPUT_TYPE::MESH)
   MakePair("MESH_BINARY", OUTPUT_TYPE::MESH_BINARY)
   MakePair("RESTART_ASCII", OUTPUT_TYPE::RESTART_ASCII)
@@ -2382,6 +2480,7 @@ static const MapType<std::string, OUTPUT_TYPE> Output_Map = {
   MakePair("SURFACE_CGNS", OUTPUT_TYPE::SURFACE_CGNS)
   MakePair("STL_ASCII", OUTPUT_TYPE::STL_ASCII)
   MakePair("STL_BINARY", OUTPUT_TYPE::STL_BINARY)
+  MakePair("RESTART_AVERAGES", OUTPUT_TYPE::RESTART_AVERAGES)
 };
 
 /*!
@@ -2396,6 +2495,9 @@ inline bool isParaview(OUTPUT_TYPE format) {
     case OUTPUT_TYPE::PARAVIEW_XML:
     case OUTPUT_TYPE::SURFACE_PARAVIEW_XML:
     case OUTPUT_TYPE::PARAVIEW_MULTIBLOCK:
+    case OUTPUT_TYPE::PARAVIEW_HDF:
+    case OUTPUT_TYPE::PARAVIEW_PARALLEL:
+    case OUTPUT_TYPE::SURFACE_PARAVIEW_PARALLEL:
       return true;
     default:
       return false;
@@ -2427,6 +2529,18 @@ enum class TAB_OUTPUT {
 static const MapType<std::string, TAB_OUTPUT> TabOutput_Map = {
   MakePair("CSV", TAB_OUTPUT::TAB_CSV)
   MakePair("TECPLOT", TAB_OUTPUT::TAB_TECPLOT)
+};
+
+/*!
+ * \brief Floating-point type of the fields of the volume and surface files (CGNS and Paraview XML).
+ */
+enum class VOLUME_OUTPUT_PRECISION {
+  SINGLE,             /*!< \brief Single precision (float). */
+  DOUBLE              /*!< \brief Double precision (double). */
+};
+static const MapType<std::string, VOLUME_OUTPUT_PRECISION> VolumeOutputPrecision_Map = {
+  MakePair("SINGLE", VOLUME_OUTPUT_PRECISION::SINGLE)
+  MakePair("DOUBLE", VOLUME_OUTPUT_PRECISION::DOUBLE)
 };
 
 /*!
@@ -2853,6 +2967,10 @@ enum PERIODIC_QUANTITIES {
   PERIODIC_LIM_PRIM_1 ,  /*!< \brief Primitive limiter communication phase 1 of 2 (periodic only). */
   PERIODIC_LIM_PRIM_2 ,  /*!< \brief Primitive limiter communication phase 2 of 2 (periodic only). */
   PERIODIC_IMPLICIT   ,  /*!< \brief Implicit update communication to ensure consistency across periodic boundaries. */
+  PERIODIC_GRAD_ADAPT ,  /*!< \brief Gradient vectors for anisotropic sizing metric (periodic only). */
+  PERIODIC_HESSIAN    ,  /*!< \brief Hessian tensors for anisotropic sizing metric (periodic only). */
+  PERIODIC_AUXVAR_LS  ,  /*!< \brief Auxiliary scalar gradient communication for weighted least-squares. */
+  PERIODIC_AUXVAR_GG  ,  /*!< \brief Auxiliary scalar gradient communication for Green-Gauss. */
 };
 
 /*!
@@ -2875,6 +2993,7 @@ enum class MPI_QUANTITIES {
   COORDINATES          ,  /*!< \brief Vertex coordinates communication. */
   COORDINATES_OLD      ,  /*!< \brief Old vertex coordinates communication. */
   MAX_LENGTH           ,  /*!< \brief Maximum length communication. */
+  WALL_DISTANCE        ,  /*!< \brief Wall distance and roughness of the nearest wall communication. */
   GRID_VELOCITY        ,  /*!< \brief Grid velocity communication. */
   SOLUTION_EDDY        ,  /*!< \brief Turbulent solution plus eddy viscosity communication. */
   STOCH_SOURCE_LANG    ,  /*!< \brief Stochastic source term for Langevin equations communication. */
@@ -2886,6 +3005,9 @@ enum class MPI_QUANTITIES {
   MESH_DISPLACEMENTS   ,  /*!< \brief Mesh displacements at the interface. */
   SOLUTION_TIME_N      ,  /*!< \brief Solution at time n. */
   SOLUTION_TIME_N1     ,  /*!< \brief Solution at time n-1. */
+  SENSOR_ADAPT         ,  /*!< \brief Sensors for anisotropic sizing metric tensor. */
+  GRADIENT_ADAPT       ,  /*!< \brief Gradient vectors for anisotropic sizing metric tensor. */
+  HESSIAN              ,  /*!< \brief Hessian tensors for anisotropic sizing metric tensor. */
   MOM_COEFF            ,  /*!< \brief Momentum coefficient for the Rhie-Chow scheme. */
   MOM_CORRECTION       ,  /*!< \brief Momentum correction for the pressure-based poisson solver (used when computing HbyA). */
   HBYA_CORRECTION      ,  /*!< \brief HbyA correction for the pressure-based poisson solver. */
@@ -2989,12 +3111,12 @@ static const MapType<std::string, ENUM_STREAMWISE_PERIODIC> Streamwise_Periodic_
  * \brief Container to hold Variables for streamwise Periodic flow as they are often used together in places.
  */
 struct StreamwisePeriodicValues {
-  su2double Streamwise_Periodic_PressureDrop;       /*!< \brief Value of prescribed pressure drop [Pa] which results in an artificial body force vector. */
-  su2double Streamwise_Periodic_MassFlow;           /*!< \brief Value of current massflow [kg/s] which results in a delta p and therefore an artificial body force vector. */
-  su2double Streamwise_Periodic_IntegratedHeatFlow; /*!< \brief Value of of the net sum of heatflow [W] into the domain. */
-  su2double Streamwise_Periodic_InletTemperature;   /*!< \brief Area avg static Temp [K] at the periodic inlet. Used for adaptive outlet heatsink. */
-  su2double Streamwise_Periodic_BoundaryArea;       /*!< \brief Global Surface area of the streamwise periodic interface. */
-  su2double Streamwise_Periodic_AvgDensity;         /*!< \brief Area avg density on the periodic interface. */
+  su2double Streamwise_Periodic_PressureDrop = 0.0; /*!< \brief Value of prescribed pressure drop [Pa] which results in an artificial body force vector. */
+  su2double Streamwise_Periodic_MassFlow = 0.0; /*!< \brief Value of current massflow [kg/s] which results in a delta p and therefore an artificial body force vector. */
+  su2double Streamwise_Periodic_IntegratedHeatFlow = 0.0; /*!< \brief Value of of the net sum of heatflow [W] into the domain. */
+  su2double Streamwise_Periodic_InletTemperature = 0.0; /*!< \brief Area avg static Temp [K] at the periodic inlet. Used for adaptive outlet heatsink. */
+  su2double Streamwise_Periodic_BoundaryArea = 0.0; /*!< \brief Global Surface area of the streamwise periodic interface. */
+  su2double Streamwise_Periodic_AvgDensity = 0.0; /*!< \brief Area avg density on the periodic interface. */
 };
 
 /*!
@@ -3045,6 +3167,63 @@ enum class DEFORM_KIND {
 static const MapType<std::string, DEFORM_KIND> Deform_Kind_Map = {
   MakePair("ELASTIC",   DEFORM_KIND::ELASTIC)
   MakePair("RBF",       DEFORM_KIND::RBF)
+};
+
+/*!
+ * \brief Type of sensor for anisotropic metrics.
+ */
+enum class SensorType {
+  PRIMITIVE, /*!< \brief Value read directly from the primitive variable array. */
+  COMPUTED,  /*!< \brief Officially-supported computed quantity (e.g. Mach number). */
+  CUSTOM,    /*!< \brief User-defined sensor populated externally via the Python wrapper. */
+  SOLVER_FIELD, /*!< \brief Solution variable of another solver (e.g. turbulence), copied into the flow solver. */
+};
+
+/*!
+ * \brief Structure containing parsed options for the adaptive metric used in anisotropic mesh adaptation.
+ */
+struct AdaptiveMetric_ParsedOptions {
+  bool compute = false;                    /*!< \brief Compute the adaptive metric field in post-processing. */
+  bool normalize = true;                   /*!< \brief Perform the Lp-norm normalization of the adaptive metric. */
+  ENUM_FLOW_GRADIENT kind_hessian_method = GREEN_GAUSS; /*!< \brief Numerical method for computation of Hessians. */
+
+  unsigned short n_sensors = 0;            /*!< \brief Number of adaptive metric sensors. */
+  std::string* sensor_names = nullptr;     /*!< \brief Names of the adaptive metric sensors. */
+  unsigned short n_custom_sensors = 0;     /*!< \brief Number of custom adaptive metric sensors. */
+  std::string* custom_sensor_names = nullptr; /*!< \brief Names of the sensors filled through the Python wrapper. */
+
+  unsigned short norm = 2;                 /*!< \brief Lp-norm used in the normalization. */
+  unsigned long complexity = 10000;        /*!< \brief Target mesh complexity. */
+  unsigned short n_time_subintervals = 1;  /*!< \brief Number of unsteady time sub-intervals for adaptation. */
+
+  /*--- Size and aspect ratio constraints, as parsed: empty (default), one value for all
+   *    sensors, or one value per sensor. ---*/
+  static constexpr passivedouble default_hmax = 100.0;  /*!< \brief Default maximum cell size. */
+  static constexpr passivedouble default_hmin = 1.0e-8; /*!< \brief Default minimum cell size. */
+  static constexpr passivedouble default_armax = 1.0e6; /*!< \brief Default maximum cell aspect ratio. */
+  unsigned short n_hmax = 0, n_hmin = 0, n_armax = 0; /*!< \brief Number of parsed values of each constraint. */
+  su2double* hmax_list = nullptr;          /*!< \brief Parsed maximum cell sizes. */
+  su2double* hmin_list = nullptr;          /*!< \brief Parsed minimum cell sizes. */
+  su2double* armax_list = nullptr;         /*!< \brief Parsed maximum cell aspect ratios. */
+
+  /*--- Constraints of each sensor, filled from the parsed values in CConfig::SetPostprocessing. ---*/
+  std::vector<su2double> hmax;             /*!< \brief Maximum cell size of each sensor. */
+  std::vector<su2double> hmin;             /*!< \brief Minimum cell size of each sensor. */
+  std::vector<su2double> armax;            /*!< \brief Maximum cell aspect ratio of each sensor. */
+
+  /*!
+   * \brief Get the list of adaptive metric sensor names.
+   */
+  std::vector<std::string> SensorList() const {
+    return std::vector<std::string>(sensor_names, sensor_names + n_sensors);
+  }
+
+  /*!
+   * \brief Get the list of custom adaptive metric sensor names (filled through the Python wrapper).
+   */
+  std::vector<std::string> CustomSensorList() const {
+    return std::vector<std::string>(custom_sensor_names, custom_sensor_names + n_custom_sensors);
+  }
 };
 
 

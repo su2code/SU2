@@ -3,7 +3,7 @@
 ## \file tools.py
 #  \brief file i/o functions
 #  \author T. Lukaczyk, F. Palacios
-#  \version 8.5.0 "Harrier"
+#  \version 8.6.0 "Harrier"
 #
 # SU2 Project Website: https://su2code.github.io
 #
@@ -311,7 +311,7 @@ def update_persurface(config, state):
     for base in per_surface_map:
         base2 = per_surface_map[base]
         for marker in config["MARKER_MONITORING"]:
-            if not (base2 + "_" + marker) in header_map:
+            if (base2 + "_" + marker) not in header_map:
                 header_map[base2 + "_" + marker] = base2 + "_" + marker
     # Update the function values in state to include the per-surface quantities
     if "DIRECT" in state["HISTORY"]:
@@ -1184,6 +1184,32 @@ def make_link(src, dst):
             os.symlink(src, dst)
 
 
+def trim_extension(filename):
+    """removes a trailing .dat or .csv, as SU2_CFD does with the names of
+    solution and restart files
+    """
+    for extension in (".dat", ".csv"):
+        if filename.endswith(extension):
+            filename = filename[: -len(extension)]
+    return filename
+
+
+def unsteady_restart_files(config):
+    """names of the files that SU2_CFD reads to restart an unsteady run:
+    the last time step, and the one before it for second order time integration
+    """
+    restart = trim_extension(config["RESTART_FILENAME"])
+    binary_restart = config.get("READ_BINARY_RESTART", "YES") == "YES"
+    extension = ".dat" if binary_restart else ".csv"
+    steps = [1]
+    if config.get("TIME_MARCHING", "NO") == "DUAL_TIME_STEPPING-2ND_ORDER":
+        steps.append(2)
+    return [
+        restart + "_" + str(int(config["RESTART_ITER"]) - step).zfill(5) + extension
+        for step in steps
+    ]
+
+
 def restart2solution(config, state=None):
     """restart2solution(config, state=None)
     moves restart file to solution file,
@@ -1194,8 +1220,8 @@ def restart2solution(config, state=None):
 
     # direct solution
     if config.MATH_PROBLEM == "DIRECT":
-        restart = config.RESTART_FILENAME
-        solution = config.SOLUTION_FILENAME
+        restart = trim_extension(config.RESTART_FILENAME)
+        solution = trim_extension(config.SOLUTION_FILENAME)
 
         if "RESTART_ASCII" in config.get("OUTPUT_FILES", ["RESTART_BINARY"]):
             restart += ".csv"
@@ -1228,10 +1254,8 @@ def restart2solution(config, state=None):
             config.MATH_PROBLEM == "DISCRETE_ADJOINT",
         ]
     ):
-        restart = config.RESTART_ADJ_FILENAME
-        solution = config.SOLUTION_ADJ_FILENAME
-        restart = restart.split(".")[0]
-        solution = solution.split(".")[0]
+        restart = trim_extension(config.RESTART_ADJ_FILENAME)
+        solution = trim_extension(config.SOLUTION_ADJ_FILENAME)
 
         if "RESTART_ASCII" in config.get("OUTPUT_FILES", ["RESTART_BINARY"]):
             restart += ".csv"

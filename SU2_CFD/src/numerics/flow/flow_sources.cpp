@@ -3,7 +3,7 @@
  * \brief Implementation of numerics classes for integration
  *        of source terms in fluid flow problems.
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -54,7 +54,7 @@ CSourceAxisymmetric_Flow::CSourceAxisymmetric_Flow(unsigned short val_nDim, unsi
 
   implicit = (config->GetKind_TimeIntScheme_Flow() == EULER_IMPLICIT);
   viscous = config->GetViscous();
-  rans = (config->GetKind_Turb_Model() != TURB_MODEL::NONE);
+  tkeInEnergy = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
 
 }
 
@@ -67,14 +67,17 @@ CNumerics::ResidualType<> CSourceAxisymmetric_Flow::ComputeResidual(const CConfi
   su2double rho = U_i[0];                     // density
   su2double u = U_i[1]/U_i[0];                // u-velocity
   su2double r = Coord_i[1];                   // radial coordinate
-  su2double dv_dr = PrimVar_Grad_i[2][1];     // ∂v/∂r (radial velocity gradient)
+  /*--- The solver sets the primitive gradient only for viscous problems. ---*/
+  su2double dv_dr = viscous ? PrimVar_Grad_i[2][1] : 0.0;  // ∂v/∂r (radial velocity gradient)
 
   sq_vel = 0.0;
   for (iDim = 0; iDim < nDim; iDim++) {
     Velocity_i = U_i[iDim+1] / U_i[0];
     sq_vel += Velocity_i * Velocity_i;
   }
-  Pressure_i = Gamma_Minus_One*U_i[0]*(U_i[nDim+1]/U_i[0]-0.5*sq_vel);
+  /*--- With SST the total energy contains k. ---*/
+  const su2double tke = tkeInEnergy ? turb_ke_i : 0.0;
+  Pressure_i = Gamma_Minus_One*U_i[0]*(U_i[nDim+1]/U_i[0]-0.5*sq_vel-tke);
   Enthalpy_i = (U_i[nDim+1] + Pressure_i) / U_i[0];
 
   /*--- Smooth blending between gradient formulation and standard formulation ---*/
@@ -138,8 +141,9 @@ CNumerics::ResidualType<> CSourceAxisymmetric_Flow::ComputeResidual(const CConfi
 
       jacobian[3][0] = -Gamma*U_i[2]*U_i[3]/(U_i[0]*U_i[0]) + (Gamma-1)*U_i[2]*(U_i[1]*U_i[1]+U_i[2]*U_i[2])/(U_i[0]*U_i[0]*U_i[0]);
       jacobian[3][1] = -(Gamma-1)*U_i[2]*U_i[1]/(U_i[0]*U_i[0]);
-      jacobian[3][2] = Gamma*U_i[3]/U_i[0] - 1/2*(Gamma-1)*( (U_i[1]*U_i[1]+U_i[2]*U_i[2])/(U_i[0]*U_i[0]) + 2*U_i[2]*U_i[2]/(U_i[0]*U_i[0]) );
+      jacobian[3][2] = Gamma*U_i[3]/U_i[0] - 0.5*(Gamma-1)*( (U_i[1]*U_i[1]+U_i[2]*U_i[2])/(U_i[0]*U_i[0]) + 2*U_i[2]*U_i[2]/(U_i[0]*U_i[0]) );
       jacobian[3][3] = Gamma*U_i[2]/U_i[0];
+      jacobian[3][2] -= Gamma_Minus_One*tke;  // k is a variable of the turbulence solver
 
       for (iVar=0; iVar < nVar; iVar++)
         for (jVar=0; jVar < nVar; jVar++)
@@ -161,8 +165,6 @@ CNumerics::ResidualType<> CSourceAxisymmetric_Flow::ComputeResidual(const CConfi
 
 void CSourceAxisymmetric_Flow::ResidualDiffusion(){
 
-  if (!rans){ turb_ke_i = 0.0; }
-
   su2double laminar_viscosity_i    = V_i[nDim+5];
   su2double eddy_viscosity_i       = V_i[nDim+6];
   su2double thermal_conductivity_i = V_i[nDim+7];
@@ -181,9 +183,12 @@ void CSourceAxisymmetric_Flow::ResidualDiffusion(){
                          -TWO3*AuxVar_Grad_i[0][1]);
   residual[3] -= Volume*(yinv*(total_viscosity_i*(u*(PrimVar_Grad_i[2][0]+PrimVar_Grad_i[1][1])
                                                  +v*TWO3*(2*PrimVar_Grad_i[2][1]-PrimVar_Grad_i[1][0]
-                                                 -v*yinv+U_i[0]*turb_ke_i))
+                                                 -v*yinv))
                                                  +total_conductivity_i*PrimVar_Grad_i[0][1])
                                                  -TWO3*(AuxVar_Grad_i[1][1]+AuxVar_Grad_i[2][0]));
+
+  /*--- Work of the -2/3 rho k part of the radial normal stress. ---*/
+  if (sstParsedOptions.tkeInStress) residual[3] += Volume*yinv*v*TWO3*U_i[0]*turb_ke_i;
 }
 
 
@@ -250,7 +255,9 @@ CNumerics::ResidualType<> CSourceGeneralAxisymmetric_Flow::ComputeResidual(const
 
   else {
     /*--- At the axis of symmetry, use L'Hôpital's rule: lim(v/r) = dv/dr ---*/
-    const su2double dv_dr = PrimVar_Grad_i[2][1];  // ∂v/∂r (radial velocity gradient)
+    yinv = 0.0;
+    /*--- The solver sets the primitive gradient only for viscous problems. ---*/
+    const su2double dv_dr = viscous ? PrimVar_Grad_i[2][1] : 0.0;  // ∂v/∂r (radial velocity gradient)
     const su2double u = U_i[1]/U_i[0];            // axial velocity u
     const su2double rho = U_i[0];                 // density
 
@@ -288,7 +295,7 @@ CSourceIncAxisymmetric_Flow::CSourceIncAxisymmetric_Flow(unsigned short val_nDim
   implicit = (config->GetKind_TimeIntScheme_Flow() == EULER_IMPLICIT);
   energy   = config->GetEnergy_Equation();
   viscous  = config->GetViscous();
-  multicomponent = (config->GetKind_FluidModel() == FLUID_MIXTURE);
+  multicomponent = config->GetMulticomponentFluid();
 }
 
 CNumerics::ResidualType<> CSourceIncAxisymmetric_Flow::ComputeResidual(const CConfig* config) {
@@ -526,8 +533,9 @@ CNumerics::ResidualType<> CSourceGravity::ComputeResidual(const CConfig* config)
   for (iVar = 0; iVar < nVar; iVar++)
     residual[iVar] = 0.0;
 
-  /*--- Evaluate the source term  ---*/
+  /*--- Evaluate the source term: gravity in the last coordinate direction, and its work in the energy equation. ---*/
   residual[nDim] = Volume * U_i[0] * STANDARD_GRAVITY / Force_Ref;
+  residual[nDim+1] = Volume * U_i[nDim] * STANDARD_GRAVITY / Force_Ref;
 
   return ResidualType<>(residual, jacobian, nullptr);
 }
@@ -794,8 +802,10 @@ CNumerics::ResidualType<> CSourceIncStreamwise_Periodic::ComputeResidual(const C
     /*--- If a RANS turbulence model is used, an additional source term, based on the eddy viscosity gradient is added. ---*/
     if(turbulent) {
 
-      /*--- Compute a scalar factor ---*/
-      scalar_factor = SPvals.Streamwise_Periodic_IntegratedHeatFlow / (SPvals.Streamwise_Periodic_MassFlow * sqrt(norm2_translation) * Prandtl_Turb);
+      /*--- Compute a scalar factor. The temperature is T = T_periodic + Q / (mdot * cp * |t|^2) * dot_prod(t*x)
+            (Patankar et al., J. Heat Transfer 99(2), 1977), so the turbulent heat flux cp * mu_t / Pr_t * grad(T)
+            has the extra divergence Q / (mdot * |t|^2 * Pr_t) * dot_prod(t*grad(mu_t)). ---*/
+      scalar_factor = SPvals.Streamwise_Periodic_IntegratedHeatFlow / (SPvals.Streamwise_Periodic_MassFlow * norm2_translation * Prandtl_Turb);
 
       /*--- Compute scalar product between periodic translation vector and eddy viscosity gradient. ---*/
       dot_product = GeometryToolbox::DotProduct(nDim, Streamwise_Coord_Vector, AuxVar_Grad_i[0]);

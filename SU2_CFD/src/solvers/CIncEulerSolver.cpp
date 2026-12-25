@@ -2,7 +2,7 @@
  * \file CIncEulerSolver.cpp
  * \brief Main subroutines for solving incompressible flow (Euler, Navier-Stokes, etc.).
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -33,6 +33,7 @@
 #include "../../include/variables/CIncNSVariable.hpp"
 #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
 #include "../../include/fluid/CFluidScalar.hpp"
+#include "../../include/fluid/CFluidCantera.hpp"
 #include "../../include/fluid/CFluidFlamelet.hpp"
 #include "../../include/fluid/CFluidModel.hpp"
 
@@ -107,6 +108,7 @@ CIncEulerSolver::CIncEulerSolver(CGeometry *geometry, CConfig *config, unsigned 
    * Incompressible flow, primitive variables (P, vx, vy, vz, T, rho, beta, lamMu, EddyMu, Kt_eff, Cp, Cv) ---*/
 
   nDim = geometry->GetnDim();
+  nSymMat = 3 * (nDim - 1);
 
   /*--- Make sure to align the sizes with the constructor of CIncEulerVariable. ---*/
   nVar = nDim + 2;
@@ -321,6 +323,17 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
     Pressure_Thermodynamic = config->GetPressure_Thermodynamic();
   }
 
+  /*--- Dimensional polynomial coefficients for viscosity and conductivity, set before the fluid model is built
+   because the mixture model (CFluidScalar) evaluates its transport properties when it is constructed. ---*/
+
+  for (unsigned short iSpecies = 0; iSpecies < config->GetnMu_PolyCoeffSets(); iSpecies++)
+    for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++)
+      config->SetMu_PolyCoeffND(config->GetMu_PolyCoeff(iVar, iSpecies), iVar, iSpecies);
+
+  for (unsigned short iSpecies = 0; iSpecies < config->GetnKt_PolyCoeffSets(); iSpecies++)
+    for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++)
+      config->SetKt_PolyCoeffND(config->GetKt_PolyCoeff(iVar, iSpecies), iVar, iSpecies);
+
   CFluidModel* auxFluidModel = nullptr;
 
   switch (config->GetKind_FluidModel()) {
@@ -356,6 +369,12 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
       auxFluidModel = new CFluidFlamelet(config, Pressure_Thermodynamic);
       break;
 
+    case FLUID_CANTERA:
+
+      auxFluidModel = new CFluidCantera(Pressure_Thermodynamic, config);
+      auxFluidModel->SetTDState_T(Temperature_FreeStream, config->GetSpecies_Init());
+      break;
+
     default:
 
       SU2_MPI::Error("Fluid model not implemented for incompressible solver.", CURRENT_FUNCTION);
@@ -383,9 +402,6 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
 
   if (viscous) {
 
-    for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++)
-      config->SetMu_PolyCoeffND(config->GetMu_PolyCoeff(iVar), iVar);
-
     /*--- Use the fluid model to compute the dimensional viscosity/conductivity. ---*/
 
     auxFluidModel->SetLaminarViscosityModel(config);
@@ -402,6 +418,9 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
     /*--- Turbulence kinetic energy ---*/
 
     Tke_FreeStream  = 3.0/2.0*(ModVel_FreeStream*ModVel_FreeStream*config->GetTurbulenceIntensity_FreeStream()*config->GetTurbulenceIntensity_FreeStream());
+    if (config->GetSSTFreeStreamFromOptions())
+      Tke_FreeStream = config->GetSSTFreeStreamTurbVars(ModVel_FreeStream, Density_FreeStream, Viscosity_FreeStream,
+                                                        config->GetTurb2LamViscRatio_FreeStream(), false)[0];
 
   }
 
@@ -505,6 +524,12 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
   Omega_FreeStreamND = Density_FreeStreamND*Tke_FreeStreamND/max(Viscosity_FreeStreamND*config->GetTurb2LamViscRatio_FreeStream(), EPS);
   config->SetOmega_FreeStreamND(Omega_FreeStreamND);
 
+  /*--- Free-stream k and omega from SST_OPTIONS= TMR_FREESTREAM or SST_SUST_*_AMB, if set. ---*/
+
+  config->SetSSTFreeStreamFromOptions(ModVel_FreeStream, Density_FreeStream, Viscosity_FreeStream,
+                                      ModVel_FreeStreamND, Density_FreeStreamND, Viscosity_FreeStreamND);
+  Tke_FreeStreamND = config->GetTke_FreeStreamND();
+
   const su2double MassDiffusivityND = config->GetDiffusivity_Constant() / (Velocity_Ref * Length_Ref);
   config->SetDiffusivity_ConstantND(MassDiffusivityND);
 
@@ -537,6 +562,11 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
         fluidModel->SetTDState_T(Temperature_FreeStreamND, config->GetSpecies_Init());
         break;
 
+      case FLUID_CANTERA:
+        fluidModel = new CFluidCantera(Pressure_ThermodynamicND, config);
+        fluidModel->SetTDState_T(Temperature_FreeStreamND, config->GetSpecies_Init());
+        break;
+
       case INC_IDEAL_GAS_POLY:
         fluidModel = new CIncIdealGasPolynomial<N_POLY_COEFFS>(Gas_ConstantND, Pressure_ThermodynamicND, STD_REF_TEMP / config->GetTemperature_Ref());
         if (viscous) {
@@ -553,17 +583,19 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
 
     if (viscous) {
 
-      /*--- Viscosity model via polynomial. ---*/
+      /*--- Viscosity model via polynomial (one set of coefficients per species for FLUID_MIXTURE). ---*/
 
-      config->SetMu_PolyCoeffND(config->GetMu_PolyCoeff(0)/Viscosity_Ref, 0);
-      for (iVar = 1; iVar < config->GetnPolyCoeffs(); iVar++)
-        config->SetMu_PolyCoeffND(config->GetMu_PolyCoeff(iVar)*pow(Temperature_Ref,iVar)/Viscosity_Ref, iVar);
+      for (unsigned short iSpecies = 0; iSpecies < config->GetnMu_PolyCoeffSets(); iSpecies++)
+        for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++)
+          config->SetMu_PolyCoeffND(config->GetMu_PolyCoeff(iVar, iSpecies)*pow(Temperature_Ref,iVar)/Viscosity_Ref,
+                                    iVar, iSpecies);
 
-      /*--- Conductivity model via polynomial. ---*/
+      /*--- Conductivity model via polynomial (one set of coefficients per species for FLUID_MIXTURE). ---*/
 
-      config->SetKt_PolyCoeffND(config->GetKt_PolyCoeff(0)/Conductivity_Ref, 0);
-      for (iVar = 1; iVar < config->GetnPolyCoeffs(); iVar++)
-        config->SetKt_PolyCoeffND(config->GetKt_PolyCoeff(iVar)*pow(Temperature_Ref,iVar)/Conductivity_Ref, iVar);
+      for (unsigned short iSpecies = 0; iSpecies < config->GetnKt_PolyCoeffSets(); iSpecies++)
+        for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++)
+          config->SetKt_PolyCoeffND(config->GetKt_PolyCoeff(iVar, iSpecies)*pow(Temperature_Ref,iVar)/Conductivity_Ref,
+                                    iVar, iSpecies);
 
       /*--- Set up the transport property models. ---*/
 
@@ -706,6 +738,15 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
         Unit.str("");
         NonDimTable.PrintFooter();
         break;
+      
+      case VISCOSITYMODEL::CANTERA:
+        ModelTable << "CANTERA";
+        if      (config->GetSystemMeasurements() == SI) Unit << "N.s/m^2";
+        else if (config->GetSystemMeasurements() == US) Unit << "lbf.s/ft^2";
+        NonDimTable << "Viscosity" << "--" << "--" << Unit.str() << config->GetMu_ConstantND();
+        Unit.str("");
+        NonDimTable.PrintFooter();
+        break;
 
       case VISCOSITYMODEL::SUTHERLAND:
         ModelTable << "SUTHERLAND";
@@ -726,11 +767,17 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
 
       case VISCOSITYMODEL::POLYNOMIAL:
         ModelTable << "POLYNOMIAL_VISCOSITY";
-        for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
-          stringstream ss;
-          ss << iVar;
-          if (config->GetMu_PolyCoeff(iVar) != 0.0)
-            NonDimTable << "Mu(T) Poly. Coeff. " + ss.str()  << config->GetMu_PolyCoeff(iVar) << config->GetMu_PolyCoeff(iVar)/config->GetMu_PolyCoeffND(iVar) << "-" << config->GetMu_PolyCoeffND(iVar);
+        for (unsigned short iSpecies = 0; iSpecies < config->GetnMu_PolyCoeffSets(); iSpecies++) {
+          for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+            /*--- With one set of coefficients per species (FLUID_MIXTURE) the label names the species. ---*/
+            const string label = (config->GetnMu_PolyCoeffSets() == 1)
+                                     ? "Mu(T) Poly. Coeff. " + to_string(iVar)
+                                     : "Mu(T) Coeff. " + to_string(iVar) + " sp. " + to_string(iSpecies);
+            if (config->GetMu_PolyCoeff(iVar, iSpecies) != 0.0)
+              NonDimTable << label << config->GetMu_PolyCoeff(iVar, iSpecies)
+                          << config->GetMu_PolyCoeff(iVar, iSpecies)/config->GetMu_PolyCoeffND(iVar, iSpecies) << "-"
+                          << config->GetMu_PolyCoeffND(iVar, iSpecies);
+          }
         }
         Unit.str("");
         NonDimTable.PrintFooter();
@@ -769,14 +816,27 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
         Unit.str("");
         NonDimTable.PrintFooter();
         break;
+      
+      case CONDUCTIVITYMODEL::CANTERA:
+        ModelTable << "CANTERA";
+        Unit << "W/m^2.K";
+        NonDimTable << "Molecular Cond." << "--" << "--" << Unit.str() << config->GetThermal_Conductivity_ConstantND();
+        Unit.str("");
+        break;
 
       case CONDUCTIVITYMODEL::POLYNOMIAL:
         ModelTable << "POLYNOMIAL";
-        for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
-          stringstream ss;
-          ss << iVar;
-          if (config->GetKt_PolyCoeff(iVar) != 0.0)
-            NonDimTable << "Kt(T) Poly. Coeff. " + ss.str()  << config->GetKt_PolyCoeff(iVar) << config->GetKt_PolyCoeff(iVar)/config->GetKt_PolyCoeffND(iVar) << "-" << config->GetKt_PolyCoeffND(iVar);
+        for (unsigned short iSpecies = 0; iSpecies < config->GetnKt_PolyCoeffSets(); iSpecies++) {
+          for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+            /*--- With one set of coefficients per species (FLUID_MIXTURE) the label names the species. ---*/
+            const string label = (config->GetnKt_PolyCoeffSets() == 1)
+                                     ? "Kt(T) Poly. Coeff. " + to_string(iVar)
+                                     : "Kt(T) Coeff. " + to_string(iVar) + " sp. " + to_string(iSpecies);
+            if (config->GetKt_PolyCoeff(iVar, iSpecies) != 0.0)
+              NonDimTable << label << config->GetKt_PolyCoeff(iVar, iSpecies)
+                          << config->GetKt_PolyCoeff(iVar, iSpecies)/config->GetKt_PolyCoeffND(iVar, iSpecies) << "-"
+                          << config->GetKt_PolyCoeffND(iVar, iSpecies);
+          }
         }
         Unit.str("");
         NonDimTable.PrintFooter();
@@ -850,6 +910,19 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
       Unit << "N.m/kg.K";
       NonDimTable << "Gas Constant" << "--" << config->GetGas_Constant_Ref() << Unit.str() << config->GetGas_ConstantND();
       Unit.str("");
+      Unit << "Pa";
+      NonDimTable << "Therm. Pressure" << config->GetPressure_Thermodynamic() << config->GetPressure_Ref() << Unit.str() << config->GetPressure_ThermodynamicND();
+      Unit.str("");
+      NonDimTable.PrintFooter();
+      break;
+
+    case FLUID_CANTERA:
+      ModelTable << "CANTERA";
+      if (viscous) {
+        Unit << "N.m/kg.K";
+        NonDimTable << "Spec. Heat (Cp)" << config->GetSpecificHeatCp_FreeStream() << 1.0 << Unit.str() << config->GetSpecificHeatCp_FreeStream();
+        Unit.str("");
+      }
       Unit << "Pa";
       NonDimTable << "Therm. Pressure" << config->GetPressure_Thermodynamic() << config->GetPressure_Ref() << Unit.str() << config->GetPressure_ThermodynamicND();
       Unit.str("");
@@ -1016,7 +1089,8 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
 
   /*--- InnerIter is not reset while recording the discrete adjoint tape. ---*/
   if (dual_time && (config->GetInnerIter() == 0 || AD::TapeActive())) {
-    RecomputeDensity_time_n(solver_container, config);
+    SU2_OMP_ATOMIC
+    ErrorCounter += RecomputeDensity_time_n(solver_container, config);
   }
 
   if ((iMesh == MESH_0) && (config->GetComm_Level() == COMM_FULL)) {
@@ -1053,8 +1127,9 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
     SU2_OMP_SAFE_GLOBAL_ACCESS(GetOutlet_Properties(geometry, config, iMesh, Output);)
   }
 
-  /*--- Reset flag for strong BCs. ---*/
-  if (pressure_based) {
+  /*--- Reset flag for strong BCs. Not on the Output call at the end of the momentum iteration: the
+   *    flags set by the BCs are used afterwards by the momentum coefficients and the corrections. ---*/
+  if (pressure_based && !Output) {
     SU2_OMP_FOR_STAT(omp_chunk_size)
     for (unsigned long iPoint = 0; iPoint < nPointDomain; iPoint++)
       nodes->ResetStrongBC(iPoint);
@@ -1145,11 +1220,13 @@ unsigned long CIncEulerSolver::SetPrimitive_Variables(CSolver **solver_container
   return nonPhysicalPoints;
 }
 
-void CIncEulerSolver::RecomputeDensity_time_n(CSolver **solver_container, const CConfig *config) {
+unsigned long CIncEulerSolver::RecomputeDensity_time_n(CSolver **solver_container, const CConfig *config) {
   SU2_ZONE_SCOPED
 
+  unsigned long nonPhysicalPoints = 0;
+
   /*--- Only variable-density (non-constant) cases allocate the density history. ---*/
-  if (config->GetKind_DensityModel() == INC_DENSITYMODEL::CONSTANT) return;
+  if (config->GetKind_DensityModel() == INC_DENSITYMODEL::CONSTANT) return nonPhysicalPoints;
 
   const bool second_order = (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND);
 
@@ -1158,27 +1235,34 @@ void CIncEulerSolver::RecomputeDensity_time_n(CSolver **solver_container, const 
 
   /*--- The species solver only exists on the fine grid; MG with scalar-dependent density is rejected in CConfig. ---*/
   const bool needs_scalars = (config->GetKind_Species_Model() != SPECIES_MODEL::NONE);
-  if (needs_scalars && speciesNodes == nullptr) return;
+  if (needs_scalars && speciesNodes == nullptr) return nonPhysicalPoints;
 
   SU2_OMP_FOR_STAT(omp_chunk_size)
   for (unsigned long iPoint = 0; iPoint < nPoint; iPoint++) {
 
-    /*--- Per-thread fluid model, mirroring the recipe in SetPrimitive_Variables. ---*/
+    /*--- Per-thread fluid model. ---*/
     CFluidModel* fluidModel = GetFluidModel();
+    const su2double temperatureGuess = nodes->GetTemperature(iPoint);
 
     const su2double* scalar_n = speciesNodes ? speciesNodes->GetSolution_time_n(iPoint) : nullptr;
     const su2double Enthalpy_n = nodes->GetSolution_time_n(iPoint, nDim + 1);
-    fluidModel->SetTDState_h(Enthalpy_n, scalar_n);
-    nodes->SetDensity_time_n(iPoint, fluidModel->GetDensity());
+    const bool converged_n = fluidModel->SolveTDState_h(Enthalpy_n, temperatureGuess, scalar_n);
+    nodes->SetDensity_time_n(iPoint, converged_n ? fluidModel->GetDensity() : nodes->GetDensity(iPoint));
+    bool converged = converged_n;
 
     if (second_order) {
       const su2double* scalar_n1 = speciesNodes ? speciesNodes->GetSolution_time_n1(iPoint) : nullptr;
       const su2double Enthalpy_n1 = nodes->GetSolution_time_n1(iPoint, nDim + 1);
-      fluidModel->SetTDState_h(Enthalpy_n1, scalar_n1);
-      nodes->SetDensity_time_n1(iPoint, fluidModel->GetDensity());
+      const bool converged_n1 = fluidModel->SolveTDState_h(Enthalpy_n1, temperatureGuess, scalar_n1);
+      nodes->SetDensity_time_n1(iPoint, converged_n1 ? fluidModel->GetDensity() : nodes->GetDensity(iPoint));
+      converged = converged && converged_n1;
     }
+
+    if (!converged) nonPhysicalPoints++;
   }
   END_SU2_OMP_FOR
+
+  return nonPhysicalPoints;
 }
 
 void CIncEulerSolver::SetTime_Step(CGeometry *geometry, CSolver **solver_container, CConfig *config,
@@ -1379,7 +1463,7 @@ void CIncEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_cont
   const bool limiter    = (config->GetKind_SlopeLimit_Flow() != LIMITER::NONE);
   const bool van_albada = (config->GetKind_SlopeLimit_Flow() == LIMITER::VAN_ALBADA_EDGE);
   const bool bounded_scalar = config->GetBounded_Scalar();
-  const bool multicomponent = (config->GetKind_FluidModel() == FLUID_MIXTURE);
+  const bool multicomponent = config->GetMulticomponentFluid();
 
   const su2double kappa = config->GetMUSCL_Kappa_Flow();
   const su2double musclRamp = config->GetMUSCLRampValue() * config->GetNewtonKrylovRelaxation();
@@ -1452,11 +1536,14 @@ void CIncEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_cont
         Primitive_i[iVar] = V_i[iVar];
         Primitive_j[iVar] = V_j[iVar];
       }
-      if(multicomponent){
+      /*--- A failed evaluation of the fluid state is a non-physical reconstruction, like a negative temperature. ---*/
+      bool temperature_failed = false;
+      if (multicomponent) {
         const su2double* scalar_i = solver_container[SPECIES_SOL]->GetNodes()->GetSolution(iPoint);
         const su2double* scalar_j = solver_container[SPECIES_SOL]->GetNodes()->GetSolution(jPoint);
-        ComputeConsistentExtrapolation(GetFluidModel(), nDim, scalar_i, Primitive_i);
-        ComputeConsistentExtrapolation(GetFluidModel(), nDim, scalar_j, Primitive_j);
+        const bool consistent_i = ComputeConsistentExtrapolation(GetFluidModel(), nDim, scalar_i, Primitive_i);
+        const bool consistent_j = ComputeConsistentExtrapolation(GetFluidModel(), nDim, scalar_j, Primitive_j);
+        temperature_failed = !(consistent_i && consistent_j);
       }
 
       /*--- Check for non-physical solutions after reconstruction. If found,
@@ -1466,14 +1553,17 @@ void CIncEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_cont
        incompressible flow, only the temperature and density need to be
        checked. Pressure is the dynamic pressure (can be negative). ---*/
 
-      if (config->GetEnergy_Equation()) {
-        const bool neg_temperature_i = (Primitive_i[prim_idx.Temperature()] < 0.0);
-        const bool neg_temperature_j = (Primitive_j[prim_idx.Temperature()] < 0.0);
+      if (config->GetEnergy_Equation() || temperature_failed) {
+        bool bad_recon = temperature_failed;
+        if (config->GetEnergy_Equation()) {
+          const bool neg_temperature_i = (Primitive_i[prim_idx.Temperature()] < 0.0);
+          const bool neg_temperature_j = (Primitive_j[prim_idx.Temperature()] < 0.0);
 
-        const bool neg_density_i  = (Primitive_i[prim_idx.Density()] < 0.0);
-        const bool neg_density_j  = (Primitive_j[prim_idx.Density()] < 0.0);
+          const bool neg_density_i  = (Primitive_i[prim_idx.Density()] < 0.0);
+          const bool neg_density_j  = (Primitive_j[prim_idx.Density()] < 0.0);
 
-        bool bad_recon = neg_temperature_i || neg_temperature_j || neg_density_i || neg_density_j;
+          bad_recon = bad_recon || neg_temperature_i || neg_temperature_j || neg_density_i || neg_density_j;
+        }
         bad_recon = nodes->UpdateNonPhysicalEdgeCounter(iEdge, bad_recon);
         counter_local += bad_recon;
 
@@ -1529,15 +1619,17 @@ void CIncEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_cont
   FinalizeResidualComputation(geometry, pausePreacc, counter_local, config);
 }
 
-void CIncEulerSolver::ComputeConsistentExtrapolation(CFluidModel* fluidModel, unsigned short nDim,
+bool CIncEulerSolver::ComputeConsistentExtrapolation(CFluidModel* fluidModel, unsigned short nDim,
                                                      const su2double* scalar, su2double* primitive) {
   SU2_ZONE_SCOPED
   const CIncEulerVariable::CIndices<unsigned short> prim_idx(nDim, 0);
-  const su2double enthalpy = primitive[prim_idx.Enthalpy()];
-  fluidModel->SetTDState_h(enthalpy, scalar);
+  const bool converged = fluidModel->SolveTDState_h(primitive[prim_idx.Enthalpy()],
+                                                    primitive[prim_idx.Temperature()], scalar);
 
   primitive[prim_idx.Temperature()] = fluidModel->GetTemperature();
   primitive[prim_idx.Density()] = fluidModel->GetDensity();
+
+  return converged;
 }
 
 void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_container,
@@ -1554,12 +1646,11 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
   const bool boussinesq     = (config->GetKind_DensityModel() == INC_DENSITYMODEL::BOUSSINESQ);
   const bool viscous        = config->GetViscous();
   const bool radiation      = config->AddRadiation();
-  const bool vol_heat       = config->GetHeatSource();
   const bool turbulent      = (config->GetKind_Turb_Model() != TURB_MODEL::NONE);
   const bool energy         = config->GetEnergy_Equation();
   const bool streamwise_periodic             = (config->GetKind_Streamwise_Periodic() != ENUM_STREAMWISE_PERIODIC::NONE);
   const bool streamwise_periodic_temperature = config->GetStreamwise_Periodic_Temperature();
-  const bool multicomponent = (config->GetKind_FluidModel() == FLUID_MIXTURE);
+  const bool multicomponent = config->GetMulticomponentFluid();
 
   AD::StartNoSharedReading();
 
@@ -1759,7 +1850,6 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
         if(multicomponent && energy){
           /*--- retrieve number of species that are solved and set maximum static array ---*/
           int n_species = config->GetnSpecies();
-          static constexpr size_t MAXNVAR_SPECIES = 20UL;
           /*--- Obtain fluid model for computing the enthalpy diffusion terms. ---*/
           CFluidModel* FluidModel = solver_container[FLOW_SOL]->GetFluidModel();
           /*--- retrieve species gradient needed for multicomponent. ---*/
@@ -1767,8 +1857,8 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
           /*--- Set thermodynamic state. ---*/
           FluidModel->SetTDState_T(nodes->GetTemperature(iPoint),solver_container[SPECIES_SOL]->GetNodes()->GetSolution(iPoint));
           /*--- Get enthalpy diffusion terms and its gradients(for implicit). ---*/
-          su2double EnthalpyDiffusion_i[MAXNVAR_SPECIES]{0.0};
-          su2double GradEnthalpyDiffusion_i[MAXNVAR_SPECIES]{0.0};
+          su2double EnthalpyDiffusion_i[MAX_TRANSPORTED_SPECIES]{0.0};
+          su2double GradEnthalpyDiffusion_i[MAX_TRANSPORTED_SPECIES]{0.0};
           FluidModel->GetEnthalpyDiffusivity(EnthalpyDiffusion_i);
           if (implicit) FluidModel->GetGradEnthalpyDiffusivity(GradEnthalpyDiffusion_i);
           /*--- Compute Enthalpy diffusion flux and its jacobian (for implicit iterations) ---*/
@@ -1838,19 +1928,6 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
       /*--- Implicit part ---*/
 
       if (implicit) Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
-
-      if (vol_heat) {
-
-        if(solver_container[RAD_SOL]->GetNodes()->GetVol_HeatSource(iPoint)) {
-
-          auto Volume = geometry->nodes->GetVolume(iPoint);
-
-          /*--- Subtract integrated source from the residual. ---*/
-          LinSysRes(iPoint, nDim+1) -= config->GetHeatSource_Val()*Volume;
-        }
-
-      }
-
     }
     END_SU2_OMP_FOR
 
@@ -1889,19 +1966,23 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
       /*--- The Pressure drop is iteratively adapted to result in the prescribed Target-Massflow. ---*/
       /*---------------------------------------------------------------------------------------------*/
 
-      /*--- Compute update to Delta p based on massflow-difference ---*/
-      const su2double Average_Density_Global = SPvals.Streamwise_Periodic_AvgDensity;
-      const su2double Area_Global = SPvals.Streamwise_Periodic_BoundaryArea;
-      const su2double TargetMassFlow = config->GetStreamwise_Periodic_TargetMassFlow() / (config->GetDensity_Ref() * config->GetVelocity_Ref());
-      const su2double MassFlow_Global = SPvals.Streamwise_Periodic_MassFlow;
-      const su2double ddP = 0.5 / ( Average_Density_Global * pow(Area_Global, 2)) * (pow(TargetMassFlow, 2) - pow(MassFlow_Global, 2));
+      BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
+      {
+        /*--- Compute update to Delta p based on massflow-difference ---*/
+        const su2double Average_Density_Global = SPvals.Streamwise_Periodic_AvgDensity;
+        const su2double Area_Global = SPvals.Streamwise_Periodic_BoundaryArea;
+        const su2double TargetMassFlow = config->GetStreamwise_Periodic_TargetMassFlow() / (config->GetDensity_Ref() * config->GetVelocity_Ref());
+        const su2double MassFlow_Global = SPvals.Streamwise_Periodic_MassFlow;
+        const su2double ddP = 0.5 / ( Average_Density_Global * pow(Area_Global, 2)) * (pow(TargetMassFlow, 2) - pow(MassFlow_Global, 2));
 
-      /*--- Store updated pressure difference ---*/
-      const su2double damping_factor = config->GetInc_Outlet_Damping();
-      SPvalsUpdated = SPvals;
-      SPvalsUpdated.Streamwise_Periodic_PressureDrop += damping_factor*ddP;
-      if (!config->GetDiscrete_Adjoint())
-        SPvals = SPvalsUpdated;
+        /*--- Store updated pressure difference ---*/
+        const su2double damping_factor = config->GetInc_Outlet_Damping();
+        SPvalsUpdated = SPvals;
+        SPvalsUpdated.Streamwise_Periodic_PressureDrop += damping_factor*ddP;
+        if (!config->GetDiscrete_Adjoint())
+          SPvals = SPvalsUpdated;
+      }
+      END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
       /*--- Set delta_p, m_dot, inlet_T, integrated_heat ---*/
       numerics->SetStreamwisePeriodicValues(SPvalsUpdated);
@@ -2139,15 +2220,24 @@ void CIncEulerSolver::PrepareImplicitIteration(CGeometry *geometry, CSolver**, C
 
   struct IncPrec {
     const CIncEulerSolver* solver;
-    const bool active;
+    const bool active = true;
     su2activematrix matrix;
 
-    IncPrec(const CIncEulerSolver* s, unsigned short nVar) : solver(s), active(!s->pressure_based) {
+    IncPrec(const CIncEulerSolver* s, unsigned short nVar) : solver(s) {
       matrix.resize(nVar,nVar);
     }
 
     FORCEINLINE const su2activematrix& operator() (const CConfig* config, unsigned long iPoint, su2double delta) {
-      solver->SetPreconditioner(config, iPoint, delta, matrix);
+      if (solver->pressure_based) {
+        /*--- The Jacobian of the pressure-based solver is per unit velocity and enthalpy, the
+         *    pseudo-time term is rho*V/dt (the continuity row is deleted below). ---*/
+        matrix = su2double(0.0);
+        matrix(0,0) = delta;
+        for (auto iVar = 1ul; iVar < matrix.rows(); iVar++)
+          matrix(iVar,iVar) = solver->nodes->GetDensity(iPoint) * delta;
+      } else {
+        solver->SetPreconditioner(config, iPoint, delta, matrix);
+      }
       return matrix;
     }
 
@@ -2173,9 +2263,9 @@ void CIncEulerSolver::SetBeta_Parameter(CGeometry *geometry, CSolver **solver_co
   static su2double MaxVel2;
   const su2double epsilon2_default = 4.1;
 
-  /*--- For now, only the finest mesh level stores the Beta for all levels. ---*/
+  /*--- For now, only the finest active mesh level stores the Beta for all levels. ---*/
 
-  if (iMesh == MESH_0) {
+  if (iMesh == config->GetFinestMesh()) {
     SU2_OMP_MASTER
     MaxVel2 = 0.0;
     END_SU2_OMP_MASTER
@@ -2235,7 +2325,7 @@ void CIncEulerSolver::SetRangePressure(CGeometry *geometry, CSolver **solver_con
 
     BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
       minP = MinP;
-      SU2_MPI::Allreduce(&minP, &MinP, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+      SU2_MPI::Allreduce(&minP, &MinP, 1, MPI_DOUBLE, MPI_MIN, SU2_MPI::GetComm());
       maxP = MaxP;
       SU2_MPI::Allreduce(&maxP, &MaxP, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
 
@@ -2368,7 +2458,7 @@ void CIncEulerSolver::BC_Far_Field(CGeometry *geometry, CSolver **solver_contain
 
   const bool implicit = config->GetKind_TimeIntScheme() == EULER_IMPLICIT;
   const bool viscous = config->GetViscous();
-  const bool energy_multicomponent = config->GetKind_FluidModel() == FLUID_MIXTURE && config->GetEnergy_Equation();
+  const bool energy_multicomponent = config->GetMulticomponentFluid() && config->GetEnergy_Equation();
   const bool species_model = config->GetKind_Species_Model() != SPECIES_MODEL::NONE;
 
   su2double Normal[MAXNDIM] = {0.0};
@@ -2457,7 +2547,11 @@ void CIncEulerSolver::BC_Far_Field(CGeometry *geometry, CSolver **solver_contain
 
       if (inflow) {
 
-        /*--- Set this face as an inlet via a strong BC. ---*/
+        /*--- Set this face as an inlet via a strong BC, the free-stream velocity and enthalpy are imposed. ---*/
+
+        nodes->SetVelocity_Old(iPoint, V_infty+prim_idx.Velocity());
+        if (config->GetEnergy_Equation())
+          nodes->SetSolution_Old(iPoint, nDim+1, V_infty[prim_idx.Enthalpy()]);
 
         LinSysRes.SetBlock_Zero(iPoint);
 
@@ -2465,9 +2559,12 @@ void CIncEulerSolver::BC_Far_Field(CGeometry *geometry, CSolver **solver_contain
 
         nodes->SetStrongBC(iPoint);
 
-        if (implicit)
+        if (implicit) {
           for (iDim = 0; iDim < nDim; iDim++)
             Jacobian.DeleteValsRowi(iPoint, iDim+1);
+          if (config->GetEnergy_Equation())
+            Jacobian.DeleteValsRowi(iPoint, nDim+1);
+        }
 
       } else {
 
@@ -2564,7 +2661,7 @@ void CIncEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
 
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   const bool viscous = config->GetViscous();
-  const bool energy_multicomponent = config->GetKind_FluidModel() == FLUID_MIXTURE && config->GetEnergy_Equation();
+  const bool energy_multicomponent = config->GetMulticomponentFluid() && config->GetEnergy_Equation();
   const bool species_model = config->GetKind_Species_Model() != SPECIES_MODEL::NONE;
 
   string Marker_Tag = config->GetMarker_All_TagBound(val_marker);
@@ -2738,13 +2835,29 @@ void CIncEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
 
       nodes->SetVelocity_Old(iPoint,V_inlet+prim_idx.Velocity());
 
+      /*--- Same for the enthalpy, from the inlet temperature. ---*/
+
+      const bool inlet_enthalpy = config->GetEnergy_Equation() &&
+          !(config->GetKind_Species_Model() == SPECIES_MODEL::FLAMELET &&
+            config->GetFlamelet_Enthalpy_BC() == FLAMELET_ENTHALPY_BC::FLOW_MARKERS);
+      if (inlet_enthalpy) {
+        const su2double* scalar_inlet = nullptr;
+        if (species_model) scalar_inlet = config->GetInlet_SpeciesVal(config->GetMarker_All_TagBound(val_marker));
+        CFluidModel* auxFluidModel = solver_container[FLOW_SOL]->GetFluidModel();
+        auxFluidModel->SetTDState_T(V_inlet[prim_idx.Temperature()], scalar_inlet);
+        nodes->SetSolution_Old(iPoint, nDim+1, auxFluidModel->GetEnthalpy());
+      }
+
       LinSysRes.SetBlock_Zero(iPoint);
 
       if (pressure_based) nodes->SetStrongBC(iPoint);
 
-      if (implicit)
+      if (implicit) {
         for (iDim = 0; iDim < nDim; iDim++)
           Jacobian.DeleteValsRowi(iPoint, iDim+1);
+        if (inlet_enthalpy)
+          Jacobian.DeleteValsRowi(iPoint, nDim+1);
+      }
 
     } else {
 
@@ -2854,7 +2967,7 @@ void CIncEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container,
 
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   const bool viscous = config->GetViscous();
-  const bool energy_multicomponent = config->GetKind_FluidModel() == FLUID_MIXTURE && config->GetEnergy_Equation();
+  const bool energy_multicomponent = config->GetMulticomponentFluid() && config->GetEnergy_Equation();
   string Marker_Tag  = config->GetMarker_All_TagBound(val_marker);
 
   su2double Normal[MAXNDIM] = {0.0};
@@ -3563,20 +3676,16 @@ void CIncEulerSolver::PrintVerificationError(const CConfig *config) const {
 void CIncEulerSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConfig *config, int val_iter, bool val_update_geo) {
   SU2_ZONE_SCOPED
 
-  /*--- Adjust the number of solution variables in the restart. We always
-   carry a space in nVar for the energy equation in the solver, but we only
-   write it to the restart if it is active. Therefore, we must reduce nVar
-   here if energy is inactive so that the restart is read correctly. ---*/
+  /*--- With energy disabled the flow keeps its initial enthalpy. A weakly coupled
+   heat solver writes its own temperature column before the remaining fields. ---*/
 
+  const bool energy = config->GetEnergy_Equation();
+  const unsigned short nVar_Flow = energy ? nVar : nVar - 1;
+  const unsigned short nVar_Restart = config->GetWeakly_Coupled_Heat() ? nVar : nVar_Flow;
   su2double Solution[MAXNVAR] = {0.0};
+  if (!energy) Solution[nVar-1] = Enthalpy_Inf;
 
-  auto nVar_Restart = nVar;
-  if (!(config->GetEnergy_Equation() || config->GetWeakly_Coupled_Heat())) {
-    nVar_Restart--;
-    Solution[nVar-1] = GetTemperature_Inf();
-  }
-
-  LoadRestart_impl(geometry, solver, config, val_iter, val_update_geo, Solution, nVar_Restart);
+  LoadRestart_impl(geometry, solver, config, val_iter, val_update_geo, Solution, nVar_Restart, nVar_Flow);
 
   if (pressure_based) {
 
@@ -3613,7 +3722,7 @@ void CIncEulerSolver::SetFreeStream_Solution(const CConfig *config){
     for (unsigned short iDim = 0; iDim < nDim; iDim++){
       nodes->SetSolution(iPoint,iDim+1, Velocity_Inf[iDim]);
     }
-    nodes->SetSolution(iPoint,nDim+1, Temperature_Inf);
+    nodes->SetSolution(iPoint,nDim+1, Enthalpy_Inf);
   }
   END_SU2_OMP_FOR
 
@@ -3716,11 +3825,9 @@ void CIncEulerSolver::ComputeEdgeMassFluxesRhieChow(CGeometry *geometry, CSolver
 
     CorrectPressureGradient(GradPressure_f, GradPressure_avg, nodes->GetPressure(iPoint), nodes->GetPressure(jPoint), Edge_Vector, dist_ij_2);
 
-    /*--- Linearly interpolated coefficient. A point under a strong velocity BC has no momentum
-    coefficient, so the edge uses that of its other node. ---*/
+    /*--- Linearly interpolated coefficient. ---*/
 
-    Coeff_Mom = 0.5*(poisson_nodes->GetMomCoeff(nodes->GetStrongBC(iPoint) ? jPoint : iPoint) +
-                     poisson_nodes->GetMomCoeff(nodes->GetStrongBC(jPoint) ? iPoint : jPoint));
+    Coeff_Mom = 0.5*(poisson_nodes->GetMomCoeff(iPoint) + poisson_nodes->GetMomCoeff(jPoint));
 
     /*--- Initialize mass flux ---*/
 
@@ -3868,8 +3975,7 @@ void CIncEulerSolver::ApplyPressureVelocityCorrection(CGeometry *geometry, CSolv
     for (iDim = 0; iDim < nDim; iDim++) {
 
       su2double MassFluxCorrection =
-          -0.5 * (poisson_nodes->GetMomCoeff(nodes->GetStrongBC(iPoint) ? jPoint : iPoint) +
-                  poisson_nodes->GetMomCoeff(nodes->GetStrongBC(jPoint) ? iPoint : jPoint)) * GradPressure_f[iDim];
+          -0.5 * (poisson_nodes->GetMomCoeff(iPoint) + poisson_nodes->GetMomCoeff(jPoint)) * GradPressure_f[iDim];
 
       /*--- 2nd piso correction term (HbyA') --- (TODO: this is zero for the first correction and can thus also be skipped) ---*/
 

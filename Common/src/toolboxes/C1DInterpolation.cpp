@@ -2,7 +2,7 @@
  * \file C1DInterpolation.cpp
  * \brief Classes for 1D interpolation.
  * \author Aman Baig, P. Gomes
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -133,14 +133,27 @@ void CAkimaInterpolation::SetSpline(const vector<su2double>& X, const vector<su2
   c.resize(n);
   d.resize(n);
 
+  if (n < 2) return;  // EvaluateSpline returns y for a single point.
+
   b[0] = p[0];
-  b[1] = (p[0] + p[1]) / 2;
   b[n - 1] = p[n - 2];
-  b[n - 2] = (p[n - 2] + p[n - 3]) / 2;
+  if (n > 2) {
+    b[1] = (p[0] + p[1]) / 2;
+    b[n - 2] = (p[n - 2] + p[n - 3]) / 2;
+  }
+
+  /*--- The plain mean is used where w1 + w2 is below 1e-9 of its maximum, as in SciPy's Akima1DInterpolator. ---*/
+
+  su2double maxDiff = 0.0;
+  for (int i = 2; i < n - 2; i++) {
+    const su2double diff = fabs(p[i + 1] - p[i]) + fabs(p[i - 1] - p[i - 2]);
+    maxDiff = max(maxDiff, diff);
+  }
+  const su2double tol = 1e-9 * maxDiff;
 
   for (int i = 2; i < n - 2; i++) {
     su2double w1 = fabs(p[i + 1] - p[i]), w2 = fabs(p[i - 1] - p[i - 2]);
-    if (w1 + w2 < 0.0001) {
+    if (w1 + w2 <= tol) {
       b[i] = (p[i - 1] + p[i]) / 2;
     } else {
       b[i] = (w1 * p[i - 1] + w2 * p[i]) / (w1 + w2);

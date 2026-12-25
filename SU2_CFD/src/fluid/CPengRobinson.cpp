@@ -2,7 +2,7 @@
  * \file CPengRobinson.cpp
  * \brief Source of the Peng-Robinson model.
  * \author S. Vitale, G. Gori, M. Pini, A. Guardone, P. Colonna
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -145,10 +145,10 @@ void CPengRobinson::SetTDState_rhoe(su2double rho, su2double e) {
 
 void CPengRobinson::SetTDState_PT(su2double P, su2double T) {
   su2double toll = 1e-6;
-  su2double A, B, Z, DZ = 1.0, F, F1, atanh;
+  su2double A, B, Z, atanh;
   su2double rho, fv, e;
   su2double sqrt2 = sqrt(2.0);
-  unsigned short nmax = 20, count = 0;
+  const unsigned short nmax = 20;
 
   AD::StartPreacc();
   AD::SetPreaccIn(P);
@@ -162,19 +162,44 @@ void CPengRobinson::SetTDState_PT(su2double P, su2double T) {
   else
     Z = 0.99;
 
-  do {
-    F = Z * Z * Z + Z * Z * (B - 1.0) + Z * (A - 2 * B - 3 * B * B) + (B * B * B + B * B - A * B);
-    F1 = 3 * Z * Z + 2 * Z * (B - 1.0) + (A - 2 * B - 3 * B * B);
-    DZ = F / F1;
-    Z -= DZ;
-  } while (abs(DZ) > toll && count < nmax);
+  /*--- Cubic equation of state for the compressibility factor. ---*/
+  auto cubic = [&](const su2double& z) -> su2double {
+    return z * z * z + z * z * (B - 1.0) + z * (A - 2 * B - 3 * B * B) + (B * B * B + B * B - A * B);
+  };
 
-  if (count == nmax) {
+  auto newton = [&](su2double& z) {
+    su2double DZ = 1.0;
+    unsigned short count = 0;
+    do {
+      const su2double F1 = 3 * z * z + 2 * z * (B - 1.0) + (A - 2 * B - 3 * B * B);
+      DZ = cubic(z) / F1;
+      z -= DZ;
+      count++;
+    } while (abs(DZ) > toll && count < nmax);
+    return abs(DZ) <= toll;
+  };
+
+  bool converged = newton(Z);
+
+  /*--- The middle root of three has a negative slope and is not physical, start again also in that case. ---*/
+  const su2double slope = 3 * Z * Z + 2 * Z * (B - 1.0) + (A - 2 * B - 3 * B * B);
+  if (!converged || slope < 0.0) {
+    /*--- From the previous state the iteration can jump around the local extrema of the cubic. Start again from the
+     * outer side of a root, where the convergence is monotone. The sign at the inflection point gives the side. ---*/
+    const su2double Z_inflection = (1.0 - B) / 3.0;
+    if (cubic(Z_inflection) > 0.0)
+      Z = B;
+    else
+      Z = 1.0;
+    converged = newton(Z);
+  }
+
+  if (!converged) {
     cout << "Warning Newton-Raphson exceed number of max iteration in PT" << endl;
     cout << "Compressibility factor  " << Z << " would be substituted with " << Zed << endl;
   }
   // check if the solution is physical otherwise uses previous point  solution
-  if (Z <= 1.0001 && Z >= 0.05 && count < nmax) Zed = Z;
+  if (Z >= 0.05 && converged) Zed = Z;
 
   rho = P / (Zed * Gas_Constant * T);
 
@@ -373,6 +398,7 @@ void CPengRobinson::SetTDState_Ps(su2double P, su2double s) {
         fx1 = A * log(T) + Gas_Constant * log(x1 - b) -
               a * sqrt(alpha2(T)) * k * fv / (b * sqrt2 * sqrt(T * TstarCrit)) - s;
       } else {
+        x2 += FACTOR * (x2 - x1);
         T = T_P_rho(P, 1.0 / x2);
 
         atanh = (log(1.0 + (b * sqrt2 / (x2 + b))) - log(1.0 - (b * sqrt2 / (x2 + b)))) / 2.0;

@@ -2,7 +2,7 @@
  * \file CDiscAdjFluidIteration.cpp
  * \brief Main subroutines used by SU2_CFD
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -477,6 +477,8 @@ void CDiscAdjFluidIteration::SetDependencies(CSolver***** solver, CGeometry**** 
     SU2_OMP_PARALLEL
     CGeometry::UpdateGeometry(geometry[iZone][iInst], config[iZone]);
     END_SU2_OMP_PARALLEL
+
+    solvers0[FLOW_SOL]->CommunicatePeriodicVolume(geometry0, config[iZone]);
 
     CGeometry::ComputeWallDistance(config, geometry, iZone);
   }

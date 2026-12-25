@@ -2,7 +2,7 @@
  * \file CIncNSVariable.cpp
  * \brief Definition of the variable classes for incompressible flow.
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -39,6 +39,7 @@ CIncNSVariable::CIncNSVariable(su2double pressure, const su2double *velocity, su
   DES_LengthScale.resize(nPoint) = su2double(0.0);
   lesMode.resize(nPoint) = su2double(0.0);
   Max_Lambda_Visc.resize(nPoint);
+  if (config->GetKind_FluidModel() == FLUID_CANTERA) MassDiffusivity.resize(nPoint, config->GetnSpecies() + 1) = su2double(0.0);
   /*--- Allocate memory for the AuxVar and its gradient. See e.g. CIncEulerSolver::Source_Residual:
    * Axisymmetric: total-viscosity * y-vel / y-coord
    * Streamwise Periodic: eddy viscosity (mu_t) ---*/
@@ -52,47 +53,9 @@ CIncNSVariable::CIncNSVariable(su2double pressure, const su2double *velocity, su
 
 bool CIncNSVariable::SetPrimVar(unsigned long iPoint, su2double eddy_visc, su2double turb_ke, CFluidModel *FluidModel, const su2double *scalar) {
 
-  bool physical = true;
+  /*--- Pressure, temperature and density, the solution is reverted if the state is not physical. ---*/
 
-  /*--- Set the value of the pressure ---*/
-
-  SetPressure(iPoint);
-
-  su2double Enthalpy = Solution(iPoint, nDim + 1);
-  FluidModel->SetTDState_h(Enthalpy, scalar);
-  su2double Temperature = FluidModel->GetTemperature();
-
-  auto check_temp = SetTemperature(iPoint, Temperature, TemperatureLimits);
-
-  /*--- Use the fluid model to compute the new value of density.
-  Note that the thermodynamic pressure is constant and decoupled
-  from the dynamic pressure being iterated. ---*/
-
-  /*--- Set the value of the density ---*/
-
-  const auto check_dens = SetDensity(iPoint, FluidModel->GetDensity());
-
-  /*--- Non-physical solution found. Revert to old values. ---*/
-
-  if (check_dens || check_temp) {
-
-    /*--- Copy the old solution ---*/
-
-    for (auto iVar = 0ul; iVar < nVar; iVar++)
-      Solution(iPoint,iVar) = Solution_Old(iPoint,iVar);
-
-    /*--- Recompute the primitive variables ---*/
-
-    Enthalpy = Solution(iPoint, nDim + 1);
-    FluidModel->SetTDState_h(Enthalpy, scalar);
-    SetTemperature(iPoint, FluidModel->GetTemperature(), TemperatureLimits);
-    SetDensity(iPoint, FluidModel->GetDensity());
-
-    /*--- Flag this point as non-physical. ---*/
-
-    physical = false;
-
-  }
+  const bool physical = SetThermodynamicState(iPoint, FluidModel, scalar);
 
   /*--- Set the value of the velocity and velocity^2 (requires density) ---*/
 

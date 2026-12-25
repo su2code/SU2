@@ -2,7 +2,7 @@
  * \file flow_diffusion.hpp
  * \brief Declarations of numerics classes for viscous flux computation.
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -80,6 +80,13 @@ protected:
    */
   void AddTauWall(const su2double *UnitNormal,
                   su2double TauWall);
+
+  /*!
+   * \brief Add the -2/3 rho k part of the Boussinesq stress to the stress tensor.
+   * \param[in] density - Density.
+   * \param[in] turb_ke - Turbulent kinetic energy.
+   */
+  void AddTkeStress(su2double density, su2double turb_ke);
 
   /**
    * \brief Calculate the Jacobian of the viscous + turbulent stress tensor

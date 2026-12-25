@@ -2,7 +2,7 @@
  * \file COutput.hpp
  * \brief Headers of the output class.
  * \author T.Albring
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -93,7 +93,12 @@ protected:
   curOuterIter,                   /*!< \brief Current value of the outer iteration index */
   curInnerIter;                   /*!< \brief Current value of the inner iteration index */
 
-  su2double PrevStopTime;         /*!< \brief Previous stop time for iteration timing. */
+  unsigned long priorAvgSamples = 0;          /*!< \brief Number of samples of the averages restored on restart. */
+  bool averagedFieldsRestoreAttempted = false; /*!< \brief The averages are restored once, before the first data load. */
+  TIME_AVG_METHOD timeAvgMethod = TIME_AVG_METHOD::CUMULATIVE; /*!< \brief Running-average method (TIME_AVG_METHOD). */
+  su2double timeAvgExpConst = 0.0;            /*!< \brief Weight of a new sample with the EXPONENTIAL method. */
+
+  su2double PrevStopTime;        /*!< \brief Previous stop time for iteration timing. */
 
   string historyFilename;   /*!< \brief The history filename*/
   ofstream histFile;        /*!< \brief Output file stream for the history */
@@ -173,6 +178,7 @@ protected:
   PrintingToolbox::CTablePrinter* fileWritingTable;     //!< File writing header
   std::string multiZoneHeaderString;                    //!< Multizone header string
   bool headerNeeded;                                    //!< Boolean that stores whether a screen header is needed
+  bool paraviewSeriesStarted = false;                   //!< True once this run has written to its Paraview HDF5 time series
 
   //! Structure to store the value of the running averages
   map<string, CWindowedAverage> windowedTimeAverages;
@@ -250,6 +256,7 @@ protected:
 
   CParallelDataSorter* volumeDataSorter;        //!< Volume data sorter.
   CParallelDataSorter* volumeDataSorterCompact; //!< Volume data sorter for compact files.
+  CParallelDataSorter* volumeDataSorterAvg = nullptr; //!< Volume data sorter for the averages file (RESTART_AVERAGES).
   CParallelDataSorter* surfaceDataSorter;       //!< Surface data sorter.
 
   vector<string> volumeFieldNames;          //!< Vector containing the volume field names.
@@ -665,8 +672,9 @@ protected:
   /*!
    * \brief Set the history file header
    * \param[in] config - Definition of the particular problem.
+   * \param[in] printHeader - If false, only set up the columns and do not write the header to the file.
    */
-  void SetHistoryFileHeader(const CConfig *config);
+  void SetHistoryFileHeader(const CConfig *config, bool printHeader);
 
   /*!
    * \brief Write the history file output
@@ -1085,6 +1093,26 @@ protected:
    * \param[in] solver_container - The container holding all solution data.
    */
   inline virtual void WriteAdditionalFiles(CConfig *config, CGeometry* geometry, CSolver** solver_container){}
+
+  /*!
+   * \brief Restore the running averages from the companion file of the restart (RESTART_AVERAGE).
+   * \param[in] config - Definition of the particular problem per zone.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] solver_container - The container holding all solution data, used to read the file.
+   */
+  inline virtual void RestoreAveragedFields(CConfig *config, CGeometry* geometry, CSolver** solver_container){}
+
+  /*!
+   * \brief Check that the active time-averaged fields have the averages they are computed from.
+   */
+  inline virtual void CheckTimeAveragedFields() const {}
+
+  /*!
+   * \brief Write the running averages to the companion file of the restart (OUTPUT_FILES= RESTART_AVERAGES).
+   * \param[in] config - Definition of the particular problem per zone.
+   * \param[in] geometry - Geometrical definition of the problem.
+   */
+  inline virtual void WriteAveragedFields(CConfig *config, CGeometry* geometry){}
 
   /*!
    * \brief Write any additional output defined for the current solver.

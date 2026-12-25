@@ -3,7 +3,7 @@
 ## \file FSIInterface.py
 #  \brief FSI interface class that handles fluid/solid solvers synchronisation and communication.
 #  \authors Nicola Fonzi, Vittorio Cavalieri based on the work of David Thomas
-#  \version 8.5.0 "Harrier"
+#  \version 8.6.0 "Harrier"
 #
 # SU2 Project Website: https://su2code.github.io
 #
@@ -1306,18 +1306,16 @@ class Interface:
                 self.MappingMatrixA_T.setValue(
                     jGlobalVertexSolid, iGlobalVertexSolid, phi
                 )
-            self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes, 1.0)
-            self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 1, posX)
-            self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 2, posY)
+            # Polynomial terms (columns) and the matching constraints on the kernel
+            # loadings (rows). The matrix is symmetric, its transpose has the same terms.
+            polynomial = [1.0, posX, posY]
             if self.nDim == 3:
-                self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 3, posZ)
-            self.MappingMatrixA_T.setValue(nSolidNodes, iGlobalVertexSolid, 1.0)
-            self.MappingMatrixA_T.setValue(nSolidNodes + 1, iGlobalVertexSolid, posX)
-            self.MappingMatrixA_T.setValue(nSolidNodes + 2, iGlobalVertexSolid, posY)
-            if self.nDim == 3:
-                self.MappingMatrixA_T.setValue(
-                    nSolidNodes + 3, iGlobalVertexSolid, posZ
-                )
+                polynomial.append(posZ)
+            for iTerm, value in enumerate(polynomial):
+                iPolynomial = nSolidNodes + iTerm
+                for matrix in (self.MappingMatrixA, self.MappingMatrixA_T):
+                    matrix.setValue(iGlobalVertexSolid, iPolynomial, value)
+                    matrix.setValue(iPolynomial, iGlobalVertexSolid, value)
 
     def RBFMeshMapping_B(
         self,
@@ -1451,18 +1449,16 @@ class Interface:
                 self.MappingMatrixA_T.setValue(
                     jGlobalVertexSolid, iGlobalVertexSolid, phi
                 )
-            self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes, 1.0)
-            self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 1, posX)
-            self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 2, posY)
+            # Polynomial terms (columns) and the matching constraints on the kernel
+            # loadings (rows). The matrix is symmetric, its transpose has the same terms.
+            polynomial = [1.0, posX, posY]
             if self.nDim == 3:
-                self.MappingMatrixA.setValue(iGlobalVertexSolid, nSolidNodes + 3, posZ)
-            self.MappingMatrixA_T.setValue(nSolidNodes, iGlobalVertexSolid, 1.0)
-            self.MappingMatrixA_T.setValue(nSolidNodes + 1, iGlobalVertexSolid, posX)
-            self.MappingMatrixA_T.setValue(nSolidNodes + 2, iGlobalVertexSolid, posY)
-            if self.nDim == 3:
-                self.MappingMatrixA_T.setValue(
-                    nSolidNodes + 3, iGlobalVertexSolid, posZ
-                )
+                polynomial.append(posZ)
+            for iTerm, value in enumerate(polynomial):
+                iPolynomial = nSolidNodes + iTerm
+                for matrix in (self.MappingMatrixA, self.MappingMatrixA_T):
+                    matrix.setValue(iGlobalVertexSolid, iPolynomial, value)
+                    matrix.setValue(iPolynomial, iGlobalVertexSolid, value)
 
     def TPSMeshMapping_B(
         self,
@@ -2155,7 +2151,7 @@ class Interface:
                 self.solidInterfaceIdentifier, iVertex
             )
             if GlobalIndex in self.SolidHaloNodeList[myid].keys():
-                pass  # TODO here, when the solid solver will run in parallel, we will need to pass the halo loads
+                pass  # halo loads must be passed once the solid solver runs in parallel
             else:
                 Fx = self.localSolidLoads_array_X[localIndex]
                 Fy = self.localSolidLoads_array_Y[localIndex]

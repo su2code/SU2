@@ -2,7 +2,7 @@
  * \file CFluidModel.hpp
  * \brief Defines the main fluid model class for thermophysical properties.
  * \author S. Vitale, G. Gori, M. Pini, A. Guardone, P. Colonna, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -90,6 +90,42 @@ class CFluidModel {
    * \brief Instantiate the right type of mass diffusivity model based on config.
    */
   static unique_ptr<CDiffusivityModel> MakeMassDiffusivityModel(const CConfig* config, unsigned short iSpecies);
+
+  /*!
+   * \brief Newton-Raphson iteration on temperature, shared by the models that invert the enthalpy iteratively.
+   * \note A step beyond a bound is clamped to it and the iteration continues, a second step beyond the bound
+   *       taken from the bound itself means that the solution is out of range.
+   * \param[in] temperatureStep - Callable returning the Newton step, (h_target - h(T)) / Cp(T), at a temperature.
+   * \param[in] minTemperature - Lower bound for the temperature.
+   * \param[in] maxTemperature - Upper bound for the temperature.
+   * \param[in,out] temperature - Start of the iteration on entry, last iterate on exit.
+   * \return True if the iteration converged inside the bounds.
+   */
+  template <class Scalar, class StepFunction>
+  static bool SolveTemperatureNewton(StepFunction&& temperatureStep, const Scalar& minTemperature,
+                                     const Scalar& maxTemperature, Scalar& temperature) {
+    /*--- Convergence criterion for temperature, high accuracy needed for restarts. ---*/
+    constexpr passivedouble tolerance = 1e-5;
+    constexpr int maxIterations = 20;
+
+    bool atBound = false;
+    for (int iter = 0; iter < maxIterations; ++iter) {
+      const Scalar delta = temperatureStep(temperature);
+      if (!std::isfinite(SU2_TYPE::GetValue(delta))) break;
+
+      const bool belowMin = temperature + delta < minTemperature;
+      if (belowMin || temperature + delta > maxTemperature) {
+        if (atBound) break;
+        temperature = belowMin ? minTemperature : maxTemperature;
+        atBound = true;
+        continue;
+      }
+      temperature += delta;
+      atBound = false;
+      if (fabs(delta) <= tolerance) return true;
+    }
+    return false;
+  }
 
  public:
   virtual ~CFluidModel() {}
@@ -191,6 +227,28 @@ class CFluidModel {
     mass_diffusivity = MassDiffusivity->GetDiffusivity();
     return mass_diffusivity;
   }
+
+  /*!
+   * \brief Compute chemical source term for species.
+   */
+  virtual void ComputeChemicalSourceTerm() {};
+
+  /*!
+   * \brief Get Chemical source term species.
+   * \param[in] iVar - index of species.
+   */
+  inline virtual su2double GetChemicalSourceTerm(int iVar) { return 0.0; }
+
+  /*!
+   * \brief Get the derivative of the chemical source term of a species with respect to its own mass fraction.
+   * \param[in] iVar - index of species.
+   */
+  inline virtual su2double GetChemicalSourceJacobian(int iVar) { return 0.0; }
+
+  /*!
+   * \brief Get Heat release due to combustion.
+   */
+  inline virtual su2double GetHeatRelease() { return 0.0; }
 
   /*!
    * \brief Get the enthalpy diffusivity terms for all species being solved.
@@ -375,6 +433,21 @@ class CFluidModel {
    * \param[in] val_scalars - Scalar mass fractions.
    */
   virtual void SetTDState_h(su2double val_enthalpy, const su2double* val_scalars = nullptr) {}
+
+  /*!
+   * \brief Set the state from the enthalpy, solving for the temperature iteratively if the model needs to.
+   * \note Models that compute the temperature directly ignore the guess and always succeed.
+   * \param[in] val_enthalpy - Enthalpy value at the point.
+   * \param[in] val_temperature_guess - Start of the temperature iteration, e.g. the previous temperature at the
+   *            point. A value <= 0 means no guess is available.
+   * \param[in] val_scalars - Scalar mass fractions.
+   * \return True if a valid state was found. If false, the state of the model must not be used.
+   */
+  virtual bool SolveTDState_h(su2double val_enthalpy, su2double val_temperature_guess,
+                              const su2double* val_scalars = nullptr) {
+    SetTDState_h(val_enthalpy, val_scalars);
+    return true;
+  }
 
   /*!
    * \brief Set fluid eddy viscosity provided by a turbulence model needed for computing effective thermal conductivity.

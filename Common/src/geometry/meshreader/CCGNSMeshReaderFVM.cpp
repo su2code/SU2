@@ -3,7 +3,7 @@
  * \brief Class that reads a single zone of a CGNS mesh file from disk into
  *        linear partitions across all ranks.
  * \author T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -48,12 +48,11 @@ CCGNSMeshReaderFVM::CCGNSMeshReaderFVM(const CConfig* val_config, unsigned short
    section together), the master node reads the boundary section.
    Otherwise, all ranks read and communicate the interior sections. ---*/
   ReadCGNSSectionMetadata();
-  numberOfMarkers = 0;
+  SetCGNSMarkers();
   for (int s = 0; s < nSections; s++) {
     if (isInterior[s]) {
       ReadCGNSVolumeSection(s);
     } else {
-      numberOfMarkers++;
       ReadCGNSSurfaceSection(s);
     }
   }
@@ -619,38 +618,27 @@ void CCGNSMeshReaderFVM::ReformatCGNSVolumeConnectivity() {
 }
 
 void CCGNSMeshReaderFVM::ReformatCGNSSurfaceConnectivity() {
-  /*--- Prepare the class data for the marker names and connectivity. ---*/
+  /*--- Prepare the class data for the connectivity. The master node alone stores it. ---*/
 
-  markerNames.resize(numberOfMarkers);
+  surfaceElementConnectivity.clear();
   surfaceElementConnectivity.resize(numberOfMarkers);
 
-  int markerCount = 0;
-  int elementCount = 0;
+  if (rank != MASTER_NODE) return;
+
+  vector<unsigned long> connSize(numberOfMarkers, 0);
+  for (int s = 0; s < nSections; s++)
+    if (!isInterior[s]) connSize[markerOfSection[s]] += connElems[s].size();
+
+  for (unsigned long iMarker = 0; iMarker < numberOfMarkers; iMarker++)
+    surfaceElementConnectivity[iMarker].reserve(connSize[iMarker]);
+
   for (int s = 0; s < nSections; s++) {
-    if (!isInterior[s]) {
-      /*--- Store the tag for this marker. Remove any whitespaces from
-       the marker names found in the CGNS file to avoid any issues. ---*/
+    if (isInterior[s]) continue;
 
-      string Marker_Tag = string(sectionNames[s].data());
-      Marker_Tag.erase(remove(Marker_Tag.begin(), Marker_Tag.end(), ' '), Marker_Tag.end());
-      markerNames[markerCount] = Marker_Tag;
+    auto& markerConnectivity = surfaceElementConnectivity[markerOfSection[s]];
+    markerConnectivity.insert(markerConnectivity.end(), connElems[s].begin(), connElems[s].end());
 
-      /*--- The master node alone stores the connectivity. ---*/
-
-      if (rank == MASTER_NODE) {
-        surfaceElementConnectivity[markerCount].resize(nElems[s] * SU2_CONN_SIZE);
-        elementCount = 0;
-        for (unsigned long iElem = 0; iElem < nElems[s]; iElem++) {
-          for (unsigned long iNode = 0; iNode < SU2_CONN_SIZE; iNode++) {
-            unsigned long nn = iElem * SU2_CONN_SIZE + iNode;
-            surfaceElementConnectivity[markerCount][elementCount] = static_cast<unsigned long>(connElems[s][nn]);
-            elementCount++;
-          }
-        }
-        vector<cgsize_t>().swap(connElems[s]);
-      }
-      markerCount++;
-    }
+    vector<cgsize_t>().swap(connElems[s]);
   }
 }
 #endif

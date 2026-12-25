@@ -2,7 +2,7 @@
  * \file CPhysicalGeometry.hpp
  * \brief Headers of the physical geometry class used to read meshes from file.
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -444,12 +444,6 @@ class CPhysicalGeometry final : public CGeometry {
    * \param[in] action - Allocate or not the new elements.
    */
   void SetBoundControlVolume(const CConfig* config, unsigned short action) override;
-
-  /*!
-   * \brief Set the maximum cell-center to cell-center distance for CVs.
-   * \param[in] config - Definition of the particular problem.
-   */
-  void SetMaxLength(CConfig* config) override;
 
   /*!
    * \brief Set the Tecplot file.

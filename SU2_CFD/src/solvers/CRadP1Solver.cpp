@@ -2,7 +2,7 @@
  * \file CRadP1Solver.cpp
  * \brief Main subroutines for solving P1 radiation problems.
  * \author Ruben Sanchez
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -123,11 +123,6 @@ CRadP1Solver::CRadP1Solver(CGeometry* geometry, CConfig *config) : CRadSolver(ge
 
   nodes = new CRadP1Variable(init_val, nPoint, nDim, nVar, config);
   SetBaseClassPointerToNodes();
-
-  /*--- Initialize the structure for volumetric heat source ---*/
-  if(config->GetHeatSource()){
-   SetVolumetricHeatSource(geometry, config);
-  }
 
   SolverName = "RAD";
 }

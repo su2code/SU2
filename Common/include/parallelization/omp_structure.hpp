@@ -13,7 +13,7 @@
  *       defined here with suitable fallback versions to limit the spread of
  *       compiler tricks in other areas of the code.
  * \author P. Gomes, J. Blühdorn
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -59,7 +59,7 @@
 #define SU2_OMP(ARGS) PRAGMIZE(omp ARGS)
 
 #else  // Compile without OpenMP
-#include <ctime>
+#include <chrono>
 
 /*--- Disable pragmas to quiet compilation warnings. ---*/
 #define SU2_OMP(ARGS)
@@ -92,7 +92,9 @@ inline constexpr bool omp_in_parallel() { return false; }
 /*!
  * \brief Return the wall time.
  */
-inline passivedouble omp_get_wtime() { return passivedouble(clock()) / CLOCKS_PER_SEC; }
+inline passivedouble omp_get_wtime() {
+  return std::chrono::duration<passivedouble>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 /*!
  * \brief Dummy lock type and associated functions.

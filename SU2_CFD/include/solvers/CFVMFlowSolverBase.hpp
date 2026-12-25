@@ -1,7 +1,7 @@
 /*!
  * \file CFVMFlowSolverBase.hpp
  * \brief Base class template for all FVM flow solvers.
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -75,7 +75,6 @@ class CFVMFlowSolverBase : public CSolver {
   su2double* Velocity_Inf = nullptr; /*!< \brief Flow Velocity vector at the infinity. */
 
   su2double Viscosity_Inf; /*!< \brief Viscosity at the infinity. */
-  su2double Tke_Inf;       /*!< \brief Turbulent kinetic energy at the infinity. */
 
   su2double StrainMag_Max; /*!< \brief Maximum Strain Rate magnitude. */
   su2double Omega_Max;     /*!< \brief Maximum Omega. */
@@ -374,7 +373,9 @@ class CFVMFlowSolverBase : public CSolver {
       const su2double* const* visc;
       struct Row {
         const su2double *c, *v;
-        su2double operator[](unsigned long j) const { return c[j] - v[j]; }
+        /*--- Return the lazy expression (not a su2double) so that no statement is recorded on the tape,
+         * the matrix only stores passive values and the Jacobians come from preaccumulated regions. ---*/
+        auto operator[](unsigned long j) const { return c[j] - v[j]; }
       };
       Row operator[](unsigned long i) const { return {conv[i], visc[i]}; }
     };
@@ -392,8 +393,10 @@ class CFVMFlowSolverBase : public CSolver {
   /*!
    * \brief Compute a suitable under-relaxation parameter to limit the change in the solution variables over a nonlinear
    * iteration for stability.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] solver_container - Container vector with all the solutions.
    */
-  virtual void ComputeUnderRelaxationFactor(const CConfig* config) {
+  virtual void ComputeUnderRelaxationFactor(const CConfig* config, CSolver** solver_container) {
     SU2_MPI::Error("Not implemented for this solver.", CURRENT_FUNCTION);
   }
 
@@ -404,12 +407,30 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] config - Definition of the particular problem.
    * \param[in] iter - Current external iteration number.
    * \param[in] update_geo - Flag for updating coords and grid velocity.
-   * \param[in] RestartSolution - Optional buffer to load restart vars into,
-   *            this allows default values to be given when nVar > nVar_Restart.
-   * \param[in] nVar_Restart - Number of restart variables, if 0 defaults to nVar.
+   * \param[in] SolutionRestart - Optional buffer with defaults for fields absent from the flow solution.
+   * \param[in] nVar_Restart - Number of columns before turbulence and grid velocity, excluding coordinates.
+   *                          Defaults to nVar.
+   * \param[in] nVar_Flow - Number of those columns to copy into the flow solution. Defaults to nVar_Restart.
    */
   void LoadRestart_impl(CGeometry **geometry, CSolver ***solver, CConfig *config, int iter, bool update_geo,
-                        su2double* RestartSolution = nullptr, unsigned short nVar_Restart = 0);
+                        su2double* SolutionRestart = nullptr, unsigned short nVar_Restart = 0,
+                        unsigned short nVar_Flow = 0);
+
+  /*!
+   * \brief Compute the reference values and the non-dimensional free-stream values that are common
+   *        to the compressible solvers, and store them in the config.
+   * \note The reference pressure, density and temperature follow from the option REF_DIMENSIONALIZATION.
+   *       All other reference values are derived from these three, with a reference length of one.
+   * \param[in,out] config - Definition of the particular problem.
+   * \param[in] Pressure_FreeStream - Dimensional free-stream pressure.
+   * \param[in] Density_FreeStream - Dimensional free-stream density.
+   * \param[in] Temperature_FreeStream - Dimensional free-stream temperature.
+   * \param[in] Viscosity_FreeStream - Dimensional free-stream laminar viscosity.
+   * \param[in] ModVel_FreeStream - Dimensional magnitude of the free-stream velocity.
+   */
+  void SetCompressibleNonDimValues(CConfig *config, su2double Pressure_FreeStream, su2double Density_FreeStream,
+                                   su2double Temperature_FreeStream, su2double Viscosity_FreeStream,
+                                   su2double ModVel_FreeStream) const;
 
   /*!
    * \brief Generic implementation to compute the time step based on CFL and conv/visc eigenvalues.
@@ -461,6 +482,9 @@ class CFVMFlowSolverBase : public CSolver {
       for (unsigned short iNeigh = 0; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh)
       {
         auto jPoint = geometry->nodes->GetPoint(iPoint,iNeigh);
+
+        /*--- The edge to a periodic image is left out, the states of both points are tied. ---*/
+        if (implicit_periodic && IsPeriodicImage(geometry, config, iPoint, jPoint)) continue;
 
         auto iEdge = geometry->nodes->GetEdge(iPoint,iNeigh);
         auto Normal = geometry->edges->GetNormal(iEdge);
@@ -1279,12 +1303,6 @@ class CFVMFlowSolverBase : public CSolver {
    * \return Value of the viscosity at the infinity.
    */
   inline su2double GetViscosity_Inf(void) const final { return Viscosity_Inf; }
-
-  /*!
-   * \brief Get the turbulent kinetic energy at the infinity.
-   * \return Value of the turbulent kinetic energy at the infinity.
-   */
-  inline su2double GetTke_Inf(void) const final { return Tke_Inf; }
 
   /*!
    * \brief Get the max Omega.

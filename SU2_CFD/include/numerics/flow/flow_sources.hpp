@@ -2,7 +2,7 @@
  * \file flow_sources.hpp
  * \brief Declarations of numerics classes for source-term integration.
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -72,7 +72,8 @@ public:
  */
 class CSourceAxisymmetric_Flow : public CSourceBase_Flow {
 protected:
-    bool implicit, viscous, rans;
+    bool implicit, viscous;
+    bool tkeInEnergy; /*!< \brief SST: k is part of the total energy (turb_ke_i is set by the solver). */
     su2double yinv{0.0};
 
   /*!
@@ -178,7 +179,7 @@ public:
  * \brief Class for the source term integration of a body force in the incompressible solver.
  * \ingroup SourceDiscr
  * \author T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  */
 class CSourceIncBodyForce final : public CSourceBase_Flow {
   su2double Body_Force_Vector[3];
@@ -205,7 +206,7 @@ public:
  * \brief Class for the source term integration of the Boussinesq approximation for incompressible flow.
  * \ingroup SourceDiscr
  * \author T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  */
 class CSourceBoussinesq final : public CSourceBase_Flow {
   su2double Gravity_Vector[3];

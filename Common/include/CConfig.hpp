@@ -3,7 +3,7 @@
  * \brief All the information about the definition of the physical problem.
  *        The subroutines and functions are in the <i>CConfig.cpp</i> file.
  * \author F. Palacios, T. Economon, B. Tracey
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -81,7 +81,8 @@ private:
   su2double EA_ScaleFactor;       /*!< \brief Equivalent Area scaling factor */
   su2double AdjointLimit;         /*!< \brief Adjoint variable limit */
   string* ConvField;              /*!< \brief Field used for convergence check.*/
-  string FluidName;              /*!< \brief name of the applied fluid. */
+  string FluidName;               /*!< \brief name of the applied fluid. */
+  CanteraOptions cantera_ParsedOptions; /*!< \brief Options of the Cantera detailed chemistry model. */
 
   string* WndConvField;              /*!< \brief Function where to apply the windowed convergence criteria for the time average of the unsteady (single zone) flow problem. */
   unsigned short nConvField;         /*!< \brief Number of fields used to monitor convergence.*/
@@ -515,7 +516,7 @@ private:
   Kind_SlopeLimit_Turb,         /*!< \brief Slope limiter for the turbulence equation.*/
   Kind_SlopeLimit_AdjTurb,      /*!< \brief Slope limiter for the adjoint turbulent equation.*/
   Kind_SlopeLimit_AdjFlow,      /*!< \brief Slope limiter for the adjoint equation.*/
-  Kind_SlopeLimit_Heat,         /*!< \brief Slope limiter for the adjoint equation.*/
+  Kind_SlopeLimit_Heat,         /*!< \brief Slope limiter for the heat equation.*/
   Kind_SlopeLimit_Species;      /*!< \brief Slope limiter for the species equation.*/
   LINEAR_SOLVER_INNER Kind_Linear_Solver_Inner; /*!< \brief Inner solver used in nested Krylov schemes. */
   unsigned short Kind_FluidModel,  /*!< \brief Kind of the Fluid Model: Ideal, van der Waals, etc. */
@@ -607,6 +608,7 @@ private:
   MUSCL_Kappa_Heat,        /*!< \brief Blending coefficient for U-MUSCL scheme for the (fvm) heat equation.*/
   MUSCL_Kappa_AdjFlow,     /*!< \brief Blending coefficient for U-MUSCL scheme for the adj flow equations.*/
   MUSCL_Kappa_Species;     /*!< \brief Blending coefficient for U-MUSCL scheme for the species equations.*/
+  bool Use_Exact_HLLC_Jacobians; /*!< \brief Exact HLLC Jacobians with wave speeds held fixed. */
   bool Use_Accurate_Jacobians;  /*!< \brief Use numerically computed Jacobians for AUSM+up(2) and SLAU(2). */
   bool Use_Accurate_Turb_Jacobians; /*!< \brief Use numerically computed Jacobians for standard SA turbulence model. */
   bool EulerPersson;       /*!< \brief Boolean to determine whether this is an Euler simulation with Persson shock capturing. */
@@ -749,8 +751,12 @@ private:
   Wrt_Restart_Compact,                /*!< \brief Write compact restart files with minimum nr. of variables. */
   Read_Binary_Restart,                /*!< \brief Read binary SU2 native restart files.*/
   Wrt_Restart_Overwrite,              /*!< \brief Overwrite restart files or append iteration number.*/
+  Wrt_Restart_Averages,               /*!< \brief RESTART_AVERAGES is in OUTPUT_FILES. */
+  Restart_Average,                    /*!< \brief Restore the running averages from the companion file on restart. */
   Wrt_Surface_Overwrite,              /*!< \brief Overwrite surface output files or append iteration number.*/
   Wrt_Volume_Overwrite,               /*!< \brief Overwrite volume output files or append iteration number.*/
+  Wrt_History_Overwrite,              /*!< \brief Overwrite the history file or append the restart iteration to its name.*/
+  Append_History,                     /*!< \brief Append new rows to an existing history file.*/
   PyCustomSource,                     /*!< \brief Use a user-defined custom source term .*/
   Restart_Flow;                       /*!< \brief Restart flow solution for adjoint and linearized problems. */
   unsigned short nMarker_Monitoring,  /*!< \brief Number of markers to monitor. */
@@ -833,8 +839,10 @@ private:
   su2double *nBlades;                 /*!< \brief number of blades for turbomachinery computation. */
   unsigned short Geo_Description;     /*!< \brief Description of the geometry. */
   unsigned short Mesh_FileFormat;     /*!< \brief Mesh input format. */
+  CGNS_MARKER_NAMES CGNS_MarkerNames; /*!< \brief Source of the marker names of a CGNS mesh. */
   unsigned short Mesh_Out_FileFormat; /*!< \brief Mesh output format. */
   TAB_OUTPUT Tab_FileFormat;          /*!< \brief Format of the output files. */
+  VOLUME_OUTPUT_PRECISION Volume_Output_Precision; /*!< \brief Floating-point type of the volume and surface fields. */
   unsigned short output_precision;    /*!< \brief <ofstream>.precision(value) for SU2_DOT and HISTORY output */
   unsigned short ActDisk_Jump;        /*!< \brief Format of the output files. */
   unsigned long StartWindowIteration; /*!< \brief Starting Iteration for long time Windowing apporach . */
@@ -930,8 +938,6 @@ private:
   su2double Schmidt_Number_Turbulent; /*!< \brief Turbulent Schmidt number for mass diffusion.  */
   su2double *Constant_Lewis_Number;   /*!< \brief Different Lewis number for mass diffusion.  */
   array<su2double, N_POLY_COEFFS> CpPolyCoefficientsND{{0.0}};  /*!< \brief Definition of the non-dimensional temperature polynomial coefficients for specific heat Cp. */
-  array<su2double, N_POLY_COEFFS> MuPolyCoefficientsND{{0.0}};  /*!< \brief Definition of the non-dimensional temperature polynomial coefficients for viscosity. */
-  array<su2double, N_POLY_COEFFS> KtPolyCoefficientsND{{0.0}};  /*!< \brief Definition of the non-dimensional temperature polynomial coefficients for thermal conductivity. */
   su2double TurbIntensityAndViscRatioFreeStream[2]; /*!< \brief Freestream turbulent intensity and viscosity ratio for turbulence and transition models. */
   su2double Energy_FreeStream,     /*!< \brief Free-stream total energy of the fluid.  */
   ModVel_FreeStream,               /*!< \brief Magnitude of the free-stream velocity of the fluid.  */
@@ -1159,8 +1165,19 @@ private:
   su2double MonitorOutletPressure;      /*!< \brief Monitor outlet pressure if Ramp outlet pressure is activated. */
   su2double MonitorOutletMassFlow;  /*!< \brief Monitor outlet mass flow rate if ramp outlet mass flow rate is activated. */
   array<su2double, N_POLY_COEFFS> cp_polycoeffs{{0.0}};  /*!< \brief Array for specific heat polynomial coefficients. */
-  array<su2double, N_POLY_COEFFS> mu_polycoeffs{{0.0}};  /*!< \brief Array for viscosity polynomial coefficients. */
-  array<su2double, N_POLY_COEFFS> kt_polycoeffs{{0.0}};  /*!< \brief Array for thermal conductivity polynomial coefficients. */
+
+  /*!
+   * \brief Temperature polynomial coefficients of a transport property: one set of N_POLY_COEFFS
+   *        for a single fluid, or one set per species (in the order of the species) for FLUID_MIXTURE.
+   */
+  struct CPolyCoeffs {
+    vector<su2double> dim;     /*!< \brief Dimensional coefficients, as given in the config file. */
+    vector<su2double> nondim;  /*!< \brief Non-dimensional coefficients. */
+
+    unsigned short GetnSets() const { return dim.size() / N_POLY_COEFFS; }
+  };
+  CPolyCoeffs MuPolyCoeffs;  /*!< \brief Viscosity polynomial coefficients. */
+  CPolyCoeffs KtPolyCoeffs;  /*!< \brief Thermal conductivity polynomial coefficients. */
   bool Body_Force;                      /*!< \brief Flag to know if a body force is included in the formulation. */
 
   struct CMUSCLRampParam {
@@ -1184,7 +1201,7 @@ private:
 
   su2double *FreeStreamTurboNormal;     /*!< \brief Direction to initialize the flow in turbomachinery computation */
   su2double Restart_Bandwidth_Agg;      /*!< \brief The aggregate of the bandwidth for writing binary restarts (to be averaged later). */
-  su2double Max_Vel2;                   /*!< \brief The maximum velocity^2 in the domain for the incompressible preconditioner. */
+  su2double Max_Vel2{0.0};              /*!< \brief The maximum velocity^2 in the domain for the incompressible preconditioner. */
   su2double RangePressure[2];           /*!< \brief The pressure difference pmax-pmin in the domain for the target mass flow rate scaling. */
   bool topology_optimization;           /*!< \brief If the structural solver should consider a variable density field to penalize element stiffness. */
   string top_optim_output_file;         /*!< \brief File to where the derivatives w.r.t. element densities will be written to. */
@@ -1199,9 +1216,6 @@ private:
   su2double *top_optim_filter_radius;  /*!< \brief Radius of the filter(s) used on the design density for topology optimization. */
   ENUM_PROJECTION_FUNCTION top_optim_proj_type;  /*!< \brief The projection function used in topology optimization. */
   su2double top_optim_proj_param;      /*!< \brief The value of the parameter for the projection function. */
-  bool HeatSource;                     /*!< \brief Flag to know if there is a volumetric heat source on the flow. */
-  su2double ValHeatSource;             /*!< \brief Value of the volumetric heat source on the flow (W/m3). */
-  su2double Heat_Source_Rot_Z;         /*!< \brief Rotation of the volumetric heat source on the Z axis. */
   RADIATION_MODEL Kind_Radiation;      /*!< \brief Kind of radiation model used. */
   P1_INIT Kind_P1_Init;                /*!< \brief Kind of initialization used in the P1 model. */
   su2double Absorption_Coeff,          /*!< \brief Absorption coefficient of the medium (radiation). */
@@ -1234,9 +1248,7 @@ private:
   extrarelfac[2],        /*!< \brief extra relaxation factor for Giles BC in the COption class. */
   sineload_coeff[3],     /*!< \brief values for a sine load. */
   body_force[3],         /*!< \brief body force vector for the COption class. */
-  nacelle_location[5],   /*!< \brief Location of the nacelle. */
-  hs_axes[3],            /*!< \brief principal axes (x, y, z) of the ellipsoid containing the heat source. */
-  hs_center[3];          /*!< \brief position of the center of the heat source. */
+  nacelle_location[5];   /*!< \brief Location of the nacelle. */
 
   UPWIND Riemann_Solver_FEM;         /*!< \brief Riemann solver chosen for the DG method. */
   su2double Quadrature_Factor_Straight;      /*!< \brief Factor applied during quadrature of elements with a constant Jacobian. */
@@ -1277,8 +1289,14 @@ private:
   *HistoryOutput, *VolumeOutput;  /*!< \brief Kind of the output printed to the history file. */
   unsigned short nScreenOutput,   /*!< \brief Number of screen output variables (max: 6). */
   nHistoryOutput, nVolumeOutput;  /*!< \brief Number of variables printed to the history file. */
+  TIME_AVG_METHOD Kind_TimeAvgMethod; /*!< \brief Running-average method of the TIME_AVERAGE volume output fields. */
+  su2double TimeAvg_Exp_Const;        /*!< \brief Weight of a new sample when Kind_TimeAvgMethod == EXPONENTIAL. */
   bool Multizone_Residual;        /*!< \brief Determines if memory should be allocated for the multizone residual. */
   SST_ParsedOptions sstParsedOptions; /*!< \brief Additional parameters for the SST turbulence model. */
+  su2double sstDomainLength;   /*!< \brief Domain length of SST_OPTIONS= TMR_FREESTREAM (dimensional). */
+  su2double sstSustTkeAmb;     /*!< \brief Ambient k of the SST sustaining terms (dimensional). */
+  su2double sstSustOmegaAmb;   /*!< \brief Ambient omega of the SST sustaining terms (dimensional). */
+  bool sstSustAmbient = false; /*!< \brief True if SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB are set. */
   SA_ParsedOptions saParsedOptions;   /*!< \brief Additional parameters for the SA turbulence model. */
   LM_ParsedOptions lmParsedOptions;   /*!< \brief Additional parameters for the LM transition model. */
   su2double uq_delta_b;         /*!< \brief Parameter used to perturb eigenvalues of Reynolds Stress Matrix */
@@ -1341,6 +1359,9 @@ private:
 
   /*--- Additional flamelet solver options ---*/
   FluidFlamelet_ParsedOptions flamelet_ParsedOptions; /*!< \brief Additional flamelet solver options */
+
+  /*--- Adaptive metric (mesh adaptation) options ---*/
+  AdaptiveMetric_ParsedOptions adaptiveMetric_ParsedOptions; /*!< \brief Adaptive metric options */
 
   /*!
    * \brief Set the default values of config options not set in the config file using another config object.
@@ -1411,6 +1432,8 @@ private:
   void addULongArrayOption(const string& name, int size, bool allow_fewer, unsigned long* option_field);
 
   void addDoubleListOption(const string& name, unsigned short & size, su2double * & option_field);
+
+  void addDoubleVectorOption(const string& name, vector<su2double>& option_field);
 
   void addShortListOption(const string& name, unsigned short & size, short * & option_field);
 
@@ -3404,6 +3427,14 @@ public:
   unsigned long GetInnerIter(void) const { return InnerIter; }
 
   /*!
+   * \brief Get the iteration counter that times a spark ignition.
+   * \return Outer iteration (multizone), time iteration (unsteady) or inner iteration.
+   */
+  unsigned long GetIgnitionIter() const {
+    return Multizone_Problem ? OuterIter : (Time_Domain ? TimeIter : InnerIter);
+  }
+
+  /*!
    * \brief Set the current physical time.
    * \param[in] val_t - Current physical time.
    */
@@ -4087,6 +4118,83 @@ public:
   string GetFluid_Name(void) const { return FluidName; }
 
   /*!
+   * \brief Returns the options of the Cantera detailed chemistry model.
+   */
+  const CanteraOptions& GetCanteraParsedOptions() const { return cantera_ParsedOptions; }
+
+  /*!
+   * \brief Returns the transport model used in Cantera.
+   */
+  const string& GetTransport_Model() const { return cantera_ParsedOptions.transport_model; }
+
+  /*!
+   * \brief Returns the chemical reaction mechanism file used in Cantera.
+   */
+  const string& GetChemical_MechanismFile() const { return cantera_ParsedOptions.mechanism_file; }
+
+  /*!
+   * \brief Returns the name of the phase in the chemical reaction mechanism file used in Cantera.
+   */
+  const string& GetPhase_Name() const { return cantera_ParsedOptions.phase_name; }
+
+  /*!
+   * \brief Returns the number of entries of CANTERA_SPECIES_NAMES, zero if all mechanism species are used.
+   */
+  unsigned short GetnCantera_SpeciesNames() const { return cantera_ParsedOptions.n_species_names; }
+
+  /*!
+   * \brief Returns the name of a species of the Cantera mixture, checked against the number of names.
+   */
+  const string& GetChemical_GasComposition(unsigned short val_index = 0) const {
+    if (val_index >= cantera_ParsedOptions.n_species_names) {
+      SU2_MPI::Error("Index out of range for CANTERA_SPECIES_NAMES.", CURRENT_FUNCTION);
+    }
+    return cantera_ParsedOptions.species_names[val_index];
+  }
+
+  /*!
+   * \brief Returns the label of a transported species in output fields: its name for Cantera if given, otherwise its index.
+   */
+  string GetSpecies_Label(unsigned short val_index) const {
+    const bool named = (Kind_FluidModel == FLUID_CANTERA) && (cantera_ParsedOptions.n_species_names != 0);
+    return named ? GetChemical_GasComposition(val_index) : to_string(val_index);
+  }
+
+  /*!
+   * \brief Get information about the Combustion-Detailed chemistry using Cantera.
+   * \return <code>TRUE</code> if combustion-detailed chemistry using Cantera is used; otherwise <code>FALSE</code>.
+   */
+  bool GetCanteraCombustion() const { return cantera_ParsedOptions.combustion; }
+
+  /*!
+   * \brief Get whether the diagonal chemical sink Jacobian is added to the implicit species equations.
+   */
+  bool GetChemical_Source_Jacobian() const { return cantera_ParsedOptions.source_jacobian; }
+
+  /*!
+   * \brief Get the temperature below which the chemical source terms are set to zero.
+   */
+  su2double GetCantera_DC_Min_Temp() const { return cantera_ParsedOptions.min_temperature; }
+
+  /*!
+   * \brief Get whether the species diffusion fluxes are corrected to sum to zero.
+   */
+  bool GetCantera_Correction_Velocity() const { return cantera_ParsedOptions.correction_velocity; }
+
+  /*!
+   * \brief Get High temperature applied during spark ignition.
+   * \return Spark Temperature.
+   */
+  su2double GetSpark_Temperature() const { return cantera_ParsedOptions.spark_temperature; }
+
+  /*!
+   * \brief Whether the fluid is a mixture of transported species with their own enthalpy diffusion
+   *        (FLUID_MIXTURE or FLUID_CANTERA).
+   */
+  bool GetMulticomponentFluid() const { return (Kind_FluidModel == FLUID_MIXTURE) || (Kind_FluidModel == FLUID_CANTERA); }
+
+
+  /*!
    * \brief Option to define the density model for incompressible flows.
    * \return Density model option
    */
@@ -4287,44 +4395,74 @@ public:
   su2double GetCp_PolyCoeffND(unsigned short val_index) const { return CpPolyCoefficientsND[val_index]; }
 
   /*!
-   * \brief Get the temperature polynomial coefficient for viscosity.
-   * \param[in] val_index - Index of the array with all polynomial coefficients.
-   * \return Temperature polynomial coefficient for viscosity.
+   * \brief Get the number of sets of temperature polynomial coefficients for viscosity
+   *        (one, or one per species of a FLUID_MIXTURE).
    */
-  su2double GetMu_PolyCoeff(unsigned short val_index) const { return mu_polycoeffs[val_index]; }
+  unsigned short GetnMu_PolyCoeffSets(void) const { return MuPolyCoeffs.GetnSets(); }
 
   /*!
    * \brief Get the temperature polynomial coefficient for viscosity.
-   * \param[in] val_index - Index of the array with all polynomial coefficients.
+   * \param[in] val_index - Index of the polynomial coefficient.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
+   * \return Temperature polynomial coefficient for viscosity.
+   */
+  su2double GetMu_PolyCoeff(unsigned short val_index, unsigned short iSpecies = 0) const {
+    return MuPolyCoeffs.dim[iSpecies * N_POLY_COEFFS + val_index];
+  }
+
+  /*!
+   * \brief Get the temperature polynomial coefficient for viscosity.
+   * \param[in] val_index - Index of the polynomial coefficient.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    * \return Non-dimensional temperature polynomial coefficient for viscosity.
    */
-  su2double GetMu_PolyCoeffND(unsigned short val_index) const { return MuPolyCoefficientsND[val_index]; }
+  su2double GetMu_PolyCoeffND(unsigned short val_index, unsigned short iSpecies = 0) const {
+    return MuPolyCoeffs.nondim[iSpecies * N_POLY_COEFFS + val_index];
+  }
 
   /*!
    * \brief Get the temperature polynomial coefficients for viscosity.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    * \return Non-dimensional temperature polynomial coefficients for viscosity.
    */
-  const su2double* GetMu_PolyCoeffND(void) const { return MuPolyCoefficientsND.data(); }
+  const su2double* GetMu_PolyCoeffsND(unsigned short iSpecies = 0) const {
+    return MuPolyCoeffs.nondim.data() + iSpecies * N_POLY_COEFFS;
+  }
+
+  /*!
+   * \brief Get the number of sets of temperature polynomial coefficients for thermal conductivity
+   *        (one, or one per species of a FLUID_MIXTURE).
+   */
+  unsigned short GetnKt_PolyCoeffSets(void) const { return KtPolyCoeffs.GetnSets(); }
 
   /*!
    * \brief Get the temperature polynomial coefficient for thermal conductivity.
-   * \param[in] val_index - Index of the array with all polynomial coefficients.
+   * \param[in] val_index - Index of the polynomial coefficient.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    * \return Temperature polynomial coefficient for thermal conductivity.
    */
-  su2double GetKt_PolyCoeff(unsigned short val_index) const { return kt_polycoeffs[val_index]; }
+  su2double GetKt_PolyCoeff(unsigned short val_index, unsigned short iSpecies = 0) const {
+    return KtPolyCoeffs.dim[iSpecies * N_POLY_COEFFS + val_index];
+  }
 
   /*!
    * \brief Get the temperature polynomial coefficient for thermal conductivity.
-   * \param[in] val_index - Index of the array with all polynomial coefficients.
+   * \param[in] val_index - Index of the polynomial coefficient.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    * \return Non-dimensional temperature polynomial coefficient for thermal conductivity.
    */
-  su2double GetKt_PolyCoeffND(unsigned short val_index) const { return KtPolyCoefficientsND[val_index]; }
+  su2double GetKt_PolyCoeffND(unsigned short val_index, unsigned short iSpecies = 0) const {
+    return KtPolyCoeffs.nondim[iSpecies * N_POLY_COEFFS + val_index];
+  }
 
   /*!
    * \brief Get the temperature polynomial coefficients for thermal conductivity.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    * \return Non-dimensional temperature polynomial coefficients for thermal conductivity.
    */
-  const su2double* GetKt_PolyCoeffND(void) const { return KtPolyCoefficientsND.data(); }
+  const su2double* GetKt_PolyCoeffsND(unsigned short iSpecies = 0) const {
+    return KtPolyCoeffs.nondim.data() + iSpecies * N_POLY_COEFFS;
+  }
 
   /*!
    * \brief Set the temperature polynomial coefficient for specific heat Cp.
@@ -4336,16 +4474,22 @@ public:
   /*!
    * \brief Set the temperature polynomial coefficient for viscosity.
    * \param[in] val_coeff - Non-dimensional temperature polynomial coefficient for viscosity.
-   * \param[in] val_index - Index of the array with all polynomial coefficients.
+   * \param[in] val_index - Index of the polynomial coefficient.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    */
-  void SetMu_PolyCoeffND(su2double val_coeff, unsigned short val_index) { MuPolyCoefficientsND[val_index] = val_coeff; }
+  void SetMu_PolyCoeffND(su2double val_coeff, unsigned short val_index, unsigned short iSpecies = 0) {
+    MuPolyCoeffs.nondim[iSpecies * N_POLY_COEFFS + val_index] = val_coeff;
+  }
 
   /*!
    * \brief Set the temperature polynomial coefficient for thermal conductivity.
    * \param[in] val_coeff - Non-dimensional temperature polynomial coefficient for thermal conductivity.
-   * \param[in] val_index - Index of the array with all polynomial coefficients.
+   * \param[in] val_index - Index of the polynomial coefficient.
+   * \param[in] iSpecies - Index of the species (FLUID_MIXTURE), 0 otherwise.
    */
-  void SetKt_PolyCoeffND(su2double val_coeff, unsigned short val_index) { KtPolyCoefficientsND[val_index] = val_coeff; }
+  void SetKt_PolyCoeffND(su2double val_coeff, unsigned short val_index, unsigned short iSpecies = 0) {
+    KtPolyCoeffs.nondim[iSpecies * N_POLY_COEFFS + val_index] = val_coeff;
+  }
 
   /*!
    * \brief Set the value of the non-dimensional constant mass diffusivity.
@@ -4772,6 +4916,15 @@ public:
    */
   bool GetMUSCL_Flow(void) const { return MUSCL_Flow; }
 
+  /*! \brief Whether the turbulence equations reconstruct. */
+  bool GetMUSCL_Turb(void) const { return MUSCL_Turb; }
+
+  /*! \brief Whether the species equations reconstruct. */
+  bool GetMUSCL_Species(void) const { return MUSCL_Species; }
+
+  /*! \brief Whether the heat equation reconstructs. */
+  bool GetMUSCL_Heat(void) const { return MUSCL_Heat; }
+
   /*!
    * \brief Get if the upwind scheme used MUSCL or not.
    * \return MUSCL scheme.
@@ -4798,6 +4951,9 @@ public:
    * \return yes/no.
    */
   bool GetUse_Accurate_Jacobians(void) const { return Use_Accurate_Jacobians; }
+
+  /*!\brief Get whether to use exact HLLC Jacobians with wave speeds held fixed. */
+  bool GetUse_Exact_HLLC_Jacobians(void) const { return Use_Exact_HLLC_Jacobians; }
 
   /*!
    * \brief Get whether to "Use Accurate Jacobians" for Standard SA turbulence model.
@@ -4973,6 +5129,12 @@ public:
    * \return Method for limiting the spatial gradients solving the species equation.
    */
   LIMITER GetKind_SlopeLimit_Species() const { return Kind_SlopeLimit_Species; }
+
+  /*!
+   * \brief Get the method for limiting the spatial gradients.
+   * \return Method for limiting the spatial gradients solving the heat equation.
+   */
+  LIMITER GetKind_SlopeLimit_Heat() const { return Kind_SlopeLimit_Heat; }
 
   /*!
    * \brief Get the method for limiting the spatial gradients.
@@ -5683,10 +5845,39 @@ public:
   bool GetWrt_Restart_Compact(void) const { return Wrt_Restart_Compact; }
 
   /*!
+   * \brief Flag for whether the fields of the volume and surface files (CGNS and Paraview XML) are written in
+   *        double precision.
+   * \return <code>TRUE</code> means that double precision is used.
+   */
+  bool GetVolume_Output_Double_Precision(void) const {
+    return Volume_Output_Precision == VOLUME_OUTPUT_PRECISION::DOUBLE;
+  }
+
+  /*!
    * \brief Flag for whether restart solution files are overwritten.
    * \return Flag for overwriting. If Flag=false, iteration nr is appended to filename
    */
   bool GetWrt_Restart_Overwrite(void) const { return Wrt_Restart_Overwrite; }
+
+  /*!
+   * \brief Flag for writing the running averages file (RESTART_AVERAGES in OUTPUT_FILES).
+   */
+  bool GetWrt_Restart_Averages(void) const { return Wrt_Restart_Averages; }
+
+  /*!
+   * \brief Flag for restoring the running averages from the companion file on restart (unsteady only).
+   */
+  bool GetRestart_Average(void) const { return Restart_Average; }
+
+  /*!
+   * \brief Get the running-average method of the TIME_AVERAGE volume output fields.
+   */
+  TIME_AVG_METHOD GetKind_TimeAvgMethod(void) const { return Kind_TimeAvgMethod; }
+
+  /*!
+   * \brief Get the weight of a new sample when TIME_AVG_METHOD= EXPONENTIAL.
+   */
+  su2double GetTimeAvg_Exp_Const(void) const { return TimeAvg_Exp_Const; }
 
     /*!
    * \brief Flag for whether visualization files are overwritten.
@@ -5699,6 +5890,18 @@ public:
    * \return Flag for overwriting. If Flag=false, iteration nr is appended to filename
    */
   bool GetWrt_Volume_Overwrite(void) const { return Wrt_Volume_Overwrite; }
+
+  /*!
+   * \brief Flag for whether the history file is overwritten on a restart.
+   * \return Flag for overwriting. If Flag=false, the restart iteration is appended to the history filename.
+   */
+  bool GetWrt_History_Overwrite(void) const { return Wrt_History_Overwrite; }
+
+  /*!
+   * \brief Flag for whether new rows are appended to an existing history file.
+   * \return Flag for appending to the history file.
+   */
+  bool GetAppend_History(void) const { return Append_History; }
 
   /*!
    * \brief Get whether filenames are appended the zone number automatically (multiphysics solver).
@@ -5886,6 +6089,12 @@ public:
    * \return Format of the input grid.
    */
   unsigned short GetMesh_FileFormat(void) const { return Mesh_FileFormat; }
+
+  /*!
+   * \brief Get the source of the marker names of a CGNS mesh.
+   * \return Source of the marker names.
+   */
+  CGNS_MARKER_NAMES GetCGNS_MarkerNames() const { return CGNS_MarkerNames; }
 
   /*!
    * \brief Get the format of the output grid.
@@ -6622,52 +6831,6 @@ public:
    * \return Massflow for body force computation.
    */
   su2double GetStreamwise_Periodic_TargetMassFlow(void) const { return Streamwise_Periodic_TargetMassFlow; }
-
-  /*!
-   * \brief Get information about the volumetric heat source.
-   * \return <code>TRUE</code> if it uses a volumetric heat source; otherwise <code>FALSE</code>.
-   */
-  inline bool GetHeatSource(void) const { return HeatSource; }
-
-  /*!
-   * \brief Get information about the volumetric heat source.
-   * \return Value of the volumetric heat source
-   */
-  inline su2double GetHeatSource_Val(void) const {return ValHeatSource;}
-
-  /*!
-   * \brief Get the rotation angle of the volumetric heat source in axis Z.
-   * \return Rotation (Z) of the volumetric heat source
-   */
-  inline su2double GetHeatSource_Rot_Z(void) const {return Heat_Source_Rot_Z;}
-
-  /*!
-   * \brief Set the rotation angle of the volumetric heat source in axis Z.
-   * \param[in] val_rot - Rotation (Z) of the volumetric heat source
-   */
-  inline void SetHeatSource_Rot_Z(su2double val_rot) {Heat_Source_Rot_Z = val_rot;}
-
-  /*!
-   * \brief Get the position of the center of the volumetric heat source.
-   * \return Pointer to the center of the ellipsoid that introduces a volumetric heat source.
-   */
-  inline const su2double* GetHeatSource_Center(void) const {return hs_center;}
-
-  /*!
-   * \brief Set the position of the center of the volumetric heat source.
-   * \param[in] x_cent = X position of the center of the volumetric heat source.
-   * \param[in] y_cent = Y position of the center of the volumetric heat source.
-   * \param[in] z_cent = Z position of the center of the volumetric heat source.
-   */
-  inline void SetHeatSource_Center(su2double x_cent, su2double y_cent, su2double z_cent) {
-    hs_center[0] = x_cent; hs_center[1] = y_cent; hs_center[2] = z_cent;
-  }
-
-  /*!
-   * \brief Get the radius of the ellipsoid that introduces a volumetric heat source.
-   * \return Pointer to the radii (x, y, z) of the ellipsoid that introduces a volumetric heat source.
-   */
-  inline const su2double* GetHeatSource_Axes(void) const {return hs_axes;}
 
   /*!
    * \brief Get information about the rotational frame.
@@ -9731,6 +9894,11 @@ public:
    */
   unsigned short GetKind_HybridRANSLES(void) const { return Kind_HybridRANSLES; }
 
+  bool IsHybridSST() const {
+    return Kind_HybridRANSLES == SST_DDES || Kind_HybridRANSLES == SST_IDDES ||
+           Kind_HybridRANSLES == SST_SIDDES || Kind_HybridRANSLES == SST_EDDES;
+  }
+
   /*!
    * \brief Get if the LES mode must be enforced.
    * \return TRUE if LES is enforced.
@@ -10370,6 +10538,37 @@ public:
   SST_ParsedOptions GetSSTParsedOptions() const { return sstParsedOptions; }
 
   /*!
+   * \brief Check if the free-stream k and omega of the SST model come from SST_OPTIONS= TMR_FREESTREAM or from
+   *        SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB, instead of the turbulence intensity and the viscosity ratio.
+   * \return True if they come from these options.
+   */
+  bool GetSSTFreeStreamFromOptions() const { return sstParsedOptions.tmrFreeStream || sstSustAmbient; }
+
+  /*!
+   * \brief Free-stream k and omega of the SST model when GetSSTFreeStreamFromOptions() is true.
+   * \note TMR_FREESTREAM: omega = 10 U / SST_DOMAIN_LENGTH and k = omega mu viscRatio / rho. Otherwise the ambient
+   *       values SST_SUST_TKE_AMB and SST_SUST_OMEGA_AMB.
+   * \param[in] velMag - Velocity magnitude.
+   * \param[in] density - Density.
+   * \param[in] lamVisc - Laminar viscosity.
+   * \param[in] viscRatio - Ratio of eddy to laminar viscosity.
+   * \param[in] nonDim - True if the inputs and the outputs are non-dimensional (the reference values must be set).
+   * \return k and omega.
+   */
+  std::array<su2double, 2> GetSSTFreeStreamTurbVars(su2double velMag, su2double density, su2double lamVisc,
+                                                    su2double viscRatio, bool nonDim) const;
+
+  /*!
+   * \brief If GetSSTFreeStreamFromOptions() is true, overwrite the free-stream k and omega (dimensional and
+   *        non-dimensional) with GetSSTFreeStreamTurbVars, using FREESTREAM_TURB2LAMVISCRATIO.
+   * \note Call after the reference values are set.
+   * \param[in] velMag, density, lamVisc - Free-stream velocity magnitude, density and laminar viscosity.
+   * \param[in] velMagND, densityND, lamViscND - The same, non-dimensional.
+   */
+  void SetSSTFreeStreamFromOptions(su2double velMag, su2double density, su2double lamVisc, su2double velMagND,
+                                   su2double densityND, su2double lamViscND);
+
+  /*!
    * \brief Get parsed SA option data structure.
    * \return SA option data structure.
    */
@@ -10397,6 +10596,12 @@ public:
    * \return option data structure for the flamelet fluid model.
    */
   const FluidFlamelet_ParsedOptions& GetFlameletParsedOptions() const { return flamelet_ParsedOptions; }
+
+  /*!
+   * \brief Get parsed option data structure for the adaptive metric (mesh adaptation).
+   * \return option data structure for the adaptive metric.
+   */
+  const AdaptiveMetric_ParsedOptions& GetAdaptiveMetricParsedOptions() const { return adaptiveMetric_ParsedOptions; }
 
   /*!
    * \brief Get the enthalpy BC mode for the flamelet solver.

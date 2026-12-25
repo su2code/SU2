@@ -2,7 +2,7 @@
  * \file CSpeciesFlameletSolver.cpp
  * \brief Main subroutines of CSpeciesFlameletSolver class
  * \author D. Mayer, T. Economon, N. Beishuizen, E. Bunschoten
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -84,26 +84,8 @@ void CSpeciesFlameletSolver::Preprocessing(CGeometry* geometry, CSolver** solver
   unsigned long n_not_in_domain_global = 0;
   vector<su2double> scalars_vector(nVar);
   
-  unsigned long spark_iter_start, spark_duration;
-  bool ignition = false;
+  const bool ignition = SparkActive(config);
   auto* flowNodes = su2staticcast_p<CFlowVariable*>(solver_container[FLOW_SOL]->GetNodes());
-
-  /*--- Retrieve spark ignition parameters for spark-type ignition. ---*/
-  unsigned long iter;
-  if (config->GetMultizone_Problem()) {
-    iter = config->GetOuterIter();
-  } else if (config->GetTime_Domain()) {
-    iter = config->GetTimeIter();
-  } else {
-    iter = config->GetInnerIter();
-  }
-  if ((flamelet_config_options.ignition_method == FLAMELET_INIT_TYPE::SPARK)) {
-    auto spark_init = flamelet_config_options.spark_init;
-    spark_iter_start = ceil(spark_init[4]);
-    spark_duration = ceil(spark_init[5]);
-    
-    ignition = ((iter >= spark_iter_start) && (iter <= (spark_iter_start + spark_duration)));
-  }
 
   SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetGlobalParam(config->GetKind_Solver(), RunTime_EqSystem);
                             n_not_in_domain_local = 0;)
@@ -148,11 +130,8 @@ void CSpeciesFlameletSolver::Preprocessing(CGeometry* geometry, CSolver** solver
 
     if (ignition) {
       /*--- Apply source terms within spark radius. ---*/
-      su2double dist_from_center = 0,
-                spark_radius = flamelet_config_options.spark_init[3];
-      dist_from_center = GeometryToolbox::SquaredDistance(nDim, geometry->nodes->GetCoord(i_point), flamelet_config_options.spark_init.data());
       su2double T_local = flowNodes->GetTemperature(i_point);
-      if (dist_from_center < pow(spark_radius,2) && T_local < flamelet_config_options.Flame_T_ignition) {
+      if (InSpark(config, geometry->nodes->GetCoord(i_point)) && T_local < flamelet_config_options.Flame_T_ignition) {
         /*--- Add spark reaction rates to the sources that were just set by SetScalarSources ---*/
         const su2double* current_sources = nodes->GetScalarSources(i_point);
         for (auto iVar = 0u; iVar < nVar; iVar++) {
@@ -444,7 +423,7 @@ void CSpeciesFlameletSolver::Source_Residual(CGeometry* geometry, CSolver** solv
                                              CNumerics** numerics_container, CConfig* config, unsigned short iMesh) {
   SU2_ZONE_SCOPED
 
-  const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
+  const bool implicit = (config->GetKind_TimeIntScheme_Species() == EULER_IMPLICIT);
   const auto n_CV = flamelet_config_options.n_control_vars;
   const auto n_aux = flamelet_config_options.n_user_scalars;
   const auto* fn = static_cast<const CSpeciesFlameletVariable*>(nodes);
@@ -461,10 +440,14 @@ void CSpeciesFlameletSolver::Source_Residual(CGeometry* geometry, CSolver** solv
     /*--- Implicit: analytic Jacobian for auxiliary species from the split source form.
      *   S_aux_i = source_prod_i + source_cons_i * Y_aux_i
      *   dS_aux_i/dY_aux_i = source_cons_i
-     *   J_ii += -source_cons_i * V ---*/
+     *   J_ii += -source_cons_i / rho * V
+     *   Progress variable: only the decreasing part of its source. ---*/
     if (implicit) {
+      const su2double density = solver_container[FLOW_SOL]->GetNodes()->GetDensity(i_point);
+      const su2double dsource_dpv = nodes->GetChemicalSourceJacobian(i_point)[I_PROGVAR];
+      Jacobian.AddVal2Diag(i_point, I_PROGVAR, fmax(0.0, -dsource_dpv) / density * volume);
       for (auto i_aux = 0u; i_aux < n_aux; i_aux++) {
-        Jacobian.AddVal2Diag(i_point, n_CV + i_aux, -fn->GetAuxSourceCons(i_point, i_aux) * volume);
+        Jacobian.AddVal2Diag(i_point, n_CV + i_aux, -fn->GetAuxSourceCons(i_point, i_aux) / density * volume);
       }
     }
   }
@@ -660,8 +643,12 @@ unsigned long CSpeciesFlameletSolver::SetScalarSources(const CConfig* config, CF
   SU2_ZONE_SCOPED
   /*--- Compute total source terms from the production and consumption. ---*/
 
+  /*--- The progress variable source derivative is only needed by the implicit scheme, outside the recording. ---*/
+  const bool jacobian = (config->GetKind_TimeIntScheme_Species() == EULER_IMPLICIT) && !AD::TapeActive();
+
   vector<su2double> table_sources(flamelet_config_options.n_control_vars + 2 * flamelet_config_options.n_user_scalars);
-  unsigned long misses = fluid_model_local->EvaluateDataSet(scalars, FLAMELET_LOOKUP_OPS::SOURCES, table_sources);
+  unsigned long misses = fluid_model_local->EvaluateDataSet(
+      scalars, jacobian ? FLAMELET_LOOKUP_OPS::SOURCES_JACOBIAN : FLAMELET_LOOKUP_OPS::SOURCES, table_sources);
   table_sources[I_PROGVAR] = fmax(0, table_sources[I_PROGVAR]);
   nodes->SetTableMisses(iPoint, misses);
 
@@ -669,6 +656,10 @@ unsigned long CSpeciesFlameletSolver::SetScalarSources(const CConfig* config, CF
 
   vector<su2double> source_scalar(flamelet_config_options.n_scalars);
   for (auto iCV = 0u; iCV < flamelet_config_options.n_control_vars; iCV++) source_scalar[iCV] = table_sources[iCV];
+
+  if (jacobian) {
+    nodes->SetChemicalSourceJacobian(iPoint, F * fluid_model_local->GetChemicalSourceJacobian(I_PROGVAR), I_PROGVAR);
+  }
 
   /*--- Source term for the auxiliary species transport equations. ---*/
   for (size_t i_aux = 0; i_aux < flamelet_config_options.n_user_scalars; i_aux++) {
@@ -778,15 +769,39 @@ su2double CSpeciesFlameletSolver::GetBurntProgressVariable(CFluidModel* fluid_mo
   SU2_ZONE_SCOPED
   su2double scalars[MAXNVAR], delta = 1e-3;
   for (auto iVar = 0u; iVar < nVar; iVar++) scalars[iVar] = scalar_solution[iVar];
-  bool outside = false;
-  scalars[I_PROGVAR] += delta;
-  while (!outside) {
-    /*--- Note that 300.0 is a dummy temperature here and not used. ---*/
+
+  /*--- Note that 300.0 is a dummy temperature here and not used. ---*/
+  auto inside = [&](su2double pv) {
+    scalars[I_PROGVAR] = pv;
     fluid_model->SetTDState_T(300.0, scalars);
-    if ((fluid_model->GetExtrapolation() == 1) || fluid_model->GetTemperature() > T_ignition) outside = true;
-    scalars[I_PROGVAR] += delta;
+    return fluid_model->GetExtrapolation() == 0;
+  };
+
+  /*--- March up while the state stays inside the manifold, until the ignition temperature is exceeded. ---*/
+  const su2double pv_unburnt = scalar_solution[I_PROGVAR];
+  su2double pv_burnt = pv_unburnt, pv_trial = pv_unburnt + delta;
+  bool ignited = false;
+  while (!ignited && inside(pv_trial)) {
+    pv_burnt = pv_trial;
+    ignited = fluid_model->GetTemperature() > T_ignition;
+    pv_trial += delta;
   }
-  su2double pv_burnt = scalars[I_PROGVAR] - delta;
+
+  /*--- The march left the manifold: bisect to its edge and keep a margin inside it. ---*/
+  if (!ignited) {
+    su2double pv_out = pv_trial;
+    for (int iter = 0; iter < 30; iter++) {
+      const su2double pv_mid = 0.5 * (pv_burnt + pv_out);
+      if (inside(pv_mid))
+        pv_burnt = pv_mid;
+      else
+        pv_out = pv_mid;
+    }
+    const su2double pv_margin = pv_burnt - 1e-3 * (pv_burnt - pv_unburnt);
+    if (inside(pv_margin)) pv_burnt = pv_margin;
+  }
+  inside(pv_burnt);
+
   if (rank == MASTER_NODE) {
     cout << "Burnt progress variable determined from flamelet table: " << pv_burnt << endl;
     cout << "Burnt temperature from flamelet table: " << fluid_model->GetTemperature() << endl;

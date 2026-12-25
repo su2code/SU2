@@ -2,7 +2,7 @@
  * \file CParaviewXMLFileWriter.hpp
  * \brief Headers fo paraview binary file writer class.
  * \author T. Albring
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -28,24 +28,21 @@
 #pragma once
 
 #include "CFileWriter.hpp"
+#include "CParaviewFieldLayout.hpp"
 
 class CParaviewXMLFileWriter final: public CFileWriter{
 
 private:
 
   /*!
-   * \brief Enum that defines the VTK datatypes
+   * \brief The VTK datatypes
    */
-  enum class VTKDatatype {
-    FLOAT32,
-    INT32,
-    UINT8
-  };
+  using VTKDatatype = ParaviewXML::DataType;
 
   /*!
-   * \brief Boolean storing whether we are on a big or little endian machine
+   * \brief True to write the coordinates and fields in double precision instead of single.
    */
-  bool bigEndian;
+  bool doublePrecision = false;
 
   /*!
    * \brief The current data offset that is used to find data in the binary blob at the end of the file
@@ -70,7 +67,7 @@ public:
    * \brief Construct a file writer using field names and the data sorter.
    * \param[in] valDataSorter - The parallel sorted data to write
    */
-  CParaviewXMLFileWriter(CParallelDataSorter* valDataSorter);
+  CParaviewXMLFileWriter(CParallelDataSorter* valDataSorter, bool valDoublePrecision = false);
 
   /*!
    * \brief Destructor
@@ -102,32 +99,20 @@ private:
    * \param[in] globalSize - The global size of the array over all processors
    * \param[in] offset - The displacement in the file view for the current processor
    */
-  void WriteDataArray(void *data, VTKDatatype type, unsigned long size, unsigned long globalSize, unsigned long offset);
+  void WriteDataArray(const void* data, VTKDatatype type, unsigned long size, unsigned long globalSize,
+                      unsigned long offset);
 
   /*!
-   * \brief Get the type string and size of a VTK datatype
-   * \param[in]  type - The VTK datatype
-   * \param[out] typeStr - The string name of the type
-   * \param[out] typeSize - The size in bytes of the type
+   * \brief Write the first values of a buffer as an array of type T with ::WriteDataArray, the values are converted
+   *        if the buffer holds another type (e.g. double written as float, int64_t written as int32_t).
+   * \param[in] buffer - The data of this processor.
+   * \param[in] type - The vtk datatype, matching T.
+   * \param[in] size - The number of values of this processor to write.
+   * \param[in] globalSize - The global size of the array over all processors
+   * \param[in] offset - The displacement in the file view for the current processor
    */
-  inline void GetTypeInfo(const VTKDatatype type, string &typeStr, unsigned long &typeSize) const {
-    switch (type) {
-      case VTKDatatype::FLOAT32:
-        typeStr = "\"Float32\"";
-        typeSize = sizeof(float);
-        break;
-      case VTKDatatype::INT32:
-        typeStr = "\"Int32\"";
-        typeSize = sizeof(int);
-        break;
-      case VTKDatatype::UINT8:
-        typeStr = "\"UInt8\"";
-        typeSize = sizeof(char);
-        break;
-      default:
-        SU2_MPI::Error("Unknown Type", CURRENT_FUNCTION);
-        break;
-    }
-  }
+  template <class T, class U>
+  void WriteDataArrayOfType(const vector<U>& buffer, VTKDatatype type, unsigned long size, unsigned long globalSize,
+                            unsigned long offset);
 };
 

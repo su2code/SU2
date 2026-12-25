@@ -2,7 +2,7 @@
  * \file CSingleGridIntegration.cpp
  * \brief Single (fine) grid integration class implementation.
  * \author F. Palacios, T. Economon
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -87,6 +87,12 @@ void CSingleGridIntegration::SingleGrid_Iteration(CGeometry ****geometry, CSolve
 
   Time_Integration(geometry_fine, solvers_fine, config[iZone], NO_RK_ITER, RunTime_EqSystem);
 
+  /*--- Reduce the coarse-level residuals over the ranks, unless the time integration already did. ---*/
+
+  if ((FinestMesh != MESH_0) && !config[iZone]->GetMGOptions().MG_Smooth_EarlyExit) {
+    solvers_fine[Solver_Position]->SetResidual_RMS(geometry_fine, config[iZone], true);
+  }
+
   /*--- Postprocessing ---*/
 
   solvers_fine[Solver_Position]->Postprocessing(geometry_fine, solvers_fine, config[iZone], FinestMesh);
@@ -95,9 +101,9 @@ void CSingleGridIntegration::SingleGrid_Iteration(CGeometry ****geometry, CSolve
     SU2_OMP_SAFE_GLOBAL_ACCESS(solvers_fine[HEAT_SOL]->Heat_Fluxes(geometry_fine, solvers_fine, config[iZone]);)
   }
 
-  /*--- If turbulence model, copy the turbulence variables to the coarse levels ---*/
+  /*--- Copy the turbulence or species variables to the coarse levels ---*/
 
-  if (RunTime_EqSystem == RUNTIME_TURB_SYS) {
+  if (RunTime_EqSystem == RUNTIME_TURB_SYS || RunTime_EqSystem == RUNTIME_SPECIES_SYS) {
 
     for (unsigned short iMesh = FinestMesh; iMesh < config[iZone]->GetnMGLevels(); iMesh++) {
 
@@ -108,12 +114,25 @@ void CSingleGridIntegration::SingleGrid_Iteration(CGeometry ****geometry, CSolve
                              geometry[iZone][iInst][iMesh+1],
                              config[iZone]);
 
-      SetRestricted_EddyVisc(RunTime_EqSystem,
-                             solver_container[iZone][iInst][iMesh][Solver_Position],
-                             solver_container[iZone][iInst][iMesh+1][Solver_Position],
-                             geometry[iZone][iInst][iMesh],
-                             geometry[iZone][iInst][iMesh+1],
-                             config[iZone]);
+      if (RunTime_EqSystem == RUNTIME_SPECIES_SYS) {
+        /*--- The flow solver on the coarse level needs the species gradient for the enthalpy diffusion. ---*/
+        CSolver* species_coarse = solver_container[iZone][iInst][iMesh+1][Solver_Position];
+        CGeometry* geometry_coarse = geometry[iZone][iInst][iMesh+1];
+        switch (config[iZone]->GetKind_Gradient_Method()) {
+          case GREEN_GAUSS: species_coarse->SetSolution_Gradient_GG(geometry_coarse, config[iZone], -1); break;
+          case WEIGHTED_LEAST_SQUARES: species_coarse->SetSolution_Gradient_LS(geometry_coarse, config[iZone], -1); break;
+          default: break;
+        }
+      }
+
+      if (RunTime_EqSystem == RUNTIME_TURB_SYS) {
+        SetRestricted_EddyVisc(RunTime_EqSystem,
+                               solver_container[iZone][iInst][iMesh][Solver_Position],
+                               solver_container[iZone][iInst][iMesh+1][Solver_Position],
+                               geometry[iZone][iInst][iMesh],
+                               geometry[iZone][iInst][iMesh+1],
+                               config[iZone]);
+      }
     }
 
   }

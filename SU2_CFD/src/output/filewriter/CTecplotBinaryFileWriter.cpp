@@ -2,7 +2,7 @@
  * \file CTecplotBinaryFileWriter.cpp
  * \brief Filewriter class for Tecplot binary format.
  * \author T. Albring
- * \version 8.5.0 "Harrier"
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -602,7 +602,7 @@ void CTecplotBinaryFileWriter::WriteData(string val_filename){
 
   /*--- Compute and store the bandwidth ---*/
 
-  bandwidth = fileSize/(1.0e6)/usedTime;
+  UpdateBandwidth(SU2_TYPE::GetValue(usedTime));
 }
 
 
