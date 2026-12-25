@@ -764,6 +764,15 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
   }
   END_SU2_OMP_PARALLEL
 
+  if ((rank == MASTER_NODE) && config->GetFluidProblem() && !config->GetNEMOProblem() &&
+      (config->GetKind_Regime() == ENUM_REGIME::COMPRESSIBLE)) {
+    if (CGeometry::UseBoundaryFaceGroups(config))
+      cout << "Separate wall normals at sharp edges: on." << endl;
+    else
+      cout << "Separate wall normals at sharp edges: off (not available for multigrid, periodic, moving grid, "
+              "multizone, adjoint and flamelet problems)." << endl;
+  }
+
   /*--- Visualize a dual control volume if requested ---*/
 
   if ((config->GetVisualize_CV() >= 0) &&

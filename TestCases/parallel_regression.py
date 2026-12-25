@@ -383,8 +383,16 @@ def main():
     ea_naca64206.cfg_dir   = "optimization_euler/equivalentarea_naca64206"
     ea_naca64206.cfg_file  = "NACA64206.cfg"
     ea_naca64206.test_iter = 10
-    ea_naca64206.test_vals = [-1.126282, -0.474499, -0.002405, 67775.000000]
+    ea_naca64206.test_vals = [-1.126279, -0.474496, -0.002406, 67775.000000]
     test_list.append(ea_naca64206)
+
+    # Sharp wall wedge, the last value (speed at the tip) must be zero
+    sharp_corner = TestCase('sharp_corner')
+    sharp_corner.cfg_dir = "euler/sharp_corner"
+    sharp_corner.cfg_file = "sharp_corner.cfg"
+    sharp_corner.test_iter = 9
+    sharp_corner.test_vals = [0.783847, 6.253880, 6.334719, 0.000000]
+    test_list.append(sharp_corner)
 
     # SUPERSONIC FLOW PAST A RAMP IN A CHANNEL
     ramp = TestCase('ramp')
@@ -496,7 +504,7 @@ def main():
     thin_plate_sharp_edges.cfg_dir = "navierstokes/thin_plate"
     thin_plate_sharp_edges.cfg_file = "lam_thin_plate_sharp_edges.cfg"
     thin_plate_sharp_edges.test_iter = 20
-    thin_plate_sharp_edges.test_vals = [-6.867938, -1.477303, 0.188446, 0.089481]
+    thin_plate_sharp_edges.test_vals = [-6.873436, -1.486421, 0.188454, 0.089478]
     test_list.append(thin_plate_sharp_edges)
 
     # 2D Poiseuille flow (body force driven with periodic inlet / outlet)
@@ -687,7 +695,7 @@ def main():
     turb_oneram6.cfg_dir   = "rans/oneram6"
     turb_oneram6.cfg_file  = "turb_ONERAM6.cfg"
     turb_oneram6.test_iter = 10
-    turb_oneram6.test_vals = [-2.419976, -6.631992, 0.238577, 0.159694, 0.000000]
+    turb_oneram6.test_vals = [-2.420041, -6.632014, 0.238585, 0.159688, 0.000000]
     turb_oneram6.timeout   = 3200
     test_list.append(turb_oneram6)
 
@@ -696,7 +704,7 @@ def main():
     turb_oneram6_vc.cfg_dir = "rans/oneram6"
     turb_oneram6_vc.cfg_file = "turb_ONERAM6_vc.cfg"
     turb_oneram6_vc.test_iter = 15
-    turb_oneram6_vc.test_vals = [-2.295077, -6.572734, 0.234428, 0.145063, 0.000000]
+    turb_oneram6_vc.test_vals = [-2.295125, -6.572754, 0.234428, 0.145063, 0.000000]
     turb_oneram6_vc.timeout = 3200
     test_list.append(turb_oneram6_vc)
 
@@ -705,7 +713,7 @@ def main():
     turb_oneram6_nk.cfg_dir   = "rans/oneram6"
     turb_oneram6_nk.cfg_file  = "turb_ONERAM6_nk.cfg"
     turb_oneram6_nk.test_iter = 20
-    turb_oneram6_nk.test_vals = [-4.848121, -4.450658, -11.426212, 0.221522, 0.049358, 2.000000, -0.879182, 10.000000]
+    turb_oneram6_nk.test_vals = [-4.848112, -4.450645, -11.426200, 0.221549, 0.049357, 2.000000, -0.879194, 10.000000]
     turb_oneram6_nk.timeout   = 600
     turb_oneram6_nk.tol       = 0.0001
     test_list.append(turb_oneram6_nk)
@@ -715,7 +723,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037562, -16.376949, 1.080346, 0.018385, 20.000000, -1.564067, 20.000000, -4.180905, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037538, -16.376945, 1.080346, 0.018385, 20.000000, -1.564141, 20.000000, -4.181143, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037489, -16.376949, 1.080346, 0.018385, 20.000000, -1.564143, 20.000000, -4.180945, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -743,7 +751,7 @@ def main():
     turb_naca0012_sst_muscl_edge.cfg_dir = "rans/naca0012"
     turb_naca0012_sst_muscl_edge.cfg_file = "turb_NACA0012_sst_muscl_edge.cfg"
     turb_naca0012_sst_muscl_edge.test_iter = 10
-    turb_naca0012_sst_muscl_edge.test_vals = [-5.948001, -9.458172, -2.841059, 1.073511, 0.015049, -3.383301, 0.000000]
+    turb_naca0012_sst_muscl_edge.test_vals = [-5.948001, -9.458172, -2.842792, 1.073511, 0.015049, -3.383300, 0.000000]
     turb_naca0012_sst_muscl_edge.timeout = 3200
     test_list.append(turb_naca0012_sst_muscl_edge)
 
@@ -761,7 +769,7 @@ def main():
     turb_naca0012_sst_limiter_eps.cfg_dir = "rans/naca0012"
     turb_naca0012_sst_limiter_eps.cfg_file = "turb_NACA0012_sst_limiter_eps.cfg"
     turb_naca0012_sst_limiter_eps.test_iter = 10
-    turb_naca0012_sst_limiter_eps.test_vals = [-5.949051, -9.355053, -3.507597, 1.070470, 0.015956]
+    turb_naca0012_sst_limiter_eps.test_vals = [-5.949051, -9.355053, -3.507674, 1.070470, 0.015956]
     turb_naca0012_sst_limiter_eps.timeout = 3200
     test_list.append(turb_naca0012_sst_limiter_eps)
 
@@ -770,7 +778,7 @@ def main():
     turb_naca0012_sst_muscl_frozen.cfg_dir = "rans/naca0012"
     turb_naca0012_sst_muscl_frozen.cfg_file = "turb_NACA0012_sst_muscl_frozen.cfg"
     turb_naca0012_sst_muscl_frozen.test_iter = 10
-    turb_naca0012_sst_muscl_frozen.test_vals = [-5.948998, -9.306657, -3.526087, 1.070631, 0.015966, -3.442636, 0.000000]
+    turb_naca0012_sst_muscl_frozen.test_vals = [-5.948998, -9.306657, -3.526456, 1.070631, 0.015966, -3.442636, 0.000000]
     test_list.append(turb_naca0012_sst_muscl_frozen)
 
     # NACA0012 (SST_SUST, FUN3D finest grid results: CL=1.0840, CD=0.01253)
@@ -778,7 +786,7 @@ def main():
     turb_naca0012_sst_sust.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_sust.cfg_file  = "turb_NACA0012_sst_sust.cfg"
     turb_naca0012_sst_sust.test_iter = 10
-    turb_naca0012_sst_sust.test_vals = [-9.963808, -11.675704, -5.093478, 1.000889, 0.019126, -1.603990]
+    turb_naca0012_sst_sust.test_vals = [-9.963808, -11.675704, -5.093479, 1.000889, 0.019126, -1.603990]
     turb_naca0012_sst_sust.test_vals_aarch64 = [-12.073964, -14.836726, -5.732390, 1.000050, 0.019144, -2.229074]
     turb_naca0012_sst_sust.timeout   = 3200
     test_list.append(turb_naca0012_sst_sust)
@@ -788,7 +796,7 @@ def main():
     turb_naca0012_sst_1994_sust_amb.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_1994_sust_amb.cfg_file  = "turb_NACA0012_sst_1994_sust_amb.cfg"
     turb_naca0012_sst_1994_sust_amb.test_iter = 10
-    turb_naca0012_sst_1994_sust_amb.test_vals = [-7.627288, -9.766345, -2.145272, 1.006340, 0.019291, -1.512015]
+    turb_naca0012_sst_1994_sust_amb.test_vals = [-7.627288, -9.766346, -2.145273, 1.006340, 0.019291, -1.512016]
     turb_naca0012_sst_1994_sust_amb.timeout   = 3200
     test_list.append(turb_naca0012_sst_1994_sust_amb)
 
@@ -806,7 +814,7 @@ def main():
     turb_naca0012_sst_2003_Vm.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_2003_Vm.cfg_file  = "turb_NACA0012_sst_2003-Vm.cfg"
     turb_naca0012_sst_2003_Vm.test_iter = 10
-    turb_naca0012_sst_2003_Vm.test_vals = [-10.076544, -3.586031, 1.059474, 0.019231, -3.088893]
+    turb_naca0012_sst_2003_Vm.test_vals = [-10.076544, -3.586322, 1.059474, 0.019231, -3.088895]
     turb_naca0012_sst_2003_Vm.timeout   = 3200
     test_list.append(turb_naca0012_sst_2003_Vm)
 
@@ -815,7 +823,7 @@ def main():
     turb_naca0012_sst_1994_KLm.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_1994_KLm.cfg_file  = "turb_NACA0012_sst_1994-KLm.cfg"
     turb_naca0012_sst_1994_KLm.test_iter = 10
-    turb_naca0012_sst_1994_KLm.test_vals = [-10.196762, -3.596952, 1.061057, 0.019163, -3.186595]
+    turb_naca0012_sst_1994_KLm.test_vals = [-10.196762, -3.597191, 1.061057, 0.019163, -3.186597]
     turb_naca0012_sst_1994_KLm.timeout   = 3200
     test_list.append(turb_naca0012_sst_1994_KLm)
 
@@ -824,7 +832,7 @@ def main():
     turb_naca0012_sst_fixedvalues.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_fixedvalues.cfg_file  = "turb_NACA0012_sst_fixedvalues.cfg"
     turb_naca0012_sst_fixedvalues.test_iter = 10
-    turb_naca0012_sst_fixedvalues.test_vals = [-10.440029, 0.774146, 1.022363, 0.040546, -3.736439]
+    turb_naca0012_sst_fixedvalues.test_vals = [-10.440028, 0.774146, 1.022363, 0.040546, -3.736433]
     turb_naca0012_sst_fixedvalues.timeout   = 3200
     test_list.append(turb_naca0012_sst_fixedvalues)
 
@@ -833,7 +841,7 @@ def main():
     turb_naca0012_sst_expliciteuler.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_expliciteuler.cfg_file  = "turb_NACA0012_sst_expliciteuler.cfg"
     turb_naca0012_sst_expliciteuler.test_iter = 10
-    turb_naca0012_sst_expliciteuler.test_vals = [-3.408465, -3.157224, 3.743383, 1.124790, 0.501715, -16.000000]
+    turb_naca0012_sst_expliciteuler.test_vals = [-3.408464, -3.157224, 3.743383, 1.124819, 0.501553, -16.000000]
     turb_naca0012_sst_expliciteuler.timeout   = 3200
     test_list.append(turb_naca0012_sst_expliciteuler)
 
@@ -1194,7 +1202,7 @@ def main():
     turbmod_sa_neg_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_neg_rae2822.cfg_file  = "turb_SA_NEG_RAE2822.cfg"
     turbmod_sa_neg_rae2822.test_iter = 10
-    turbmod_sa_neg_rae2822.test_vals = [1.265932, 1.058867, -2.473286, 1.337541, 0.492797, 0.000000]
+    turbmod_sa_neg_rae2822.test_vals = [1.262737, 1.058124, -2.473211, 1.304787, 0.473205, 0.000000]
     turbmod_sa_neg_rae2822.test_vals_aarch64 = [-1.345593, 1.448310, 1.208721, -0.846597, 1.248410, 0.489117, 0.000000]
     test_list.append(turbmod_sa_neg_rae2822)
 
@@ -1344,7 +1352,7 @@ def main():
     turb_naca0012_1c.cfg_dir   = "rans_uq/naca0012"
     turb_naca0012_1c.cfg_file  = "turb_NACA0012_uq_1c.cfg"
     turb_naca0012_1c.test_iter = 10
-    turb_naca0012_1c.test_vals = [-4.965424, 1.346117, 0.672687, 0.011931]
+    turb_naca0012_1c.test_vals = [-4.965424, 1.346117, 0.672680, 0.011935]
     turb_naca0012_1c.test_vals_aarch64 = [-4.981036, 1.345868, 0.673232, 0.010091]
     test_list.append(turb_naca0012_1c)
 
@@ -1353,7 +1361,7 @@ def main():
     turb_naca0012_2c.cfg_dir   = "rans_uq/naca0012"
     turb_naca0012_2c.cfg_file  = "turb_NACA0012_uq_2c.cfg"
     turb_naca0012_2c.test_iter = 10
-    turb_naca0012_2c.test_vals = [-5.482676, 1.262851, 0.535634, -0.021752]
+    turb_naca0012_2c.test_vals = [-5.482676, 1.262851, 0.535629, -0.021748]
     turb_naca0012_2c.test_vals_aarch64 = [-5.484365, 1.264701, 0.501741, -0.033109]
     test_list.append(turb_naca0012_2c)
 
@@ -1362,7 +1370,7 @@ def main():
     turb_naca0012_3c.cfg_dir   = "rans_uq/naca0012"
     turb_naca0012_3c.cfg_file  = "turb_NACA0012_uq_3c.cfg"
     turb_naca0012_3c.test_iter = 10
-    turb_naca0012_3c.test_vals = [-5.583621, 1.229520, 0.465410, -0.035039]
+    turb_naca0012_3c.test_vals = [-5.583621, 1.229520, 0.465404, -0.035034]
     test_list.append(turb_naca0012_3c)
 
     # NACA0012 p1c1
@@ -1370,7 +1378,7 @@ def main():
     turb_naca0012_p1c1.cfg_dir   = "rans_uq/naca0012"
     turb_naca0012_p1c1.cfg_file  = "turb_NACA0012_uq_p1c1.cfg"
     turb_naca0012_p1c1.test_iter = 10
-    turb_naca0012_p1c1.test_vals = [-5.164519, 1.279293, 0.810485, 0.048509]
+    turb_naca0012_p1c1.test_vals = [-5.164519, 1.279293, 0.810477, 0.048513]
     turb_naca0012_p1c1.test_vals_aarch64 = [-5.122100, 1.284478, 0.608744, -0.008593]
     test_list.append(turb_naca0012_p1c1)
 
@@ -1379,7 +1387,7 @@ def main():
     turb_naca0012_p1c2.cfg_dir   = "rans_uq/naca0012"
     turb_naca0012_p1c2.cfg_file  = "turb_NACA0012_uq_p1c2.cfg"
     turb_naca0012_p1c2.test_iter = 10
-    turb_naca0012_p1c2.test_vals = [-5.553255, 1.234324, 0.608768, -0.007437]
+    turb_naca0012_p1c2.test_vals = [-5.553255, 1.234324, 0.608765, -0.007432]
     test_list.append(turb_naca0012_p1c2)
 
     ######################################
@@ -1459,7 +1467,7 @@ def main():
     square_cylinder.cfg_dir   = "unsteady/square_cylinder"
     square_cylinder.cfg_file  = "turb_square.cfg"
     square_cylinder.test_iter = 3
-    square_cylinder.test_vals = [-1.175953, 0.062131, 1.399400, 2.220360, 1.399348, 2.218598, 0.000000]
+    square_cylinder.test_vals = [-1.175953, 0.062130, 1.399399, 2.220361, 1.399348, 2.218600, 0.000000]
     square_cylinder.unsteady  = True
     test_list.append(square_cylinder)
 

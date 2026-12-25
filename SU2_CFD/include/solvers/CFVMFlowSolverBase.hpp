@@ -417,6 +417,25 @@ class CFVMFlowSolverBase : public CSolver {
                         unsigned short nVar_Flow = 0);
 
   /*!
+   * \brief Convective spectral radius of a boundary vertex summed over its face groups.
+   * \param[out] areaSquared - Sum of the products of the group area and the share of the marker (optional).
+   */
+  template <class SoundSpeedFunc>
+  FORCEINLINE su2double GroupedBoundaryLambda(const SoundSpeedFunc& soundSpeed, CGeometry* geometry,
+                                               unsigned short iMarker, unsigned long iVertex, unsigned long iPoint,
+                                               su2double* areaSquared = nullptr) const {
+    const su2double sound = soundSpeed(*nodes, iPoint);
+    su2double lambda = 0.0;
+    for (size_t iGroup = 0; iGroup < geometry->GetnVertexGroups(iMarker, iVertex); ++iGroup) {
+      su2double normal[MAXNDIM] = {}, area = 0.0;
+      geometry->GetVertexGroupNormal(iMarker, iVertex, iGroup, normal, area);
+      lambda += (fabs(nodes->GetProjVel(iPoint, normal)) + sound) * area;
+      if (areaSquared) *areaSquared += geometry->GetVertexGroupArea(iMarker, iVertex, iGroup) * area;
+    }
+    return lambda;
+  }
+
+  /*!
    * \brief Compute the reference values and the non-dimensional free-stream values that are common
    *        to the compressible solvers, and store them in the config.
    * \note The reference pressure, density and temperature follow from the option REF_DIMENSIONALIZATION.
@@ -538,6 +557,15 @@ class CFVMFlowSolverBase : public CSolver {
           auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
 
           if (!geometry->nodes->GetDomain(iPoint)) continue;
+
+          /*--- The vertex normal can vanish at a sharp edge, sum over the face groups instead. ---*/
+          if (geometry->HasVertexGroups(iMarker, iVertex)) {
+            su2double Area2 = 0.0;
+            const auto Lambda = GroupedBoundaryLambda(soundSpeed, geometry, iMarker, iVertex, iPoint, &Area2);
+            nodes->AddMax_Lambda_Inv(iPoint, Lambda);
+            if (viscous) nodes->AddMax_Lambda_Visc(iPoint, lambdaVisc(*nodes, iPoint) * Area2);
+            continue;
+          }
 
           auto Normal = geometry->vertex[iMarker][iVertex]->GetNormal();
           auto Area2 = GeometryToolbox::SquaredNorm(nDim, Normal);
@@ -751,6 +779,13 @@ class CFVMFlowSolverBase : public CSolver {
           auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
 
           if (!geometry->nodes->GetDomain(iPoint)) continue;
+
+          /*--- Sum over the face groups at sharp edges, as in SetTime_Step_impl. ---*/
+          if (geometry->HasVertexGroups(iMarker, iVertex)) {
+            const auto Lambda = GroupedBoundaryLambda(soundSpeed, geometry, iMarker, iVertex, iPoint);
+            nodes->AddLambda(iPoint, Lambda);
+            continue;
+          }
 
           auto Normal = geometry->vertex[iMarker][iVertex]->GetNormal();
           su2double Area = GeometryToolbox::Norm(nDim, Normal);

@@ -245,6 +245,27 @@ class CGeometry {
  protected:
   mutable CLineletInfo lineletInfo;
 
+  /*! \brief Face groups of a boundary point (see ComputeBoundaryFaceGroups). */
+  struct BoundaryFaceGroupPoint {
+    vector<unsigned long> neighbor;                    /*!< \brief Normal neighbor of every group. */
+    bool eligibleNeighbors = true;                     /*!< \brief Every group has a neighbor off the solid walls. */
+    vector<std::array<su2double, MAXNDIM>> unitNormal; /*!< \brief Unit normal of every group. */
+    vector<su2double> area;                            /*!< \brief Area of every group. */
+    unsigned short slipRank = 0;                       /*!< \brief Rank of the slip basis (0: none). */
+    su2double slipBasis[MAXNDIM][MAXNDIM] = {};        /*!< \brief Orthonormal slip basis (rows). */
+  };
+  /*! \brief Face-group data of a boundary vertex (see ComputeBoundaryFaceGroups). */
+  struct BoundaryFaceGroupVertex {
+    long pointData = -1;     /*!< \brief Index in boundaryFaceGroupPoints, -1: no groups stored. */
+    vector<size_t> groups;   /*!< \brief Groups of the point that contain faces of the marker. */
+    vector<su2double> share; /*!< \brief Area of the marker in each of these groups. */
+  };
+  vector<BoundaryFaceGroupPoint> boundaryFaceGroupPoints;            /*!< \brief Points with stored face groups. */
+  vector<vector<BoundaryFaceGroupVertex>> boundaryFaceGroupVertices; /*!< \brief By marker and vertex. */
+
+  /*! \brief Face-group data of a vertex with stored groups, nullptr for the other vertices. */
+  const BoundaryFaceGroupVertex* StoredVertexGroups(unsigned short iMarker, unsigned long iVertex) const;
+
  public:
   /*--- Main geometric elements of the grid. ---*/
 
@@ -962,6 +983,94 @@ class CGeometry {
    * \param[in] config - Definition of the particular problem.
    */
   void ComputeModifiedSymmetryNormals(const CConfig* config);
+
+  /*!
+   * \brief Whether the boundary face groups are computed (ComputeBoundaryFaceGroups): SU2_CFD with the compressible
+   *        finite-volume flow solvers (EULER, NAVIER_STOKES, RANS), primal only, on fixed single-zone grids without
+   *        multigrid or periodicity.
+   * \param[in] config - Definition of the particular problem.
+   */
+  static bool UseBoundaryFaceGroups(const CConfig* config);
+
+  /*!
+   * \brief Group the wall faces of every owned wall point (SharpEdgeNormals::FaceGroups), so that faces that fold by
+   *        90 degrees or more keep separate normals. Euler walls and symmetry planes form one family, no-slip walls
+   *        without wall functions the other. Data are stored for points with several groups or several markers of a
+   *        family; the accessors below return the vertex values elsewhere.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void ComputeBoundaryFaceGroups(const CConfig* config);
+
+  /*!
+   * \brief Whether face groups are stored for a boundary vertex (see ComputeBoundaryFaceGroups).
+   * \param[in] iMarker - Marker.
+   * \param[in] iVertex - Vertex of the marker.
+   */
+  inline bool HasVertexGroups(unsigned short iMarker, unsigned long iVertex) const {
+    return StoredVertexGroups(iMarker, iVertex) != nullptr;
+  }
+
+  /*!
+   * \brief Whether every group of the vertex has a normal neighbor off the solid walls (true where none are stored).
+   * \param[in] iMarker - Marker.
+   * \param[in] iVertex - Vertex of the marker.
+   */
+  bool HasEligibleGroupNeighbors(unsigned short iMarker, unsigned long iVertex) const;
+
+  /*!
+   * \brief Number of face groups of a boundary vertex (1 where no groups are stored).
+   * \param[in] iMarker - Marker.
+   * \param[in] iVertex - Vertex of the marker.
+   */
+  size_t GetnVertexGroups(unsigned short iMarker, unsigned long iVertex) const;
+
+  /*!
+   * \brief Unit normal and area of a face group of a boundary vertex (the vertex normal where no groups are stored).
+   * \param[in] iMarker - Marker.
+   * \param[in] iVertex - Vertex of the marker.
+   * \param[in] iGroup - Group, 0 <= iGroup < GetnVertexGroups.
+   * \param[out] unitNormal - Unit normal of the group (orientation of the vertex normals).
+   * \param[out] area - Area of the group that belongs to this marker.
+   */
+  void GetVertexGroupNormal(unsigned short iMarker, unsigned long iVertex, size_t iGroup, su2double* unitNormal,
+                            su2double& area) const;
+
+  /*!
+   * \brief Normal neighbor of a face group of a boundary vertex (the vertex neighbor where no groups are stored). Only
+   *        valid if HasEligibleGroupNeighbors.
+   * \param[in] iMarker - Marker.
+   * \param[in] iVertex - Vertex of the marker.
+   * \param[in] iGroup - Group, 0 <= iGroup < GetnVertexGroups.
+   * \param[out] distance - Normal distance of the neighbor (GeometryToolbox::NormalDistance).
+   * \return Local index of the neighbor.
+   */
+  unsigned long GetVertexGroupNeighbor(unsigned short iMarker, unsigned long iVertex, size_t iGroup,
+                                       su2double& distance) const;
+
+  /*!
+   * \brief Area of a face group over all the markers of the point (|normal| where no groups are stored).
+   * \param[in] iMarker - Marker.
+   * \param[in] iVertex - Vertex of the marker.
+   * \param[in] iGroup - Group, 0 <= iGroup < GetnVertexGroups.
+   */
+  su2double GetVertexGroupArea(unsigned short iMarker, unsigned long iVertex, size_t iGroup) const;
+
+  /*!
+   * \brief Area of a boundary vertex as the sum of its group areas (|normal| where no groups are stored).
+   * \param[in] iMarker - Marker.
+   * \param[in] iVertex - Vertex of the marker.
+   */
+  su2double GetVertexWettedArea(unsigned short iMarker, unsigned long iVertex) const;
+
+  /*!
+   * \brief Orthonormal basis of the normals that constrain the velocity at an Euler wall or symmetry plane vertex, see
+   *        SharpEdgeNormals::MergeConvexNormals.
+   * \param[in] iMarker - Marker.
+   * \param[in] iVertex - Vertex of the marker.
+   * \param[out] Q - Basis, Q[r][iDim] for r < rank.
+   * \return Rank of the basis, 0 where none is stored.
+   */
+  unsigned short GetSlipBasis(unsigned short iMarker, unsigned long iVertex, su2double (*Q)[3]) const;
 
   /*!
    * \brief A virtual member.

@@ -122,6 +122,16 @@ void correctGradientsSymmetry(CGeometry& geometry, const CConfig& config, const 
 
       const auto iPoint = geometry.vertex[iMarker][iVertex]->GetNode();
 
+      /*--- At a sharp edge apply the correction for every direction of the slip basis of the face groups. ---*/
+      su2double Q[3][3] = {};
+      const auto slipRank = geometry.GetSlipBasis(iMarker, iVertex, Q);
+      if (slipRank > 0) {
+        for (unsigned short r = 0; r < slipRank; ++r) {
+          detail::correctGradient<nDim>(varBegin, varEnd, idxVel, Q[r], gradient[iPoint]);
+        }
+        continue;
+      }
+
       /*--- Get the normal of the current symmetry. This may be the original normal of the vertex
        * or a modified normal if there are intersecting symmetries. ---*/
 

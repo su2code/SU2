@@ -25,12 +25,14 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <tuple>
 #include <unordered_set>
 
 #include "../../include/geometry/CGeometry.hpp"
 #include "../../include/geometry/elements/CElement.hpp"
 #include "../../include/parallelization/omp_structure.hpp"
 #include "../../include/toolboxes/geometry_toolbox.hpp"
+#include "../../include/toolboxes/sharp_edge_normals.hpp"
 #include "../../include/toolboxes/ndflattener.hpp"
 
 CGeometry::CGeometry() : size(SU2_MPI::GetSize()), rank(SU2_MPI::GetRank()) {}
@@ -2988,10 +2990,7 @@ for (unsigned short iMarker = 0; iMarker < nMarker; iMarker++) {
 
         if (!nodes->GetDomain(iPoint)) continue;
 
-        const auto AreaNormal = vertex[iMarker][iVertex]->GetNormal();
-        const auto Area = GeometryToolbox::Norm(nDim, AreaNormal);
-
-        LocalSurfaceArea[iMarker_Global] += Area;
+        LocalSurfaceArea[iMarker_Global] += GetVertexWettedArea(iMarker, iVertex);
       }  // for iVertex
     }    // if Local == Global
   }      // for iMarker_Global
@@ -3015,6 +3014,309 @@ su2double CGeometry::GetSurfaceArea(const CConfig* config, unsigned short val_ma
 
   SU2_MPI::Error("Unable to match local-marker with cfg-marker for Surface Area.", CURRENT_FUNCTION);
   return 0.0;
+}
+
+namespace {
+
+/*--- Family of a marker for the face groups: 0 slip walls, 1 no-slip walls without wall functions, -1 none. ---*/
+int BoundaryFaceGroupFamily(const CConfig* config, unsigned short iMarker) {
+  switch (config->GetMarker_All_KindBC(iMarker)) {
+    case EULER_WALL:
+    case SYMMETRY_PLANE:
+      return 0;
+    case HEAT_FLUX:
+    case ISOTHERMAL:
+    case HEAT_TRANSFER: {
+      const auto wallFunction = config->GetWallFunction_Treatment(config->GetMarker_All_TagBound(iMarker));
+      return (wallFunction == WALL_FUNCTIONS::NONE) ? 1 : -1;
+    }
+    default:
+      return -1;
+  }
+}
+
+/*--- Dual area piece that a boundary element adds to the vertex normal of its node iNode, computed as in
+ * CPhysicalGeometry::SetBoundControlVolume. ---*/
+void CornerVector(unsigned short nDim, CPoint* nodes, const CPrimalGrid* elem, unsigned short iNode, su2double* N) {
+  N[0] = N[1] = N[2] = 0.0;
+  const su2double* X = nodes->GetCoord(elem->GetNode(iNode));
+  const su2double* CG = elem->GetCG();
+  if (nDim == 2) {
+    const su2double* edgeCG = (iNode == 0) ? CG : X;
+    const su2double* elemCG = (iNode == 0) ? X : CG;
+    N[0] = elemCG[1] - edgeCG[1];
+    N[1] = -(elemCG[0] - edgeCG[0]);
+    return;
+  }
+  for (unsigned short iNeighbor = 0; iNeighbor < elem->GetnNeighbor_Nodes(iNode); ++iNeighbor) {
+    const su2double* Y = nodes->GetCoord(elem->GetNode(elem->GetNeighbor_Nodes(iNode, iNeighbor)));
+    su2double mid[3], a[3], b[3], c[3];
+    for (unsigned short iDim = 0; iDim < 3; ++iDim) mid[iDim] = 0.5 * (X[iDim] + Y[iDim]);
+    const su2double* edgeCG = (iNeighbor == 0) ? CG : mid;
+    const su2double* faceCG = (iNeighbor == 0) ? mid : CG;
+    GeometryToolbox::Distance(3, X, edgeCG, a);
+    GeometryToolbox::Distance(3, faceCG, edgeCG, b);
+    GeometryToolbox::CrossProduct(a, b, c);
+    for (unsigned short iDim = 0; iDim < 3; ++iDim) N[iDim] += 0.5 * c[iDim];
+  }
+}
+
+}  // namespace
+
+bool CGeometry::UseBoundaryFaceGroups(const CConfig* config) {
+  if ((config->GetKind_SU2() != SU2_COMPONENT::SU2_CFD) || config->GetDynamic_Grid() || config->GetDeform_Mesh() ||
+      config->GetnMGLevels() != 0 || config->GetnMarker_Periodic() != 0 || config->GetMultizone_Problem() ||
+      config->GetContinuous_Adjoint() || config->GetDiscrete_Adjoint() ||
+      (config->GetKind_Species_Model() == SPECIES_MODEL::FLAMELET))
+    return false;
+  switch (config->GetKind_Solver()) {
+    case MAIN_SOLVER::EULER:
+    case MAIN_SOLVER::NAVIER_STOKES:
+    case MAIN_SOLVER::RANS:
+      return true;
+    default:
+      return false;
+  }
+}
+
+void CGeometry::ComputeBoundaryFaceGroups(const CConfig* config) {
+  boundaryFaceGroupPoints.clear();
+  boundaryFaceGroupVertices.clear();
+  if (!UseBoundaryFaceGroups(config)) return;
+  boundaryFaceGroupVertices.resize(nMarker);
+
+  /*--- Wall faces of the owned points. Every rank has all the boundary elements of its owned points, see
+   * CPhysicalGeometry::DistributeSurfaceConnectivity. ---*/
+  struct Face {
+    int family;
+    unsigned long point;
+    std::array<unsigned long, 4> key; /*--- Sorted global indices of the nodes. ---*/
+    unsigned short markerCfg, marker, node;
+    const CPrimalGrid* elem;
+    std::array<su2double, 3> N; /*--- Dual area piece of the face at the point. ---*/
+  };
+  /*--- A symmetry marker is planar if the range of its unit normals over all ranks is zero. ---*/
+  constexpr passivedouble PLANAR_TOLERANCE = 1e-4;
+  const auto nMarkerCfg = config->GetnMarker_CfgFile();
+  su2activematrix localMin(nMarkerCfg, MAXNDIM), localMax(nMarkerCfg, MAXNDIM);
+  su2activematrix normalMin(nMarkerCfg, MAXNDIM), normalMax(nMarkerCfg, MAXNDIM);
+  localMin = su2double(1.0);
+  localMax = su2double(-1.0);
+  for (auto iMarker = 0u; iMarker < nMarker; ++iMarker) {
+    if (config->GetMarker_All_KindBC(iMarker) != SYMMETRY_PLANE) continue;
+    const auto markerCfg = config->GetMarker_CfgFile_TagBound(config->GetMarker_All_TagBound(iMarker));
+    for (auto iVertex = 0ul; iVertex < nVertex[iMarker]; ++iVertex) {
+      const auto* normal = vertex[iMarker][iVertex]->GetNormal();
+      const su2double area = GeometryToolbox::Norm(nDim, normal);
+      if (!(area > 0.0)) continue;
+      for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
+        const su2double n = normal[iDim] / area;
+        localMin(markerCfg, iDim) = min(localMin(markerCfg, iDim), n);
+        localMax(markerCfg, iDim) = max(localMax(markerCfg, iDim), n);
+      }
+    }
+  }
+  SU2_MPI::Allreduce(localMin.data(), normalMin.data(), localMin.size(), MPI_DOUBLE, MPI_MIN, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(localMax.data(), normalMax.data(), localMax.size(), MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+  auto planar = [&](unsigned short markerCfg) {
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim)
+      if (normalMax(markerCfg, iDim) - normalMin(markerCfg, iDim) > PLANAR_TOLERANCE) return false;
+    return true;
+  };
+
+  /*--- Class 0: Euler walls, 1: curved symmetry markers, above: planar symmetry markers. ---*/
+  vector<unsigned short> markerClass(nMarker, 0);
+
+  vector<Face> faces;
+  for (auto iMarker = 0u; iMarker < nMarker; ++iMarker) {
+    const auto family = BoundaryFaceGroupFamily(config, iMarker);
+    if (family < 0) continue;
+    boundaryFaceGroupVertices[iMarker].resize(nVertex[iMarker]);
+    const auto markerCfg = config->GetMarker_CfgFile_TagBound(config->GetMarker_All_TagBound(iMarker));
+    if (config->GetMarker_All_KindBC(iMarker) == SYMMETRY_PLANE)
+      markerClass[iMarker] = planar(markerCfg) ? 2 + markerCfg : 1;
+    for (auto iElem = 0ul; iElem < nElem_Bound[iMarker]; ++iElem) {
+      const auto* elem = bound[iMarker][iElem];
+      std::array<unsigned long, 4> key;
+      key.fill(ULONG_MAX);
+      for (unsigned short iNode = 0; iNode < elem->GetnNodes(); ++iNode)
+        key[iNode] = nodes->GetGlobalIndex(elem->GetNode(iNode));
+      std::sort(key.begin(), key.end());
+      for (unsigned short iNode = 0; iNode < elem->GetnNodes(); ++iNode) {
+        const auto iPoint = elem->GetNode(iNode);
+        if (!nodes->GetDomain(iPoint)) continue;
+        Face face{family, iPoint, key, markerCfg, static_cast<unsigned short>(iMarker), iNode, elem, {}};
+        CornerVector(nDim, nodes, elem, iNode, face.N.data());
+        if (GeometryToolbox::SquaredNorm(nDim, face.N.data()) > 0.0) faces.push_back(face);
+      }
+    }
+  }
+
+  /*--- The order of the faces of a point does not depend on the partitioning. ---*/
+  std::sort(faces.begin(), faces.end(), [](const Face& a, const Face& b) {
+    return std::tie(a.family, a.point, a.key, a.markerCfg) < std::tie(b.family, b.point, b.key, b.markerCfg);
+  });
+
+  /*--- Edge neighbor off the solid walls with the largest cosine to the direction N, ties by global index. ---*/
+  auto normalNeighbor = [&](unsigned long iPoint, const su2double* N) {
+    unsigned long best = iPoint;
+    bool found = false;
+    su2double cosBest = 0.0;
+    for (const auto jPoint : nodes->GetPoints(iPoint)) {
+      if (nodes->GetSolidBoundary(jPoint)) continue;
+      su2double edge[MAXNDIM] = {0.0};
+      GeometryToolbox::Distance(nDim, nodes->GetCoord(jPoint), nodes->GetCoord(iPoint), edge);
+      const su2double proj = GeometryToolbox::DotProduct(nDim, edge, N);
+      if (!(proj > 0.0)) continue;
+      const su2double cosine = proj / (GeometryToolbox::Norm(nDim, edge) * GeometryToolbox::Norm(nDim, N));
+      if (SharpEdgeNormals::BetterNeighbor(found, cosine, cosBest, nodes->GetGlobalIndex(jPoint),
+                                           nodes->GetGlobalIndex(best))) {
+        found = true;
+        best = jPoint;
+        cosBest = cosine;
+      }
+    }
+    return std::make_pair(best, found);
+  };
+
+  vector<std::array<su2double, 3>> N, groupN, center, slipN;
+  vector<su2double> length, groupLength;
+  vector<std::array<unsigned long, 2>> edge;
+  vector<unsigned short> nEdge, linkClass, markers;
+  vector<size_t> faceGroup;
+
+  for (size_t begin = 0, end = 0; begin < faces.size(); begin = end) {
+    const auto iPoint = faces[begin].point;
+    while (end < faces.size() && faces[end].point == iPoint && faces[end].family == faces[begin].family) ++end;
+    const auto nFaces = end - begin;
+    N.resize(nFaces);
+    groupN.resize(nFaces);
+    length.resize(nFaces);
+    edge.resize(nFaces);
+    nEdge.assign(nFaces, 0);
+    linkClass.assign(nFaces, 0);
+    faceGroup.resize(nFaces);
+    markers.clear();
+
+    /*--- Faces link across markers because the division of a curved wall into markers is arbitrary, but every planar
+     * symmetry marker is a constraint of its own. ---*/
+    for (size_t f = 0; f < nFaces; ++f) {
+      const auto& face = faces[begin + f];
+      N[f] = face.N;
+      length[f] = GeometryToolbox::Norm(nDim, N[f].data());
+      for (unsigned short k = 0; (nDim == 3) && (k < 2); ++k)
+        edge[f][nEdge[f]++] = face.elem->GetNode(face.elem->GetNeighbor_Nodes(face.node, k));
+      linkClass[f] = markerClass[face.marker];
+      if (std::find(markers.begin(), markers.end(), face.marker) == markers.end()) markers.push_back(face.marker);
+    }
+    const auto nGroups =
+        SharpEdgeNormals::FaceGroups(nDim, nFaces, N, edge, nEdge.data(), groupN, faceGroup.data(), linkClass.data());
+    if ((nGroups == 1) && (markers.size() == 1)) continue;
+
+    BoundaryFaceGroupPoint data;
+    data.area.resize(nGroups);
+    data.unitNormal.resize(nGroups);
+    for (size_t q = 0; q < nGroups; ++q) {
+      const auto candidate = normalNeighbor(iPoint, groupN[q].data());
+      data.neighbor.push_back(candidate.first);
+      data.eligibleNeighbors = data.eligibleNeighbors && candidate.second;
+      data.area[q] = GeometryToolbox::Norm(nDim, groupN[q].data());
+      for (unsigned short iDim = 0; iDim < MAXNDIM; ++iDim) data.unitNormal[q][iDim] = groupN[q][iDim] / data.area[q];
+    }
+
+    /*--- The area of a group is divided between its markers in proportion to their face areas. ---*/
+    groupLength.assign(nGroups, 0.0);
+    for (size_t f = 0; f < nFaces; ++f) groupLength[faceGroup[f]] += length[f];
+    for (const auto iMarker : markers) {
+      auto& vertexData = boundaryFaceGroupVertices[iMarker][nodes->GetVertex(iPoint, iMarker)];
+      vertexData.pointData = static_cast<long>(boundaryFaceGroupPoints.size());
+      for (size_t q = 0; q < nGroups; ++q) {
+        su2double markerLength = 0.0;
+        for (size_t f = 0; f < nFaces; ++f)
+          if ((faces[begin + f].marker == iMarker) && (faceGroup[f] == q)) markerLength += length[f];
+        if (!(markerLength > 0.0)) continue;
+        vertexData.groups.push_back(q);
+        vertexData.share.push_back(data.area[q] * (markerLength / groupLength[q]));
+      }
+    }
+
+    if (faces[begin].family == 0) {
+      center.resize(nFaces);
+      slipN.resize(nGroups);
+      for (size_t f = 0; f < nFaces; ++f)
+        GeometryToolbox::Distance(nDim, faces[begin + f].elem->GetCG(), nodes->GetCoord(iPoint), center[f].data());
+      const auto nSlip = SharpEdgeNormals::MergeConvexNormals(
+          nDim, nFaces, N, center, edge, nEdge.data(), linkClass.data(), faceGroup.data(), nGroups, groupN, slipN);
+      data.slipRank = SharpEdgeNormals::Basis(nDim, nSlip, slipN, data.slipBasis);
+    }
+    boundaryFaceGroupPoints.push_back(std::move(data));
+  }
+}
+
+const CGeometry::BoundaryFaceGroupVertex* CGeometry::StoredVertexGroups(unsigned short iMarker,
+                                                                        unsigned long iVertex) const {
+  if (boundaryFaceGroupVertices.empty() || boundaryFaceGroupVertices[iMarker].empty()) return nullptr;
+  const auto& vertexData = boundaryFaceGroupVertices[iMarker][iVertex];
+  return (vertexData.pointData < 0) ? nullptr : &vertexData;
+}
+
+bool CGeometry::HasEligibleGroupNeighbors(unsigned short iMarker, unsigned long iVertex) const {
+  const auto* data = StoredVertexGroups(iMarker, iVertex);
+  return !data || boundaryFaceGroupPoints[data->pointData].eligibleNeighbors;
+}
+
+size_t CGeometry::GetnVertexGroups(unsigned short iMarker, unsigned long iVertex) const {
+  const auto* vertexData = StoredVertexGroups(iMarker, iVertex);
+  return vertexData ? vertexData->groups.size() : 1;
+}
+
+void CGeometry::GetVertexGroupNormal(unsigned short iMarker, unsigned long iVertex, size_t iGroup,
+                                     su2double* unitNormal, su2double& area) const {
+  const auto* vertexData = StoredVertexGroups(iMarker, iVertex);
+  if (vertexData) {
+    const auto& normal = boundaryFaceGroupPoints[vertexData->pointData].unitNormal[vertexData->groups[iGroup]];
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim) unitNormal[iDim] = normal[iDim];
+    area = vertexData->share[iGroup];
+  } else {
+    const su2double* Normal = vertex[iMarker][iVertex]->GetNormal();
+    area = GeometryToolbox::Norm(nDim, Normal);
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim) unitNormal[iDim] = Normal[iDim] / area;
+  }
+}
+
+unsigned long CGeometry::GetVertexGroupNeighbor(unsigned short iMarker, unsigned long iVertex, size_t iGroup,
+                                                su2double& distance) const {
+  const auto* vertexData = StoredVertexGroups(iMarker, iVertex);
+  const auto neighbor = vertexData ? boundaryFaceGroupPoints[vertexData->pointData].neighbor[vertexData->groups[iGroup]]
+                                   : vertex[iMarker][iVertex]->GetNormal_Neighbor();
+  su2double unitNormal[MAXNDIM] = {0.0}, area = 0.0;
+  GetVertexGroupNormal(iMarker, iVertex, iGroup, unitNormal, area);
+  const auto iPoint = vertex[iMarker][iVertex]->GetNode();
+  distance = GeometryToolbox::NormalDistance(nDim, unitNormal, nodes->GetCoord(iPoint), nodes->GetCoord(neighbor));
+  return neighbor;
+}
+
+su2double CGeometry::GetVertexGroupArea(unsigned short iMarker, unsigned long iVertex, size_t iGroup) const {
+  const auto* vertexData = StoredVertexGroups(iMarker, iVertex);
+  if (!vertexData) return GeometryToolbox::Norm(nDim, vertex[iMarker][iVertex]->GetNormal());
+  return boundaryFaceGroupPoints[vertexData->pointData].area[vertexData->groups[iGroup]];
+}
+
+su2double CGeometry::GetVertexWettedArea(unsigned short iMarker, unsigned long iVertex) const {
+  const auto* vertexData = StoredVertexGroups(iMarker, iVertex);
+  if (!vertexData) return GeometryToolbox::Norm(nDim, vertex[iMarker][iVertex]->GetNormal());
+  su2double area = 0.0;
+  for (const auto& share : vertexData->share) area += share;
+  return area;
+}
+
+unsigned short CGeometry::GetSlipBasis(unsigned short iMarker, unsigned long iVertex, su2double (*Q)[3]) const {
+  const auto* vertexData = StoredVertexGroups(iMarker, iVertex);
+  if (!vertexData) return 0;
+  const auto& data = boundaryFaceGroupPoints[vertexData->pointData];
+  for (unsigned short r = 0; r < data.slipRank; ++r)
+    for (unsigned short iDim = 0; iDim < MAXNDIM; ++iDim) Q[r][iDim] = data.slipBasis[r][iDim];
+  return data.slipRank;
 }
 
 void CGeometry::ComputeModifiedSymmetryNormals(const CConfig* config) {
@@ -3117,6 +3419,8 @@ void CGeometry::ComputeModifiedSymmetryNormals(const CConfig* config) {
     const auto iPoint = item.first;
     auto normal = item.second;
     const su2double area = GeometryToolbox::Norm(int(MAXNDIM), normal.data());
+    /*--- Normals that cancel have no common direction, each marker keeps its own. ---*/
+    if (area == 0.0) continue;
     for (auto iDim = 0ul; iDim < MAXNDIM; ++iDim) normal[iDim] /= area;
 
     for (const auto iMarker : curvedSymMarkers) {
@@ -4744,10 +5048,12 @@ su2double NearestNeighborDistance(CGeometry* geometry, const CConfig* config, co
   if (distance > 0 && distance < max) return distance;
 
   /*--- The point only has wall neighbors, which all have 0 wall distance.
-   *    Compute an alternative distance based on volume and wall area. ---*/
+   *    Compute an alternative distance based on volume and wall area. The vertex normals nearly cancel at a sharp
+   *    edge, where the areas of the face groups are used instead. ---*/
 
   const auto nDim = geometry->GetnDim();
-  su2double Normal[3] = {};
+  su2double Normal[3] = {}, WettedArea = 0.0;
+  bool faceGroups = false;
   for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
     if (!config->GetViscous_Wall(iMarker)) continue;
 
@@ -4757,9 +5063,11 @@ su2double NearestNeighborDistance(CGeometry* geometry, const CConfig* config, co
     for (auto iDim = 0u; iDim < nDim; iDim++) {
       Normal[iDim] += geometry->vertex[iMarker][iVertex]->GetNormal(iDim);
     }
+    WettedArea += geometry->GetVertexWettedArea(iMarker, iVertex);
+    faceGroups = faceGroups || geometry->HasVertexGroups(iMarker, iVertex);
   }
   const su2double Vol = geometry->nodes->GetVolume(iPoint) + geometry->nodes->GetPeriodicVolume(iPoint);
-  return 2 * Vol / GeometryToolbox::Norm(3, Normal);
+  return 2 * Vol / (faceGroups ? WettedArea : GeometryToolbox::Norm(3, Normal));
 }
 
 constexpr size_t VERTEX_CHUNK_SIZE = 32; /*!< \brief Chunk size for loops over the vertices of a marker. */

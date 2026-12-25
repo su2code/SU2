@@ -306,7 +306,7 @@ def main():
     tutorial_turb_oneram6.cfg_dir    = "../Tutorials/compressible_flow/Turbulent_ONERAM6"
     tutorial_turb_oneram6.cfg_file   = "turb_ONERAM6.cfg"
     tutorial_turb_oneram6.test_iter  = 0
-    tutorial_turb_oneram6.test_vals = [-4.564441, -11.533717, 0.251049, 0.081260]
+    tutorial_turb_oneram6.test_vals = [-4.564441, -11.533730, 0.251052, 0.081259]
     test_list.append(tutorial_turb_oneram6)
 
     # NICFD Nozzle
@@ -333,7 +333,7 @@ def main():
     tutorial_unst_naca0012.cfg_dir       = "../Tutorials/compressible_flow/Unsteady_NACA0012"
     tutorial_unst_naca0012.cfg_file      = "unsteady_naca0012.cfg"
     tutorial_unst_naca0012.test_iter     = 520
-    tutorial_unst_naca0012.test_vals = [520.000000, 0.000000, -5.301055, 0.000000, 0.310659, 0.771706, 0.001852, 0.004784]
+    tutorial_unst_naca0012.test_vals = [520.000000, 0.000000, -5.296876, 0.000000, 0.300408, 0.760784, 0.003570, 0.014989]
     tutorial_unst_naca0012.test_vals_aarch64 = [520, 0, -5.292359, 0, 0.284720, 0.766329, 0.000954, 0.007565]
     tutorial_unst_naca0012.unsteady      = True
     test_list.append(tutorial_unst_naca0012)
@@ -363,7 +363,7 @@ def main():
     tutorial_design_turb_rae2822.cfg_dir    = "../Tutorials/design/Turbulent_2D_Constrained_RAE2822"
     tutorial_design_turb_rae2822.cfg_file   = "turb_SA_RAE2822.cfg"
     tutorial_design_turb_rae2822.test_iter  = 0
-    tutorial_design_turb_rae2822.test_vals = [-1.700114, -4.941788, 0.160858, 0.170753]
+    tutorial_design_turb_rae2822.test_vals = [-1.700114, -4.941786, 0.160892, 0.170749]
     tutorial_design_turb_rae2822.no_restart = True
     test_list.append(tutorial_design_turb_rae2822)
 

@@ -1297,6 +1297,16 @@ void CFVMFlowSolverBase<V, FlowRegime>::BC_Sym_Plane(CGeometry* geometry, CSolve
       for (auto iDim = 0u; iDim < nDim; iDim++) UnitNormal[iDim] = Normal[iDim] / Area;
     }
 
+    /*--- Directions without flow: the slip basis of the face groups at a sharp edge, otherwise the vertex normal.
+     * Face groups are only used on fixed grids, i.e. the grid velocity terms below always have one direction. ---*/
+    su2double Q[MAXNDIM][MAXNDIM] = {};
+    unsigned short slipRank = 0;
+    if constexpr (FlowRegime == ENUM_REGIME::COMPRESSIBLE) slipRank = geometry->GetSlipBasis(val_marker, iVertex, Q);
+    if (slipRank == 0) {
+      for (auto iDim = 0u; iDim < nDim; iDim++) Q[0][iDim] = UnitNormal[iDim];
+      slipRank = 1;
+    }
+
     /*--- The classical compressible projection below already supplies wall pressure work. ---*/
     if (dynamic_grid && !compressibleProjection) {
       su2double* V_reflected = GetCharacPrimVar(val_marker, iVertex);
@@ -1368,29 +1378,33 @@ void CFVMFlowSolverBase<V, FlowRegime>::BC_Sym_Plane(CGeometry* geometry, CSolve
         }
       }
     }
-    su2double vp = 0.0;
-    for (auto iDim = 0u; iDim < nDim; iDim++) {
-      vp += (solutionOld[iVel + iDim] - gridVel[iDim]) * UnitNormal[iDim];
-    }
-    for (auto iDim = 0u; iDim < nDim; iDim++) {
-      solutionOld[iVel + iDim] -= vp * UnitNormal[iDim];
-    }
-    if (compressibleProjection) {
-      solutionOld[iVel + nDim] -= gridNormalVel * vp;
+    for (auto iRank = 0u; iRank < slipRank; iRank++) {
+      su2double vp = 0.0;
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        vp += (solutionOld[iVel + iDim] - gridVel[iDim]) * Q[iRank][iDim];
+      }
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        solutionOld[iVel + iDim] -= vp * Q[iRank][iDim];
+      }
+      if (compressibleProjection) {
+        solutionOld[iVel + nDim] -= gridNormalVel * vp;
+      }
     }
 
     /*--- Keep only the tangential part of the momentum residuals. ---*/
-    su2double normalRes = 0.0;
-    for (auto iDim = 0u; iDim < nDim; iDim++) {
-      normalRes += LinSysRes(iPoint, iVel + iDim) * UnitNormal[iDim];
-    }
-    if (compressibleProjection) {
-      /*--- Project in the wall frame: normal momentum follows density, with consistent pressure work. ---*/
-      normalRes -= gridNormalVel * LinSysRes(iPoint, 0);
-      LinSysRes(iPoint, iVel + nDim) -= gridNormalVel * normalRes;
-    }
-    for (auto iDim = 0u; iDim < nDim; iDim++) {
-      LinSysRes(iPoint, iVel + iDim) -= normalRes * UnitNormal[iDim];
+    for (auto iRank = 0u; iRank < slipRank; iRank++) {
+      su2double normalRes = 0.0;
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        normalRes += LinSysRes(iPoint, iVel + iDim) * Q[iRank][iDim];
+      }
+      if (compressibleProjection) {
+        /*--- Project in the wall frame: normal momentum follows density, with consistent pressure work. ---*/
+        normalRes -= gridNormalVel * LinSysRes(iPoint, 0);
+        LinSysRes(iPoint, iVel + nDim) -= gridNormalVel * normalRes;
+      }
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        LinSysRes(iPoint, iVel + iDim) -= normalRes * Q[iRank][iDim];
+      }
     }
 
     /*--- Jacobian contribution for implicit integration. ---*/
@@ -1400,9 +1414,10 @@ void CFVMFlowSolverBase<V, FlowRegime>::BC_Sym_Plane(CGeometry* geometry, CSolve
 
       for (auto iVar = 0u; iVar < nVar; iVar++)
         mat[iVar * nVar + iVar] = 1;
-      for (auto iDim = 0u; iDim < nDim; iDim++)
-        for (auto jDim = 0u; jDim < nDim; jDim++)
-          mat[(iDim + iVel) * nVar + jDim + iVel] -= UnitNormal[iDim] * UnitNormal[jDim];
+      for (auto iRank = 0u; iRank < slipRank; iRank++)
+        for (auto iDim = 0u; iDim < nDim; iDim++)
+          for (auto jDim = 0u; jDim < nDim; jDim++)
+            mat[(iDim + iVel) * nVar + jDim + iVel] -= Q[iRank][iDim] * Q[iRank][jDim];
       if (compressibleProjection) {
         for (auto iDim = 0u; iDim < nDim; iDim++) {
           mat[(iDim + iVel) * nVar] += gridNormalVel * UnitNormal[iDim];
@@ -1429,17 +1444,19 @@ void CFVMFlowSolverBase<V, FlowRegime>::BC_Sym_Plane(CGeometry* geometry, CSolve
     }
 
     /*--- Correction for multigrid. ---*/
-    normalRes = 0.0;
     su2double* Res_TruncError = nodes->GetResTruncError(iPoint);
-    for (auto iDim = 0u; iDim < nDim; iDim++) {
-      normalRes += Res_TruncError[iVel + iDim] * UnitNormal[iDim];
-    }
-    if (compressibleProjection) {
-      normalRes -= gridNormalVel * Res_TruncError[0];
-      Res_TruncError[iVel + nDim] -= gridNormalVel * normalRes;
-    }
-    for (auto iDim = 0u; iDim < nDim; iDim++) {
-      Res_TruncError[iVel + iDim] -= normalRes * UnitNormal[iDim];
+    for (auto iRank = 0u; iRank < slipRank; iRank++) {
+      su2double normalRes = 0.0;
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        normalRes += Res_TruncError[iVel + iDim] * Q[iRank][iDim];
+      }
+      if (compressibleProjection) {
+        normalRes -= gridNormalVel * Res_TruncError[0];
+        Res_TruncError[iVel + nDim] -= gridNormalVel * normalRes;
+      }
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        Res_TruncError[iVel + iDim] -= normalRes * Q[iRank][iDim];
+      }
     }
   }
   END_SU2_OMP_FOR
@@ -2725,6 +2742,11 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
         UnitNormal[iDim] = Normal[iDim] / Area;
       }
 
+      /*--- The wall shear stress and heat flux are averages over the face groups of the vertex, weighted by area. ---*/
+      const auto nGroups = geometry->GetnVertexGroups(iMarker, iVertex);
+      const su2double WettedArea = geometry->GetVertexWettedArea(iMarker, iVertex);
+      su2double HeatArea = WettedArea;
+
       /*--- Evaluate Tau ---*/
       su2double Tau[3][3] = {{0.0}};
       CNumerics::ComputeStressTensor(nDim, Tau, Grad_Vel, Viscosity);
@@ -2746,7 +2768,12 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
        * on the wall ---*/
 
       su2double TauTangent[MAXNDIM] = {0.0};
-      GeometryToolbox::TangentProjection(nDim, Tau, UnitNormal, TauTangent);
+      for (size_t iGroup = 0; iGroup < nGroups; iGroup++) {
+        su2double GroupNormal[MAXNDIM] = {0.0}, GroupArea = 0.0, GroupTangent[MAXNDIM] = {0.0};
+        geometry->GetVertexGroupNormal(iMarker, iVertex, iGroup, GroupNormal, GroupArea);
+        GeometryToolbox::TangentProjection(nDim, Tau, GroupNormal, GroupTangent);
+        for (auto iDim = 0u; iDim < nDim; iDim++) TauTangent[iDim] += GroupArea / WettedArea * GroupTangent[iDim];
+      }
 
       WallShearStress[iMarker][iVertex] = GeometryToolbox::Norm(int(MAXNDIM), TauTangent);
 
@@ -2790,13 +2817,32 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
         } else if (KindBC == BC_TYPE::ISOTHERMAL) {
           const su2double Twall_local =
               py_custom ? geometry->GetCustomBoundaryTemperature(iMarker, iVertex) / RefTemperature : Twall;
-          const auto iPointNormal = geometry->vertex[iMarker][iVertex]->GetNormal_Neighbor();
-          const su2double* Coord_Normal = geometry->nodes->GetCoord(iPointNormal);
-          const su2double dist_ij = GeometryToolbox::NormalDistance(nDim, UnitNormal, Coord, Coord_Normal);
-          const su2double There = nodes->GetTemperature(iPointNormal);
-          HeatFlux[iMarker][iVertex] = thermal_conductivity * (There - Twall_local) / dist_ij * RefHeatFlux;
+          if (geometry->HasEligibleGroupNeighbors(iMarker, iVertex)) {
+            su2double LocalHeatFlux = 0.0;
+            for (size_t iGroup = 0; iGroup < nGroups; iGroup++) {
+              su2double GroupNormal[MAXNDIM] = {0.0}, GroupArea = 0.0, dist_ij = 0.0;
+              geometry->GetVertexGroupNormal(iMarker, iVertex, iGroup, GroupNormal, GroupArea);
+              const auto iPointNormal = geometry->GetVertexGroupNeighbor(iMarker, iVertex, iGroup, dist_ij);
+              const su2double There = nodes->GetTemperature(iPointNormal);
+              LocalHeatFlux += thermal_conductivity * (There - Twall_local) / dist_ij * (GroupArea / WettedArea);
+            }
+            HeatFlux[iMarker][iVertex] = LocalHeatFlux * RefHeatFlux;
+          } else {
+            const auto iPointNormal = geometry->vertex[iMarker][iVertex]->GetNormal_Neighbor();
+            const su2double* Coord_Normal = geometry->nodes->GetCoord(iPointNormal);
+            const su2double dist_ij = GeometryToolbox::NormalDistance(nDim, UnitNormal, Coord, Coord_Normal);
+            const su2double There = nodes->GetTemperature(iPointNormal);
+            HeatFlux[iMarker][iVertex] = thermal_conductivity * (There - Twall_local) / dist_ij * RefHeatFlux;
+            /*--- Same area as the residual of BC_Isothermal_Wall. ---*/
+            HeatArea = Area;
+          }
         } else {
-          su2double dTdn = GeometryToolbox::DotProduct(nDim, Grad_Temp, UnitNormal);
+          su2double dTdn = 0.0;
+          for (size_t iGroup = 0; iGroup < nGroups; iGroup++) {
+            su2double GroupNormal[MAXNDIM] = {0.0}, GroupArea = 0.0;
+            geometry->GetVertexGroupNormal(iMarker, iVertex, iGroup, GroupNormal, GroupArea);
+            dTdn += GroupArea / WettedArea * GeometryToolbox::DotProduct(nDim, Grad_Temp, GroupNormal);
+          }
           if (FlowRegime == ENUM_REGIME::INCOMPRESSIBLE && !energy) dTdn = 0.0;
           HeatFlux[iMarker][iVertex] = thermal_conductivity * dTdn * RefHeatFlux;
         }
@@ -2856,7 +2902,7 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
         AccumulateMoment(nDim, RefLength, Force, MomentDist, Coord, MomentViscous, MomentX_Force, MomentY_Force,
                          MomentZ_Force);
 
-        HF_Visc_Local += HeatFlux[iMarker][iVertex] * Area;
+        HF_Visc_Local += HeatFlux[iMarker][iVertex] * HeatArea;
         MaxHF_Visc_Local += pow(HeatFlux[iMarker][iVertex], MaxNorm);
       }
     }
