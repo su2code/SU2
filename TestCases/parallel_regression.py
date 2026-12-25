@@ -730,6 +730,24 @@ def main():
     turb_naca0012_sst.timeout   = 3200
     test_list.append(turb_naca0012_sst)
 
+    # NACA0012 (SST, LD2: k in the total energy of the centered flux)
+    turb_naca0012_sst_ld2           = TestCase('turb_naca0012_sst_ld2')
+    turb_naca0012_sst_ld2.cfg_dir   = "rans/naca0012"
+    turb_naca0012_sst_ld2.cfg_file  = "turb_NACA0012_sst_LD2.cfg"
+    turb_naca0012_sst_ld2.test_iter = 10
+    turb_naca0012_sst_ld2.test_vals = [-5.624926, -9.516439, -3.055303, 1.069024, 0.015858, -2.226859, 0.000000]
+    turb_naca0012_sst_ld2.timeout   = 3200
+    test_list.append(turb_naca0012_sst_ld2)
+
+    # NACA0012 (SST, KEEP with JST dissipation: k in the total energy of the centered flux)
+    turb_naca0012_sst_keep           = TestCase('turb_naca0012_sst_keep')
+    turb_naca0012_sst_keep.cfg_dir   = "rans/naca0012"
+    turb_naca0012_sst_keep.cfg_file  = "turb_NACA0012_sst_KEEP.cfg"
+    turb_naca0012_sst_keep.test_iter = 10
+    turb_naca0012_sst_keep.test_vals = [-5.631115, -9.558648, -3.059436, 1.076817, 0.014434, -2.244236, 0.000000]
+    turb_naca0012_sst_keep.timeout   = 3200
+    test_list.append(turb_naca0012_sst_keep)
+
     # NACA0012 with SST and the Full-MG startup (curved wall)
     turb_naca0012_sst_fullmg = TestCase('turb_naca0012_sst_fullmg')
     turb_naca0012_sst_fullmg.cfg_dir = "rans/naca0012"
@@ -904,6 +922,14 @@ def main():
     inc_euler_naca0012.test_iter = 20
     inc_euler_naca0012.test_vals = [-6.920909, -6.189139, 0.531865, 0.008472]
     test_list.append(inc_euler_naca0012)
+
+    # NACA0012 Hydrofoil, LD2 (primitive gradient in INC_EULER)
+    inc_euler_naca0012_ld2           = TestCase('inc_euler_naca0012_ld2')
+    inc_euler_naca0012_ld2.cfg_dir   = "incomp_euler/naca0012"
+    inc_euler_naca0012_ld2.cfg_file  = "incomp_NACA0012_LD2.cfg"
+    inc_euler_naca0012_ld2.test_iter = 20
+    inc_euler_naca0012_ld2.test_vals = [-3.881937, -3.452571, 0.543109, 0.042787]
+    test_list.append(inc_euler_naca0012_ld2)
 
     # NACA0012 Hydrofoil
     inc_euler_naca0012_pb = TestCase('inc_euler_naca0012_pb')
@@ -1554,6 +1580,31 @@ def main():
     flatplate_unsteady.unsteady  = True
     test_list.append(flatplate_unsteady)
 
+    # Taylor-Green vortex, KEEP with Ducros sensor (3D, periodic, explicit RK4)
+    tgv_keep           = TestCase('tgv_keep')
+    tgv_keep.cfg_dir   = "navierstokes/taylor_green"
+    tgv_keep.cfg_file  = "tgv_keep.cfg"
+    tgv_keep.test_iter = 19
+    tgv_keep.test_vals = [-4.333836, -2.434941, -2.434941, -2.317327, -1.732066]
+    tgv_keep.unsteady  = True
+    test_list.append(tgv_keep)
+
+    # Taylor-Green vortex, LD2 (3D, periodic, explicit RK4)
+    tgv_ld2           = TestCase('tgv_ld2')
+    tgv_ld2.cfg_dir   = "navierstokes/taylor_green"
+    tgv_ld2.cfg_file  = "tgv_ld2.cfg"
+    tgv_ld2.test_iter = 19
+    tgv_ld2.test_vals = [-4.548555, -2.430787, -2.429877, -2.281349, -2.333425]
+    tgv_ld2.unsteady  = True
+    test_list.append(tgv_ld2)
+
+    # Supersonic wedge, KEEP with Ducros-switched Roe dissipation (shock-capturing path)
+    wedge_keep           = TestCase('wedge_keep')
+    wedge_keep.cfg_dir   = "euler/wedge"
+    wedge_keep.cfg_file  = "inv_wedge_KEEP.cfg"
+    wedge_keep.test_iter = 20
+    wedge_keep.test_vals = [-1.149110, 4.559322, -0.206643, 0.036376]
+    test_list.append(wedge_keep)
     # Restart of the running averages: reference run of 20 time steps, compared with restart_avg_restart
     restart_avg_full           = TestCase('restart_avg_full')
     restart_avg_full.cfg_dir   = "navierstokes/restart_averages"
