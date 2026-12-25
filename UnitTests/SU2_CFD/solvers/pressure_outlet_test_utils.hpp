@@ -355,7 +355,7 @@ struct AveragedReservoirCase {
       su2double state[4];
       State(SU2_TYPE::GetValue(test.geometry->nodes->GetCoord(point, 1)), state);
       state[0] /= rhoRef;
-      for (auto k = 1u; k < 4; ++k) state[k] /= rhoRef * (k < 3 ? uRef : uRef * uRef);
+      for (auto iVar = 1u; iVar < 4; ++iVar) state[iVar] /= rhoRef * (iVar < 3 ? uRef : uRef * uRef);
       if (changedEnergy != 0 && point == changedPoint) state[3] = changedEnergy;
       if (turbulentK) test.solver[TURB_SOL]->GetNodes()->SetSolution(point, 0, turbulentK / (uRef * uRef));
       solver->GetNodes()->SetSolution(point, state);

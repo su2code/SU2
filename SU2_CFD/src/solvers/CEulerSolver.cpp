@@ -6184,8 +6184,8 @@ void CEulerSolver::SetOutletBackflowTotalTemperatures(CGeometry* geometry, CSolv
       temperature = Temperature_Inf;
     }
     /*--- A non-ideal gas is evaluated at the reservoir total pressure; for a zero total pressure (the imposed outlet
-     * pressure) at the average pressure of the outgoing flow. A failure gives zero: the backflow vertices then use
-     * the fallback, and MonitorPressureOutletFallbacks warns. ---*/
+     * pressure) at the average pressure of the outgoing flow. A failure gives zero: the backflow vertices then work
+     * as without a reservoir (BuildPressureOutletState). ---*/
     if (spec->totalPressure > 0) pressure = spec->totalPressure / config->GetPressure_Ref();
     if (!ReservoirTotalTemperature(GetFluidModel(), idealGas, cp, totalEnthalpy, pressure, temperature))
       temperature = 0.0;

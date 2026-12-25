@@ -366,6 +366,7 @@ TEST_CASE("A zero reservoir total temperature takes the mass-averaged total enth
         {0, 1.6e6, .15, 0, false},
         {0, 1.6e6, 0, .05, false},
         {0, 1.6e6, .15, 0, true},
+        {0, 1.6e6, 0, .05, true},
         {1, 1.6e6, 0, 0, false},
         {1, 0, 0, 0, false},
         {1, 1.6e6, 0, 0, true}}) {
@@ -392,6 +393,7 @@ TEST_CASE("A zero reservoir total temperature takes the free-stream value withou
     // Free stream of the test options: the reference p and rho at Mach 0.3 (gamma = 1.4): h_t = a^2 (1/0.4 + 0.045).
     const double a = sqrt(1.4 * OUTLET_TEST_P / OUTLET_TEST_RHO), expected = a * a * (1 / .4 + .045);
     CHECK(fabs(outlet.AverageTotalEnthalpy(AveragedReservoirCase::Weights::AllVertices) / expected - 1) > 1e-2);
+    // Dimensional case, so the free-stream k of the configuration is in the units of the expected value.
     if (kFraction != 0) REQUIRE(Value(outlet.test.config->GetTke_FreeStreamND()) > 1e-5 * expected);
     CheckAveragedReservoir(outlet, expected);
   }

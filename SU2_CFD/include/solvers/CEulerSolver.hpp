@@ -418,7 +418,8 @@ protected:
    * \param[in] config - Definition of the particular problem.
    * \param[in] val_marker - Marker index.
    * \param[in] idealGas - Use the closed form of an ideal gas.
-   * \param[out] reservoir - Nondimensional reservoir, with its total state if the total pressure is positive.
+   * \param[out] reservoir - Nondimensional reservoir, with its total state if the total pressure and the total
+   *             temperature are positive.
    * \return False if the marker has no reservoir.
    */
   bool GetPressureOutletReservoir(const CConfig* config, unsigned short val_marker, bool idealGas,
