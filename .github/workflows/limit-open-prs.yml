@@ -2,7 +2,7 @@ name: Limit Open Pull Requests
 
 # Closes a new PR when its author has no write access and already has MAX_OPEN older open PRs.
 on:
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] never checks out or runs PR code
     types: [opened, reopened]
 
 permissions:
