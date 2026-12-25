@@ -566,6 +566,14 @@ def main():
     periodic3d_axis.test_vals = [-3.271569, -0.284345, 2.163829, -7.848400, -7.848400]
     test_list.append(periodic3d_axis)
 
+    # Same, with least-squares gradients (cached LSQ metrics on the axis nodes)
+    periodic3d_axis_lsq = TestCase('periodic3d_axis_lsq')
+    periodic3d_axis_lsq.cfg_dir = "navierstokes/periodic3D_axis"
+    periodic3d_axis_lsq.cfg_file = "wedge_lsq.cfg"
+    periodic3d_axis_lsq.test_iter = 100
+    periodic3d_axis_lsq.test_vals = [-3.226009, -0.258629, 2.211455, -7.607800, -7.607800]
+    test_list.append(periodic3d_axis_lsq)
+
     ##########################
     ### Compressible RANS  ###
     ##########################
