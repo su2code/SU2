@@ -288,6 +288,14 @@ def main():
     channel.test_vals = [3.612169, 0.104888, 0.172110, 1.000000]
     test_list.append(channel)
 
+    # Axisymmetric nozzle, inviscid
+    axi_euler_nozzle           = TestCase('axi_euler_nozzle')
+    axi_euler_nozzle.cfg_dir   = "euler/axisymmetric_nozzle"
+    axi_euler_nozzle.cfg_file  = "axi_nozzle_euler.cfg"
+    axi_euler_nozzle.test_iter = 20
+    axi_euler_nozzle.test_vals = [-4.388443, -4.246817, -3.762953, 0.125669]
+    test_list.append(axi_euler_nozzle)
+
     # NACA0012, native SU2 binary mesh format (.su2b)
     # First, SU2_DEF converts mesh_NACA0012_inv.su2 into the native SU2 binary
     # mesh format. The regression case below then loads that freshly generated
@@ -1435,6 +1443,17 @@ def main():
     ### Unsteady                       ###
     ######################################
 
+    # Full-MG startup with mesh deformation, before promotion to the fine grid
+    fullmg_deform = TestCase('fullmg_deform')
+    fullmg_deform.cfg_dir = "output_writers"
+    fullmg_deform.cfg_file = "fullmg_deform.cfg"
+    fullmg_deform.unsteady = True
+    fullmg_deform.test_iter = 1
+    # The coarse CFL identifies the active flow level even when partitioning changes the agglomerated grid.
+    fullmg_deform.test_vals = [0.078125, 3.8907e-3, 3.9054e-3, 43, -6.192908]
+    fullmg_deform.tol = [1e-5, 1e-7, 1e-7, 0, 1e-4]
+    test_list.append(fullmg_deform)
+
     # Square cylinder
     square_cylinder           = TestCase('square_cylinder')
     square_cylinder.cfg_dir   = "unsteady/square_cylinder"
@@ -1535,6 +1554,24 @@ def main():
     flatplate_unsteady.unsteady  = True
     test_list.append(flatplate_unsteady)
 
+    # Restart of the running averages: reference run of 20 time steps, compared with restart_avg_restart
+    restart_avg_full           = TestCase('restart_avg_full')
+    restart_avg_full.cfg_dir   = "navierstokes/restart_averages"
+    restart_avg_full.cfg_file  = "lam_channel_avg_full.cfg"
+    restart_avg_full.test_iter = 19
+    restart_avg_full.test_vals = [-7.741941, -8.748607, -7.320126, -7.139971]
+    restart_avg_full.unsteady  = True
+    test_list.append(restart_avg_full)
+
+    # Restart of the running averages: first 10 time steps, writes the averages file
+    restart_avg_first           = TestCase('restart_avg_first')
+    restart_avg_first.cfg_dir   = "navierstokes/restart_averages"
+    restart_avg_first.cfg_file  = "lam_channel_avg_first.cfg"
+    restart_avg_first.test_iter = 9
+    restart_avg_first.test_vals = [-7.659297, -8.439091, -7.240887, -7.057268]
+    restart_avg_first.unsteady  = True
+    test_list.append(restart_avg_first)
+
     ######################################
     ### NICFD                          ###
     ######################################
@@ -1617,8 +1654,8 @@ def main():
     transonic_stator_restart.cfg_dir   = "turbomachinery/transonic_stator_2D"
     transonic_stator_restart.cfg_file  = "transonic_stator_restart.cfg"
     transonic_stator_restart.test_iter = 20
-    transonic_stator_restart.test_vals = [-4.361988, -2.478653, -2.080473, 1.732234, -1.467441, 3.229155, -471620.000000, 94.838000, -0.064875]
-    transonic_stator_restart.test_vals_aarch64 = [-4.437809, -2.553049, -2.164729, 1.657542, -1.356823, 3.178788, -471620.000000, 94.842000, -0.040365]
+    transonic_stator_restart.test_vals = [-4.361988, -2.478653, -2.080473, 1.732234, -1.467441, 3.229155, -471620.000000, 94.838000, -0.064875, 1184.300000, 592.290000, 592.010000, 2753800.000000, 1386900.000000, 1366900.000000]
+    transonic_stator_restart.test_vals_aarch64 = [-4.437809, -2.553049, -2.164729, 1.657542, -1.356823, 3.178788, -471620.000000, 94.842000, -0.040365, 1184.300000, 592.290000, 592.010000, 2753800.000000, 1386900.000000, 1367000.000000]
     test_list.append(transonic_stator_restart)
 
     # Multiple turbomachinery interface restart
@@ -2020,7 +2057,7 @@ def main():
     pywrapper_zimont.cfg_dir = "py_wrapper/turbulent_premixed_psi"
     pywrapper_zimont.cfg_file = "psi.cfg"
     pywrapper_zimont.test_iter = 0
-    pywrapper_zimont.test_vals = [-3.415653, -2.221781, -3.107330, -2.569248, 0.531838, -3.796447]
+    pywrapper_zimont.test_vals = [-3.415653, -2.228395, -3.102636, -3.133225, 0.481276, -4.244764]
     pywrapper_zimont.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     test_list.append(pywrapper_zimont)
 
@@ -2468,6 +2505,25 @@ def main():
                                ("flow/flow_1.vtu", "flow_1.vtu.ref", True)]
     pass_list.append(pvtu_writer.run_filediff())
     test_list.append(pvtu_writer)
+
+    # Restart of the running averages: restart restart_avg_first with its averages,
+    # the solution and the averages must match those of restart_avg_full.
+    restart_avg_restart = TestCase('restart_avg_restart')
+    restart_avg_restart.cfg_dir = "navierstokes/restart_averages"
+    restart_avg_restart.cfg_file = "lam_channel_avg_restart.cfg"
+    restart_avg_restart.test_iter = 19
+    restart_avg_restart.unsteady = True
+    restart_avg_restart.command = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    restart_avg_restart.timeout = 1600
+    restart_avg_restart.reference_file = "flow_full_00019.csv"
+    restart_avg_restart.test_file = "flow_restart_00019.csv"
+    restart_avg_restart.tol_file_percent = 0.01
+    restart_avg_restart.comp_threshold = 1e-10
+    # The sanitizers shorten restart_avg_first, whose files this restart reads.
+    restart_avg_restart.enabled_with_tsan = False
+    restart_avg_restart.enabled_with_asan = False
+    pass_list.append(restart_avg_restart.run_filediff())
+    test_list.append(restart_avg_restart)
 
     ######################################
     ### RUN SU2_DEF TESTS              ###
