@@ -134,13 +134,25 @@ void CAkimaInterpolation::SetSpline(const vector<su2double>& X, const vector<su2
   d.resize(n);
 
   b[0] = p[0];
-  b[1] = (p[0] + p[1]) / 2;
   b[n - 1] = p[n - 2];
-  b[n - 2] = (p[n - 2] + p[n - 3]) / 2;
+  if (n > 2) {
+    b[1] = (p[0] + p[1]) / 2;
+    b[n - 2] = (p[n - 2] + p[n - 3]) / 2;
+  }
+
+  /*--- Differences of gradients are only negligible relative to those of the rest of the data,
+   * an absolute tolerance would make the shape of the curve depend on the units of the data. ---*/
+
+  su2double maxDiff = 0.0;
+  for (int i = 2; i < n - 2; i++) {
+    const su2double diff = fabs(p[i + 1] - p[i]) + fabs(p[i - 1] - p[i - 2]);
+    maxDiff = max(maxDiff, diff);
+  }
+  const su2double tol = 1e-9 * maxDiff;
 
   for (int i = 2; i < n - 2; i++) {
     su2double w1 = fabs(p[i + 1] - p[i]), w2 = fabs(p[i - 1] - p[i - 2]);
-    if (w1 + w2 < 0.0001) {
+    if (w1 + w2 <= tol) {
       b[i] = (p[i - 1] + p[i]) / 2;
     } else {
       b[i] = (w1 * p[i - 1] + w2 * p[i]) / (w1 + w2);

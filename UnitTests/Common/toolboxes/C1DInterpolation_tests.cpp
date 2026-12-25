@@ -72,3 +72,34 @@ TEST_CASE("C1DInterpolation", "[Toolboxes]") {
     CHECK(L(x[i]) == Approx(0.5 * (y[i] + y[i + 1])));
   }
 }
+
+TEST_CASE("Akima interpolation", "[Toolboxes]") {
+  const std::vector<su2double> x{{0, 1, 2, 3, 4, 5, 6, 7}}, y{{0, 0, 0, 1, 1, 1, 3, 3}};
+
+  /*--- The shape of the curve does not depend on the magnitude of the data. ---*/
+  for (const su2double scale : {1.0, 1e-5, 1e-10, 1e5}) {
+    std::vector<su2double> ys;
+    for (auto v : y) ys.push_back(scale * v);
+    CAkimaInterpolation A(x, ys);
+
+    for (size_t i = 0; i < x.size(); ++i) CHECK(A(x[i]) == Approx(ys[i]));
+
+    /*--- Flat regions are preserved, i.e. there is no overshoot next to the steps. ---*/
+    CHECK(A(1.5) / scale == Approx(0.0).margin(1e-12));
+    CHECK(A(2.5) / scale == Approx(0.5));
+    CHECK(A(3.5) / scale == Approx(1.0));
+    CHECK(A(4.5) / scale == Approx(1.0));
+  }
+
+  /*--- Where the gradients on both sides of a knot are constant their average is used,
+   * regardless of round-off errors in the gradients. ---*/
+  const std::vector<su2double> xk{{0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6}};
+  std::vector<su2double> yk;
+  for (auto v : xk) yk.push_back(fabs(v - 0.3));
+  CAkimaInterpolation K(xk, yk);
+  CHECK(K(0.25) == Approx(K(0.35)));
+
+  /*--- Straight line for the minimum number of points. ---*/
+  CAkimaInterpolation A2({0.0, 1.0}, {0.0, 2.0});
+  CHECK(A2(0.5) == Approx(1.0));
+}
