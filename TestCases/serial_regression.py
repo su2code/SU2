@@ -1050,6 +1050,14 @@ def main():
     edge_PPR.test_vals = [-12.051128, -5.877603, -0.000034, 0.000000]
     test_list.append(edge_PPR)
 
+    # Peng-Robinson inlet state much lighter than the initial state, the iteration for it used to be endless
+    wedge_dense_start_PR           = TestCase('wedge_dense_start_PR')
+    wedge_dense_start_PR.cfg_dir   = "nicf/peng_robinson"
+    wedge_dense_start_PR.cfg_file  = "wedge_dense_start_PR.cfg"
+    wedge_dense_start_PR.test_iter = 20
+    wedge_dense_start_PR.test_vals = [1.367152, 7.454918, 849990.000000, 849990.000000, 51.535000, 51.535000]
+    test_list.append(wedge_dense_start_PR)
+
 
     ######################################
     ### Turbomachinery                 ###
