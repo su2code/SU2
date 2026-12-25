@@ -98,7 +98,8 @@ TEST_CASE("Test case for ideal gas fluid model") {
 TEST_CASE("Peng-Robinson state from pressure and temperature after a dense state") {
   /*--- MDM, the iteration for the compressibility factor starts from the previous state. From the dense state it does
    * not converge directly for these conditions, for some of them it used to iterate forever. ---*/
-  const su2double conditions[][2] = {{850000.0, 592.0}, {500000.0, 582.0}, {750000.0, 574.0}, {50000.0, 566.0}};
+  const su2double conditions[][2] = {
+      {850000.0, 592.0}, {500000.0, 582.0}, {750000.0, 574.0}, {50000.0, 566.0}, {100000.0, 520.0}};
 
   for (const auto& condition : conditions) {
     CPengRobinson fluid_model(1.0165, 35.23, 1415000.0, 564.1, 0.529);
@@ -108,6 +109,15 @@ TEST_CASE("Peng-Robinson state from pressure and temperature after a dense state
     CHECK(fluid_model.GetPressure() == Approx(condition[0]));
     CHECK(fluid_model.GetTemperature() == Approx(condition[1]));
   }
+}
+
+TEST_CASE("Peng-Robinson state with a compressibility factor above 1") {
+  /*--- CO2 at high reduced temperature. ---*/
+  CPengRobinson fluid_model(1.29, 188.9, 7377300.0, 304.13, 0.224);
+  fluid_model.SetTDState_PT(20.0e6, 800.0);
+
+  CHECK(fluid_model.GetPressure() == Approx(20.0e6));
+  CHECK(fluid_model.GetTemperature() == Approx(800.0));
 }
 
 TEST_CASE("Test case for data-driven fluid model") {
