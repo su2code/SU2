@@ -34,6 +34,7 @@
 #include "CPastixWrapper.hpp"
 #include "../toolboxes/graph_toolbox.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <vector>
@@ -374,6 +375,32 @@ class CSysMatrix {
    * into ilu_level_ptr / d_precond_level_idx below for the GPU triangular solves. */
   CCompressedSparsePatternUL levels_ilu;
 
+  /*!< \brief Per-thread progress counter, padded to a cache line. */
+  struct alignas(64) LevelProgress {
+    std::atomic<uint64_t> steps{0};
+    LevelProgress() = default;
+    LevelProgress(const LevelProgress& other) : steps(other.steps.load()) {}
+    LevelProgress& operator=(const LevelProgress& other) {
+      steps.store(other.steps.load());
+      return *this;
+    }
+  };
+
+  /*!< \brief Per (step, thread), the other threads to wait for and their required step counts.
+   * Entry k = step * nThreads + thread spans [ptr[k], ptr[k+1]). */
+  struct LevelWaits {
+    std::vector<uint32_t> ptr, thread, steps;
+    bool empty() const { return ptr.empty(); }
+    void clear() {
+      ptr.clear();
+      thread.clear();
+      steps.clear();
+    }
+  };
+  LevelWaits level_waits_fwd, level_waits_bwd;
+  mutable std::vector<LevelProgress> level_progress;
+  unsigned long level_num_threads = 0;
+
   /*!< \brief Coloring of the (domain-only) ILU dependency graph, used only by the GPU iterative
    * factorization (see IluFactorColorKernel and ilu_color_ptr / d_ilu_color_idx below). The
    * host/OMP path and the GPU triangular solves use levels_ilu instead. */
@@ -676,6 +703,33 @@ class CSysMatrix {
    */
   void ComputeJacobiPreconditionerGPU(const CSysVector<ScalarType>& vec, CSysVector<ScalarType>& prod,
                                       CGeometry* geometry, const CConfig* config) const;
+
+  /*!
+   * \brief Compute the wait tables of the point-to-point synchronized level scheduled sweeps.
+   */
+  void BuildLevelWaits();
+
+  /*!
+   * \brief Apply a function to the rows of all levels in increasing or decreasing order, waiting only for
+   * the threads owning the rows depended on. Must be called by all threads of the team.
+   * \param[in] barrier_before - False when the caller has just synchronized the team.
+   */
+  template <class F>
+  void LevelSweep(bool forward, bool barrier_before, const F& row_func) const;
+
+  /*!
+   * \brief Start of the contiguous slice of a level of n rows owned by a thread, the slice ends at the next start.
+   */
+  static inline unsigned long LevelSliceBegin(unsigned long n, unsigned long iThread, unsigned long nThreads) {
+    return n * iThread / nThreads;
+  }
+
+  /*!
+   * \brief Whether the calling thread team matches the one the wait tables were built for.
+   */
+  inline bool UseLevelWaits() const {
+    return !level_waits_fwd.empty() && static_cast<unsigned long>(omp_get_num_threads()) == level_num_threads;
+  }
 
   /*!
    * \brief Build the ILU preconditioner on the device, from the device copy of the matrix.
