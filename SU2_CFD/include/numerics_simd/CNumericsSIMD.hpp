@@ -61,6 +61,8 @@ public:
    * \param[in,out] matrix - Target for the flux Jacobians.
    * \param[out] edgeMassFluxes - Optional, per-edge mass flux (density-equation flux),
    *             used by "bounded scalar" discretization of transported scalars (turbulence, species).
+   * \param[out] edgeConvMomentumFluxes - Optional, per-edge momentum part of the convective flux (as added to the
+   *             first node of the edge), used by the energy equation of moving no-slip walls.
    * \note The update mask is used to handle "remainder" edges (nEdge mod simdSize).
    */
   virtual void ComputeFlux(Int iEdge,
@@ -71,7 +73,8 @@ public:
                            Double updateMask,
                            CSysVector<su2double>& vector,
                            SparseMatrixType& matrix,
-                           su2activevector* edgeMassFluxes) const = 0;
+                           su2activevector* edgeMassFluxes,
+                           CSysVector<su2double>* edgeConvMomentumFluxes) const = 0;
 
   /*! \brief Destructor of the class. */
   virtual ~CNumericsSIMD(void) = default;
