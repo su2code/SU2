@@ -133,6 +133,8 @@ void CAkimaInterpolation::SetSpline(const vector<su2double>& X, const vector<su2
   c.resize(n);
   d.resize(n);
 
+  if (n < 2) return;  // EvaluateSpline returns y for a single point.
+
   b[0] = p[0];
   b[n - 1] = p[n - 2];
   if (n > 2) {
@@ -140,8 +142,7 @@ void CAkimaInterpolation::SetSpline(const vector<su2double>& X, const vector<su2
     b[n - 2] = (p[n - 2] + p[n - 3]) / 2;
   }
 
-  /*--- Differences of gradients are only negligible relative to those of the rest of the data,
-   * an absolute tolerance would make the shape of the curve depend on the units of the data. ---*/
+  /*--- The plain mean is used where w1 + w2 is below 1e-9 of its maximum, as in SciPy's Akima1DInterpolator. ---*/
 
   su2double maxDiff = 0.0;
   for (int i = 2; i < n - 2; i++) {

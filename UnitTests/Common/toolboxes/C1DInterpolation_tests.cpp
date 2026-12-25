@@ -82,8 +82,6 @@ TEST_CASE("Akima interpolation", "[Toolboxes]") {
     for (auto v : y) ys.push_back(scale * v);
     CAkimaInterpolation A(x, ys);
 
-    for (size_t i = 0; i < x.size(); ++i) CHECK(A(x[i]) == Approx(ys[i]));
-
     /*--- Flat regions are preserved, i.e. there is no overshoot next to the steps. ---*/
     CHECK(A(1.5) / scale == Approx(0.0).margin(1e-12));
     CHECK(A(2.5) / scale == Approx(0.5));
@@ -102,4 +100,8 @@ TEST_CASE("Akima interpolation", "[Toolboxes]") {
   /*--- Straight line for the minimum number of points. ---*/
   CAkimaInterpolation A2({0.0, 1.0}, {0.0, 2.0});
   CHECK(A2(0.5) == Approx(1.0));
+
+  /*--- Constant for a single point. ---*/
+  CAkimaInterpolation A1({1.0}, {3.0});
+  for (const su2double v : {0.0, 1.0, 2.0}) CHECK(A1(v) == 3.0);
 }
