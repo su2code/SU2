@@ -3785,7 +3785,7 @@ void CIncEulerSolver::ComputeEdgeMassFluxesRhieChow(CGeometry *geometry, CSolver
 
   unsigned short iDim;
   unsigned long iPoint, jPoint;
-  const su2double *Normal = nullptr, *Coord_i, *Coord_j, *GridVel_i,*GridVel_j;
+  const su2double *Normal = nullptr, *Coord_i, *Coord_j, *GridVel_i = nullptr, *GridVel_j = nullptr;
   su2double GradPressure_f[MAXNDIM], GradPressure_avg[MAXNDIM], Edge_Vector[MAXNDIM], dist_ij_2, Coeff_Mom;
 
   CSolver* poisson_solver = solver_container[POISSON_SOL];
