@@ -62,8 +62,12 @@ class CInterpolator {
   su2activematrix Buffer_Send_Coord;    /*!< \brief Buffer to send coordinate values. */
   su2activematrix Buffer_Receive_Coord; /*!< \brief Buffer to receive coordinate values. */
 
-  /*! \brief Buffer to receive the number of surface-connected edges, for each vertex. */
+  /*! \brief Buffer to receive the number of linked nodes (see Buffer_Receive_nLinkedEdges), for each vertex. */
   su2vector<unsigned long> Buffer_Receive_nLinkedNodes;
+  /*! \brief Buffer to receive the number of edge neighbors, for each vertex. The linked nodes of a vertex are its
+   * edge neighbors, followed by 3 nodes per quadrilateral surface element of the vertex (its previous, opposite and
+   * next corner, in the cyclic node order of the element). */
+  su2vector<unsigned long> Buffer_Receive_nLinkedEdges;
   /*! \brief Buffer to receive the index of the Receive_LinkedNodes buffer where corresponding list of linked nodes
    * begins. */
   su2vector<unsigned long> Buffer_Receive_StartLinkedNodes;
