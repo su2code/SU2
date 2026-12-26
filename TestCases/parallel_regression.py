@@ -192,12 +192,12 @@ def main():
     invwedge_lax.test_vals_aarch64 = [-0.882120, -1.406883, -32.000000, -32.000000, -24.953606, 2.447071, 1.853423, 5.480164, 1.047015]
     test_list.append(invwedge_lax)
 
-    # Inviscid single wedge, implicit, AUSM+M scheme
+    # Inviscid single wedge, explicit, AUSM+M scheme
     invwedge_ausm_m = TestCase('invwedge_ausm_m')
     invwedge_ausm_m.cfg_dir = "nonequilibrium/invwedge"
     invwedge_ausm_m.cfg_file = "invwedge_am.cfg"
     invwedge_ausm_m.test_iter = 10
-    invwedge_ausm_m.test_vals = [-1.173033, -1.697796, -16.739646, -17.063491, -17.012752, 2.124519, 1.963804, 5.182881, 0.747539]
+    invwedge_ausm_m.test_vals = [-1.103280, -1.628043, -16.739632, -17.063486, -17.012738, 2.195782, 2.011703, 5.251056, 0.812105]
     invwedge_ausm_m.test_vals_aarch64 = [-1.173033, -1.697796, -16.739646, -17.063491, -17.012752, 2.124519, 1.963804, 5.182881, 0.747539]
     test_list.append(invwedge_ausm_m)
 
@@ -206,7 +206,7 @@ def main():
     invwedge_ausm_m_outlet.cfg_dir = "nonequilibrium/invwedge"
     invwedge_ausm_m_outlet.cfg_file = "invwedge_am_outlet.cfg"
     invwedge_ausm_m_outlet.test_iter = 10
-    invwedge_ausm_m_outlet.test_vals = [-1.173033, -1.697796, -16.739646, -17.063491, -17.012752, 2.124519, 1.963804, 5.182881, 0.747539]
+    invwedge_ausm_m_outlet.test_vals = [-1.103280, -1.628043, -16.739632, -17.063486, -17.012738, 2.195782, 2.011703, 5.251056, 0.812105]
     test_list.append(invwedge_ausm_m_outlet)
 
     # Inviscid single wedge, implicit, NEMO supersonic inlet
