@@ -2224,6 +2224,12 @@ void CConfig::SetConfig_Options() {
   addDoubleArrayOption("JST_SENSOR_COEFF", 2, false, jst_coeff);
   /*!\brief LAX_SENSOR_COEFF \n DESCRIPTION: 1st order artificial dissipation coefficients for the Lax-Friedrichs method. \ingroup Config*/
   addDoubleOption("LAX_SENSOR_COEFF", Kappa_1st_Flow, 0.15);
+  /*!\brief LD2_COEFF \n DESCRIPTION: Gradient extrapolation coefficient (alpha) of the LD2 scheme. \ingroup Config*/
+  addDoubleOption("LD2_COEFF", LD2_Coeff, 0.36);
+  /*!\brief KEEP_DUCROS \n DESCRIPTION: Ducros shock sensor switching on Roe dissipation in the KEEP scheme \ingroup Config*/
+  addBoolOption("KEEP_DUCROS", KEEP_Ducros, false);
+  /*!\brief KEEP_DUCROS_THRESHOLD \n DESCRIPTION: Ducros sensor value above which the KEEP scheme adds Roe dissipation \ingroup Config*/
+  addDoubleOption("KEEP_DUCROS_THRESHOLD", KEEP_Ducros_Threshold, 0.65);
   /*!\brief USE_ACCURATE_FLUX_JACOBIANS \n DESCRIPTION: Use numerically computed Jacobians for AUSM+up(2) and SLAU(2) \ingroup Config*/
   addBoolOption("USE_ACCURATE_FLUX_JACOBIANS", Use_Accurate_Jacobians, false);
   /*!\brief USE_EXACT_HLLC_JACOBIANS \n DESCRIPTION: Exact HLLC Jacobians with wave speeds held fixed \ingroup Config*/
@@ -4092,6 +4098,7 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       MUSCL_Flow = false;
     }
   }
+
   if (MUSCL_AdjFlow && (Kind_ConvNumScheme_AdjFlow == SPACE_CENTERED)) {
     if (OptionIsSet("MUSCL_ADJFLOW")) {
       SU2_MPI::Error("Centered schemes do not use MUSCL reconstruction (use MUSCL_ADJFLOW= NO).", CURRENT_FUNCTION);
@@ -5458,6 +5465,22 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   Kappa_4th_Flow = jst_coeff[1];
   Kappa_2nd_AdjFlow = jst_adj_coeff[0];
   Kappa_4th_AdjFlow = jst_adj_coeff[1];
+
+  /*--- The default JST_SENSOR_COEFF values leave too much background dissipation for the LD2 scheme:
+        use a smaller default unless set explicitly. ---*/
+
+  if ((Kind_Centered_Flow == CENTERED::LD2) && all_options.count("JST_SENSOR_COEFF")) {
+    Kappa_2nd_Flow = 0.0;
+    Kappa_4th_Flow = 0.002;
+  }
+
+  /*--- KEEP is a non-dissipative scheme: unless JST_SENSOR_COEFF is set explicitly, no
+        artificial dissipation is added (pure scheme of Kuya et al., JCP 2023). ---*/
+
+  if ((Kind_Centered_Flow == CENTERED::KEEP) && all_options.count("JST_SENSOR_COEFF")) {
+    Kappa_2nd_Flow = 0.0;
+    Kappa_4th_Flow = 0.0;
+  }
 
   /*--- Fill MG smooth vectors to size nMGLevels+1.
    Use parsed values (truncating or extending by repeat) or defaults if not set. ---*/
@@ -7967,12 +7990,36 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
         }
         else if (Kind_Centered_Flow == CENTERED::LD2) {
           cout << "Low-Dissipation Low-Dispersion (LD2) scheme for the flow inviscid terms." << endl;
-          if (!(Kind_Solver==MAIN_SOLVER::INC_EULER || Kind_Solver==MAIN_SOLVER::INC_NAVIER_STOKES || Kind_Solver==MAIN_SOLVER::INC_RANS))
-            SU2_MPI::Error("LD2 scheme not yet implemented for the compressible flow solver.", CURRENT_FUNCTION);
-          if (Kind_FluidModel != CONSTANT_DENSITY)
-            SU2_MPI::Error("LD2 scheme available for constant density flows only.", CURRENT_FUNCTION);
-          if (Energy_Equation)
-            cout << "WARNING: Current implementation of the LD2 scheme not compatible with the energy equation. JST employed in energy equation instead." << endl;
+          const bool ld2_incompressible = (Kind_Solver==MAIN_SOLVER::INC_EULER ||
+                                           Kind_Solver==MAIN_SOLVER::INC_NAVIER_STOKES ||
+                                           Kind_Solver==MAIN_SOLVER::INC_RANS);
+          const bool ld2_nemo = (Kind_Solver==MAIN_SOLVER::NEMO_EULER || Kind_Solver==MAIN_SOLVER::NEMO_NAVIER_STOKES);
+          if (ld2_nemo)
+            SU2_MPI::Error("LD2 scheme not implemented for the NEMO solver.", CURRENT_FUNCTION);
+          if (ld2_incompressible) {
+            if (Kind_FluidModel != CONSTANT_DENSITY)
+              SU2_MPI::Error("LD2 scheme available for constant density flows only.", CURRENT_FUNCTION);
+            if (Energy_Equation)
+              cout << "WARNING: Current implementation of the LD2 scheme not compatible with the energy equation. JST employed in energy equation instead." << endl;
+          }
+          else {
+            if (Kind_FluidModel != STANDARD_AIR && Kind_FluidModel != IDEAL_GAS)
+              SU2_MPI::Error("LD2 scheme available for ideal gas (STANDARD_AIR, IDEAL_GAS) compressible flows only.", CURRENT_FUNCTION);
+            cout << "Kinetic-energy preserving central flux (Kok) with gradient extrapolation of velocity and pressure." << endl;
+          }
+          cout << "LD2 coefficient: " << LD2_Coeff << ".\n";
+        }
+        else if (Kind_Centered_Flow == CENTERED::KEEP) {
+          cout << "Kinetic Energy and Entropy Preserving (KEEP) central scheme for the flow inviscid terms." << endl;
+          /*--- The KEEP energy flux and the Ducros-switched Roe dissipation assume a calorically perfect gas. ---*/
+          if (Kind_FluidModel != STANDARD_AIR && Kind_FluidModel != IDEAL_GAS)
+            SU2_MPI::Error("KEEP scheme available for ideal gas (STANDARD_AIR, IDEAL_GAS) compressible flows only.", CURRENT_FUNCTION);
+          if (Kappa_2nd_Flow == 0.0 && Kappa_4th_Flow == 0.0)
+            cout << "No artificial dissipation (non-dissipative scheme)." << endl;
+          else
+            cout << "Scalar JST dissipation added to the KEEP flux." << endl;
+          if (KEEP_Ducros)
+            cout << "Ducros shock sensor: Roe dissipation ramp at " << KEEP_Ducros_Threshold << " +/- 0.1." << endl;
         }
         else {
             cout << "Jameson-Schmidt-Turkel scheme (2nd order in space) for the flow inviscid terms.\n";

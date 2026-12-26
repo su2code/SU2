@@ -393,6 +393,20 @@ void CFVMFlowSolverBase<V, R>::SetPrimitive_Gradient_GG(CGeometry* geometry, con
 }
 
 template <class V, ENUM_REGIME R>
+void CFVMFlowSolverBase<V, R>::SetCenteredScheme_Gradient(CGeometry* geometry, const CConfig* config,
+                                                          unsigned short iMesh, bool Output) {
+  if (Output || !config->GetCentered_Gradient() || iMesh != MESH_0) return;
+
+  switch (config->GetKind_Gradient_Method()) {
+    case GREEN_GAUSS:
+      SetPrimitive_Gradient_GG(geometry, config); break;
+    case WEIGHTED_LEAST_SQUARES:
+      SetPrimitive_Gradient_LS(geometry, config); break;
+    default: break;
+  }
+}
+
+template <class V, ENUM_REGIME R>
 void CFVMFlowSolverBase<V, R>::SetPrimitive_Gradient_LS(CGeometry* geometry, const CConfig* config,
                                                         bool reconstruction) {
   SU2_ZONE_SCOPED
@@ -416,7 +430,8 @@ void CFVMFlowSolverBase<V, R>::SetPrimitive_Gradient_LS(CGeometry* geometry, con
   const auto comm = reconstruction? MPI_QUANTITIES::PRIMITIVE_GRAD_REC : MPI_QUANTITIES::PRIMITIVE_GRADIENT;
 
   computeGradientsLeastSquares(this, comm, commPer, *geometry, *config, weighted,
-                               primitives, 0, nPrimVarGrad, prim_idx.Velocity(), gradient, rmatrix);
+                               primitives, 0, nPrimVarGrad, prim_idx.Velocity(), gradient, rmatrix,
+                               config->GetLSQMetricCaching());
 }
 
 template <class V, ENUM_REGIME R>
