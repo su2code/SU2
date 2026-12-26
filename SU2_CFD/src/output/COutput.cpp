@@ -966,7 +966,7 @@ void COutput::PrintConvergenceSummary(){
   ConvSummary.AddColumn("Converged",12);
   ConvSummary.SetAlign(PrintingToolbox::CTablePrinter::CENTER);
   ConvSummary.PrintHeader();
-  for (unsigned short iField_Conv = 0; iField_Conv < convFields.size(); iField_Conv++){
+  for (size_t iField_Conv = 0; iField_Conv < convFields.size(); iField_Conv++){
     const string &convField = convFields[iField_Conv];
     if (historyOutput_Map.at(convField).fieldType == HistoryFieldType::COEFFICIENT) {
       string convMark = "No";
@@ -1632,7 +1632,7 @@ void COutput::CheckHistoryOutput(unsigned short nZone) {
   /*--- Check that the requested convergence monitoring field is available ---*/
   bool removedField = false;
   FieldsToRemove.clear();
-  for (unsigned short iField_Conv = 0; iField_Conv < convFields.size(); iField_Conv++){
+  for (size_t iField_Conv = 0; iField_Conv < convFields.size(); iField_Conv++){
     if (historyOutput_Map.count(convFields[iField_Conv]) == 0){
       /*--- NEMO density residuals now identify each species explicitly. Do not
        * discard an obsolete selector, which could weaken a mixed stopping criterion.
@@ -1669,7 +1669,7 @@ void COutput::CheckHistoryOutput(unsigned short nZone) {
     }
     else{
       cout <<"Convergence field(s): ";
-      for (unsigned short iField_Conv = 0; iField_Conv < convFields.size(); iField_Conv++){
+      for (size_t iField_Conv = 0; iField_Conv < convFields.size(); iField_Conv++){
         cout << convFields[iField_Conv];
         if (iField_Conv != convFields.size() - 1) cout << ", ";
       }
