@@ -67,6 +67,10 @@ public:
    */
   void LoadVolumeData(CConfig *config, CGeometry *geometry, CSolver **solver, unsigned long iPoint) override;
 
+  /*! \brief Load the common wall fields and optional NEMO heat flux components. */
+  void LoadSurfaceData(CConfig* config, CGeometry* geometry, CSolver** solver, unsigned long iPoint,
+                       unsigned short iMarker, unsigned long iVertex) override;
+
   /*!
    * \brief Set the available history output fields
    * \param[in] config - Definition of the particular problem.
