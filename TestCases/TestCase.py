@@ -35,6 +35,21 @@ def print_vals(vals, name="Values"):
     """Print an array of floats."""
     print(name + ': ' + ', '.join('{:f}'.format(v) for v in vals))
 
+def read_lines(filename, binary=False):
+    """ Lines of a text file, or of a hex dump (32 bytes per line) of a binary file. """
+    if not binary:
+        with open(filename, 'r') as f:
+            return f.readlines()
+    with open(filename, 'rb') as f:
+        data = f.read()
+    return [data[i:i + 32].hex() + '\n' for i in range(0, len(data), 32)]
+
+def exact_file_diff(reference_file, test_file, binary=False):
+    """ Unified diff of two files, trailing whitespace ignored. Empty if they match. """
+    fromlines = [line.rstrip() + '\n' for line in read_lines(reference_file, binary)]
+    tolines = [line.rstrip() + '\n' for line in read_lines(test_file, binary)]
+    return list(difflib.unified_diff(fromlines, tolines, reference_file, test_file))
+
 def is_float(test_string):
     try:
         float(test_string)
@@ -113,6 +128,7 @@ class TestCase:
 
         # The test condition. These must be set after initialization
         self.test_iter = 1
+        self.inner_iter = None
         self.ntest_vals = 4
         self.test_vals = []
         self.tapetest_vals = []
@@ -135,6 +151,8 @@ class TestCase:
         self.reference_file = "of_grad.dat.ref"
         self.reference_file_aarch64 = ""
         self.test_file      = "of_grad.dat"
+        self.binary_file = False  # Compare a binary test_file exactly, as a hex dump
+        self.extra_files = []  # (test_file, reference_file, binary) of the same run, compared exactly
 
     def run_test(self, with_tsan=False, with_asan=False, with_tapetests=False):
 
@@ -396,13 +414,13 @@ class TestCase:
                 diff = ''
                 try:
                     fromdate = time.ctime(os.stat(fromfile).st_mtime)
-                    fromlines = open(fromfile, 'r').readlines()
+                    fromlines = read_lines(fromfile, self.binary_file)
                     try:
                         todate = time.ctime(os.stat(tofile).st_mtime)
-                        tolines = open(tofile, 'r').readlines()
+                        tolines = read_lines(tofile, self.binary_file)
 
                         # If file tolerance is set to 0, make regular diff
-                        if self.tol_file_percent == 0.0:
+                        if self.tol_file_percent == 0.0 or self.binary_file:
                             # Strip trailing whitespace but keep newline for difflib
                             fromlines = [line.rstrip() + '\n' for line in fromlines]
                             tolines = [line.rstrip() + '\n' for line in tolines]
@@ -509,6 +527,17 @@ class TestCase:
                     for line in diff:
                         print(line[:-1])
                     passed=False
+
+                # Other files written by the same run
+                for extra_test_file, extra_reference_file, extra_binary in self.extra_files:
+                    try:
+                        extra_diff = exact_file_diff(extra_reference_file, extra_test_file, extra_binary)
+                    except OSError:
+                        extra_diff = ["ERROR: Missing file " + extra_reference_file + " or " + extra_test_file + "\n"]
+                    for line in extra_diff:
+                        print(line[:-1])
+                    if extra_diff:
+                        passed = False
 
             else:
                 passed = False
@@ -970,10 +999,13 @@ class TestCase:
         else:
             adjust_string = "ITER"
         for line in lines:
-            if not line.strip().split("=")[0].strip() == adjust_string:
-                file_out.write(line)
-            else:
+            key = line.strip().split("=")[0].strip()
+            if key == adjust_string:
                 file_out.write(adjust_string+"=%d\n"%(new_iter))
+            elif self.inner_iter is not None and key == "INNER_ITER":
+                file_out.write("INNER_ITER=%d\n"%(self.inner_iter))
+            else:
+                file_out.write(line)
         file_out.close()
         os.chdir(workdir)
 

@@ -239,7 +239,7 @@ jobs:
         uses: docker://ghcr.io/su2code/su2/test-su2:261011-1107
         with:
           # -t <Tutorials-branch> -c <Testcases-branch>
-          args: -b ${{github.ref}} -t develop -c update_dot_flamelet_ch4_hx_ref_3025 -s ${{matrix.testscript}}
+          args: -b ${{github.ref}} -t develop -c develop -s ${{matrix.testscript}}
       - name: Cleanup
         uses: docker://ghcr.io/su2code/su2/test-su2:261011-1107
         with:
@@ -288,7 +288,7 @@ jobs:
         uses: docker://ghcr.io/su2code/su2/test-su2:261011-1107
         with:
           # -t <Tutorials-branch> -c <Testcases-branch>
-          args: -b ${{github.ref}} -t develop -c update_dot_flamelet_ch4_hx_ref_3025 -s ${{matrix.testscript}} -a "--tapetests"
+          args: -b ${{github.ref}} -t develop -c develop -s ${{matrix.testscript}} -a "--tapetests"
       - name: Cleanup
         uses: docker://ghcr.io/su2code/su2/test-su2:261011-1107
         with:
@@ -338,7 +338,7 @@ jobs:
           PMIX_MCA_gds: hash
         with:
           # -t <Tutorials-branch> -c <Testcases-branch>
-          args: -b ${{github.ref}} -t develop -c update_dot_flamelet_ch4_hx_ref_3025 -s ${{matrix.testscript}} -a "--tsan"
+          args: -b ${{github.ref}} -t develop -c develop -s ${{matrix.testscript}} -a "--tsan"
       - name: Cleanup
         uses: docker://ghcr.io/su2code/su2/test-su2-tsan:261011-1107
         with:
@@ -383,7 +383,7 @@ jobs:
         uses: docker://ghcr.io/su2code/su2/test-su2-asan:261011-1107
         with:
           # -t <Tutorials-branch> -c <Testcases-branch>
-          args: -b ${{github.ref}} -t develop -c update_dot_flamelet_ch4_hx_ref_3025 -s ${{matrix.testscript}} -a "--asan"
+          args: -b ${{github.ref}} -t develop -c develop -s ${{matrix.testscript}} -a "--asan"
       - name: Cleanup
         uses: docker://ghcr.io/su2code/su2/test-su2-asan:261011-1107
         with:
@@ -497,3 +497,33 @@ jobs:
         with:
           entrypoint: /bin/rm
           args: -rf install install_bin.tgz src ccache
+
+  config_options:
+    name: Config options documentation
+    # Compares the PR with the branch it goes into, so it runs on pull requests only.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Checkout the website pages
+        # Only used for warnings, so a failed checkout does not fail the check.
+        continue-on-error: true
+        uses: actions/checkout@v6
+        with:
+          repository: su2code/su2code.github.io
+          ref: develop
+          path: website
+          sparse-checkout: |
+            _docs_v7
+            _tutorials
+            _vandv
+          persist-credentials: false
+      - name: Test the check
+        run: python3 Docs/tools/test_config_options.py
+      - name: Check the option changes
+        # HEAD is the merge of the PR into its branch; HEAD^1 is that branch.
+        run: python3 Docs/tools/config_options.py --base HEAD^1 --website website
