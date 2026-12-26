@@ -1841,7 +1841,8 @@ void CConfig::SetConfig_Options() {
    * Format: ( isothermal marker, wall temperature (static), ... ) \ingroup Config  */
   addStringDoubleListOption("MARKER_ISOTHERMAL", nMarker_Isothermal, Marker_Isothermal, Isothermal_Temperature);
   /*!\brief MARKER_HEATFLUX  \n DESCRIPTION: Specified heat flux wall boundary marker(s)
-   Format: ( Heat flux marker, wall heat flux (static), ... ) \ingroup Config*/
+   Format: ( Heat flux marker, wall heat flux (static), ... ). With a RADIATION_MODEL this is the conductive
+   flux, and the radiative flux of the Marshak condition is added on top. \ingroup Config*/
   addStringDoubleListOption("MARKER_HEATFLUX", nMarker_HeatFlux, Marker_HeatFlux, Heat_Flux);
   /*!\brief INTEGRATED_HEATFLUX \n DESCRIPTION: Prescribe Heatflux in [W] instead of [W/m^2] \ingroup Config \default false */
   addBoolOption("INTEGRATED_HEATFLUX", Integrated_HeatFlux, false);
@@ -4493,7 +4494,37 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                    CURRENT_FUNCTION);
   }
 
+  /*--- Radiation only acts in flow zones. A solid zone of a multiphysics case that inherits the
+   *    option from the master config ignores it, and the master config itself is not checked. ---*/
+  if (Kind_Radiation != RADIATION_MODEL::NONE && Kind_Regime == ENUM_REGIME::NO_FLOW) {
+    Kind_Radiation = RADIATION_MODEL::NONE;
+  }
   Radiation = (Kind_Radiation != RADIATION_MODEL::NONE);
+
+  if (Radiation && Kind_Regime != ENUM_REGIME::INCOMPRESSIBLE) {
+    SU2_MPI::Error("RADIATION_MODEL is only implemented for the incompressible solvers.", CURRENT_FUNCTION);
+  }
+  if (Radiation && Weakly_Coupled_Heat) {
+    SU2_MPI::Error("RADIATION_MODEL is not compatible with WEAKLY_COUPLED_HEAT_EQUATION, use INC_ENERGY_EQUATION instead.",
+                   CURRENT_FUNCTION);
+  }
+
+  /*--- The P1 model uses the dimensional Stefan-Boltzmann constant with the solver temperature. ---*/
+  if (Radiation && Ref_Inc_NonDim != DIMENSIONAL) {
+    SU2_MPI::Error("RADIATION_MODEL requires INC_NONDIM= DIMENSIONAL.", CURRENT_FUNCTION);
+  }
+
+  /*--- The P1 equation has no axisymmetric source term. ---*/
+  if (Radiation && Axisymmetric) {
+    SU2_MPI::Error("RADIATION_MODEL is not implemented for AXISYMMETRIC= YES.", CURRENT_FUNCTION);
+  }
+
+  /*--- The averaged temperature couplings set the fluid wall temperature from a conductive balance only. ---*/
+  if (Radiation && (Kind_CHT_Coupling == CHT_COUPLING::AVERAGED_TEMPERATURE_NEUMANN_HEATFLUX ||
+                    Kind_CHT_Coupling == CHT_COUPLING::AVERAGED_TEMPERATURE_ROBIN_HEATFLUX)) {
+    SU2_MPI::Error("RADIATION_MODEL requires CHT_COUPLING_METHOD= DIRECT_TEMPERATURE_ROBIN_HEATFLUX or "
+                   "DIRECT_TEMPERATURE_NEUMANN_HEATFLUX.", CURRENT_FUNCTION);
+  }
 
   /*--- Check for unsupported features. ---*/
 
