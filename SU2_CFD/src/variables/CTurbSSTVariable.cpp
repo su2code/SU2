@@ -27,6 +27,7 @@
 
 
 #include "../../include/variables/CTurbSSTVariable.hpp"
+#include "../../include/numerics/turbulent/turb_geko.hpp"
 
 
 CTurbSSTVariable::CTurbSSTVariable(su2double kine, su2double omega, su2double mut, unsigned long npoint, unsigned long ndim, unsigned long nvar, const su2double* constants, CConfig *config)
@@ -49,6 +50,7 @@ CTurbSSTVariable::CTurbSSTVariable(su2double kine, su2double omega, su2double mu
   F1.resize(nPoint) = su2double(1.0);
   F2.resize(nPoint) = su2double(0.0);
   CDkw.resize(nPoint) = su2double(0.0);
+  if (sstParsedOptions.geko) GEKOFunc.resize(nPoint, GEKO::N_FUNCTIONS) = su2double(1.0);
 
   muT.resize(nPoint) = mut;
 }
@@ -94,4 +96,62 @@ void CTurbSSTVariable::SetBlendingFunc(unsigned long iPoint, su2double val_visco
   AD::SetPreaccOut(F1(iPoint)); AD::SetPreaccOut(F2(iPoint)); AD::SetPreaccOut(CDkw(iPoint));
   AD::EndPreacc();
 
+}
+
+void CTurbSSTVariable::SetGEKOFunctions(unsigned long iPoint, su2double val_viscosity, su2double val_dist,
+                                        su2double val_density, su2double val_strainMag, su2double val_vorticityMag) {
+  const su2double Csep = sstParsedOptions.gekoCsep;
+  const su2double Cnw = sstParsedOptions.gekoCnw;
+  const su2double Cmix = sstParsedOptions.gekoCmix;
+  const su2double Cjet = sstParsedOptions.gekoCjet;
+
+  AD::StartPreacc();
+  AD::SetPreaccIn(val_viscosity);  AD::SetPreaccIn(val_dist);
+  AD::SetPreaccIn(val_density);
+  AD::SetPreaccIn(val_strainMag);  AD::SetPreaccIn(val_vorticityMag);
+  AD::SetPreaccIn(Solution[iPoint], nVar);
+  AD::SetPreaccIn(Gradient[iPoint], nVar, nDim);
+
+  const su2double k = Solution(iPoint, 0);
+  const su2double omega = Solution(iPoint, 1);
+  const su2double nu = val_viscosity / val_density;
+
+  /*--- Shielding function, MM: Eq. A8. Beyond xBlend = 10 it is 1 to machine precision. ---*/
+  const su2double kTilde = max(k, GEKO::CFbLam * nu * omega);
+  const su2double xBlend = GEKO::CFbTurb * sqrt(kTilde) / (GEKO::Cmu * omega * val_dist + EPS * EPS);
+  const su2double FBlend = tanh(pow(min(xBlend, su2double(10.0)), 4));
+
+  /*--- Separation function, MM: Eqs. A9-A10. ---*/
+  const su2double yTildePlus = k / (omega * GEKO::kappa * nu);
+  const su2double fD = 1.0 / (1.0 + pow(yTildePlus / GEKO::Aplus, 2));
+  const su2double FSep = 1.0 + fD * GEKO::Psi(Csep) * FBlend;
+
+  /*--- Jet function, MM: Eq. A14. ---*/
+  const su2double Soo = min(min(val_strainMag, val_vorticityMag), omega) / (0.3 * omega);
+  const su2double xJet = 4.0 * ((Soo - 0.9) / 0.15 - 0.5);
+  const su2double FJet = 0.5 * (1.0 + tanh(xJet));
+
+  /*--- Mixing function, MM: Eq. A13. ---*/
+  const su2double FMix = FSep + (Cmix + 0.13 * Cjet * (FJet - 1.0)) * (1.0 - FBlend);
+
+  /*--- Cross diffusion and its near-wall function, MM: Eqs. A6, A11, A12. F_Lim bounds |F_NW CD| by Destr/2. ---*/
+  su2double gradKgradW = 0.0;
+  for (unsigned long iDim = 0; iDim < nDim; iDim++)
+    gradKgradW += Gradient(iPoint, 0, iDim) * Gradient(iPoint, 1, iDim);
+  const su2double CD = 2.0 * val_density * GEKO::DiffusionOmega(FBlend, Csep) * gradKgradW / omega;
+
+  const su2double Destr = GEKO::Comega2 * FMix * val_density * omega * omega;
+  const su2double FLim = Destr / max(Destr, 2.0 * fabs(CD));
+  const su2double FNw = (CD > 0.0) ? su2double(1.0) : su2double((Cnw - (GEKO::Cc1 + GEKO::Cc2 * Cnw) * fD) * FLim);
+
+  F1(iPoint) = FBlend;
+  CDkw(iPoint) = CD;
+  GEKOFunc(iPoint, GEKO::F_SEP) = FSep;
+  GEKOFunc(iPoint, GEKO::F_JET) = FJet;
+  GEKOFunc(iPoint, GEKO::F_MIX) = FMix;
+  GEKOFunc(iPoint, GEKO::F_NW) = FNw;
+
+  AD::SetPreaccOut(F1(iPoint)); AD::SetPreaccOut(CDkw(iPoint));
+  AD::SetPreaccOut(GEKOFunc[iPoint], GEKO::F_NW + 1);
+  AD::EndPreacc();
 }

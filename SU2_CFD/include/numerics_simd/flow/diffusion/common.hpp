@@ -118,10 +118,12 @@ NEVERINLINE void addPerturbedRSM(const PrimitiveType& V,
 }
 
 /*!
- * \brief SA-QCR2000 modification of the stress tensor.
+ * \brief SA-QCR2000 modification of the stress tensor, and the GEKO corner correction with
+ *        coeff = C_CORNER and the gradient norm bounded below by minDenom = 0.3 omega.
  */
 template<class MatrixType, size_t nDim>
-FORCEINLINE void addQCR(const MatrixType& grad, MatrixDbl<nDim>& tau, Double turb_fraction) {
+FORCEINLINE void addQCR(const MatrixType& grad, MatrixDbl<nDim>& tau, Double turb_fraction,
+                        Double coeff = 1.0, Double minDenom = 0.0) {
   constexpr passivedouble c_cr1 = 0.3;
 
   /*--- Denominator, antisymmetric normalized rotation tensor. ---*/
@@ -130,7 +132,7 @@ FORCEINLINE void addQCR(const MatrixType& grad, MatrixDbl<nDim>& tau, Double tur
     for (size_t jDim = 0; jDim < nDim; ++jDim)
       denom += grad(iDim+1,jDim) * grad(iDim+1,jDim);
 
-  const Double factor = 1 / sqrt(fmax(denom,1e-10));
+  const Double factor = 1 / fmax(sqrt(fmax(denom,1e-10)), minDenom);
 
   /*--- Compute the QCR term, and update the stress tensor. ---*/
   MatrixDbl<nDim> qcr;
@@ -146,7 +148,7 @@ FORCEINLINE void addQCR(const MatrixType& grad, MatrixDbl<nDim>& tau, Double tur
   }
   for (size_t iDim = 0; iDim < nDim; ++iDim)
     for (size_t jDim = 0; jDim < nDim; ++jDim)
-      tau(iDim,jDim) -= turb_fraction * c_cr1 * qcr(iDim,jDim);
+      tau(iDim,jDim) -= turb_fraction * c_cr1 * coeff * qcr(iDim,jDim);
 }
 
 /*!
