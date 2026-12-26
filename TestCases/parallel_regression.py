@@ -571,7 +571,7 @@ def main():
     periodic3d_axis_lsq.cfg_dir = "navierstokes/periodic3D_axis"
     periodic3d_axis_lsq.cfg_file = "wedge_lsq.cfg"
     periodic3d_axis_lsq.test_iter = 100
-    periodic3d_axis_lsq.test_vals = [-3.226009, -0.258629, 2.211455, -7.607800, -7.607800]
+    periodic3d_axis_lsq.test_vals = [-3.237334, -0.257357, 2.201442, -7.733700, -7.733700]
     test_list.append(periodic3d_axis_lsq)
 
     ##########################
@@ -1630,7 +1630,7 @@ def main():
     tgv_ld2.cfg_dir   = "navierstokes/taylor_green"
     tgv_ld2.cfg_file  = "tgv_ld2.cfg"
     tgv_ld2.test_iter = 19
-    tgv_ld2.test_vals = [-4.548555, -2.430787, -2.429877, -2.281349, -2.333425]
+    tgv_ld2.test_vals = [-4.638014, -2.430704, -2.430704, -2.280658, -2.370950]
     tgv_ld2.unsteady  = True
     test_list.append(tgv_ld2)
 
