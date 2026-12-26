@@ -310,7 +310,8 @@ void CNSSolver::SetRoe_Dissipation(CGeometry *geometry, CConfig *config, CSolver
 
     if (kind_roe_dissipation == FD || kind_roe_dissipation == FD_DUCROS){
 
-      su2double wall_distance = geometry->nodes->GetWall_Distance(iPoint);
+      /*--- A zero distance gives full upwinding, which the coarse grids keep. ---*/
+      const su2double wall_distance = (MGLevel == MESH_0) ? geometry->nodes->GetWall_Distance(iPoint) : 0.0;
 
       nodes->SetRoe_Dissipation_FD(iPoint, wall_distance);
 

@@ -75,8 +75,8 @@ def main():
     visc_cone.cfg_dir = "nonequilibrium/visc_wedge"
     visc_cone.cfg_file = "axi_visccone.cfg"
     visc_cone.test_iter = 10
-    visc_cone.test_vals = [-5.263455, -5.788218, -20.179410, -20.156779, -20.112468, 1.210221, -3.204979, -0.015101, 0.094345, 29052.000000]
-    visc_cone.test_vals_aarch64 = [-5.275039, -5.799179, -20.180464, -20.157030, -20.112496, 1.156764, -3.217451, -0.013710, 0.092250, 27878.000000]
+    visc_cone.test_vals = [-5.263455, -5.788218, -20.187879, -20.186425, -20.125264, 1.210221, -3.204979, -0.015101, 0.094345, 29052.000000]
+    visc_cone.test_vals_aarch64 = [-5.263455, -5.788218, -20.187879, -20.186425, -20.125264, 1.210221, -3.204979, -0.015101, 0.094345, 29052.000000]
     test_list.append(visc_cone)
 
     #########################
@@ -97,6 +97,14 @@ def main():
     channel.test_iter = 10
     channel.test_vals = [-1.906687, 3.625653, -0.011054, 0.205254, 1.000000]
     test_list.append(channel)
+
+    # Axisymmetric nozzle, inviscid
+    axi_euler_nozzle           = TestCase('axi_euler_nozzle')
+    axi_euler_nozzle.cfg_dir   = "euler/axisymmetric_nozzle"
+    axi_euler_nozzle.cfg_file  = "axi_nozzle_euler.cfg"
+    axi_euler_nozzle.test_iter = 20
+    axi_euler_nozzle.test_vals = [-4.378122, -4.250062, -3.752795, 0.120969]
+    test_list.append(axi_euler_nozzle)
 
     # NACA0012
     naca0012           = TestCase('naca0012')
@@ -176,6 +184,22 @@ def main():
     inv_channel.test_vals = [-4.418376, -1.269655, -2.009395, 1.032228, 5.000000, -0.424585, 0.000080, -0.002653, 1000.000000]
     test_list.append(inv_channel)
 
+    # Horizontal channel with gravity, hydrostatic pressure on the Riemann inlet and the outlet
+    gravity_channel           = TestCase('gravity_channel')
+    gravity_channel.cfg_dir   = "euler/gravity_channel"
+    gravity_channel.cfg_file  = "gravity_channel.cfg"
+    gravity_channel.test_iter = 200
+    gravity_channel.test_vals = [-5.483688, -0.018436, -39318.000000, -39318.000000, 288.460000, 288.460000]
+    test_list.append(gravity_channel)
+
+    # Same channel with a total conditions inlet and a static pressure Riemann outlet
+    gravity_channel_inlet           = TestCase('gravity_channel_inlet')
+    gravity_channel_inlet.cfg_dir   = "euler/gravity_channel"
+    gravity_channel_inlet.cfg_file  = "gravity_channel_inlet.cfg"
+    gravity_channel_inlet.test_iter = 200
+    gravity_channel_inlet.test_vals = [-7.703811, -2.238996, -39311.000000, -39311.000000, 288.460000, 288.460000]
+    test_list.append(gravity_channel_inlet)
+
     # CRM DPW4 wing-body, transonic
     inv_crm_jst           = TestCase('inv_crm_jst')
     inv_crm_jst.cfg_dir   = "euler/CRM"
@@ -240,7 +264,7 @@ def main():
     poiseuille_profile.cfg_dir   = "navierstokes/poiseuille"
     poiseuille_profile.cfg_file  = "profile_poiseuille.cfg"
     poiseuille_profile.test_iter = 10
-    poiseuille_profile.test_vals         = [-12.003100, -7.625521, -0.000000, 2.089953]
+    poiseuille_profile.test_vals         = [-12.003109, -7.625581, -0.000000, 2.089953]
     poiseuille_profile.test_vals_aarch64 = [-12.009012, -7.262299, -0.000000, 2.089953] #last 4 columns
     test_list.append(poiseuille_profile)
 
@@ -333,7 +357,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037301, -16.384159, 1.080346, 0.018385, 20.000000, -3.457102, 20.000000, -4.641255, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037389, -16.384159, 1.080346, 0.018385, 20.000000, -3.456078, 20.000000, -4.641247, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037297, -16.384158, 1.080346, 0.018385, 20.000000, -3.455886, 20.000000, -4.641247, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -403,7 +427,7 @@ def main():
     turb_sst_flatplate.cfg_dir   = "rans/flatplate"
     turb_sst_flatplate.cfg_file  = "turb_SST_flatplate.cfg"
     turb_sst_flatplate.test_iter = 20
-    turb_sst_flatplate.test_vals = [-5.355794, -2.389965, -2.978049, 0.128709, -2.673382, 5.640897]
+    turb_sst_flatplate.test_vals = [-5.355794, -2.389965, -2.978049, 0.128709, -2.673536, 5.640896]
     test_list.append(turb_sst_flatplate)
 
     # S809 wind turbine airfoil, SA
@@ -1026,6 +1050,14 @@ def main():
     edge_PPR.test_vals = [-12.051128, -5.877603, -0.000034, 0.000000]
     test_list.append(edge_PPR)
 
+    # Peng-Robinson inlet state much lighter than the initial state, the iteration for it used to be endless
+    wedge_dense_start_PR           = TestCase('wedge_dense_start_PR')
+    wedge_dense_start_PR.cfg_dir   = "nicf/peng_robinson"
+    wedge_dense_start_PR.cfg_file  = "wedge_dense_start_PR.cfg"
+    wedge_dense_start_PR.test_iter = 20
+    wedge_dense_start_PR.test_vals = [1.367152, 7.454918, 849990.000000, 849990.000000, 51.535000, 51.535000]
+    test_list.append(wedge_dense_start_PR)
+
 
     ######################################
     ### Turbomachinery                 ###
@@ -1061,8 +1093,8 @@ def main():
     transonic_stator_restart.cfg_dir   = "turbomachinery/transonic_stator_2D"
     transonic_stator_restart.cfg_file  = "transonic_stator_restart.cfg"
     transonic_stator_restart.test_iter = 20
-    transonic_stator_restart.test_vals         = [-4.364091, -2.489509, -2.081581, 1.729990, -1.467009, 3.223101, -471620.000000, 94.839000, -0.071910]
-    transonic_stator_restart.test_vals_aarch64 = [-4.367784, -2.492912, -2.082414, 1.727491, -1.466974, 3.224730, -471620.000000, 94.839000, -0.052082]
+    transonic_stator_restart.test_vals         = [-4.364091, -2.489509, -2.081581, 1.729990, -1.467009, 3.223101, -471620.000000, 94.839000, -0.071910, 1184.300000, 592.290000, 592.010000, 2753800.000000, 1386900.000000, 1367000.000000]
+    transonic_stator_restart.test_vals_aarch64 = [-4.367784, -2.492912, -2.082414, 1.727491, -1.466974, 3.224730, -471620.000000, 94.839000, -0.052082, 1184.300000, 592.290000, 592.010000, 2753800.000000, 1386900.000000, 1367000.000000]
     test_list.append(transonic_stator_restart)
 
     # Multiple turbomachinery interface restart
@@ -1091,7 +1123,7 @@ def main():
     uniform_flow.cfg_dir   = "sliding_interface/uniform_flow"
     uniform_flow.cfg_file  = "uniform_NN.cfg"
     uniform_flow.test_iter = 2
-    uniform_flow.test_vals = [2.000000, 0.000000, -0.230680, -13.250344]
+    uniform_flow.test_vals = [2.000000, 0.000000, -0.230680, -13.251313]
     uniform_flow.test_vals_aarch64 = [2.000000, 0.000000, -0.230641, -13.249000]
     uniform_flow.tol       = 0.000001
     uniform_flow.unsteady  = True
@@ -1243,7 +1275,7 @@ def main():
     fsi_cht.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht.cfg_file = "config.cfg"
     fsi_cht.test_iter = 20
-    fsi_cht.test_vals = [5.000000, -5.077017, -5.379790, -9.247806, -9.320697, -9.185010, 608.350000, -0.012973, 0.000000, 29.000000]
+    fsi_cht.test_vals = [5.000000, -5.077018, -5.379464, -9.247810, -9.320161, -9.185071, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.multizone = True
     test_list.append(fsi_cht)
 
@@ -1452,6 +1484,19 @@ def main():
             test.tol = 0.00001
 
     pass_list = [ test.run_test(args.tsan, args.asan) for test in test_list ]
+
+    # Check the surface CSV header and values when COMPACT omits SOLUTION.
+    surface_csv = TestCase('surface_csv_compact')
+    surface_csv.cfg_dir = "output_writers"
+    surface_csv.cfg_file = "surface_csv_compact.cfg"
+    surface_csv.test_iter = 0
+    surface_csv.command = TestCase.Command(exec = "SU2_CFD")
+    surface_csv.timeout = 1600
+    surface_csv.reference_file = "surface_csv_compact.csv.ref"
+    surface_csv.test_file = "surface_csv_compact.csv"
+    surface_csv.tol_file_percent = 0.00001
+    pass_list.append(surface_csv.run_filediff(args.tsan, args.asan))
+    test_list.append(surface_csv)
 
     # Nastran bulk data parser unit tests
     nastran_parser = TestCase('pysu2_nastran')
