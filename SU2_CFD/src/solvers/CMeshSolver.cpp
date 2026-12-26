@@ -33,6 +33,32 @@
 using namespace GeometryToolbox;
 
 
+namespace {
+/*!
+ * \brief Re-apply prescribed MOVING_WALL velocities on all multigrid levels around
+ * volume grid velocity updates and restriction.
+ */
+void ApplyMovingWallAndRestrictGridVel(CGeometry** geometry, const CConfig* config) {
+  if (config->GetSurface_Movement(MOVING_WALL)) {
+    BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+      geometry[MESH_0]->SetWallVelocity(config, false);
+    }
+    END_SU2_OMP_SAFE_GLOBAL_ACCESS
+  }
+
+  for (auto iMGlevel = 1u; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
+    geometry[iMGlevel]->SetRestricted_GridVelocity(geometry[iMGlevel - 1]);
+
+  if (config->GetSurface_Movement(MOVING_WALL)) {
+    BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+      for (auto iMGlevel = 1u; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
+        geometry[iMGlevel]->SetWallVelocity(config, false);
+    }
+    END_SU2_OMP_SAFE_GLOBAL_ACCESS
+  }
+}
+}  // namespace
+
 CMeshSolver::CMeshSolver(CGeometry *geometry, CConfig *config) : CFEASolver(LINEAR_SOLVER_MODE::MESH_DEFORM) {
   SU2_ZONE_SCOPED
 
@@ -609,8 +635,7 @@ void CMeshSolver::ComputeGridVelocity_FromBoundary(CGeometry **geometry, CNumeri
         geometry[MESH_0]->nodes->SetGridVel(iPoint, iDim, LinSysSol(iPoint,iDim)*invVelRef);
     END_SU2_OMP_FOR
 
-    for (auto iMGlevel = 1u; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-      geometry[iMGlevel]->SetRestricted_GridVelocity(geometry[iMGlevel-1]);
+    ApplyMovingWallAndRestrictGridVel(geometry, config);
   }
   END_SU2_OMP_PARALLEL
 
@@ -649,8 +674,7 @@ void CMeshSolver::ComputeGridVelocity(CGeometry **geometry, const CConfig *confi
   }
   END_SU2_OMP_FOR
 
-  for (auto iMGlevel = 1u; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-    geometry[iMGlevel]->SetRestricted_GridVelocity(geometry[iMGlevel-1]);
+  ApplyMovingWallAndRestrictGridVel(geometry, config);
 
 }
 

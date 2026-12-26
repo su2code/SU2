@@ -263,3 +263,47 @@ TEST_CASE("Wall-normal edge spacing", "[Geometry]") {
   CHECK(GeometryToolbox::WallNormalEdgeLength(2, origin, skewEdge, normal) == Approx(0.5));
   CHECK(GeometryToolbox::WallNormalEdgeLength(3, skewEdge, origin, normal) == Approx(0.5));
 }
+
+TEST_CASE("Moving wall and deforming surface grid velocities", "[Geometry]") {
+  UnitQuadTestCase test;
+  test.InitMovingDeformingQuad("10.0 0.0 0.0  0.0 2.0 0.0");
+
+  auto* geom = test.geometry.get();
+  const auto* cfg = test.config.get();
+  geom->SetWallVelocity(cfg, false);
+
+  const auto upper = test.FindMarker("y_plus");
+  const auto lower = test.FindMarker("y_minus");
+  REQUIRE(upper < cfg->GetnMarker_All());
+  REQUIRE(lower < cfg->GetnMarker_All());
+
+  const su2double expectedVel = 10.0 / cfg->GetVelocity_Ref();
+  for (auto v = 0ul; v < geom->nVertex[upper]; ++v) {
+    const auto pt = geom->vertex[upper][v]->GetNode();
+    CHECK(geom->nodes->GetGridVel(pt)[0] == Approx(expectedVel));
+    CHECK(geom->nodes->GetGridVel(pt)[1] == Approx(0.0).margin(1e-12));
+  }
+  for (auto v = 0ul; v < geom->nVertex[lower]; ++v) {
+    const auto pt = geom->vertex[lower][v]->GetNode();
+    CHECK(geom->nodes->GetGridVel(pt)[0] == Approx(0.0).margin(1e-12));
+    CHECK(geom->nodes->GetGridVel(pt)[1] == Approx(0.0).margin(1e-12));
+  }
+
+  geom->nodes->SetCoord_n();
+  for (auto v = 0ul; v < geom->nVertex[lower]; ++v) {
+    const auto pt = geom->vertex[lower][v]->GetNode();
+    geom->nodes->SetCoord(pt, 1, geom->nodes->GetCoord(pt, 1) + 1.0);
+  }
+  geom->SetGridVelocity(cfg);
+
+  for (auto v = 0ul; v < geom->nVertex[upper]; ++v) {
+    const auto pt = geom->vertex[upper][v]->GetNode();
+    CHECK(geom->nodes->GetGridVel(pt)[0] == Approx(expectedVel));
+    CHECK(geom->nodes->GetGridVel(pt)[1] == Approx(0.0).margin(1e-12));
+  }
+  for (auto v = 0ul; v < geom->nVertex[lower]; ++v) {
+    const auto pt = geom->vertex[lower][v]->GetNode();
+    CHECK(geom->nodes->GetGridVel(pt)[1] == Approx(2.0));
+  }
+  delete test.solver[MESH_SOL];
+}
