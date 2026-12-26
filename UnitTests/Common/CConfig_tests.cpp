@@ -104,6 +104,14 @@ TEST_CASE("HEAT_SOURCE options are rejected with a radiation model", "[.HeatSour
   SUCCEED("HEAT_SOURCE_VAL was not rejected");
 }
 
+TEST_CASE("Zero output frequencies are rejected", "[.ZeroOutputFrequency]") {
+  BuildConfig(base_options + "OUTPUT_WRT_FREQ= 10, 0\n");
+}
+
+TEST_CASE("Enabled outputs require a frequency", "[.EmptyOutputFrequency]") {
+  BuildConfig(base_options + "OUTPUT_WRT_FREQ= NONE\n");
+}
+
 TEST_CASE("INIT_OPTION_INC defaults", "[Config]") {
   /*--- Without the option each fluid model keeps the density it used before INIT_OPTION_INC existed. ---*/
 

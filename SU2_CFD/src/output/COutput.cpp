@@ -25,6 +25,7 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <filesystem>
 #include <iostream>
 #include <csignal>
 
@@ -68,27 +69,40 @@ void signalHandler(int signum) {
  * \param[in] sep - Column separator.
  * \param[out] columns - Column names, empty if the file does not exist or is empty.
  * \param[out] lastRow - Values of the last row, empty if the file has no rows below the header.
+ * \return Whether the last line needs a newline before appending.
  */
-void ReadHistoryFile(const string& filename, bool tecplot, char sep, vector<string>& columns, vector<string>& lastRow) {
+bool ReadHistoryFile(const string& filename, bool tecplot, char sep, vector<string>& columns, vector<string>& lastRow) {
   columns.clear();
   lastRow.clear();
 
   ifstream file(filename);
+  if (!file) {
+    std::error_code ec;
+    if (!std::filesystem::exists(filename, ec) && !ec) return false;
+    SU2_MPI::Error("Could not open history file for reading: " + filename, CURRENT_FUNCTION);
+  }
+  if (file.peek() == EOF && file.eof()) return false;
+
   string line;
   if (tecplot) getline(file, line);
-  if (!getline(file, line)) return;
+  if (!getline(file, line) || line.empty())
+    SU2_MPI::Error("Could not read history header from " + filename, CURRENT_FUNCTION);
 
   for (auto& column : PrintingToolbox::split(line, sep)) {
     columns.push_back(PrintingToolbox::trim(column));
   }
 
+  bool needsNewline = file.eof();
   string lastLine;
   while (getline(file, line)) {
+    needsNewline = file.eof();
     if (line.find_first_not_of(PrintingToolbox::ws) != string::npos) lastLine = line;
   }
+  if (file.bad()) SU2_MPI::Error("Could not read history file " + filename, CURRENT_FUNCTION);
   for (auto& value : PrintingToolbox::split(lastLine, sep)) {
     lastRow.push_back(PrintingToolbox::trim(value));
   }
+  return needsNewline;
 }
 }
 
@@ -1308,7 +1322,7 @@ void COutput::SetHistoryFileHeader(const CConfig *config, bool printHeader) {
     histFile << "VARIABLES = \\" << endl;
   }
   historyFileTable->PrintHeader();
-  histFile.flush();
+  if (!histFile.flush()) SU2_MPI::Error("Could not write history file " + historyFilename, CURRENT_FUNCTION);
 }
 
 
@@ -1341,7 +1355,7 @@ void COutput::SetHistoryFileOutput(const CConfig *config) {
 
   /*--- Print the string to file and remove the last two characters (a separator and a space) ---*/
 
-  histFile.flush();
+  if (!histFile.flush()) SU2_MPI::Error("Could not write history file " + historyFilename, CURRENT_FUNCTION);
 }
 
 void COutput::SetScreenHeader(const CConfig *config) {
@@ -1553,14 +1567,14 @@ void COutput::PrepareHistoryFile(CConfig *config){
 
   /*--- With APPEND_HISTORY= YES, new rows are added to the end of an existing history file. ---*/
 
-  if (config->GetAppend_History()) {
-    ReadHistoryFile(historyFilename, tecplot, historySep[0], existingColumns, lastRow);
-  }
+  const bool needsNewline = config->GetAppend_History() &&
+                            ReadHistoryFile(historyFilename, tecplot, historySep[0], existingColumns, lastRow);
   const bool appendToFile = config->GetAppend_History() && !existingColumns.empty();
 
   /*--- Open the history file ---*/
 
-  histFile.open(historyFilename, appendToFile ? ios::app : ios::out);
+  histFile.open(historyFilename, config->GetAppend_History() ? ios::app : ios::out);
+  if (!histFile) SU2_MPI::Error("Could not open history file for writing: " + historyFilename, CURRENT_FUNCTION);
 
   /*--- Create and format the history file table ---*/
 
@@ -1582,7 +1596,7 @@ void COutput::PrepareHistoryFile(CConfig *config){
                    "Use the same HISTORY_OUTPUT as the previous run, or set APPEND_HISTORY= NO.",
                    CURRENT_FUNCTION);
   }
-
+  if (needsNewline) histFile << '\n';
 }
 
 void COutput::CheckHistoryOutput(unsigned short nZone) {

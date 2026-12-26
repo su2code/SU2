@@ -3845,6 +3845,9 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       }
     }
   } else if (nVolumeOutputFrequencies < nVolumeOutputFiles) {
+    if (nVolumeOutputFrequencies == 0)
+      SU2_MPI::Error("OUTPUT_WRT_FREQ requires at least one frequency when OUTPUT_FILES is enabled.", CURRENT_FUNCTION);
+
     /*--- If there are fewer frequencies than files, repeat the last frequency.
      *    This is useful to define 1 frequency for the restart file and 1 frequency for all the visualization files.  ---*/
     auto* newFrequencies = new unsigned long[nVolumeOutputFiles];
@@ -3857,6 +3860,11 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     delete [] VolumeOutputFrequencies;
     VolumeOutputFrequencies = newFrequencies;
     nVolumeOutputFrequencies = nVolumeOutputFiles;
+  }
+
+  for (unsigned short i = 0; i < nVolumeOutputFrequencies; ++i) {
+    if (VolumeOutputFrequencies[i] == 0)
+      SU2_MPI::Error("OUTPUT_WRT_FREQ values must be positive.", CURRENT_FUNCTION);
   }
 
   /*--- Check if SU2 was build with TecIO support, as that is required for Tecplot Binary output. ---*/

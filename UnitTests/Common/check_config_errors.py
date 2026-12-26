@@ -6,6 +6,8 @@ import subprocess
 
 # Each hidden test tag, with the text its error message has to contain.
 CASES = (
+    ("ZeroOutputFrequency", "OUTPUT_WRT_FREQ values must be positive"),
+    ("EmptyOutputFrequency", "OUTPUT_WRT_FREQ requires at least one frequency"),
     ("HeatSourceRemoved", "HEAT_SOURCE options were removed"),
     ("HeatSourceRemovedRadiation", "HEAT_SOURCE options were removed"),
 )
