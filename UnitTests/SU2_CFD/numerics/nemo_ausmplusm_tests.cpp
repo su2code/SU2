@@ -1,6 +1,6 @@
 /*!
  * \file nemo_ausmplusm_tests.cpp
- * \brief Flux of the AUSM+M scheme of the NEMO solver.
+ * \brief Flux and Jacobians of the AUSM+M scheme of the NEMO solver.
  * \version 8.5.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
@@ -94,4 +94,104 @@ TEST_CASE("NEMO AUSM+M gives the hand-computed flux of two opposite streams", "[
     CHECK(SU2_TYPE::GetValue(flux[iSpecies]) == Approx(0.0).margin(1e-8));
   CHECK(SU2_TYPE::GetValue(flux[fixture.nSpecies]) == Approx(0.6 * fluxNormal - 0.8 * fluxTangent).epsilon(1e-8));
   CHECK(SU2_TYPE::GetValue(flux[fixture.nSpecies + 1]) == Approx(0.8 * fluxNormal + 0.6 * fluxTangent).epsilon(1e-8));
+}
+
+TEST_CASE("The Jacobians of NEMO AUSM+M agree with finite differences of the flux", "[NEMO][Jacobian]") {
+  /*--- The truncation error of the finite differences is below 5e-6 for all states. ---*/
+  const su2double relStep = 1e-4, tolerance = 2e-5;
+
+  for (const unsigned short nDim : {2, 3}) {
+    NEMOConvectionFixture fixture(nDim, "0.5");
+    CUpwAUSMPLUSM_NEMO scheme(nDim, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
+
+    /*--- Add states for the terms that are only present in AUSM+M: the largest Mach number on either side of a subsonic
+     * face, the lower limit of f0, a mass flux against the velocity, and supersonic streams that collide. ---*/
+    auto faceCases = FaceCases(fixture);
+    const std::vector<NEMOFaceCase> extraCases = {
+        {"subsonic compression, from i to j",
+         {18000.0, 2300.0, 2250.0, fixture.Velocity(700.0, 200.0)},
+         {26000.0, 2500.0, 2300.0, fixture.Velocity(300.0, 150.0)}},
+        {"subsonic compression, from j to i",
+         {26000.0, 2500.0, 2300.0, fixture.Velocity(-300.0, 150.0)},
+         {18000.0, 2300.0, 2250.0, fixture.Velocity(-700.0, 200.0)}},
+        {"low Mach number, one normal velocity is zero",
+         {20000.0, 2500.0, 2300.0, fixture.Velocity(60.0, 30.0)},
+         {19500.0, 2450.0, 2350.0, fixture.Velocity(0.0, 50.0)}},
+        {"pressure jump against the velocity, from i to j",
+         {10000.0, 2000.0, 1900.0, fixture.Velocity(30.0, 100.0)},
+         {30000.0, 2300.0, 2200.0, fixture.Velocity(60.0, -100.0)}},
+        {"pressure jump against the velocity, from j to i",
+         {30000.0, 2300.0, 2200.0, fixture.Velocity(-60.0, -100.0)},
+         {10000.0, 2000.0, 1900.0, fixture.Velocity(-30.0, 100.0)}},
+        {"supersonic streams that collide, i is faster",
+         {1000.0, 300.0, 300.0, fixture.Velocity(1900.0, 400.0)},
+         {1200.0, 320.0, 310.0, fixture.Velocity(-1700.0, -300.0)}},
+        {"supersonic streams that collide, j is faster",
+         {1200.0, 320.0, 310.0, fixture.Velocity(1700.0, -300.0)},
+         {1000.0, 300.0, 300.0, fixture.Velocity(-1900.0, 400.0)}},
+    };
+    faceCases.insert(faceCases.end(), extraCases.begin(), extraCases.end());
+
+    /*--- Only velocity diffusion, both velocity and pressure diffusion, only pressure diffusion. ---*/
+    for (const su2double sensor : {0.0, 0.6, 1.0}) {
+      fixture.sensor = sensor;
+      for (const auto& faceCase : faceCases) {
+        INFO("nDim = " << nDim << ", sensor = " << sensor << ", " << faceCase.name);
+        CHECK(fixture.JacobianError(scheme, faceCase.state_i, faceCase.state_j, relStep) < tolerance);
+      }
+    }
+  }
+}
+
+TEST_CASE("The Jacobians of NEMO AUSM+M use the gamma of each state", "[NEMO][Jacobian]") {
+  /*--- The gamma of the two states only differs if their composition does. ---*/
+  NEMOConvectionFixture fixture(2, "0.5");
+  fixture.sensor = 0.6;
+  CUpwAUSMPLUSM_NEMO scheme(2, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
+  const auto nSpecies = fixture.nSpecies;
+  const auto nDim = fixture.nDim;
+  const auto nVar = fixture.nVar;
+
+  const su2double massFrac[2][5] = {{0.70, 0.15, 0.03, 0.02, 0.10}, {0.45, 0.03, 0.02, 0.25, 0.25}};
+  const NEMOFaceState states[2] = {{20000.0, 2500.0, 2300.0, fixture.Velocity(450.0, 200.0)},
+                                   {18000.0, 2400.0, 2350.0, fixture.Velocity(520.0, 150.0)}};
+
+  std::vector<su2double> U[2];
+  for (auto iPoint = 0u; iPoint < 2; iPoint++) {
+    const auto& state = states[iPoint];
+    fixture.fluidModel->SetTDStatePTTv(state.pressure, massFrac[iPoint], state.temperature, state.temperature_ve);
+    const su2double rho = fixture.fluidModel->GetDensity();
+    const auto& energies = fixture.fluidModel->ComputeMixtureEnergies();
+    for (auto iSpecies = 0u; iSpecies < nSpecies; iSpecies++) U[iPoint].push_back(rho * massFrac[iPoint][iSpecies]);
+    for (auto iDim = 0u; iDim < nDim; iDim++) U[iPoint].push_back(rho * state.velocity[iDim]);
+    U[iPoint].push_back(rho * (energies[0] + 0.5 * GeometryToolbox::SquaredNorm(nDim, state.velocity.data())));
+    U[iPoint].push_back(rho * energies[1]);
+    fixture.Tve_start[iPoint] = state.temperature_ve;
+  }
+
+  /*--- Change of the flux for a relative change of the density, due to one species at a time. ---*/
+  const su2double relStep = 1e-4;
+  for (auto iPoint = 0u; iPoint < 2; iPoint++) {
+    for (auto jSpecies = 0u; jSpecies < nSpecies; jSpecies++) {
+      std::vector<su2double> analytic(nVar), numeric(nVar);
+      const auto residual = fixture.Evaluate(scheme, U[0], U[1]);
+      const su2double rho = fixture.nodes->GetDensity(iPoint), a = fixture.nodes->GetSoundSpeed(iPoint);
+      const auto* const* jacobian = iPoint == 0 ? residual.jacobian_i : residual.jacobian_j;
+      for (auto iVar = 0u; iVar < nVar; iVar++) analytic[iVar] = jacobian[iVar][jSpecies] * rho;
+
+      for (const su2double sign : {1.0, -1.0}) {
+        std::vector<su2double> Up[2] = {U[0], U[1]};
+        Up[iPoint][jSpecies] += sign * relStep * rho;
+        const auto perturbed = fixture.Evaluate(scheme, Up[0], Up[1]);
+        for (auto iVar = 0u; iVar < nVar; iVar++) numeric[iVar] += sign * perturbed.residual[iVar] / (2.0 * relStep);
+      }
+
+      for (auto iVar = 0u; iVar < nVar; iVar++) {
+        INFO("iPoint = " << iPoint << ", iVar = " << iVar << ", jSpecies = " << jSpecies);
+        const su2double scale = (iVar < nSpecies) ? rho * a : (iVar < nSpecies + nDim) ? rho * a * a : rho * a * a * a;
+        CHECK(SU2_TYPE::GetValue(analytic[iVar]) ==
+              Approx(SU2_TYPE::GetValue(numeric[iVar])).margin(SU2_TYPE::GetValue(1e-5 * scale)));
+      }
+    }
+  }
 }
