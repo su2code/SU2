@@ -544,6 +544,23 @@ class CGeometry {
     return periodicEdgeWeight.empty() ? 1.0 : periodicEdgeWeight[iEdge];
   }
 
+  /*!
+   * \brief Whether a periodic send of a point skips its edge iEdge to jPoint, because the periodic match has it too.
+   * \note Edges with weight below one are skipped, so they are counted once. From the second copy (nRot > 1) of a
+   * point on a rotation axis onwards, only the edges on the face of iMarker (not along the axis) are new.
+   * \param[in] iEdge - Edge of the sent point.
+   * \param[in] jPoint - Other point of the edge.
+   * \param[in] iMarker - Periodic marker of the send.
+   * \param[in] nRot - Copy number of the send, more than one only for points on a rotation axis.
+   * \param[in] donorMarker - Donor marker of iMarker, used only if nRot > 1.
+   */
+  inline bool IsPeriodicSharedEdge(unsigned long iEdge, unsigned long jPoint, unsigned long iMarker, unsigned long nRot,
+                                   unsigned long donorMarker) const {
+    if (nRot < 2) return GetPeriodicEdgeWeight(iEdge) < 1.0;
+    if (!nodes->GetPeriodicBoundary(jPoint)) return false;
+    return (nodes->GetVertex(jPoint, iMarker) < 0) || (nodes->GetVertex(jPoint, donorMarker) >= 0);
+  }
+
   /*! \brief Sum partial scalar or vector geometry data over periodic copies (called by the master). */
   void SumPeriodicGeometry(const CConfig* config, su2activematrix& values, int vectorIndex);
 

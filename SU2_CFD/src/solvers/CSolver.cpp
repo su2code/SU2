@@ -636,17 +636,13 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
           }
         }
 
-        /*--- Edges that the periodic match also has (edge weight below one) are skipped, so they are
-         counted once. From the second copy of a point on a rotation axis onwards, the edges on the
-         face of this marker (not along the axis) are new. ---*/
+        /*--- Edges that the periodic match also has are skipped, so they are counted once (same rule
+         as the cached LSQ metrics, see CGeometry::IsPeriodicSharedEdge). ---*/
 
         const auto donorMarker = (nRot > 1) ? config->GetMarker_Periodic_Donor(Marker_Tag) : 0;
 
         auto sharedEdge = [&](unsigned long iEdge, unsigned long jPoint) {
-          if (nRot < 2) return geometry->GetPeriodicEdgeWeight(iEdge) < 1.0;
-          if (!geometry->nodes->GetPeriodicBoundary(jPoint)) return false;
-          return (geometry->nodes->GetVertex(jPoint, iPeriodic) < 0) ||
-                 (geometry->nodes->GetVertex(jPoint, donorMarker) >= 0);
+          return geometry->IsPeriodicSharedEdge(iEdge, jPoint, iPeriodic, nRot, donorMarker);
         };
 
         /*--- Whether the vector components of the solution are rotated for this marker. ---*/

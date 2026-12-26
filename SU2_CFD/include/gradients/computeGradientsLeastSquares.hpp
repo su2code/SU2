@@ -259,8 +259,10 @@ FORCEINLINE void periodicRotationMatrix(const su2double* angles, unsigned long n
  *       and the config (rotation/translation of the markers), hence the cached metrics can
  *       be completed during the geometry preprocessing. Like the solver comms, the exchange
  *       is done once per pair of periodic markers and the points on the current pair are
- *       updated, the sends always cover all pairs. Must be called by all threads if inside
- *       an OpenMP parallel region.
+ *       updated, the sends always cover all pairs. Without intersecting pairs each point sends
+ *       the terms of its transformed neighbors, with intersecting pairs it sends its whole
+ *       (edge-weighted) matrix, as the solver comms do with the Rmatrix when not caching.
+ *       Must be called by all threads if inside an OpenMP parallel region.
  * \param[in] geometry - Geometric grid properties.
  * \param[in] config - Configuration of the problem.
  * \param[in] weighted - Use inverse-distance weights.
@@ -301,6 +303,18 @@ void addPeriodicLSQMetricTerms(CGeometry& geometry, const CConfig& config, bool 
 
           const auto iPoint = geometry.Local_Point_PeriodicSend[msg_offset + iSend];
           const auto iMarker = geometry.Local_Marker_PeriodicSend[msg_offset + iSend];
+          const auto buf_offset = (msg_offset + iSend)*nEntries;
+
+          /*--- With intersecting periodic pairs the local normal matrix already has the edge
+           *    weights, the whole matrix (with the terms of the pairs done before) is sent, as
+           *    in CSolver::InitiatePeriodicComms. It needs no rotation, rotational periodicity
+           *    is not allowed with intersecting pairs (see CGeometry::PreprocessPeriodicGeometry). ---*/
+
+          if (intersectingPairs) {
+            for (unsigned short k = 0; k < nEntries; ++k)
+              geometry.bufD_PeriodicSend[buf_offset + k] = normalMatrix(iPoint, k);
+            continue;
+          }
 
           /*--- Transformation of the marker, the point and its neighbors are moved to
            *    their location on the donor marker (rotation about the center followed by
@@ -328,41 +342,10 @@ void addPeriodicLSQMetricTerms(CGeometry& geometry, const CConfig& config, bool 
             GeometryToolbox::Rotate(rotMatrix, translation, distance, rotCoord);
           };
 
-          const auto buf_offset = (msg_offset + iSend)*nEntries;
-
-          /*--- With intersecting periodic pairs the local normal matrix already has the edge
-           *    weights, the whole matrix (with the terms of the pairs done before) is sent, as
-           *    in CSolver::InitiatePeriodicComms. Rotations are not allowed in that case, the
-           *    rotation is applied anyway for consistency with the solver comms. ---*/
-
-          if (intersectingPairs) {
-            su2double rotated[nDim][nDim] = {{0.0}};
-            for (size_t iDim = 0; iDim < nDim; ++iDim)
-              for (size_t jDim = iDim; jDim < nDim; ++jDim)
-                for (size_t kDim = 0; kDim < nDim; ++kDim)
-                  for (size_t lDim = 0; lDim < nDim; ++lDim)
-                    rotated[iDim][jDim] += rotMatrix[iDim][kDim] *
-                                           normalMatrix(iPoint, lsqCacheIdx(nDim, min(kDim,lDim), max(kDim,lDim))) *
-                                           rotMatrix[jDim][lDim];
-            for (size_t iDim = 0; iDim < nDim; ++iDim)
-              for (size_t jDim = iDim; jDim < nDim; ++jDim)
-                geometry.bufD_PeriodicSend[buf_offset + lsqCacheIdx(nDim, iDim, jDim)] = rotated[iDim][jDim];
-            continue;
-          }
-
-          /*--- Same stencil as the right-hand sides of CSolver::InitiatePeriodicComms: edges that
-           *    the periodic match also has (edge weight below one) are skipped. From the second copy
-           *    of a point on a rotation axis onwards, the edges on the face of this marker (not along
-           *    the axis) are new. ---*/
+          /*--- Same stencil as the right-hand sides of CSolver::InitiatePeriodicComms: the edges that
+           *    the periodic match also has are skipped (see CGeometry::IsPeriodicSharedEdge). ---*/
 
           const auto donorMarker = (nRot > 1) ? config.GetMarker_Periodic_Donor(markerTag) : 0;
-
-          auto sharedEdge = [&](unsigned long iEdge, unsigned long jPoint) {
-            if (nRot < 2) return geometry.GetPeriodicEdgeWeight(iEdge) < 1.0;
-            if (!geometry.nodes->GetPeriodicBoundary(jPoint)) return false;
-            return (geometry.nodes->GetVertex(jPoint, iMarker) < 0) ||
-                   (geometry.nodes->GetVertex(jPoint, donorMarker) >= 0);
-          };
 
           su2double rotCoord_i[nDim] = {0.0};
           transform(geometry.nodes->GetCoord(iPoint), rotCoord_i);
@@ -374,10 +357,9 @@ void addPeriodicLSQMetricTerms(CGeometry& geometry, const CConfig& config, bool 
           for (auto iNeigh = 0u; iNeigh < geometry.nodes->GetnPoint(iPoint); ++iNeigh) {
             const auto jPoint = geometry.nodes->GetPoint(iPoint, iNeigh);
 
-            /*--- Avoid periodic boundary points so that we do not
-             *    duplicate edges on both sides of the periodic BC. ---*/
-
-            if (sharedEdge(geometry.nodes->GetEdge(iPoint, iNeigh), jPoint)) continue;
+            if (geometry.IsPeriodicSharedEdge(geometry.nodes->GetEdge(iPoint, iNeigh), jPoint, iMarker, nRot,
+                                              donorMarker))
+              continue;
 
             su2double rotCoord_j[nDim] = {0.0};
             transform(geometry.nodes->GetCoord(jPoint), rotCoord_j);
@@ -498,7 +480,7 @@ void computeLSQMetrics(CGeometry& geometry, const CConfig& config, bool weighted
   /*--- Edges shared by intersecting periodic pairs are counted with their weight (as in the
    *    right-hand sides of computeGradientsLeastSquaresCached). ---*/
 
-  const bool periodicWeights = (config.GetnMarker_Periodic() > 0) && geometry.HasPeriodicPairIntersections();
+  const bool periodicWeights = geometry.HasPeriodicPairIntersections();
 
   /*--- Accumulate the unique entries of the normal matrix A (upper triangle, row-wise)
    *    in the cache, the factorization is done in place after the periodic exchange. ---*/
@@ -644,8 +626,7 @@ void computeGradientsLeastSquaresCached(CSolver* solver,
   /*--- Edges shared by intersecting periodic pairs are added once per pair, they are scaled by their
    *    weight (the cached metric terms use the same weights, see computeLSQMetrics). ---*/
 
-  const bool periodicWeights = (solver != nullptr) && (config.GetnMarker_Periodic() > 0) &&
-                               geometry.HasPeriodicPairIntersections();
+  const bool periodicWeights = geometry.HasPeriodicPairIntersections();
 
   if (safeColoring) {
     const size_t groupSize = geometry.GetEdgeColorGroupSize();
