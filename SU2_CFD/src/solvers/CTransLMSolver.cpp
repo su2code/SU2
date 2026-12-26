@@ -53,6 +53,13 @@ CTransLMSolver::CTransLMSolver(CGeometry *geometry, CConfig *config, const CSolv
   /*--- Dimension of the problem --> 2 Transport equations (intermittency, Reth) ---*/
   nVar = 2;
   nPrimVar = 2;
+
+  options = config->GetLMParsedOptions();
+  if (options.LMROUGH) {
+    nVar = 3;
+    nPrimVar = 3;
+  }
+
   nPoint = geometry->GetnPoint();
   nPointDomain = geometry->GetnPointDomain();
 
@@ -108,14 +115,21 @@ CTransLMSolver::CTransLMSolver(CGeometry *geometry, CConfig *config, const CSolv
   lowerlimit[0] = 1.0e-4;
   upperlimit[0] = 5.0;
 
-  lowerlimit[1] = 1.0e-4;
+  lowerlimit[1] = 20.0; //Suggested lower limit to ensure robustness from Langtry Menter reference
   upperlimit[1] = 1.0e15;
+  if (options.LMROUGH) {
+    lowerlimit[1] = 20.0;
+    upperlimit[1] = 1.0e15;
 
+    lowerlimit[2] = 1.0e-4;  
+    upperlimit[2] = 1.0e4;    
+  }
   /*--- Far-field flow state quantities and initialization. ---*/
   const su2double Intensity = config->GetTurbulenceIntensity_FreeStream()*100.0;
 
   const su2double Intermittency_Inf  = 1.0;
   su2double ReThetaT_Inf = 100.0;
+  const su2double A_r_Inf = 1.0e-4;
 
   /*--- Momentum thickness Reynolds number, initialized from freestream turbulent intensity*/
   if (Intensity <= 1.3) {
@@ -132,17 +146,20 @@ CTransLMSolver::CTransLMSolver(CGeometry *geometry, CConfig *config, const CSolv
 
   Solution_Inf[0] = Intermittency_Inf;
   Solution_Inf[1] = ReThetaT_Inf;
+  if (options.LMROUGH) {  
+    Solution_Inf[2] = A_r_Inf;        
+  }
 
   /*--- Initialize the solution to the far-field state everywhere. ---*/
-  nodes = new CTransLMVariable(Intermittency_Inf, ReThetaT_Inf, 1.0, 1.0, nPoint, nDim, nVar, config);
+  nodes = new CTransLMVariable(Intermittency_Inf, ReThetaT_Inf, 1.0, 1.0, A_r_Inf, nPoint, nDim, nVar, config);
   SetBaseClassPointerToNodes();
 
   /*--- Ghost states for boundary conditions, sized to the largest marker (see BoundaryFluxResidual). ---*/
   unsigned long maxMarkerVertices = 0;
   for (unsigned long iMarker = 0; iMarker < nMarker; iMarker++)
     maxMarkerVertices = max(maxMarkerVertices, nVertex[iMarker]);
-  ghostNodes = make_unique<CTransLMVariable>(Intermittency_Inf, ReThetaT_Inf, 1.0, 1.0, maxMarkerVertices, nDim, nVar,
-                                             config);
+  ghostNodes = make_unique<CTransLMVariable>(Intermittency_Inf, ReThetaT_Inf, 1.0, 1.0, A_r_Inf,
+                                         maxMarkerVertices, nDim, nVar, config);
 
   /*--- MPI solution ---*/
 
@@ -170,6 +187,9 @@ CTransLMSolver::CTransLMSolver(CGeometry *geometry, CConfig *config, const CSolv
     for (unsigned long iVertex = 0; iVertex < nVertex[iMarker]; ++iVertex) {
       Inlet_TurbVars[iMarker](iVertex,0) = Intermittency_Inf;
       Inlet_TurbVars[iMarker](iVertex,1) = ReThetaT_Inf;
+      if (options.LMROUGH) {
+        Inlet_TurbVars[iMarker](iVertex, 2) = A_r_Inf;
+      }
     }
   }
 
@@ -287,16 +307,30 @@ void CTransLMSolver::Upwind_Residual(CGeometry* geometry, CSolver** solver_conta
    * so there is no accurate-Jacobian correction to apply. ---*/
   const auto opt = ScalarFluxOptions::Interior(*config, config->GetBounded_Turb());
 
-  DispatchScheme<CScalarFlux_TransLM, 2>(config, [&](auto tag) {
-    EdgeFluxResidual<typename decltype(tag)::type>(geometry, solver_container, config, opt);
-  });
+  if (options.LMROUGH) {
+    DispatchScheme<CScalarFlux_TransLM, 3>(config, [&](auto tag) {
+      EdgeFluxResidual<typename decltype(tag)::type>(geometry, solver_container, config, opt);
+    });
+  } else {
+    DispatchScheme<CScalarFlux_TransLM, 2>(config, [&](auto tag) {
+      EdgeFluxResidual<typename decltype(tag)::type>(geometry, solver_container, config, opt);
+    });
+  }
 }
 
 void CTransLMSolver::BoundaryFlux(CGeometry* geometry, CSolver** solver_container, CConfig* config,
                                   const ScalarFluxOptions& opt, unsigned short val_marker) {
-  DispatchScheme<CScalarFlux_TransLM, 2>(config, [&](auto tag) {
-    BoundaryFluxResidual<typename decltype(tag)::type>(geometry, solver_container, config, opt, val_marker);
-  });
+  if (options.LMROUGH) {
+    DispatchScheme<CScalarFlux_TransLM, 3>(config, [&](auto tag) {
+      BoundaryFluxResidual<typename decltype(tag)::type>(
+          geometry, solver_container, config, opt, val_marker);
+    });
+  } else {
+    DispatchScheme<CScalarFlux_TransLM, 2>(config, [&](auto tag) {
+      BoundaryFluxResidual<typename decltype(tag)::type>(
+          geometry, solver_container, config, opt, val_marker);
+    });
+  }
 }
 
 void CTransLMSolver::Source_Residual(CGeometry *geometry, CSolver **solver_container,
@@ -398,16 +432,55 @@ void CTransLMSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_cont
   for (auto iVertex = 0u; iVertex < geometry->nVertex[val_marker]; iVertex++) {
     const auto* V_infty = flowSolver->GetCharacPrimVar(val_marker, iVertex);
 
-    for (auto iVar = 0u; iVar < nVar; iVar++) ghostNodes->SetSolution(iVertex, iVar, Solution_Inf[iVar]);
+    for (auto iVar = 0u; iVar < nVar; iVar++) {
+      ghostNodes->SetSolution(iVertex, iVar, Solution_Inf[iVar]);
+    }
 
     SetGhostPrimitives(iVertex, V_infty);
-
     SetGhostGeometry(geometry, val_marker, iVertex);
   }
   END_SU2_OMP_FOR
 
   BoundaryFlux(geometry, solver_container, config, ScalarFluxOptions::BoundaryConvective(*config, false),
                val_marker);
+  /*--- Standard LM has no roughness amplification variable. ---*/
+  if (!options.LMROUGH) return;
+
+  const auto Marker_Tag = config->GetMarker_All_TagBound(val_marker);
+  WALL_TYPE WallType;
+  su2double Roughness_Height;
+  tie(WallType, Roughness_Height) = config->GetWallRoughnessProperties(Marker_Tag);
+
+  if (WallType != WALL_TYPE::ROUGH) return;
+
+  const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
+
+  /*--- Prescribe A_r = 8 k+ at rough wall nodes. ---*/
+  SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
+  for (auto iVertex = 0u; iVertex < geometry->nVertex[val_marker]; iVertex++) {
+    const auto iPoint = geometry->vertex[val_marker][iVertex]->GetNode();
+
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+
+    const su2double density = flowSolver->GetNodes()->GetDensity(iPoint);
+    const su2double laminar_viscosity = flowSolver->GetNodes()->GetLaminarViscosity(iPoint);
+    const su2double WallShearStress = flowSolver->GetWallShearStress(val_marker, iVertex);
+
+    const su2double FrictionVel = sqrt(fabs(WallShearStress) / density);
+    const su2double kPlus = FrictionVel * Roughness_Height * density / laminar_viscosity;
+    const su2double A_r_wall = 8.0 * kPlus;
+
+    nodes->SetSolution(iPoint, 2, A_r_wall);
+    nodes->SetSolution_Old(iPoint, 2, A_r_wall);
+
+    LinSysRes(iPoint, 2) = 0.0;
+
+    if (implicit) {
+      Jacobian.DeleteValsRowi(iPoint, 2);
+    }
+  }
+  END_SU2_OMP_FOR
+
 }
 
 void CTransLMSolver::BC_Isothermal_Wall(CGeometry *geometry, CSolver **solver_container, CNumerics *conv_numerics,
@@ -428,14 +501,17 @@ void CTransLMSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container, C
   for (auto iVertex = 0u; iVertex < geometry->nVertex[val_marker]; iVertex++) {
     const auto* V_inlet = flowSolver->GetCharacPrimVar(val_marker, iVertex);
 
-    /*--- Non-dimensionalize Inlet_TurbVars if Inlet-Files are used. ---*/
-    su2double Inlet_Vars[MAXNVAR];
-    Inlet_Vars[0] = Inlet_TurbVars[val_marker][iVertex][0];
-    Inlet_Vars[1] = Inlet_TurbVars[val_marker][iVertex][1];
-    if (config->GetInlet_Profile_From_File()) {
-      Inlet_Vars[0] /= pow(config->GetVelocity_Ref(), 2);
-      Inlet_Vars[1] *= config->GetViscosity_Ref() / (config->GetDensity_Ref() * pow(config->GetVelocity_Ref(), 2));
-    }
+      /*--- Non-dimensionalize Inlet_TurbVars if Inlet-Files are used. ---*/
+      su2double Inlet_Vars[MAXNVAR];
+      Inlet_Vars[0] = Inlet_TurbVars[val_marker][iVertex][0];
+      Inlet_Vars[1] = Inlet_TurbVars[val_marker][iVertex][1];
+      if (options.LMROUGH) {
+        Inlet_Vars[2] = Inlet_TurbVars[val_marker][iVertex][2];
+      }
+      if (config->GetInlet_Profile_From_File()) {
+        Inlet_Vars[0] /= pow(config->GetVelocity_Ref(), 2);
+        Inlet_Vars[1] *= config->GetViscosity_Ref() / (config->GetDensity_Ref() * pow(config->GetVelocity_Ref(), 2));
+      }
 
     for (auto iVar = 0u; iVar < nVar; iVar++) ghostNodes->SetSolution(iVertex, iVar, Inlet_Vars[iVar]);
 
@@ -491,10 +567,17 @@ void CTransLMSolver::BC_Fluid_Interface(CGeometry *geometry, CSolver **solver_co
   /*--- LM's diffusion coefficients read no auxiliary ghost field. ---*/
   const auto fillGhostExtras = [](unsigned long, unsigned long) {};
 
-  DispatchScheme<CScalarFlux_TransLM, 2>(config, [&](auto tag) {
-    FluidInterfaceFluxResidual<typename decltype(tag)::type>(geometry, solver_container, config, optConv, optVisc,
-                                                             fillGhostExtras);
-  });
+  if (options.LMROUGH) {
+    DispatchScheme<CScalarFlux_TransLM, 3>(config, [&](auto tag) {
+      FluidInterfaceFluxResidual<typename decltype(tag)::type>(
+          geometry, solver_container, config, optConv, optVisc, fillGhostExtras);
+    });
+  } else {
+    DispatchScheme<CScalarFlux_TransLM, 2>(config, [&](auto tag) {
+      FluidInterfaceFluxResidual<typename decltype(tag)::type>(
+          geometry, solver_container, config, optConv, optVisc, fillGhostExtras);
+    });
+  }
 }
 
 
