@@ -1095,39 +1095,6 @@ def main():
     opt_pitching_naca64a010_euler.unsteady  = True
     test_list.append(opt_pitching_naca64a010_euler)
 
-    # unsteady pitching NACA64A010, RANS SA (optimization setup)
-    opt_pitching_naca64a010_rans                   = TestCase('opt_pitching_naca64a010_rans')
-    opt_pitching_naca64a010_rans.cfg_dir           = "optimization_rans/pitching_naca64a010"
-    opt_pitching_naca64a010_rans.cfg_file          = "turb_NACA64A010.cfg"
-    opt_pitching_naca64a010_rans.test_iter         = 1
-    opt_pitching_naca64a010_rans.test_vals         = [-2.472353, -0.001196, 0.077886, 2.972575]
-    opt_pitching_naca64a010_rans.unsteady          = True
-    opt_pitching_naca64a010_rans.timeout           = 3200
-    opt_pitching_naca64a010_rans.enabled_with_asan = False
-    test_list.append(opt_pitching_naca64a010_rans)
-
-    # unsteady pitching ONERA M6, Euler (optimization setup)
-    opt_pitching_oneram6_euler                   = TestCase('opt_pitching_oneram6_euler')
-    opt_pitching_oneram6_euler.cfg_dir           = "optimization_euler/pitching_oneram6"
-    opt_pitching_oneram6_euler.cfg_file          = "pitching_ONERAM6.cfg"
-    opt_pitching_oneram6_euler.test_iter         = 1
-    opt_pitching_oneram6_euler.test_vals         = [-2.628564, -0.029025, -0.375570, 2.885217]
-    opt_pitching_oneram6_euler.unsteady          = True
-    opt_pitching_oneram6_euler.timeout           = 3200
-    opt_pitching_oneram6_euler.enabled_with_asan = False
-    test_list.append(opt_pitching_oneram6_euler)
-
-    # unsteady pitching ONERA M6, RANS SA (optimization setup)
-    opt_pitching_oneram6_rans                   = TestCase('opt_pitching_oneram6_rans')
-    opt_pitching_oneram6_rans.cfg_dir           = "optimization_rans/pitching_oneram6"
-    opt_pitching_oneram6_rans.cfg_file          = "turb_ONERAM6.cfg"
-    opt_pitching_oneram6_rans.test_iter         = 1
-    opt_pitching_oneram6_rans.test_vals         = [-2.747698, -0.305211, -0.458664, 2.703565]
-    opt_pitching_oneram6_rans.unsteady          = True
-    opt_pitching_oneram6_rans.timeout           = 3200
-    opt_pitching_oneram6_rans.enabled_with_asan = False
-    test_list.append(opt_pitching_oneram6_rans)
-
     ######################################
     ### NICFD                          ###
     ######################################

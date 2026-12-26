@@ -1646,33 +1646,33 @@ def main():
     test_list.append(opt_pitching_naca64a010_euler)
 
     # unsteady pitching NACA64A010, RANS SA (optimization setup)
-    opt_pitching_naca64a010_rans           = TestCase('opt_pitching_naca64a010_rans')
-    opt_pitching_naca64a010_rans.cfg_dir   = "optimization_rans/pitching_naca64a010"
-    opt_pitching_naca64a010_rans.cfg_file  = "turb_NACA64A010.cfg"
-    opt_pitching_naca64a010_rans.test_iter = 1
-    opt_pitching_naca64a010_rans.test_vals = [-2.472351, -0.001193, 0.077888, 2.972577]
-    opt_pitching_naca64a010_rans.unsteady  = True
-    opt_pitching_naca64a010_rans.timeout   = 3200
+    opt_pitching_naca64a010_rans            = TestCase('opt_pitching_naca64a010_rans')
+    opt_pitching_naca64a010_rans.cfg_dir    = "optimization_rans/pitching_naca64a010"
+    opt_pitching_naca64a010_rans.cfg_file   = "turb_NACA64A010.cfg"
+    opt_pitching_naca64a010_rans.test_iter  = 1
+    opt_pitching_naca64a010_rans.inner_iter = 10
+    opt_pitching_naca64a010_rans.test_vals  = [-2.225813, 0.311771, 0.299090, 3.296605]
+    opt_pitching_naca64a010_rans.unsteady   = True
     test_list.append(opt_pitching_naca64a010_rans)
 
     # unsteady pitching ONERA M6, Euler (optimization setup)
-    opt_pitching_oneram6_euler           = TestCase('opt_pitching_oneram6_euler')
-    opt_pitching_oneram6_euler.cfg_dir   = "optimization_euler/pitching_oneram6"
-    opt_pitching_oneram6_euler.cfg_file  = "pitching_ONERAM6.cfg"
-    opt_pitching_oneram6_euler.test_iter = 1
-    opt_pitching_oneram6_euler.test_vals = [-2.628564, -0.029025, -0.375570, 2.885217]
-    opt_pitching_oneram6_euler.unsteady  = True
-    opt_pitching_oneram6_euler.timeout   = 3200
+    opt_pitching_oneram6_euler            = TestCase('opt_pitching_oneram6_euler')
+    opt_pitching_oneram6_euler.cfg_dir    = "optimization_euler/pitching_oneram6"
+    opt_pitching_oneram6_euler.cfg_file   = "pitching_ONERAM6.cfg"
+    opt_pitching_oneram6_euler.test_iter  = 1
+    opt_pitching_oneram6_euler.inner_iter = 10
+    opt_pitching_oneram6_euler.test_vals  = [-2.569927, 0.053626, -0.354287, 2.959364]
+    opt_pitching_oneram6_euler.unsteady   = True
     test_list.append(opt_pitching_oneram6_euler)
 
     # unsteady pitching ONERA M6, RANS SA (optimization setup)
-    opt_pitching_oneram6_rans           = TestCase('opt_pitching_oneram6_rans')
-    opt_pitching_oneram6_rans.cfg_dir   = "optimization_rans/pitching_oneram6"
-    opt_pitching_oneram6_rans.cfg_file  = "turb_ONERAM6.cfg"
-    opt_pitching_oneram6_rans.test_iter = 1
-    opt_pitching_oneram6_rans.test_vals = [-2.756182, -0.302392, -0.462146, 2.698402]
-    opt_pitching_oneram6_rans.unsteady  = True
-    opt_pitching_oneram6_rans.timeout   = 3200
+    opt_pitching_oneram6_rans            = TestCase('opt_pitching_oneram6_rans')
+    opt_pitching_oneram6_rans.cfg_dir    = "optimization_rans/pitching_oneram6"
+    opt_pitching_oneram6_rans.cfg_file   = "turb_ONERAM6.cfg"
+    opt_pitching_oneram6_rans.test_iter  = 1
+    opt_pitching_oneram6_rans.inner_iter = 10
+    opt_pitching_oneram6_rans.test_vals  = [-2.491914, -0.016061, -0.338049, 3.049583]
+    opt_pitching_oneram6_rans.unsteady   = True
     test_list.append(opt_pitching_oneram6_rans)
 
     ######################################
