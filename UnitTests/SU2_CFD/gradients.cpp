@@ -161,15 +161,15 @@ TEST_CASE("LS", "[Gradients]") { testLeastSquares<LinearFunction>(false); }
 TEST_CASE("WLS", "[Gradients]") { testLeastSquares<LinearFunction>(true); }
 
 /*!
- * \brief Check the assembled weighted LS normal matrix A of a point (upper triangle, xz term repeated in
- * entry (2,1)). With cached LSQ metrics the solver Rmatrix is not used, the cache has S = inv(A), so S*A = I is
- * checked.
+ * \brief Check the assembled LS normal matrix A of a point (upper triangle, xz term repeated in entry (2,1)).
+ * With cached LSQ metrics the solver Rmatrix is not used, the cache (of the given weighting) has S = inv(A), so
+ * S*A = I is checked.
  */
 template <class MatrixType>
-void checkNormalMatrix(const CGeometry& geometry, const CConfig& config, const MatrixType& matrix, unsigned long iPoint,
-                       const su2double (&expected)[3][3]) {
+void checkNormalMatrix(const CGeometry& geometry, const CConfig& config, bool weighted, const MatrixType& matrix,
+                       unsigned long iPoint, const su2double (&expected)[3][3]) {
   if (config.GetLSQMetricCaching()) {
-    const auto& cache = geometry.GetLSQMetricCache(true);
+    const auto& cache = geometry.GetLSQMetricCache(weighted);
     for (auto i = 0u; i < 3; ++i)
       for (auto j = 0u; j < 3; ++j) {
         su2double product = 0;
@@ -188,6 +188,8 @@ TEST_CASE("Periodic stencils", "[Periodic][Gradients]") {
   const auto nPairs = GENERATE(1u, 2u, 3u);
   const bool diagonal = GENERATE(false, true);
   const auto scheme = GENERATE(0u, 1u, 2u);
+  /*--- Without caching the LS gradients use the solver Rmatrix, as for the discrete adjoint. ---*/
+  const bool caching = GENERATE(true, false);
   const bool msw = scheme == 1, incompressible = scheme == 2;
   UnitQuadTestCase field;
   const char* custom[] = {"MARKER_CUSTOM= (y_minus,y_plus,z_plus,z_minus)", "MARKER_CUSTOM= (z_plus,z_minus)", ""};
@@ -204,6 +206,8 @@ TEST_CASE("Periodic stencils", "[Periodic][Gradients]") {
     field.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
   }
   field.InitConfig();
+  field.config->SetLSQMetricCaching(caching);
+  REQUIRE(field.config->GetLSQMetricCaching() == caching);
   field.InitGeometry(true);
   if (diagonal) {
     /*--- A triangulated plane adds NE/SW edges: a second neighbor off each periodic face, and a SW donor
@@ -270,7 +274,8 @@ TEST_CASE("Periodic stencils", "[Periodic][Gradients]") {
   unsigned long localTarget = target < field.geometry->GetnPoint(), globalTarget = 0;
   SU2_MPI::Allreduce(&localTarget, &globalTarget, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
   REQUIRE(globalTarget == 1);
-  INFO("pairs " << nPairs << ", diagonal " << diagonal << ", MSW " << msw << ", incompressible " << incompressible);
+  INFO("pairs " << nPairs << ", diagonal " << diagonal << ", MSW " << msw << ", incompressible " << incompressible
+                << ", caching " << caching);
   if (target < field.geometry->GetnPoint()) {
     CHECK(field.geometry->nodes->GetnNeighbor(target) == nStencil);
     /*--- Constant density makes the incompressible sensor zero for any stencil, so it is not checked. ---*/
@@ -279,13 +284,17 @@ TEST_CASE("Periodic stencils", "[Periodic][Gradients]") {
     if (!msw) CHECK(nodes->GetUndivided_Laplacian(target, 0) == Approx(numerator).margin(1e-12));
   }
   /*--- Periodic scalar field: compare the assembled primitive LS normal
-   * equations with the complete stencil, including the composed diagonal. ---*/
+   * equations with the complete stencil, including the composed diagonal. The linear term in z (not periodic
+   * with fewer than 3 pairs) gives a nonzero z gradient, which is wrong if the right-hand side counts an edge
+   * shared by intersecting pairs more than once (4 copies on the corner line with 2 pairs). ---*/
   solver->SetRotatePeriodic(false);
   auto& gradient = nodes->GetGradient_Primitive();
   auto& matrix = nodes->GetRmatrix();
+  const su2double slopeZ = nPairs == 3 ? 0.0 : 0.2;
   for (auto i = 0ul; i < field.geometry->GetnPoint(); ++i) {
     const auto* x = field.geometry->nodes->GetCoord(i);
-    for (auto v = 0u; v < solver->GetnPrimVarGrad(); ++v) nodes->SetPrimitive(i, v, value(x[0], x[1], x[2]));
+    for (auto v = 0u; v < solver->GetnPrimVarGrad(); ++v)
+      nodes->SetPrimitive(i, v, value(x[0], x[1], x[2]) + slopeZ * x[2]);
   }
   SU2_OMP_PARALLEL {
     computeGradientsLeastSquares(solver, MPI_QUANTITIES::PRIMITIVE_GRADIENT, PERIODIC_PRIM_LS, *field.geometry,
@@ -301,10 +310,10 @@ TEST_CASE("Periodic stencils", "[Periodic][Gradients]") {
       for (auto i = 0u; i < 3; ++i)
         for (auto j = 0u; j < 3; ++j)
           expected[i][j] += offsets[k][i] * offsets[k][j] / GeometryToolbox::SquaredNorm(3, offsets[k]);
-    checkNormalMatrix(*field.geometry, *field.config, matrix, target, expected);
+    checkNormalMatrix(*field.geometry, *field.config, true, matrix, target, expected);
     CHECK(gradient(target, 0, 0) == Approx(0).margin(1e-12));
     CHECK(gradient(target, 0, 1) == Approx(0).margin(1e-12));
-    CHECK(gradient(target, 0, 2) == Approx(nPairs == 3 ? 0 : 0.3 * (1 - 2 * z)).margin(1e-12));
+    CHECK(gradient(target, 0, 2) == Approx(nPairs == 3 ? 0.0 : 0.3 * (1 - 2 * z) + slopeZ).margin(1e-12));
   }
 }
 
@@ -451,8 +460,12 @@ TEST_CASE("Periodic edge weight cache rebuild", "[Periodic][Geometry]") {
     CHECK(geometry.GetPeriodicEdgeWeight(edge) == 0.5);
     geometry.nodes->SetVertex(point, -1, marker);
   }
+  /*--- The cached LSQ metrics use the edge weights, a rebuild must invalidate both weightings. ---*/
+  for (const bool weighted : {false, true}) geometry.SetLSQMetricCacheValid(weighted);
   /*--- All ranks rebuild together, including those without a local candidate edge. ---*/
   geometry.PreprocessPeriodicGeometry(*field.config);
+  CHECK_FALSE(geometry.LSQMetricCacheIsValid(false));
+  CHECK_FALSE(geometry.LSQMetricCacheIsValid(true));
   if (checked) {
     CHECK(geometry.GetPeriodicEdgeWeight(edge) == 1.0);
     geometry.nodes->SetVertex(point, vertex, marker);
@@ -489,12 +502,15 @@ TEST_CASE("Coarse periodic boundary flags", "[Periodic]") {
 }
 
 TEST_CASE("One-cell periodic stencil", "[Periodic][Gradients]") {
+  const bool caching = GENERATE(true, false);
+  CAPTURE(caching);
   UnitQuadTestCase field;
   field.SetBoundaryMarkers("MARKER_CUSTOM= (y_minus,y_plus,z_plus,z_minus)");
   field.AddOption("MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,0, 1,0,0)");
   field.SetOption("MESH_BOX_SIZE= 2,5,5");
   field.AddOption("NUM_METHOD_GRAD= WEIGHTED_LEAST_SQUARES");
   field.InitConfig();
+  field.config->SetLSQMetricCaching(caching);
   field.InitGeometry(true);
   field.geometry->MatchPeriodic(field.config.get(), 1);
   field.geometry->PreprocessPeriodicComms(field.geometry.get(), field.config.get());
@@ -523,7 +539,7 @@ TEST_CASE("One-cell periodic stencil", "[Periodic][Gradients]") {
     CHECK(field.geometry->nodes->GetnNeighbor(i) == 6);
     /*--- Two neighbors in each direction, one of them in x across the periodic face. ---*/
     const su2double expected[3][3] = {{2, 0, 0}, {0, 2, 0}, {0, 0, 2}};
-    checkNormalMatrix(*field.geometry, *field.config, matrix, i, expected);
+    checkNormalMatrix(*field.geometry, *field.config, true, matrix, i, expected);
     CHECK(gradient(i, 0, 1) == Approx(1).margin(1e-12));
     CHECK(gradient(i, 0, 2) == Approx(1).margin(1e-12));
   }
@@ -598,11 +614,14 @@ TEST_CASE("Periodic auxiliary gradients", "[Gradients][Periodic]") {
 }
 
 TEST_CASE("Intersecting periodic auxiliary gradients", "[Gradients][Periodic]") {
+  const bool caching = GENERATE(true, false);
+  CAPTURE(caching);
   UnitQuadTestCase field;
   field.SetBoundaryMarkers("MARKER_CUSTOM= (z_plus,z_minus)");
   field.AddOption("MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,0, 1,0,0, y_minus,y_plus, 0,0,0, 0,0,0, 0,1,0)");
   field.AddOption("VORTICITY_CONFINEMENT= YES\nNUM_METHOD_GRAD= WEIGHTED_LEAST_SQUARES");
   field.InitConfig();
+  field.config->SetLSQMetricCaching(caching);
   field.InitGeometry(true);
   for (auto pair = 1u; pair <= 2; ++pair) field.geometry->MatchPeriodic(field.config.get(), pair);
   field.geometry->PreprocessPeriodicComms(field.geometry.get(), field.config.get());
