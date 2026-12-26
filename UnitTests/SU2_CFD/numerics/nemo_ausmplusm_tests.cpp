@@ -100,44 +100,60 @@ TEST_CASE("The Jacobians of NEMO AUSM+M agree with finite differences of the flu
   /*--- The truncation error of the finite differences is below 5e-6 for all states. ---*/
   const su2double relStep = 1e-4, tolerance = 2e-5;
 
-  for (const unsigned short nDim : {2, 3}) {
-    NEMOConvectionFixture fixture(nDim, "0.5");
-    CUpwAUSMPLUSM_NEMO scheme(nDim, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
+  /*--- With a supersonic MACH_NUMBER the scaling function f0 is always 1. ---*/
+  for (const auto* mach : {"0.5", "5.0"}) {
+    for (const unsigned short nDim : {2, 3}) {
+      NEMOConvectionFixture fixture(nDim, mach);
+      CUpwAUSMPLUSM_NEMO scheme(nDim, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
 
-    /*--- Add states for the terms that are only present in AUSM+M: the largest Mach number on either side of a subsonic
-     * face, the lower limit of f0, a mass flux against the velocity, and supersonic streams that collide. ---*/
-    auto faceCases = FaceCases(fixture);
-    const std::vector<NEMOFaceCase> extraCases = {
-        {"subsonic compression, from i to j",
-         {18000.0, 2300.0, 2250.0, fixture.Velocity(700.0, 200.0)},
-         {26000.0, 2500.0, 2300.0, fixture.Velocity(300.0, 150.0)}},
-        {"subsonic compression, from j to i",
-         {26000.0, 2500.0, 2300.0, fixture.Velocity(-300.0, 150.0)},
-         {18000.0, 2300.0, 2250.0, fixture.Velocity(-700.0, 200.0)}},
-        {"low Mach number, one normal velocity is zero",
-         {20000.0, 2500.0, 2300.0, fixture.Velocity(60.0, 30.0)},
-         {19500.0, 2450.0, 2350.0, fixture.Velocity(0.0, 50.0)}},
-        {"pressure jump against the velocity, from i to j",
-         {10000.0, 2000.0, 1900.0, fixture.Velocity(30.0, 100.0)},
-         {30000.0, 2300.0, 2200.0, fixture.Velocity(60.0, -100.0)}},
-        {"pressure jump against the velocity, from j to i",
-         {30000.0, 2300.0, 2200.0, fixture.Velocity(-60.0, -100.0)},
-         {10000.0, 2000.0, 1900.0, fixture.Velocity(-30.0, 100.0)}},
-        {"supersonic streams that collide, i is faster",
-         {1000.0, 300.0, 300.0, fixture.Velocity(1900.0, 400.0)},
-         {1200.0, 320.0, 310.0, fixture.Velocity(-1700.0, -300.0)}},
-        {"supersonic streams that collide, j is faster",
-         {1200.0, 320.0, 310.0, fixture.Velocity(1700.0, -300.0)},
-         {1000.0, 300.0, 300.0, fixture.Velocity(-1900.0, 400.0)}},
-    };
-    faceCases.insert(faceCases.end(), extraCases.begin(), extraCases.end());
+      /*--- Add states for the terms that are only present in AUSM+M: the largest Mach number on either side of a
+       * subsonic face, the lower limit of f0, a mass flux against the velocity, and supersonic streams that collide.
+       * Also add streams at Mach 5, normal and almost tangential to the face. ---*/
+      auto faceCases = FaceCases(fixture);
+      const std::vector<NEMOFaceCase> extraCases = {
+          {"subsonic compression, from i to j",
+           {18000.0, 2300.0, 2250.0, fixture.Velocity(700.0, 200.0)},
+           {26000.0, 2500.0, 2300.0, fixture.Velocity(300.0, 150.0)}},
+          {"subsonic compression, from j to i",
+           {26000.0, 2500.0, 2300.0, fixture.Velocity(-300.0, 150.0)},
+           {18000.0, 2300.0, 2250.0, fixture.Velocity(-700.0, 200.0)}},
+          {"low Mach number, one normal velocity is zero",
+           {20000.0, 2500.0, 2300.0, fixture.Velocity(60.0, 30.0)},
+           {19500.0, 2450.0, 2350.0, fixture.Velocity(0.0, 50.0)}},
+          {"pressure jump against the velocity, from i to j",
+           {10000.0, 2000.0, 1900.0, fixture.Velocity(30.0, 100.0)},
+           {30000.0, 2300.0, 2200.0, fixture.Velocity(60.0, -100.0)}},
+          {"pressure jump against the velocity, from j to i",
+           {30000.0, 2300.0, 2200.0, fixture.Velocity(-60.0, -100.0)},
+           {10000.0, 2000.0, 1900.0, fixture.Velocity(-30.0, 100.0)}},
+          {"supersonic streams that collide, i is faster",
+           {1000.0, 300.0, 300.0, fixture.Velocity(1900.0, 400.0)},
+           {1200.0, 320.0, 310.0, fixture.Velocity(-1700.0, -300.0)}},
+          {"supersonic streams that collide, j is faster",
+           {1200.0, 320.0, 310.0, fixture.Velocity(1700.0, -300.0)},
+           {1000.0, 300.0, 300.0, fixture.Velocity(-1900.0, 400.0)}},
+          {"Mach 5 normal to the face, from i to j",
+           {1000.0, 300.0, 300.0, fixture.Velocity(1850.0, 200.0)},
+           {1200.0, 320.0, 310.0, fixture.Velocity(1800.0, 250.0)}},
+          {"Mach 5 normal to the face, from j to i",
+           {1200.0, 320.0, 310.0, fixture.Velocity(-1800.0, 250.0)},
+           {1000.0, 300.0, 300.0, fixture.Velocity(-1850.0, 200.0)}},
+          {"Mach 5 almost tangential to the face, from i to j",
+           {5000.0, 1500.0, 1500.0, fixture.Velocity(300.0, 4100.0)},
+           {5600.0, 1550.0, 1530.0, fixture.Velocity(390.0, 4000.0)}},
+          {"Mach 5 almost tangential to the face, from j to i",
+           {5600.0, 1550.0, 1530.0, fixture.Velocity(-390.0, 4000.0)},
+           {5000.0, 1500.0, 1500.0, fixture.Velocity(-300.0, 4100.0)}},
+      };
+      faceCases.insert(faceCases.end(), extraCases.begin(), extraCases.end());
 
-    /*--- Only velocity diffusion, both velocity and pressure diffusion, only pressure diffusion. ---*/
-    for (const su2double sensor : {0.0, 0.6, 1.0}) {
-      fixture.sensor = sensor;
-      for (const auto& faceCase : faceCases) {
-        INFO("nDim = " << nDim << ", sensor = " << sensor << ", " << faceCase.name);
-        CHECK(fixture.JacobianError(scheme, faceCase.state_i, faceCase.state_j, relStep) < tolerance);
+      /*--- Only velocity diffusion, both velocity and pressure diffusion, only pressure diffusion. ---*/
+      for (const su2double sensor : {0.0, 0.6, 1.0}) {
+        fixture.sensor = sensor;
+        for (const auto& faceCase : faceCases) {
+          INFO("MACH_NUMBER = " << mach << ", nDim = " << nDim << ", sensor = " << sensor << ", " << faceCase.name);
+          CHECK(fixture.JacobianError(scheme, faceCase.state_i, faceCase.state_j, relStep) < tolerance);
+        }
       }
     }
   }
