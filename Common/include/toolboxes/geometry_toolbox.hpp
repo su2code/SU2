@@ -142,6 +142,25 @@ inline void CrossProduct(const T* a, const T* b, T* c) {
 }
 
 /*!
+ * \brief Velocity of a point of a rigid body, xDot + Omega x (coord - center) / lRef.
+ * \param[in] nDim - Number of spatial dimensions.
+ * \param[in] xDot - Translation velocity.
+ * \param[in] omega - Angular velocity (3 components).
+ * \param[in] center - Center of rotation.
+ * \param[in] lRef - Reference length of the coordinates.
+ * \param[in] coord - Coordinates of the point.
+ * \param[out] vel - Velocity of the point (nDim components).
+ */
+template <class T, typename Int>
+inline void RigidBodyVelocity(Int nDim, const T* xDot, const T* omega, const T* center, const T& lRef, const T* coord,
+                              T* vel) {
+  T r[3] = {0.0, 0.0, 0.0}, omegaCrossR[3];
+  for (Int iDim = 0; iDim < nDim; iDim++) r[iDim] = (coord[iDim] - center[iDim]) / lRef;
+  CrossProduct(omega, r, omegaCrossR);
+  for (Int iDim = 0; iDim < nDim; iDim++) vel[iDim] = xDot[iDim] + omegaCrossR[iDim];
+}
+
+/*!
  * \brief Compute the coordinate (c) where the line defined by coordinate l0 and
  *        direction d intersects the plane defined by point p0 and normal n.
  * \return The intersection distance.

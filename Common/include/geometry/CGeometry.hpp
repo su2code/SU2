@@ -1136,6 +1136,49 @@ class CGeometry {
   void SetWallVelocity(const CConfig* config, bool print = false);
 
   /*!
+   * \brief How the velocity of a no-slip wall is known, see GetWallMotion.
+   */
+  enum class WallVelocitySource {
+    AT_REST,                /*!< \brief Static grid, the wall does not move. */
+    RIGID_RATES,            /*!< \brief Rigid motion given by rates: xDot + Omega x (x - Center). */
+    GRID_VELOCITY_OFF_WALL, /*!< \brief Rigid mesh motion, the grid velocity of any point is that of the wall motion. */
+    GRID_VELOCITY_AT_WALL,  /*!< \brief Only the grid velocity of the wall node is a wall velocity (deforming,
+                                         aeroelastic or externally driven surfaces). */
+  };
+
+  /*!
+   * \brief Motion of a no-slip wall marker, evaluated once per marker.
+   */
+  struct WallMotion {
+    WallVelocitySource source = WallVelocitySource::AT_REST;
+    su2double xDot[MAXNDIM] = {0.0};   /*!< \brief Non-dimensional translation velocity (RIGID_RATES). */
+    su2double Omega[MAXNDIM] = {0.0};  /*!< \brief Non-dimensional angular velocity (RIGID_RATES). */
+    su2double Center[MAXNDIM] = {0.0}; /*!< \brief Center of rotation, in mesh units (RIGID_RATES). */
+    su2double LengthRef = 1.0;         /*!< \brief Reference length of the coordinates (RIGID_RATES). */
+  };
+
+  /*!
+   * \brief Describe the motion of a no-slip wall marker (config values non-dimensionalized as in
+   *        SetRotationalVelocity and SetWallVelocity).
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iMarker - Wall marker.
+   * \return Motion of the wall marker.
+   */
+  WallMotion GetWallMotion(const CConfig* config, unsigned short iMarker) const;
+
+  /*!
+   * \brief Velocity of the motion of a wall evaluated at a point off the wall, used by the wall functions to form the
+   *        velocity relative to the wall. For a rigid motion this is the rigid-body velocity of the wall at that point,
+   *        so that fluid moving rigidly with the wall has no velocity relative to it.
+   * \param[in] motion - Motion of the wall marker, from GetWallMotion.
+   * \param[in] iPoint - Wall node.
+   * \param[in] jPoint - Point off the wall.
+   * \param[out] WallVel - Velocity of the wall motion at jPoint.
+   */
+  void GetWallVelocityAtPoint(const WallMotion& motion, unsigned long iPoint, unsigned long jPoint,
+                              su2double* WallVel) const;
+
+  /*!
    * \brief Set the grid velocity via finite differencing at each node.
    * \param[in] config - Definition of the particular problem.
    */
