@@ -950,6 +950,7 @@ enum class CENTERED {
   JST_MAT,        /*!< \brief JST with matrix dissipation. */
   JST_KE,         /*!< \brief Kinetic Energy preserving Jameson-Smith-Turkel centered numerical method. */
   LD2,            /*!< \brief Low-Dissipation Low-Dispersion (LD2) centered scheme. */
+  KEEP,           /*!< \brief Kinetic Energy and Entropy Preserving centered scheme (Kuya et al., JCP 2023). */
   CDS             /*!< \brief Central Difference Scheme used for pressure based solver. */
 };
 static const MapType<std::string, CENTERED> Centered_Map = {
@@ -959,6 +960,7 @@ static const MapType<std::string, CENTERED> Centered_Map = {
   MakePair("JST_MAT", CENTERED::JST_MAT)
   MakePair("LAX-FRIEDRICH", CENTERED::LAX)
   MakePair("LD2", CENTERED::LD2)
+  MakePair("KEEP", CENTERED::KEEP)
   MakePair("CDS", CENTERED::CDS)
 };
 
@@ -1682,6 +1684,18 @@ static const MapType<std::string, TURB_SGS_MODEL> SGS_Model_Map = {
   MakePair("SMAGORINSKY",  TURB_SGS_MODEL::SMAGORINSKY)
   MakePair("WALE",         TURB_SGS_MODEL::WALE)
   MakePair("VREMAN",       TURB_SGS_MODEL::VREMAN)
+};
+
+/*!
+ * \brief Running-average methods for the TIME_AVERAGE volume output fields (see COutput::SetAvgVolumeOutputValue).
+ */
+enum class TIME_AVG_METHOD {
+  CUMULATIVE,   /*!< \brief Every sample has the same weight 1/N. */
+  EXPONENTIAL   /*!< \brief Exponential moving average, every new sample has the fixed weight TIME_AVG_EXP_CONST. */
+};
+static const MapType<std::string, TIME_AVG_METHOD> TimeAvgMethod_Map = {
+  MakePair("CUMULATIVE",  TIME_AVG_METHOD::CUMULATIVE)
+  MakePair("EXPONENTIAL", TIME_AVG_METHOD::EXPONENTIAL)
 };
 
 /*!
@@ -2434,12 +2448,14 @@ enum class OUTPUT_TYPE {
   PARAVIEW_XML,            /*!< \brief Paraview XML with binary data format */
   SURFACE_PARAVIEW_XML,    /*!< \brief Surface Paraview XML with binary data format */
   PARAVIEW_MULTIBLOCK,     /*!< \brief Paraview XML Multiblock */
+  PARAVIEW_HDF,            /*!< \brief Paraview HDF5 time series with the mesh in one master file */
   PARAVIEW_PARALLEL,       /*!< \brief Paraview parallel XML (.pvtu), one piece per rank. */
   SURFACE_PARAVIEW_PARALLEL, /*!< \brief Surface Paraview parallel XML (.pvtu), one piece per rank. */
   CGNS,                    /*!< \brief CGNS format. */
   SURFACE_CGNS,            /*!< \brief CGNS format. */
   STL_ASCII,               /*!< \brief STL ASCII format for surface solution output. */
   STL_BINARY,              /*!< \brief STL binary format for surface solution output. Not implemented yet. */
+  RESTART_AVERAGES,        /*!< \brief SU2 binary file of the running averages, to continue them on restart. */
 };
 static const MapType<std::string, OUTPUT_TYPE> Output_Map = {
   MakePair("TECPLOT_ASCII", OUTPUT_TYPE::TECPLOT_ASCII)
@@ -2455,6 +2471,7 @@ static const MapType<std::string, OUTPUT_TYPE> Output_Map = {
   MakePair("PARAVIEW", OUTPUT_TYPE::PARAVIEW_XML)
   MakePair("SURFACE_PARAVIEW", OUTPUT_TYPE::SURFACE_PARAVIEW_XML)
   MakePair("PARAVIEW_MULTIBLOCK", OUTPUT_TYPE::PARAVIEW_MULTIBLOCK)
+  MakePair("PARAVIEW_HDF", OUTPUT_TYPE::PARAVIEW_HDF)
   MakePair("PARAVIEW_PARALLEL", OUTPUT_TYPE::PARAVIEW_PARALLEL)
   MakePair("SURFACE_PARAVIEW_PARALLEL", OUTPUT_TYPE::SURFACE_PARAVIEW_PARALLEL)
   MakePair("MESH", OUTPUT_TYPE::MESH)
@@ -2465,6 +2482,7 @@ static const MapType<std::string, OUTPUT_TYPE> Output_Map = {
   MakePair("SURFACE_CGNS", OUTPUT_TYPE::SURFACE_CGNS)
   MakePair("STL_ASCII", OUTPUT_TYPE::STL_ASCII)
   MakePair("STL_BINARY", OUTPUT_TYPE::STL_BINARY)
+  MakePair("RESTART_AVERAGES", OUTPUT_TYPE::RESTART_AVERAGES)
 };
 
 /*!
@@ -2479,6 +2497,7 @@ inline bool isParaview(OUTPUT_TYPE format) {
     case OUTPUT_TYPE::PARAVIEW_XML:
     case OUTPUT_TYPE::SURFACE_PARAVIEW_XML:
     case OUTPUT_TYPE::PARAVIEW_MULTIBLOCK:
+    case OUTPUT_TYPE::PARAVIEW_HDF:
     case OUTPUT_TYPE::PARAVIEW_PARALLEL:
     case OUTPUT_TYPE::SURFACE_PARAVIEW_PARALLEL:
       return true;

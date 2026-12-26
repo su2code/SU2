@@ -128,6 +128,7 @@ class TestCase:
 
         # The test condition. These must be set after initialization
         self.test_iter = 1
+        self.inner_iter = None
         self.ntest_vals = 4
         self.test_vals = []
         self.tapetest_vals = []
@@ -998,10 +999,13 @@ class TestCase:
         else:
             adjust_string = "ITER"
         for line in lines:
-            if not line.strip().split("=")[0].strip() == adjust_string:
-                file_out.write(line)
-            else:
+            key = line.strip().split("=")[0].strip()
+            if key == adjust_string:
                 file_out.write(adjust_string+"=%d\n"%(new_iter))
+            elif self.inner_iter is not None and key == "INNER_ITER":
+                file_out.write("INNER_ITER=%d\n"%(self.inner_iter))
+            else:
+                file_out.write(line)
         file_out.close()
         os.chdir(workdir)
 

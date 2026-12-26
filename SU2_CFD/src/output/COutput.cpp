@@ -44,6 +44,7 @@
 #include "../../include/output/filewriter/CSTLFileWriter.hpp"
 #include "../../include/output/filewriter/CParaviewBinaryFileWriter.hpp"
 #include "../../include/output/filewriter/CParaviewXMLFileWriter.hpp"
+#include "../../include/output/filewriter/CParaviewHDFFileWriter.hpp"
 #include "../../include/output/filewriter/CParaviewPVTUFileWriter.hpp"
 #include "../../include/output/filewriter/CParaviewVTMFileWriter.hpp"
 #include "../../include/output/filewriter/CTecplotFileWriter.hpp"
@@ -255,6 +256,7 @@ COutput::~COutput() {
   delete historyFileTable;
   delete volumeDataSorter;
   delete volumeDataSorterCompact;
+  delete volumeDataSorterAvg;
   delete surfaceDataSorter;
 
 }
@@ -647,8 +649,7 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
 
       /*--- Load the connectivity without sorting it: each rank writes the elements of its own partition.
        A piece holds the points of these elements, so only the points on partition boundaries are written
-       in two or more pieces. The point data is split among the ranks by global index, so how much of it a
-       rank gets from other ranks depends on the mesh numbering. ---*/
+       in two or more pieces, and only the data of points of other partitions comes from other ranks. ---*/
 
       volumeDataSorter->SortConnectivity(config, geometry, false);
 
@@ -721,6 +722,52 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
         /*--- and we write the data into the folder with the iteration number ---*/
         if (!config->GetWrt_Volume_Overwrite())
           vtmWriter->WriteFolderData(filename_iter, config, multiZoneHeaderString, volumeDataSorter, surfaceDataSorter, geometry);
+      }
+      break;
+
+    case OUTPUT_TYPE::PARAVIEW_HDF:
+      {
+        extension = CParaviewHDFFileWriter::fileExt;
+
+        if (fileName.empty())
+          fileName = config->GetFilename(volumeFilename, "", curTimeIter);
+
+        CParaviewHDFFileWriter::TimeSeries series;
+
+        /*--- The master file has the name of the step files without the time iteration. ---*/
+
+        const string suffix = config->GetUnsteady_FileName("", curTimeIter, "");
+        series.masterName = fileName.substr(0, fileName.size() - suffix.size());
+        series.stepName = [config, master = series.masterName](long long timeIter) {
+          return config->GetUnsteady_FileName(master, static_cast<int>(timeIter), "");
+        };
+
+        for (unsigned short iFile = 0; iFile < config->GetnVolumeOutputFiles(); iFile++) {
+          if (config->GetVolumeOutputFiles()[iFile] == format)
+            series.interval = max(1ul, config->GetVolumeOutputFrequency(iFile));
+        }
+
+        /*--- The history fields of the time are not set when SU2_SOL writes the files. ---*/
+
+        series.timeIter = curTimeIter;
+        series.time = SU2_TYPE::GetValue(GetHistoryFieldValue("CUR_TIME"));
+        series.timeStep = SU2_TYPE::GetValue(GetHistoryFieldValue("TIME_STEP"));
+        if (series.timeStep <= 0.0) {
+          series.timeStep = SU2_TYPE::GetValue(config->GetTime_Step());
+          series.time = curTimeIter * series.timeStep;
+        }
+        series.restart = config->GetRestart();
+        series.startIter = min<long long>(curTimeIter, series.restart ? config->GetRestart_Iter() : 0);
+        series.firstWrite = !paraviewSeriesStarted;
+
+        /*--- The connectivity is only needed for the mesh, which is written once. ---*/
+
+        if (series.firstWrite) volumeDataSorter->SortConnectivity(config, geometry, true);
+        paraviewSeriesStarted = true;
+
+        LogOutputFiles("Paraview HDF5");
+        fileWriter = new CParaviewHDFFileWriter(volumeDataSorter, std::move(series),
+                                                config->GetVolume_Output_Double_Precision());
       }
       break;
 
@@ -994,6 +1041,12 @@ bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** sol
   /*--- Check if the data sorters are allocated, if not, allocate them. --- */
   AllocateDataSorters(config, geometry);
 
+  /*--- Restore the averaged fields (RESTART_AVERAGE) once, before the first data load. ---*/
+  if (!averagedFieldsRestoreAttempted) {
+    averagedFieldsRestoreAttempted = true;
+    if (config->GetRestart_Average()) RestoreAveragedFields(config, geometry, solver_container);
+  }
+
   for (unsigned short iFile = 0; iFile < nVolumeFiles; iFile++) {
 
     /*--- Collect the volume data from the solvers.
@@ -1007,16 +1060,23 @@ bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** sol
     }
     if (!write_file) continue;
 
-    /*--- Partition and sort the data --- */
-
-    volumeDataSorter->SortOutputData();
-    if (volumeDataSorterCompact != nullptr) volumeDataSorterCompact->SortOutputData();
-
     if (rank == MASTER_NODE && !isFileWrite) {
       fileWritingTable->SetAlign(PrintingToolbox::CTablePrinter::CENTER);
       fileWritingTable->PrintHeader();
       fileWritingTable->SetAlign(PrintingToolbox::CTablePrinter::LEFT);
     }
+    isFileWrite = true;
+
+    /*--- The averages file reads the unsorted data, it needs no sorting. ---*/
+    if (VolumeFiles[iFile] == OUTPUT_TYPE::RESTART_AVERAGES) {
+      WriteAveragedFields(config, geometry);
+      continue;
+    }
+
+    /*--- Partition and sort the data --- */
+
+    volumeDataSorter->SortOutputData();
+    if (volumeDataSorterCompact != nullptr) volumeDataSorterCompact->SortOutputData();
 
     /*--- Loop through all requested output files and write
      * the partitioned and sorted data stored in the data sorters. ---*/
@@ -1026,8 +1086,6 @@ bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** sol
     /*--- Write any additonal files defined in the child class ----*/
 
     WriteAdditionalFiles(config, geometry, solver_container);
-
-    isFileWrite = true;
   }
 
   if (rank == MASTER_NODE && isFileWrite) {
@@ -1867,6 +1925,20 @@ void COutput::PreprocessVolumeOutput(CConfig *config){
     }
   }
 
+  /*--- The averages file holds the time-averaged fields requested in VOLUME_OUTPUT. ---*/
+  if (config->GetWrt_Restart_Averages() || config->GetRestart_Average()) {
+    bool hasAvgField = false;
+    for (const auto& it : volumeOutput_Map) {
+      if (it.second.offset != -1 && it.second.outputGroup == "TIME_AVERAGE") hasAvgField = true;
+    }
+    if (!hasAvgField) {
+      SU2_MPI::Error("OUTPUT_FILES= RESTART_AVERAGES or RESTART_AVERAGE= YES requires time-averaged fields\n"
+                     "in VOLUME_OUTPUT, e.g. TIME_AVERAGE or MEAN_VELOCITY-X.", CURRENT_FUNCTION);
+    }
+  }
+
+  CheckTimeAveragedFields();
+
   for (size_t iReqField = 0; iReqField < nRequestedVolumeFields; iReqField++){
     if (!FoundField[iReqField]){
       FieldsToRemove.push_back(requestedVolumeFields[iReqField]);
@@ -1909,6 +1981,10 @@ void COutput::LoadDataIntoSorter(CConfig* config, CGeometry* geometry, CSolver**
   unsigned short iMarker = 0;
   unsigned long iPoint = 0, jPoint = 0;
   unsigned long iVertex = 0;
+
+  /*--- Cache the running-average method, used by SetAvgVolumeOutputValue. ---*/
+  timeAvgMethod = config->GetKind_TimeAvgMethod();
+  timeAvgExpConst = config->GetTimeAvg_Exp_Const();
 
   /*--- Reset the offset cache and index --- */
   cachePosition = 0;
@@ -2047,7 +2123,13 @@ su2double COutput::GetVolumeOutputValue(const string& name, unsigned long iPoint
 
 void COutput::SetAvgVolumeOutputValue(const string& name, unsigned long iPoint, su2double value){
 
-  const su2double scaling = 1.0 / su2double(curAbsTimeIter + 1);
+  /*--- CUMULATIVE: weight 1/N. EXPONENTIAL: fixed weight, the very first sample initializes. ---*/
+  su2double scaling;
+  if (timeAvgMethod == TIME_AVG_METHOD::EXPONENTIAL && (curAbsTimeIter + priorAvgSamples) > 0) {
+    scaling = timeAvgExpConst;
+  } else {
+    scaling = 1.0 / su2double(curAbsTimeIter + priorAvgSamples + 1);
+  }
 
   if (buildFieldIndexCache) {
     /*--- Build up the offset cache to speed up subsequent
