@@ -2993,7 +2993,6 @@ enum class MPI_QUANTITIES {
   SENSOR               ,  /*!< \brief Dissipation sensor communication. */
   AUXVAR_GRADIENT      ,  /*!< \brief Auxiliary variable gradient communication. */
   COORDINATES          ,  /*!< \brief Vertex coordinates communication. */
-  COORDINATES_OLD      ,  /*!< \brief Old vertex coordinates communication. */
   MAX_LENGTH           ,  /*!< \brief Maximum length communication. */
   WALL_DISTANCE        ,  /*!< \brief Wall distance and roughness of the nearest wall communication. */
   GRID_VELOCITY        ,  /*!< \brief Grid velocity communication. */
