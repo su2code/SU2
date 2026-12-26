@@ -1067,7 +1067,7 @@ void COutput::PrintConvergenceSummary(){
   ConvSummary.AddColumn("Converged",12);
   ConvSummary.SetAlign(PrintingToolbox::CTablePrinter::CENTER);
   ConvSummary.PrintHeader();
-  for (unsigned short iField_Conv = 0; iField_Conv < convFields.size(); iField_Conv++){
+  for (size_t iField_Conv = 0; iField_Conv < convFields.size(); iField_Conv++){
     const string &convField = convFields[iField_Conv];
     if (historyOutput_Map.at(convField).fieldType == HistoryFieldType::COEFFICIENT) {
       string convMark = "No";
@@ -1733,7 +1733,7 @@ void COutput::CheckHistoryOutput(unsigned short nZone) {
   /*--- Check that the requested convergence monitoring field is available ---*/
   bool removedField = false;
   FieldsToRemove.clear();
-  for (unsigned short iField_Conv = 0; iField_Conv < convFields.size(); iField_Conv++){
+  for (size_t iField_Conv = 0; iField_Conv < convFields.size(); iField_Conv++){
     if (historyOutput_Map.count(convFields[iField_Conv]) == 0){
       /*--- NEMO density residuals now identify each species explicitly. Do not
        * discard an obsolete selector, which could weaken a mixed stopping criterion.
@@ -1770,7 +1770,7 @@ void COutput::CheckHistoryOutput(unsigned short nZone) {
     }
     else{
       cout <<"Convergence field(s): ";
-      for (unsigned short iField_Conv = 0; iField_Conv < convFields.size(); iField_Conv++){
+      for (size_t iField_Conv = 0; iField_Conv < convFields.size(); iField_Conv++){
         cout << convFields[iField_Conv];
         if (iField_Conv != convFields.size() - 1) cout << ", ";
       }
@@ -1824,14 +1824,17 @@ void COutput::PreprocessVolumeOutput(CConfig *config){
     nRequestedVolumeFields++;
   }
 
-  /*--- Add the solution if it was not requested for backwards compatibility, unless the COMPACT keyword was used to request exclusively the specified fields. ---*/
-  auto itSol = std::find(requestedVolumeFields.begin(), requestedVolumeFields.end(), "SOLUTION");
-  if (itSol == requestedVolumeFields.end()) {
-    auto itCompact = std::find(requestedVolumeFields.begin(), requestedVolumeFields.end(), "COMPACT");
-    if (itCompact == requestedVolumeFields.end()) {
-      requestedVolumeFields.emplace_back("SOLUTION");
-      nRequestedVolumeFields++;
-     }
+  /*--- A non-compact restart shares the volume fields and must retain the solution. ---*/
+  const auto* files = config->GetVolumeOutputFiles();
+  const bool sharedRestart = !config->GetWrt_Restart_Compact() &&
+      std::any_of(files, files + config->GetnVolumeOutputFiles(), [](OUTPUT_TYPE format) {
+        return format == OUTPUT_TYPE::RESTART_BINARY || format == OUTPUT_TYPE::RESTART_ASCII || format == OUTPUT_TYPE::CSV;
+      });
+  const auto end = requestedVolumeFields.end();
+  if (std::find(requestedVolumeFields.begin(), end, "SOLUTION") == end &&
+      (sharedRestart || std::find(requestedVolumeFields.begin(), end, "COMPACT") == end)) {
+    requestedVolumeFields.emplace_back("SOLUTION");
+    nRequestedVolumeFields++;
   }
 
   std::vector<bool> FoundField(nRequestedVolumeFields, false);
