@@ -571,7 +571,7 @@ def main():
     periodic3d_axis_lsq.cfg_dir = "navierstokes/periodic3D_axis"
     periodic3d_axis_lsq.cfg_file = "wedge_lsq.cfg"
     periodic3d_axis_lsq.test_iter = 100
-    periodic3d_axis_lsq.test_vals = [-3.226009, -0.258629, 2.211455, -7.607800, -7.607800]
+    periodic3d_axis_lsq.test_vals = [-3.237334, -0.257357, 2.201442, -7.733700, -7.733700]
     test_list.append(periodic3d_axis_lsq)
 
     ##########################
@@ -1145,6 +1145,14 @@ def main():
     inc_heatTransfer_BC.test_vals = [-8.904266, -7.745636, -8.064003, -1.079197, -1671.000000]
     test_list.append(inc_heatTransfer_BC)
 
+    # 2D pin array, periodic with a body force, flow and weakly coupled heat equation
+    inc_periodic_weak_heat = TestCase('inc_periodic_weak_heat')
+    inc_periodic_weak_heat.cfg_dir = "incomp_navierstokes/streamwise_periodic/chtPinArray_2d"
+    inc_periodic_weak_heat.cfg_file = "periodic_weak_heat.cfg"
+    inc_periodic_weak_heat.test_iter = 10
+    inc_periodic_weak_heat.test_vals = [-4.712559, -5.747243, -5.751727, 873.702714]
+    test_list.append(inc_periodic_weak_heat)
+
     ############################
     ### Incompressible RANS  ###
     ############################
@@ -1162,7 +1170,7 @@ def main():
     inc_turb_morse_swirl_jet.cfg_dir   = "incomp_rans/morse_swirl_jet"
     inc_turb_morse_swirl_jet.cfg_file  = "morse_sa.cfg"
     inc_turb_morse_swirl_jet.test_iter = 10
-    inc_turb_morse_swirl_jet.test_vals = [-10.569500, -8.370534, -9.323232, 12.000000, -4.041427, 71.328000]
+    inc_turb_morse_swirl_jet.test_vals = [-9.980516, -8.058158, -9.324087, 13.000000, -4.161538, 71.328000]
     test_list.append(inc_turb_morse_swirl_jet)
 
     # NACA0012, SST_SUST
@@ -1648,7 +1656,7 @@ def main():
     sbs_backward_step.cfg_dir = "backscatter/backward_step"
     sbs_backward_step.cfg_file = "backwardStep.cfg"
     sbs_backward_step.test_iter = 3
-    sbs_backward_step.test_vals = [-6.352884, -3.465372, -5.507901, -3.906545, -9.506305, -6.365236, -6.331021, -6.331028]
+    sbs_backward_step.test_vals = [-6.352885, -3.465372, -5.507901, -3.906544, -9.506305, -6.365236, -6.331021, -6.331028]
     sbs_backward_step.unsteady = True
     sbs_backward_step.decompress = True
     sbs_backward_step.grid_file = "backward_step.su2"
@@ -1686,7 +1694,7 @@ def main():
     tgv_ld2.cfg_dir   = "navierstokes/taylor_green"
     tgv_ld2.cfg_file  = "tgv_ld2.cfg"
     tgv_ld2.test_iter = 19
-    tgv_ld2.test_vals = [-4.548555, -2.430787, -2.429877, -2.281349, -2.333425]
+    tgv_ld2.test_vals = [-4.638014, -2.430704, -2.430704, -2.280658, -2.370950]
     tgv_ld2.unsteady  = True
     test_list.append(tgv_ld2)
 
@@ -1928,7 +1936,7 @@ def main():
     bars_SST_2D.cfg_dir   = "sliding_interface/bars_SST_2D"
     bars_SST_2D.cfg_file  = "bars.cfg"
     bars_SST_2D.test_iter = 13
-    bars_SST_2D.test_vals = [13.000000, -0.464379, -1.525511]
+    bars_SST_2D.test_vals = [13.000000, -0.464374, -1.524411]
     bars_SST_2D.multizone = True
     test_list.append(bars_SST_2D)
 
@@ -2273,9 +2281,18 @@ def main():
     mms_fvm_vortex.cfg_dir   = "mms/fvm_euler"
     mms_fvm_vortex.cfg_file  = "inv_mms_vortex.cfg"
     mms_fvm_vortex.test_iter = 10
-    mms_fvm_vortex.test_vals = [-5.704300, -4.848072, 0.000000, 0.000000]
+    mms_fvm_vortex.test_vals = [-5.704011, -4.847997, 0.000000, 0.000000]
     mms_fvm_vortex.unsteady  = True
     test_list.append(mms_fvm_vortex)
+
+    # Same case with JST, periodic pairs meet at the corners of the mesh
+    mms_fvm_vortex_jst           = TestCase('mms_fvm_vortex_jst')
+    mms_fvm_vortex_jst.cfg_dir   = "mms/fvm_euler"
+    mms_fvm_vortex_jst.cfg_file  = "inv_mms_vortex_jst.cfg"
+    mms_fvm_vortex_jst.test_iter = 49
+    mms_fvm_vortex_jst.test_vals = [-5.837339, -4.912853, 0.000000, 0.000000]
+    mms_fvm_vortex_jst.unsteady  = True
+    test_list.append(mms_fvm_vortex_jst)
 
     # FVM, compressible, laminar N-S
     mms_fvm_ns           = TestCase('mms_fvm_ns')

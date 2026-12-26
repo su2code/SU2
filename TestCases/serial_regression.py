@@ -1120,7 +1120,7 @@ def main():
     edge_PPR.cfg_dir   = "nicf/edge"
     edge_PPR.cfg_file  = "edge_PPR.cfg"
     edge_PPR.test_iter = 20
-    edge_PPR.test_vals = [-12.051128, -5.877603, -0.000034, 0.000000]
+    edge_PPR.test_vals = [-12.052028, -5.878325, -0.000034, 0.000000]
     test_list.append(edge_PPR)
 
     # Peng-Robinson inlet state much lighter than the initial state, the iteration for it used to be endless
@@ -1270,7 +1270,7 @@ def main():
     bars_SST_2D.cfg_dir   = "sliding_interface/bars_SST_2D"
     bars_SST_2D.cfg_file  = "bars.cfg"
     bars_SST_2D.test_iter = 13
-    bars_SST_2D.test_vals = [13.000000, -0.462805, -1.525513]
+    bars_SST_2D.test_vals = [13.000000, -0.462801, -1.524413]
     bars_SST_2D.multizone = True
     test_list.append(bars_SST_2D)
 
@@ -1422,9 +1422,18 @@ def main():
     mms_fvm_vortex.cfg_dir   = "mms/fvm_euler"
     mms_fvm_vortex.cfg_file  = "inv_mms_vortex.cfg"
     mms_fvm_vortex.test_iter = 10
-    mms_fvm_vortex.test_vals = [-5.704300, -4.848072, 0.000000, 0.000000]
+    mms_fvm_vortex.test_vals = [-5.704011, -4.847997, 0.000000, 0.000000]
     mms_fvm_vortex.unsteady  = True
     test_list.append(mms_fvm_vortex)
+
+    # Same case with JST, periodic pairs meet at the corners of the mesh
+    mms_fvm_vortex_jst           = TestCase('mms_fvm_vortex_jst')
+    mms_fvm_vortex_jst.cfg_dir   = "mms/fvm_euler"
+    mms_fvm_vortex_jst.cfg_file  = "inv_mms_vortex_jst.cfg"
+    mms_fvm_vortex_jst.test_iter = 49
+    mms_fvm_vortex_jst.test_vals = [-5.837339, -4.912853, 0.000000, 0.000000]
+    mms_fvm_vortex_jst.unsteady  = True
+    test_list.append(mms_fvm_vortex_jst)
 
     # FVM, compressible, laminar N-S
     mms_fvm_ns           = TestCase('mms_fvm_ns')

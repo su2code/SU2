@@ -146,7 +146,7 @@ def main():
     discadj_incomp_turb_morse_swirl_jet.cfg_dir   = "incomp_rans/morse_swirl_jet"
     discadj_incomp_turb_morse_swirl_jet.cfg_file  = "morse_sa_adjoint.cfg"
     discadj_incomp_turb_morse_swirl_jet.test_iter = 10
-    discadj_incomp_turb_morse_swirl_jet.test_vals = [10.000000, -5.548801, -3.649226, -1.128723]
+    discadj_incomp_turb_morse_swirl_jet.test_vals = [10.000000, -5.598706, -3.667827, -1.144195]
     test_list.append(discadj_incomp_turb_morse_swirl_jet)
 
     ####################################################################

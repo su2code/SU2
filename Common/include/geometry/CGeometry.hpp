@@ -325,6 +325,9 @@ class CGeometry {
   PassiveRequest* reqP_P2PSend{nullptr}; /*!< \brief Data structure for point-to-point send requests. */
   PassiveRequest* reqP_P2PRecv{nullptr}; /*!< \brief Data structure for point-to-point recv requests. */
 
+  bool periodicPairIntersections{false};    /*!< \brief Whether distinct periodic pairs intersect in this zone. */
+  vector<passivedouble> periodicEdgeWeight; /*!< \brief Fraction of each edge stencil owned by this periodic copy. */
+
   /*--- Data structures for periodic communications. ---*/
 
   int maxCountPerPeriodicPoint{0}; /*!< \brief Maximum number of pieces of data sent per vertex in periodic comms. */
@@ -358,8 +361,6 @@ class CGeometry {
   bool PeriodicAxisPoints{false};              /*!< \brief Whether this rank has periodic points on a rotation axis. */
   su2double* bufD_PeriodicRecv{nullptr};       /*!< \brief Data structure for su2double periodic receive. */
   su2double* bufD_PeriodicSend{nullptr};       /*!< \brief Data structure for su2double periodic send. */
-  unsigned short* bufS_PeriodicRecv{nullptr};  /*!< \brief Data structure for unsigned long periodic receive. */
-  unsigned short* bufS_PeriodicSend{nullptr};  /*!< \brief Data structure for unsigned long periodic send. */
   SU2_MPI::Request* req_PeriodicSend{nullptr}; /*!< \brief Data structure for periodic send requests. */
   SU2_MPI::Request* req_PeriodicRecv{nullptr}; /*!< \brief Data structure for periodic recv requests. */
 
@@ -530,6 +531,35 @@ class CGeometry {
    * vertex in periodic comms, e.g., nPrimvarGrad*nDim.
    */
   void AllocatePeriodicComms(unsigned short val_countPerPeriodicPoint);
+
+  /*! \brief Rebuild after changing connectivity, periodic membership or transforms; not needed for coordinate motion.
+   */
+  void PreprocessPeriodicGeometry(const CConfig& config);
+
+  /*! \brief Zone-wide decision, identical on all MPI ranks, for intersecting periodic stencils. */
+  inline bool HasPeriodicPairIntersections() const { return periodicPairIntersections; }
+
+  /*! \brief Fraction of an edge stencil owned by this periodic copy. */
+  inline passivedouble GetPeriodicEdgeWeight(unsigned long iEdge) const {
+    return periodicEdgeWeight.empty() ? 1.0 : periodicEdgeWeight[iEdge];
+  }
+
+  /*!
+   * \brief Whether a periodic send of a point skips its edge iEdge to jPoint, because the periodic match has it too.
+   * \note Edges with weight below one are skipped, so they are counted once. From the second copy (nRot > 1) of a
+   * point on a rotation axis onwards, only the edges on the face of iMarker (not along the axis) are new.
+   * \param[in] iEdge - Edge of the sent point.
+   * \param[in] jPoint - Other point of the edge.
+   * \param[in] iMarker - Periodic marker of the send.
+   * \param[in] nRot - Copy number of the send, more than one only for points on a rotation axis.
+   * \param[in] donorMarker - Donor marker of iMarker, used only if nRot > 1.
+   */
+  inline bool IsPeriodicSharedEdge(unsigned long iEdge, unsigned long jPoint, unsigned long iMarker, unsigned long nRot,
+                                   unsigned long donorMarker) const {
+    if (nRot < 2) return GetPeriodicEdgeWeight(iEdge) < 1.0;
+    if (!nodes->GetPeriodicBoundary(jPoint)) return false;
+    return (nodes->GetVertex(jPoint, iMarker) < 0) || (nodes->GetVertex(jPoint, donorMarker) >= 0);
+  }
 
   /*! \brief Sum partial scalar or vector geometry data over periodic copies (called by the master). */
   void SumPeriodicGeometry(const CConfig* config, su2activematrix& values, int vectorIndex);
