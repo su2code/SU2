@@ -148,7 +148,7 @@ TEST_CASE("The Jacobians of NEMO AUSM+M use the gamma of each state", "[NEMO][Ja
   NEMOConvectionFixture fixture(2, "0.5");
   fixture.sensor = 0.6;
   CUpwAUSMPLUSM_NEMO scheme(2, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
-  const auto nSpecies = fixture.nSpecies;
+  const unsigned nSpecies = fixture.nSpecies;
   const auto nDim = fixture.nDim;
   const auto nVar = fixture.nVar;
 
