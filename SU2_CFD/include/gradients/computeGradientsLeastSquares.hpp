@@ -273,6 +273,7 @@ void addPeriodicLSQMetricTerms(CGeometry& geometry, const CConfig& config, bool 
 {
   constexpr unsigned short nEntries = nDim*(nDim+1)/2;
   const auto nPeriodic = config.GetnMarker_Periodic();
+  const bool intersectingPairs = geometry.HasPeriodicPairIntersections();
 
   /*--- Make sure the communication buffers are large enough. ---*/
 
@@ -327,15 +328,39 @@ void addPeriodicLSQMetricTerms(CGeometry& geometry, const CConfig& config, bool 
             GeometryToolbox::Rotate(rotMatrix, translation, distance, rotCoord);
           };
 
-          /*--- Same stencil as the right-hand sides of CSolver::InitiatePeriodicComms: from the
-           *    second copy of a point on a rotation axis onwards, the edges on the face of this
-           *    marker (not along the axis) are new. ---*/
+          const auto buf_offset = (msg_offset + iSend)*nEntries;
+
+          /*--- With intersecting periodic pairs the local normal matrix already has the edge
+           *    weights, the whole matrix (with the terms of the pairs done before) is sent, as
+           *    in CSolver::InitiatePeriodicComms. Rotations are not allowed in that case, the
+           *    rotation is applied anyway for consistency with the solver comms. ---*/
+
+          if (intersectingPairs) {
+            su2double rotated[nDim][nDim] = {{0.0}};
+            for (size_t iDim = 0; iDim < nDim; ++iDim)
+              for (size_t jDim = iDim; jDim < nDim; ++jDim)
+                for (size_t kDim = 0; kDim < nDim; ++kDim)
+                  for (size_t lDim = 0; lDim < nDim; ++lDim)
+                    rotated[iDim][jDim] += rotMatrix[iDim][kDim] *
+                                           normalMatrix(iPoint, lsqCacheIdx(nDim, min(kDim,lDim), max(kDim,lDim))) *
+                                           rotMatrix[jDim][lDim];
+            for (size_t iDim = 0; iDim < nDim; ++iDim)
+              for (size_t jDim = iDim; jDim < nDim; ++jDim)
+                geometry.bufD_PeriodicSend[buf_offset + lsqCacheIdx(nDim, iDim, jDim)] = rotated[iDim][jDim];
+            continue;
+          }
+
+          /*--- Same stencil as the right-hand sides of CSolver::InitiatePeriodicComms: edges that
+           *    the periodic match also has (edge weight below one) are skipped. From the second copy
+           *    of a point on a rotation axis onwards, the edges on the face of this marker (not along
+           *    the axis) are new. ---*/
 
           const auto donorMarker = (nRot > 1) ? config.GetMarker_Periodic_Donor(markerTag) : 0;
 
-          auto sharedEdge = [&](unsigned long jPoint) {
+          auto sharedEdge = [&](unsigned long iEdge, unsigned long jPoint) {
+            if (nRot < 2) return geometry.GetPeriodicEdgeWeight(iEdge) < 1.0;
             if (!geometry.nodes->GetPeriodicBoundary(jPoint)) return false;
-            return (nRot < 2) || (geometry.nodes->GetVertex(jPoint, iMarker) < 0) ||
+            return (geometry.nodes->GetVertex(jPoint, iMarker) < 0) ||
                    (geometry.nodes->GetVertex(jPoint, donorMarker) >= 0);
           };
 
@@ -346,12 +371,13 @@ void addPeriodicLSQMetricTerms(CGeometry& geometry, const CConfig& config, bool 
 
           su2double A[nEntries] = {0.0};
 
-          for (auto jPoint : geometry.nodes->GetPoints(iPoint)) {
+          for (auto iNeigh = 0u; iNeigh < geometry.nodes->GetnPoint(iPoint); ++iNeigh) {
+            const auto jPoint = geometry.nodes->GetPoint(iPoint, iNeigh);
 
             /*--- Avoid periodic boundary points so that we do not
              *    duplicate edges on both sides of the periodic BC. ---*/
 
-            if (sharedEdge(jPoint)) continue;
+            if (sharedEdge(geometry.nodes->GetEdge(iPoint, iNeigh), jPoint)) continue;
 
             su2double rotCoord_j[nDim] = {0.0};
             transform(geometry.nodes->GetCoord(jPoint), rotCoord_j);
@@ -369,8 +395,6 @@ void addPeriodicLSQMetricTerms(CGeometry& geometry, const CConfig& config, bool 
               for (size_t jDim = iDim; jDim < nDim; ++jDim)
                 A[lsqCacheIdx(nDim, iDim, jDim)] += dist_ij[iDim]*dist_ij[jDim]/weight;
           }
-
-          const auto buf_offset = (msg_offset + iSend)*nEntries;
 
           for (unsigned short k = 0; k < nEntries; ++k)
             geometry.bufD_PeriodicSend[buf_offset + k] = A[k];
@@ -471,6 +495,11 @@ void computeLSQMetrics(CGeometry& geometry, const CConfig& config, bool weighted
     if (metricCache.size() == 0) metricCache.resize(nPoint, nEntries);
   } END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
+  /*--- Edges shared by intersecting periodic pairs are counted with their weight (as in the
+   *    right-hand sides of computeGradientsLeastSquaresCached). ---*/
+
+  const bool periodicWeights = (config.GetnMarker_Periodic() > 0) && geometry.HasPeriodicPairIntersections();
+
   /*--- Accumulate the unique entries of the normal matrix A (upper triangle, row-wise)
    *    in the cache, the factorization is done in place after the periodic exchange. ---*/
 
@@ -480,7 +509,8 @@ void computeLSQMetrics(CGeometry& geometry, const CConfig& config, bool weighted
 
     su2double A[nEntries] = {0.0};
 
-    for (auto jPoint : geometry.nodes->GetPoints(iPoint)) {
+    for (auto iNeigh = 0u; iNeigh < geometry.nodes->GetnPoint(iPoint); ++iNeigh) {
+      const auto jPoint = geometry.nodes->GetPoint(iPoint, iNeigh);
       su2double dist_ij[nDim] = {0.0};
       GeometryToolbox::Distance(nDim, geometry.nodes->GetCoord(jPoint), coord_i, dist_ij);
 
@@ -490,6 +520,7 @@ void computeLSQMetrics(CGeometry& geometry, const CConfig& config, bool weighted
         if (dist2 <= 0.0) continue;
         weight = 1.0 / dist2;
       }
+      if (periodicWeights) weight *= geometry.GetPeriodicEdgeWeight(geometry.nodes->GetEdge(iPoint, iNeigh));
 
       for (size_t iDim = 0; iDim < nDim; ++iDim)
         for (size_t jDim = iDim; jDim < nDim; ++jDim)
@@ -610,6 +641,12 @@ void computeGradientsLeastSquaresCached(CSolver* solver,
   const bool safeColoring = !coloring.empty() &&
                             ((omp_get_max_threads() == 1) || (coloring.getOuterSize() > 1));
 
+  /*--- Edges shared by intersecting periodic pairs are added once per pair, they are scaled by their
+   *    weight (the cached metric terms use the same weights, see computeLSQMetrics). ---*/
+
+  const bool periodicWeights = (solver != nullptr) && (config.GetnMarker_Periodic() > 0) &&
+                               geometry.HasPeriodicPairIntersections();
+
   if (safeColoring) {
     const size_t groupSize = geometry.GetEdgeColorGroupSize();
 
@@ -633,6 +670,7 @@ void computeGradientsLeastSquaresCached(CSolver* solver,
           if (dist2 <= 0.0) continue;
           weight = 1.0 / dist2;
         }
+        if (periodicWeights) weight *= geometry.GetPeriodicEdgeWeight(iEdge);
 
         for (size_t iVar = varBegin; iVar < varEnd; ++iVar) {
           const su2double delta_ij = weight * (field(jPoint,iVar) - field(iPoint,iVar));
@@ -652,7 +690,8 @@ void computeGradientsLeastSquaresCached(CSolver* solver,
     for (size_t iPoint = 0; iPoint < nPointDomain; ++iPoint) {
       const auto coord_i = geometry.nodes->GetCoord(iPoint);
 
-      for (auto jPoint : geometry.nodes->GetPoints(iPoint)) {
+      for (auto iNeigh = 0u; iNeigh < geometry.nodes->GetnPoint(iPoint); ++iNeigh) {
+        const auto jPoint = geometry.nodes->GetPoint(iPoint, iNeigh);
         su2double dist_ij[nDim] = {0.0};
         GeometryToolbox::Distance(nDim, geometry.nodes->GetCoord(jPoint), coord_i, dist_ij);
 
@@ -662,6 +701,7 @@ void computeGradientsLeastSquaresCached(CSolver* solver,
           if (dist2 <= 0.0) continue;
           weight = 1.0 / dist2;
         }
+        if (periodicWeights) weight *= geometry.GetPeriodicEdgeWeight(geometry.nodes->GetEdge(iPoint, iNeigh));
 
         for (size_t iVar = varBegin; iVar < varEnd; ++iVar) {
           const su2double delta_ij = weight * (field(jPoint,iVar) - field(iPoint,iVar));

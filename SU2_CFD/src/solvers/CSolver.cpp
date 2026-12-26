@@ -978,11 +978,14 @@ void CSolver::InitiatePeriodicComms(CGeometry *geometry,
             /*--- Set a flag for unweighted or weighted least-squares. ---*/
 
             if (intersectingPairs) {
-              if (nDim == 2)
-                detail::rotateLeastSquaresNormalMatrix(iPoint, base_nodes->GetRmatrix(), rotMatrix2D, &bufDSend[buf_offset]);
-              else
-                detail::rotateLeastSquaresNormalMatrix(iPoint, base_nodes->GetRmatrix(), rotMatrix3D, &bufDSend[buf_offset]);
-              buf_offset += static_cast<unsigned long>(nDim) * nDim;
+              /*--- The cached LSQ metrics already include the matrix of the periodic copies. ---*/
+              if (!config->GetLSQMetricCaching()) {
+                if (nDim == 2)
+                  detail::rotateLeastSquaresNormalMatrix(iPoint, base_nodes->GetRmatrix(), rotMatrix2D, &bufDSend[buf_offset]);
+                else
+                  detail::rotateLeastSquaresNormalMatrix(iPoint, base_nodes->GetRmatrix(), rotMatrix3D, &bufDSend[buf_offset]);
+                buf_offset += static_cast<unsigned long>(nDim) * nDim;
+              }
               for (auto iField = 0u; iField < ICOUNT; ++iField)
                 Rotate(zeros, gradient[iPoint][iField], rotBlock[iField]);
               if (rotate_periodic && !auxiliary) {

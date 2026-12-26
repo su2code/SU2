@@ -1196,6 +1196,9 @@ int NumberOfAxisCopies(const CConfig& config, unsigned short nDim, unsigned shor
 }  // namespace
 
 void CGeometry::PreprocessPeriodicGeometry(const CConfig& config) {
+  /*--- The cached LSQ metrics use the periodic stencil (edge weights and comms). ---*/
+  InvalidateLSQMetricCache();
+
   const auto nPairs = config.GetnMarker_Periodic() / 2;
   if (nPairs == 0) {
     periodicPairIntersections = false;

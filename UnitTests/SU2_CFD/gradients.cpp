@@ -160,6 +160,30 @@ TEST_CASE("LS", "[Gradients]") { testLeastSquares<LinearFunction>(false); }
 
 TEST_CASE("WLS", "[Gradients]") { testLeastSquares<LinearFunction>(true); }
 
+/*!
+ * \brief Check the assembled weighted LS normal matrix A of a point (upper triangle, xz term repeated in
+ * entry (2,1)). With cached LSQ metrics the solver Rmatrix is not used, the cache has S = inv(A), so S*A = I is
+ * checked.
+ */
+template <class MatrixType>
+void checkNormalMatrix(const CGeometry& geometry, const CConfig& config, const MatrixType& matrix, unsigned long iPoint,
+                       const su2double (&expected)[3][3]) {
+  if (config.GetLSQMetricCaching()) {
+    const auto& cache = geometry.GetLSQMetricCache(true);
+    for (auto i = 0u; i < 3; ++i)
+      for (auto j = 0u; j < 3; ++j) {
+        su2double product = 0;
+        for (auto k = 0u; k < 3; ++k)
+          product += cache(iPoint, detail::lsqCacheIdx(3, min(i, k), max(i, k))) * expected[k][j];
+        CHECK(product == Approx(i == j ? 1.0 : 0.0).margin(1e-12));
+      }
+    return;
+  }
+  for (auto i = 0u; i < 3; ++i)
+    for (auto j = i; j < 3; ++j) CHECK(matrix(iPoint, i, j) == Approx(expected[i][j]).margin(1e-12));
+  CHECK(matrix(iPoint, 2, 1) == Approx(expected[0][2]).margin(1e-12));
+}
+
 TEST_CASE("Periodic stencils", "[Periodic][Gradients]") {
   const auto nPairs = GENERATE(1u, 2u, 3u);
   const bool diagonal = GENERATE(false, true);
@@ -277,9 +301,7 @@ TEST_CASE("Periodic stencils", "[Periodic][Gradients]") {
       for (auto i = 0u; i < 3; ++i)
         for (auto j = 0u; j < 3; ++j)
           expected[i][j] += offsets[k][i] * offsets[k][j] / GeometryToolbox::SquaredNorm(3, offsets[k]);
-    for (auto i = 0u; i < 3; ++i)
-      for (auto j = i; j < 3; ++j) CHECK(matrix(target, i, j) == Approx(expected[i][j]).margin(1e-12));
-    CHECK(matrix(target, 2, 1) == Approx(expected[0][2]).margin(1e-12));
+    checkNormalMatrix(*field.geometry, *field.config, matrix, target, expected);
     CHECK(gradient(target, 0, 0) == Approx(0).margin(1e-12));
     CHECK(gradient(target, 0, 1) == Approx(0).margin(1e-12));
     CHECK(gradient(target, 0, 2) == Approx(nPairs == 3 ? 0 : 0.3 * (1 - 2 * z)).margin(1e-12));
@@ -499,7 +521,9 @@ TEST_CASE("One-cell periodic stencil", "[Periodic][Gradients]") {
     if (x[1] != 0.5 || x[2] != 0.5) continue;
     ++local;
     CHECK(field.geometry->nodes->GetnNeighbor(i) == 6);
-    CHECK(matrix(i, 0, 0) == Approx(2).margin(1e-12));
+    /*--- Two neighbors in each direction, one of them in x across the periodic face. ---*/
+    const su2double expected[3][3] = {{2, 0, 0}, {0, 2, 0}, {0, 0, 2}};
+    checkNormalMatrix(*field.geometry, *field.config, matrix, i, expected);
     CHECK(gradient(i, 0, 1) == Approx(1).margin(1e-12));
     CHECK(gradient(i, 0, 2) == Approx(1).margin(1e-12));
   }
