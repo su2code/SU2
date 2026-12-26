@@ -1599,7 +1599,8 @@ CMultiGridGeometry::CFrontSeeds CMultiGridGeometry::SeedFrontNodes(const CGeomet
   auto edgeWeight = [&](unsigned long iPoint, unsigned short iNeigh) {
     const auto jPoint = fine_grid->nodes->GetPoint(iPoint, iNeigh);
     const auto iEdge = fine_grid->nodes->GetEdge(iPoint, iNeigh);
-    const su2double area = GeometryToolbox::Norm(nDim, fine_grid->edges->GetNormal(iEdge));
+    /*--- Only the value is needed: the weights order the seeds and are not differentiated. ---*/
+    const passivedouble area = SU2_TYPE::GetValue(GeometryToolbox::Norm(nDim, fine_grid->edges->GetNormal(iEdge)));
     return 0.5 * area * (1.0 / fine_grid->nodes->GetVolume(iPoint) + 1.0 / fine_grid->nodes->GetVolume(jPoint));
   };
 
