@@ -884,12 +884,14 @@ void CIncNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_containe
 
       if (Y_Plus_Start < config->GetwallModel_MinYPlus()) {
         smallYPlusCounter++;
+        YPlus[iMarker][iVertex] = Y_Plus_Start;
+        nodes->SetTau_Wall(iPoint, -1.0);
         continue;
       }
 
-      /*--- Convergence criterium for the Newton solver, note that 1e-10 is too large ---*/
+      /*--- Newton convergence criterion, relative to y+ because the round-off of diff grows with y+. ---*/
       const su2double tol = 1e-12;
-      while (fabs(diff) > tol) {
+      while (fabs(diff) > tol * max(su2double(1.0), Y_Plus)) {
 
         /*--- Friction velocity and u+ ---*/
 
@@ -930,8 +932,8 @@ void CIncNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_containe
           notConvergedCounter++;
           // use some safe values for convergence
           Y_Plus = 30.0;
-          Eddy_Visc_Wall = 1.0;
-          U_Tau = 1.0;
+          U_Tau = Y_Plus * Lam_Visc_Wall / (Density_Wall * WallDistMod);
+          Eddy_Visc_Wall = kappa * Y_Plus * Lam_Visc_Wall;
           break;
         }
       }
@@ -964,7 +966,7 @@ void CIncNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_containe
       SU2_MPI::Allreduce(&globalCounter1, &notConvergedCounter, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
       SU2_MPI::Allreduce(&globalCounter2, &smallYPlusCounter, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
 
-      const bool write_iter = (config->GetTimeIter() % config->GetVolumeOutputFrequency(0) == 0);
+      const bool write_iter = (config->GetInnerIter() % config->GetVolumeOutputFrequency(0) == 0);
       if (rank == MASTER_NODE && write_iter) {
         if (notConvergedCounter)
           cout << "Warning: Computation of wall coefficients (y+) did not converge in "
