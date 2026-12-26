@@ -30,10 +30,14 @@
 #include <chrono>
 #include <climits>
 #include <cstdio>
+#include <fstream>
 #include <random>
+#include <sstream>
 #include <string>
 #include <thread>
 
+#include "../../../Common/include/CConfig.hpp"
+#include "../../../SU2_CFD/include/output/COutput.hpp"
 #include "../../../SU2_CFD/include/output/filewriter/CFileWriter.hpp"
 
 namespace {
@@ -126,5 +130,32 @@ TEST_CASE("File writer accounting", "[Output]") {
     CHECK(writer.DetermineFilesize(fileName + ".bin") == fileSize + 1);
     CHECK(std::remove((fileName + ".bin").c_str()) == 0);
     CHECK(writer.DetermineFilesize(fileName + ".bin") == 0);
+  }
+}
+
+TEST_CASE("Appending history preserves a final row without a newline", "[Output]") {
+  const auto name = "append_history_" + std::to_string(std::random_device{}());
+  std::stringstream options;
+  options << "SOLVER= EULER\nMACH_NUMBER= 0.5\nHISTORY_OUTPUT= INNER_ITER\nSCREEN_OUTPUT= INNER_ITER\n"
+          << "APPEND_HISTORY= YES\nCONV_FILENAME= " << name << '\n';
+  CConfig config(options, SU2_COMPONENT::SU2_CFD, false);
+  const auto filename = config.GetHistory_FileName();
+  if (SU2_MPI::GetRank() == MASTER_NODE) std::ofstream(filename) << "\"Inner_Iter\"\n42";
+  {
+    COutput output(&config, 2, false);
+    output.PreprocessHistoryOutput(&config);
+    output.SetHistoryOutput(nullptr, nullptr, &config, 0, 0, 0);
+  }
+  if (SU2_MPI::GetRank() == MASTER_NODE) {
+    std::ifstream file(filename);
+    std::string header, previous, current;
+    std::getline(file, header);
+    std::getline(file, previous);
+    std::getline(file, current);
+    CHECK(header == "\"Inner_Iter\"");
+    CHECK(previous == "42");
+    CHECK(PrintingToolbox::trim(current) == "0");
+    file.close();
+    CHECK(std::remove(filename.c_str()) == 0);
   }
 }
