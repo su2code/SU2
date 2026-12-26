@@ -231,10 +231,11 @@ void CCGNSMeshReaderBase::ReadCGNSPointCoordinates() {
       SU2_MPI::Error(string("Unknown coordinate name, ") + coordname + string(", in the CGNS file."), CURRENT_FUNCTION);
 
     /*--- Now read our rank's chunk of coordinates from the file.
-     Ask for datatype RealDouble and let CGNS library do the translation
-     when RealSingle is found. ---*/
+     Ask for the datatype of passivedouble and let CGNS library do the
+     translation when the file uses a different one. ---*/
 
-    if (cg_coord_read(cgnsFileID, cgnsBase, cgnsZone, coordname, RealDouble, &range_min, &range_max,
+    const auto readType = std::is_same_v<passivedouble, double> ? RealDouble : RealSingle;
+    if (cg_coord_read(cgnsFileID, cgnsBase, cgnsZone, coordname, readType, &range_min, &range_max,
                       localPointCoordinates[indC].data()))
       cg_error_exit();
   }
