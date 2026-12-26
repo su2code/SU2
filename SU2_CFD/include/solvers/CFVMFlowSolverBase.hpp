@@ -407,12 +407,14 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] config - Definition of the particular problem.
    * \param[in] iter - Current external iteration number.
    * \param[in] update_geo - Flag for updating coords and grid velocity.
-   * \param[in] RestartSolution - Optional buffer to load restart vars into,
-   *            this allows default values to be given when nVar > nVar_Restart.
-   * \param[in] nVar_Restart - Number of restart variables, if 0 defaults to nVar.
+   * \param[in] SolutionRestart - Optional buffer with defaults for fields absent from the flow solution.
+   * \param[in] nVar_Restart - Number of columns before turbulence and grid velocity, excluding coordinates.
+   *                          Defaults to nVar.
+   * \param[in] nVar_Flow - Number of those columns to copy into the flow solution. Defaults to nVar_Restart.
    */
   void LoadRestart_impl(CGeometry **geometry, CSolver ***solver, CConfig *config, int iter, bool update_geo,
-                        su2double* RestartSolution = nullptr, unsigned short nVar_Restart = 0);
+                        su2double* SolutionRestart = nullptr, unsigned short nVar_Restart = 0,
+                        unsigned short nVar_Flow = 0);
 
   /*!
    * \brief Compute the reference values and the non-dimensional free-stream values that are common
@@ -1115,6 +1117,16 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] reconstruction - indicator that the gradient being computed is for upwind reconstruction.
    */
   void SetPrimitive_Gradient_LS(CGeometry* geometry, const CConfig* config, bool reconstruction = false) final;
+
+  /*!
+   * \brief Compute the primitive gradient needed by centered schemes in inviscid runs
+   *        (LD2 extrapolation, Ducros sensor of KEEP), on the finest grid only.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iMesh - Multigrid level.
+   * \param[in] Output - Whether this is an output (post-processing) call, which skips the computation.
+   */
+  void SetCenteredScheme_Gradient(CGeometry* geometry, const CConfig* config, unsigned short iMesh, bool Output);
 
   /*!
    * \brief Compute the limiter of the primitive variables.

@@ -606,6 +606,103 @@ TEST_CASE("Intersecting periodic auxiliary gradients", "[Gradients][Periodic]") 
   CHECK(error < 1e-12);
 }
 
+TEST_CASE("Periodic least-squares gradients of linear fields", "[Gradients][Periodic]") {
+  /*--- Least squares gives the exact gradient of a linear field when the normal matrix and the
+   * right-hand side use the same neighbors. With periodic markers (and LSQ metric caching) the
+   * normal matrix comes from the geometry and the right-hand side from the solver comms, so this
+   * checks that they agree. With "axis" the cube is a 90 deg sector around the z axis, the 5 points
+   * on the axis are their own periodic match and use 4 copies of their control volume. Otherwise
+   * x_minus and x_plus are matched by a translation. The nodes are sheared to make the normal
+   * matrices non-diagonal (both markers of a pair move in the same way). The primitive gradients
+   * use weighted LSQ, the reconstruction gradients unweighted LSQ (not allowed for viscous terms). ---*/
+  const bool axis = GENERATE(false, true);
+  CAPTURE(axis);
+  UnitQuadTestCase field;
+  if (axis) {
+    field.SetOption("MARKER_HEATFLUX= (y_plus, 0.0)");
+    field.SetOption("MARKER_CUSTOM= (x_plus, z_plus, z_minus)");
+    field.AddOption("MARKER_PERIODIC= (y_minus,x_minus, 0,0,0, 0,0,90, 0,0,0)");
+  } else {
+    field.SetOption("MARKER_CUSTOM= (z_plus, z_minus)");
+    field.AddOption("MARKER_PERIODIC= (x_minus,x_plus, 0,0,0, 0,0,0, 1,0,0)");
+  }
+  field.AddOption("VORTICITY_CONFINEMENT= YES");
+  field.AddOption("NUM_METHOD_GRAD= WEIGHTED_LEAST_SQUARES\nNUM_METHOD_GRAD_RECON= LEAST_SQUARES");
+  field.AddOption("CONV_NUM_METHOD_FLOW= ROE\nMUSCL_FLOW= YES");
+  field.InitConfig();
+  field.InitGeometry(true);
+  for (auto i = 0ul; i < field.geometry->GetnPoint(); ++i) {
+    const su2double x = field.geometry->nodes->GetCoord(i, 0), y = field.geometry->nodes->GetCoord(i, 1);
+    const su2double z = field.geometry->nodes->GetCoord(i, 2);
+    if (axis) {
+      field.geometry->nodes->SetCoord(i, 2, z + 0.25 * (x + y));
+    } else {
+      field.geometry->nodes->SetCoord(i, 0, x + 0.1 * z);
+      field.geometry->nodes->SetCoord(i, 2, z + 0.2 * y);
+    }
+  }
+  field.geometry->SetControlVolume(field.config.get(), UPDATE);
+  field.geometry->SetBoundControlVolume(field.config.get(), UPDATE);
+  field.geometry->MatchPeriodic(field.config.get(), 1);
+  field.geometry->PreprocessPeriodicComms(field.geometry.get(), field.config.get());
+  field.InitSolver();
+
+  /*--- Make sure that the axis case has points on the axis, and the other case has none. ---*/
+  unsigned long axisRanks = field.geometry->PeriodicAxisPoints, globalAxisRanks = 0;
+  SU2_MPI::Allreduce(&axisRanks, &globalAxisRanks, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
+  REQUIRE(axis == (globalAxisRanks > 0));
+
+  /*--- Linear fields that are periodic: scalars s = 2 + gs.x, velocity v = v0 + A.x (A commutes
+   * with the rotation about z, the velocity is rotated by the periodic comms). ---*/
+  const su2double gs[3] = {0.0, axis ? 0.0 : 3.0, axis ? 3.0 : -1.0};
+  const su2double A[3][3] = {{axis ? 0.5 : 0.0, axis ? -2.0 : 1.0, 0.0},
+                             {axis ? 2.0 : 0.0, axis ? 0.5 : 0.0, axis ? 0.0 : -1.0},
+                             {0.0, axis ? 0.0 : 0.5, axis ? -1.5 : 1.0}};
+  const su2double v0[3] = {axis ? 0.0 : 1.0, axis ? 0.0 : 2.0, axis ? 1.0 : 3.0};
+
+  auto* solver = field.solver[FLOW_SOL];
+  auto* nodes = solver->GetNodes();
+  REQUIRE(nodes->GetnAuxVar() == 1);
+  const unsigned short iVel = 1;  // CEulerVariable::CompressibleIndices::Velocity()
+  for (auto i = 0ul; i < field.geometry->GetnPoint(); ++i) {
+    const auto* x = field.geometry->nodes->GetCoord(i);
+    const auto s = 2.0 + GeometryToolbox::DotProduct(3, gs, x);
+    for (auto v = 0u; v < solver->GetnPrimVar(); ++v) nodes->SetPrimitive(i, v, (v + 1) * s);
+    for (auto d = 0u; d < 3; ++d) nodes->SetPrimitive(i, iVel + d, v0[d] + GeometryToolbox::DotProduct(3, A[d], x));
+    nodes->SetAuxVar(i, 0, s);
+  }
+  SU2_OMP_PARALLEL {
+    solver->SetPrimitive_Gradient_LS(field.geometry.get(), field.config.get());
+    solver->SetPrimitive_Gradient_LS(field.geometry.get(), field.config.get(), true);
+    solver->SetAuxVar_Gradient_LS(field.geometry.get(), field.config.get());
+  }
+  END_SU2_OMP_PARALLEL
+
+  /*--- Error on the rotation axis and elsewhere. ---*/
+  const auto& gradRecon = nodes->GetGradient_Reconstruction();
+  su2double errorAxis = 0.0, errorOther = 0.0;
+  for (auto i = 0ul; i < field.geometry->GetnPointDomain(); ++i) {
+    const auto* x = field.geometry->nodes->GetCoord(i);
+    su2double error = 0.0;
+    for (auto d = 0u; d < 3; ++d) {
+      error = max(error, abs(nodes->GetAuxVarGradient(i, 0, d) - gs[d]));
+      for (auto v = 0u; v < solver->GetnPrimVarGrad(); ++v) {
+        const bool vel = (v >= iVel) && (v < iVel + 3u);
+        const auto expected = vel ? A[v - iVel][d] : (v + 1) * gs[d];
+        error = max(error, abs(nodes->GetGradient_Primitive(i, v, d) - expected));
+        error = max(error, abs(gradRecon(i, v, d) - expected));
+      }
+    }
+    if (axis && abs(x[0]) < 1e-12 && abs(x[1]) < 1e-12) {
+      errorAxis = max(errorAxis, error);
+    } else {
+      errorOther = max(errorOther, error);
+    }
+  }
+  CHECK(errorAxis < 1e-10);
+  CHECK(errorOther < 1e-10);
+}
+
 TEST_CASE("Flamelet preferential diffusion auxiliary gradients", "[Gradients][Flamelet][Periodic]") {
   const bool periodic = GENERATE(false, true);
   const auto method = GENERATE(std::string("GREEN_GAUSS"), std::string("WEIGHTED_LEAST_SQUARES"));

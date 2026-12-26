@@ -3610,6 +3610,18 @@ public:
                                string val_filename);
 
   /*!
+   * \brief Read the owned points of a native SU2 binary file of point data (e.g. the averages file),
+   *        with Read_SU2_Restart_Binary, without changing the data of the solver.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] val_filename - Name of the file, with extension.
+   * \param[out] fieldNames - Names of the fields of the file.
+   * \param[out] data - Values of the fields, nPointDomain x fieldNames.size(), by local point index.
+   */
+  void ReadSU2BinaryPointData(CGeometry *geometry, const CConfig *config, const string& val_filename,
+                              vector<string>& fieldNames, su2passivematrix& data);
+
+  /*!
    * \brief Read the metadata from a native SU2 restart file (ASCII or binary).
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] config - Definition of the particular problem.
