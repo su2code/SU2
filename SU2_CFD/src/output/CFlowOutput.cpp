@@ -3455,15 +3455,15 @@ void CFlowOutput::WriteForcesBreakdown(const CConfig* config, const CSolver* flo
         if (si_units) file << " Pa.\n";
         else file << " psf.\n";
         file << "Cp(T) polynomial coefficients: \n  (";
-        for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+        for (unsigned short iVar = 0; iVar < config->GetCpPolynomialParsedOptions().n_coeffs; iVar++) {
           file << config->GetCp_PolyCoeff(iVar);
-          if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+          if (iVar < config->GetCpPolynomialParsedOptions().n_coeffs - 1) file << ", ";
         }
         file << ").\n";
         file << "Cp(T) polynomial coefficients (non-dim.): \n  (";
-        for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+        for (unsigned short iVar = 0; iVar < config->GetCpPolynomialParsedOptions().n_coeffs; iVar++) {
           file << config->GetCp_PolyCoeffND(iVar);
-          if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+          if (iVar < config->GetCpPolynomialParsedOptions().n_coeffs - 1) file << ", ";
         }
         file << ").\n";
         break;

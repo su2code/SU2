@@ -1437,10 +1437,16 @@ void CConfig::SetConfig_Options() {
   /* DESCRIPTION: default value for AIR */
   addDoubleListOption("THERMAL_CONDUCTIVITY_CONSTANT", nThermal_Conductivity_Constant , Thermal_Conductivity_Constant);
 
+  /*!\par CONFIG_CATEGORY: Polynomial Cp model \ingroup Config*/
+  /*!\brief CP_NASA \n DESCRIPTION: Enable NASA 9-Coefficient Model \n OPTIONS: YES, NO \n DEFAULT: NO \ingroup Config*/
+  addBoolOption("CP_NASA", cpPolynomial_ParsedOptions.nasa_model, false);
+  /*!\brief CP_POLYCOEFFS \n DESCRIPTION: Temperature polynomial coefficients for specific heat Cp: 5 coefficients, or 9 coefficients per temperature range when CP_NASA= YES. \ingroup Config*/
+  addDoubleListOption("CP_POLYCOEFFS", cpPolynomial_ParsedOptions.n_coeffs, cpPolynomial_ParsedOptions.coefficients);
+  /*!\brief TEMPERATURE_LIMITS_NASA \n DESCRIPTION: Temperature limits of the NASA 9-coefficient model, 2 values for one range or 3 values for two ranges. Required when CP_NASA= YES. \ingroup Config*/
+  addDoubleArrayOption("TEMPERATURE_LIMITS_NASA", 3, true, cpPolynomial_ParsedOptions.temperature_limits.data());
+
   /*--- Options related to temperature polynomial coefficients for fluid models. ---*/
 
-  /* DESCRIPTION: Definition of the temperature polynomial coefficients for specific heat Cp. */
-  addDoubleArrayOption("CP_POLYCOEFFS", N_POLY_COEFFS, false, cp_polycoeffs.data());
   /* DESCRIPTION: Definition of the temperature polynomial coefficients for viscosity,
    * N_POLY_COEFFS values, or N_POLY_COEFFS per species for FLUID_MIXTURE. */
   addDoubleVectorOption("MU_POLYCOEFFS", MuPolyCoeffs.dim);
@@ -5970,13 +5976,74 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     SU2_MPI::Error("Data-driven fluid model can only be used for compressible flows.", CURRENT_FUNCTION);
   }
 
+  if (cpPolynomial_ParsedOptions.nasa_model && Kind_FluidModel != INC_IDEAL_GAS_POLY)
+    SU2_MPI::Error("CP_NASA= YES requires FLUID_MODEL= INC_IDEAL_GAS_POLY.", CURRENT_FUNCTION);
+
   if ((Kind_Solver == MAIN_SOLVER::INC_EULER || Kind_Solver == MAIN_SOLVER::INC_NAVIER_STOKES || Kind_Solver == MAIN_SOLVER::INC_RANS) && (Kind_FluidModel == INC_IDEAL_GAS_POLY)) {
-    su2double sum = 0.0;
-    for (unsigned short iVar = 0; iVar < N_POLY_COEFFS; iVar++) {
-      sum += GetCp_PolyCoeff(iVar);
-    }
-    if ((N_POLY_COEFFS < 1) || (sum == 0.0))
+    if(cpPolynomial_ParsedOptions.n_coeffs == 0)
       SU2_MPI::Error(string("CP_POLYCOEFFS not set for fluid model INC_IDEAL_GAS_POLY. \n"), CURRENT_FUNCTION);
+
+    if(cpPolynomial_ParsedOptions.nasa_model){
+      /*--- Check for the actually suplied size of temperature limits ---*/
+      const auto& supplied = option_map.at("TEMPERATURE_LIMITS_NASA")->GetValue();
+      auto& n_coeffs = cpPolynomial_ParsedOptions.n_coeffs;
+      auto& n_ranges = cpPolynomial_ParsedOptions.n_ranges;
+
+      /*--- If TEMPERATURE_LIMITS_NASA is not provided, GetValue() returns an empty object ---*/
+      if(!supplied.empty()) {
+        /*--- Check for minimum number of limits ---*/
+        if(supplied.size() >= 2) {
+          n_ranges = supplied.size() - 1;
+        }
+        else {
+          SU2_MPI::Error("TEMPERATURE_LIMITS_NASA requires 2 or 3 values.", CURRENT_FUNCTION);
+        }
+      } else {
+        SU2_MPI::Error("TEMPERATURE_LIMITS_NASA was not provided.", CURRENT_FUNCTION);
+      }
+
+      const su2double Tmin = cpPolynomial_ParsedOptions.temperature_limits[0];
+      const su2double Tmax = cpPolynomial_ParsedOptions.temperature_limits[n_ranges];
+
+      for (unsigned short iRange = 0; iRange < n_ranges; iRange++) {
+        if (cpPolynomial_ParsedOptions.temperature_limits[iRange] <= 0.0 ||
+            cpPolynomial_ParsedOptions.temperature_limits[iRange + 1] <= cpPolynomial_ParsedOptions.temperature_limits[iRange]) {
+          SU2_MPI::Error("TEMPERATURE_LIMITS_NASA must be positive and increasing.", CURRENT_FUNCTION);
+        }
+      }
+      if (Inc_Temperature_Init < Tmin || Inc_Temperature_Init > Tmax) {
+        SU2_MPI::Error("INC_TEMPERATURE_INIT is outside TEMPERATURE_LIMITS_NASA.", CURRENT_FUNCTION);
+      }
+      for (iMarker = 0; iMarker < nMarker_Isothermal; iMarker++) {
+        if (Isothermal_Temperature[iMarker] < Tmin || Isothermal_Temperature[iMarker] > Tmax) {
+          SU2_MPI::Error("MARKER_ISOTHERMAL has a temperature outside TEMPERATURE_LIMITS_NASA.", CURRENT_FUNCTION);
+        }
+      }
+
+      /*--- Check the size of the provided coefficient list ---*/
+      if((n_coeffs % N_NASA_COEFFS != 0) || (n_coeffs / N_NASA_COEFFS != cpPolynomial_ParsedOptions.n_ranges))
+        SU2_MPI::Error(string("CP_POLYCOEFFS has invalid number of coefficients for CP_NASA (9 coefficients required for each range of temperature)"), CURRENT_FUNCTION);
+
+    } else{
+      if(cpPolynomial_ParsedOptions.n_coeffs != N_POLY_COEFFS)
+        SU2_MPI::Error(string("CP_POLYCOEFFS has invalid number of coefficients (5 coefficients required)"), CURRENT_FUNCTION);
+    }
+    /*--- Resize Cp Polynomial vector ---*/
+    CpPolyCoefficientsND.resize(cpPolynomial_ParsedOptions.n_coeffs);
+
+    /*--- The last two NASA coefficients of each range are integration constants that do not contribute to Cp. ---*/
+    const bool nasa = cpPolynomial_ParsedOptions.nasa_model;
+    const unsigned short nSets = nasa ? cpPolynomial_ParsedOptions.n_ranges : 1;
+    const unsigned short setSize = nasa ? N_NASA_COEFFS : N_POLY_COEFFS;
+    const unsigned short nCpCoeffs = nasa ? N_NASA_COEFFS - 2 : N_POLY_COEFFS;
+    for (unsigned short iSet = 0; iSet < nSets; iSet++) {
+      bool allZero = true;
+      for (unsigned short iVar = 0; iVar < nCpCoeffs; iVar++) {
+        if (cpPolynomial_ParsedOptions.coefficients[iSet * setSize + iVar] != 0.0) allZero = false;
+      }
+      if (allZero)
+        SU2_MPI::Error("CP_POLYCOEFFS not set for fluid model INC_IDEAL_GAS_POLY.", CURRENT_FUNCTION);
+    }
   }
 
   if (((Kind_Solver == MAIN_SOLVER::INC_EULER || Kind_Solver == MAIN_SOLVER::INC_NAVIER_STOKES || Kind_Solver == MAIN_SOLVER::INC_RANS)) && (Kind_ViscosityModel == VISCOSITYMODEL::POLYNOMIAL)) {

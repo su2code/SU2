@@ -30,6 +30,7 @@
 #include "../../include/fluid/CConstantDensity.hpp"
 #include "../../include/fluid/CIncIdealGas.hpp"
 #include "../../include/fluid/CIncIdealGasPolynomial.hpp"
+#include "../../include/fluid/CIncIdealGasNASA.hpp"
 #include "../../include/variables/CIncNSVariable.hpp"
 #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
 #include "../../include/fluid/CFluidScalar.hpp"
@@ -305,6 +306,10 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
   config->SetConductivity_Ref(1.0);
   config->SetGas_Constant_Ref(1.0);
 
+  /*-- References for the parsed Cp data and coefficients (aliases) --*/
+  const auto& cp_poly_options = config->GetCpPolynomialParsedOptions(); 
+  const auto* cp_coeffs = cp_poly_options.coefficients;
+
   ModVel_FreeStream   = 0.0;
   for (iDim = 0; iDim < nDim; iDim++) {
     ModVel_FreeStream += config->GetInc_Velocity_Init()[iDim]*config->GetInc_Velocity_Init()[iDim];
@@ -349,14 +354,17 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
       break;
 
     case INC_IDEAL_GAS_POLY:
-
-      auxFluidModel = new CIncIdealGasPolynomial<N_POLY_COEFFS>(config->GetGas_Constant(), Pressure_Thermodynamic, STD_REF_TEMP);
-      if (viscous) {
-        /*--- Variable Cp model via polynomial. ---*/
-        for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++)
-          config->SetCp_PolyCoeffND(config->GetCp_PolyCoeff(iVar), iVar);
-        auxFluidModel->SetCpModel(config, Temperature_FreeStream);
-      }
+      
+      if(cp_poly_options.nasa_model) 
+        auxFluidModel = new CIncIdealGasNASA(config->GetGas_Constant(), Pressure_Thermodynamic, STD_REF_TEMP);
+      else 
+        auxFluidModel = new CIncIdealGasPolynomial<N_POLY_COEFFS>(config->GetGas_Constant(), Pressure_Thermodynamic, STD_REF_TEMP);
+      
+      /*--- Variable Cp model via polynomial. ---*/
+      for (iVar = 0; iVar < cp_poly_options.n_coeffs; iVar++)
+        config->SetCp_PolyCoeffND(cp_coeffs[iVar], iVar);
+      auxFluidModel->SetCpModel(config, 1.0); // Reference temperature is 1.0 for dim.
+    
       break;
 
     case FLUID_MIXTURE:
@@ -568,14 +576,22 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
         break;
 
       case INC_IDEAL_GAS_POLY:
-        fluidModel = new CIncIdealGasPolynomial<N_POLY_COEFFS>(Gas_ConstantND, Pressure_ThermodynamicND, STD_REF_TEMP / config->GetTemperature_Ref());
-        if (viscous) {
-          /*--- Variable Cp model via polynomial. ---*/
-          config->SetCp_PolyCoeffND(config->GetCp_PolyCoeff(0)/Gas_Constant_Ref, 0);
-          for (iVar = 1; iVar < config->GetnPolyCoeffs(); iVar++)
-            config->SetCp_PolyCoeffND(config->GetCp_PolyCoeff(iVar)*pow(Temperature_Ref,iVar)/Gas_Constant_Ref, iVar);
-          fluidModel->SetCpModel(config, Temperature_FreeStreamND);
-        }
+        if(cp_poly_options.nasa_model)
+          fluidModel = new CIncIdealGasNASA(Gas_ConstantND, Pressure_ThermodynamicND, STD_REF_TEMP / config->GetTemperature_Ref());
+        else
+          fluidModel = new CIncIdealGasPolynomial<N_POLY_COEFFS>(Gas_ConstantND, Pressure_ThermodynamicND, STD_REF_TEMP / config->GetTemperature_Ref());
+          
+        /*--- Variable Cp model via polynomial. ---*/
+        
+        /*--- Non-dimensionalization of NASA model is different due to the enthalpy and entropy constants. ---*/
+        if(cp_poly_options.nasa_model) {
+          CIncIdealGasNASA::SetNonDimCoefficients(config, Temperature_Ref);
+        } else {
+          for(iVar = 0; iVar < cp_poly_options.n_coeffs; iVar++)
+            config->SetCp_PolyCoeffND(cp_coeffs[iVar]*pow(Temperature_Ref, iVar)/Gas_Constant_Ref, iVar);
+        } 
+        fluidModel->SetCpModel(config, Temperature_Ref);
+        
         fluidModel->SetTDState_T(Temperature_FreeStreamND);
         break;
 
@@ -941,7 +957,7 @@ void CIncEulerSolver::SetNondimensionalization(CConfig *config, unsigned short i
       Unit << "Pa";
       NonDimTable << "Therm. Pressure" << config->GetPressure_Thermodynamic() << config->GetPressure_Ref() << Unit.str() << config->GetPressure_ThermodynamicND();
       Unit.str("");
-      for (iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+      for (iVar = 0; iVar < config->GetCpPolynomialParsedOptions().n_coeffs; iVar++) {
         stringstream ss;
         ss << iVar;
         if (config->GetCp_PolyCoeff(iVar) != 0.0)

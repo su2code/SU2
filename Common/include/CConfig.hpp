@@ -940,7 +940,7 @@ private:
   su2double Schmidt_Number_Laminar;   /*!< \brief Laminar Schmidt number for mass diffusion.  */
   su2double Schmidt_Number_Turbulent; /*!< \brief Turbulent Schmidt number for mass diffusion.  */
   su2double *Constant_Lewis_Number;   /*!< \brief Different Lewis number for mass diffusion.  */
-  array<su2double, N_POLY_COEFFS> CpPolyCoefficientsND{{0.0}};  /*!< \brief Definition of the non-dimensional temperature polynomial coefficients for specific heat Cp. */
+  vector<su2double> CpPolyCoefficientsND{{0.0}};  /*!< \brief Definition of the non-dimensional temperature polynomial coefficients for specific heat Cp. */
   su2double TurbIntensityAndViscRatioFreeStream[2]; /*!< \brief Freestream turbulent intensity and viscosity ratio for turbulence and transition models. */
   su2double Energy_FreeStream,     /*!< \brief Free-stream total energy of the fluid.  */
   ModVel_FreeStream,               /*!< \brief Magnitude of the free-stream velocity of the fluid.  */
@@ -1167,9 +1167,9 @@ private:
   su2double FinalOutletMassFlow;        /*!< \brief Final outlet mass flow rate if Ramp outlet mass flow rate is activated */
   su2double MonitorOutletPressure;      /*!< \brief Monitor outlet pressure if Ramp outlet pressure is activated. */
   su2double MonitorOutletMassFlow;  /*!< \brief Monitor outlet mass flow rate if ramp outlet mass flow rate is activated. */
-  array<su2double, N_POLY_COEFFS> cp_polycoeffs{{0.0}};  /*!< \brief Array for specific heat polynomial coefficients. */
+  CpPolynomial_ParsedOptions cpPolynomial_ParsedOptions; /*!< \brief Options for polynomial Cp model.*/
 
-  /*!
+   /*!
    * \brief Temperature polynomial coefficients of a transport property: one set of N_POLY_COEFFS
    *        for a single fluid, or one set per species (in the order of the species) for FLUID_MIXTURE.
    */
@@ -4126,6 +4126,13 @@ public:
   const CanteraOptions& GetCanteraParsedOptions() const { return cantera_ParsedOptions; }
 
   /*!
+   * \brief Get parsed option data structure for polynomial Cp model.
+   * \return option data structure for polynomial Cp model.
+   */
+  const CpPolynomial_ParsedOptions& GetCpPolynomialParsedOptions() const { return cpPolynomial_ParsedOptions; }
+
+
+  /*!
    * \brief Returns the transport model used in Cantera.
    */
   const string& GetTransport_Model() const { return cantera_ParsedOptions.transport_model; }
@@ -4388,7 +4395,7 @@ public:
    * \param[in] val_index - Index of the array with all polynomial coefficients.
    * \return Temperature polynomial coefficient for specific heat Cp.
    */
-  su2double GetCp_PolyCoeff(unsigned short val_index) const { return cp_polycoeffs[val_index]; }
+  su2double GetCp_PolyCoeff(unsigned short val_index) const { return cpPolynomial_ParsedOptions.coefficients[val_index]; }
 
   /*!
    * \brief Get the temperature polynomial coefficient for specific heat Cp.
