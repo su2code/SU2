@@ -55,10 +55,19 @@
 
 namespace {
 volatile sig_atomic_t STOP;
+volatile sig_atomic_t SKIP_SAVE;
+bool SKIP_RESULT_FILES = false;  /*!< \brief SKIP_SAVE agreed on by all ranks. */
 
 void signalHandler(int signum) {
-   std::cout << "Interrupt signal (" << signum << ") received, saving files and exiting.\n";
+   if (signum == SIGINT) {
+      std::cout << "Interrupt signal (" << signum << ") received, exiting without saving files.\n";
+      SKIP_SAVE = 1;
+   } else {
+      std::cout << "Interrupt signal (" << signum << ") received, saving files and exiting.\n";
+   }
    STOP = 1;
+   /*--- A second signal terminates immediately. ---*/
+   signal(signum, SIG_DFL);
 }
 
 /*!
@@ -204,9 +213,10 @@ COutput::COutput(const CConfig *config, unsigned short ndim, bool fem_output):
 
   headerNeeded = false;
 
-  /*--- Setup a signal handler for SIGTERM. ---*/
+  /*--- Setup a signal handler for SIGTERM and SIGINT (Ctrl-C). ---*/
 
   signal(SIGTERM, signalHandler);
+  signal(SIGINT, signalHandler);
 }
 
 COutput::~COutput() {
@@ -995,6 +1005,8 @@ bool COutput::GetCauchyCorrectedTimeConvergence(const CConfig *config){
 bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** solver_container,
                               unsigned long iter, bool force_writing) {
 
+  if (SKIP_RESULT_FILES) return false;
+
   bool isFileWrite = false, dataIsLoaded = false;
   const auto nVolumeFiles = config->GetnVolumeOutputFiles();
   const auto* VolumeFiles = config->GetVolumeOutputFiles();
@@ -1171,9 +1183,9 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
 
   if (convFields.empty() || Iteration < config->GetStartConv_Iter()) convergence = false;
 
-  /*--- If a SIGTERM signal is sent to one of the processes, we set convergence to true so the
-   *    solver stops and saves the solution, but remember that the exit was forced by the signal
-   *    rather than by the convergence criteria so the exit message stays truthful. ---*/
+  /*--- If a SIGTERM or SIGINT signal is sent to one of the processes, we set convergence to true so the
+   *    solver stops, but remember that the exit was forced by the signal rather than by the convergence
+   *    criteria so the exit message stays truthful. SIGTERM saves the solution, SIGINT does not. ---*/
   if (STOP) {
     if (!convergence) convergenceInterrupted = true;
     convergence = true;
@@ -1182,13 +1194,15 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
   /*--- Apply the same convergence criteria to all processors, and propagate an
    *    interrupt received on any rank. ---*/
 
-  unsigned short local[2] = {static_cast<unsigned short>(convergence),
-                             static_cast<unsigned short>(convergenceInterrupted)};
-  unsigned short global[2] = {0, 0};
+  unsigned short local[3] = {static_cast<unsigned short>(convergence),
+                             static_cast<unsigned short>(convergenceInterrupted),
+                             static_cast<unsigned short>(SKIP_SAVE != 0)};
+  unsigned short global[3] = {0, 0, 0};
 
-  SU2_MPI::Allreduce(local, global, 2, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(local, global, 3, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
   convergence = global[0] > 0;
   convergenceInterrupted = global[1] > 0;
+  SKIP_RESULT_FILES = global[2] > 0;
 
   return convergence;
 }
