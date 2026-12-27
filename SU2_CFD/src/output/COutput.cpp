@@ -72,6 +72,13 @@ bool STOP_FILE_DELAYED = false;
 bool LocalStopFileCheck() {
   if (STOP_FILE_FOUND) return true;
   if (SU2_MPI::GetRank() != MASTER_NODE) return false;
+
+  /*--- Access the file system at most once per second. ---*/
+  static double lastCheck = -1.0;
+  const double now = SU2_MPI::Wtime();
+  if (lastCheck >= 0.0 && now - lastCheck < 1.0) return false;
+  lastCheck = now;
+
   if (!std::ifstream(STOP_FILE_NAME).good()) return false;
   std::remove(STOP_FILE_NAME);
   std::cout << "Stop file \"" << STOP_FILE_NAME << "\" found, saving files and exiting.\n";
