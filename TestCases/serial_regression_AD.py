@@ -108,7 +108,7 @@ def main():
     discadj_incomp_NACA0012.cfg_dir   = "disc_adj_incomp_euler/naca0012"
     discadj_incomp_NACA0012.cfg_file  = "incomp_NACA0012_disc.cfg"
     discadj_incomp_NACA0012.test_iter = 20
-    discadj_incomp_NACA0012.test_vals = [20.000000, -3.134640, -2.294875, 0.000000]
+    discadj_incomp_NACA0012.test_vals = [20.000000, -3.134591, -2.294901, 0.000000]
     test_list.append(discadj_incomp_NACA0012)
 
     #####################################
@@ -158,7 +158,7 @@ def main():
     discadj_pitchingNACA0012.cfg_dir   = "disc_adj_euler/naca0012_pitching"
     discadj_pitchingNACA0012.cfg_file  = "inv_NACA0012_pitching.cfg"
     discadj_pitchingNACA0012.test_iter = 4
-    discadj_pitchingNACA0012.test_vals = [-1.140869, -1.575299, -0.005305, 0.000003]
+    discadj_pitchingNACA0012.test_vals = [-1.097006, -1.542945, -0.005065, 0.000008]
     discadj_pitchingNACA0012.unsteady  = True
     test_list.append(discadj_pitchingNACA0012)
 
@@ -167,7 +167,7 @@ def main():
     unst_deforming_naca0012.cfg_dir   = "disc_adj_euler/naca0012_pitching_def"
     unst_deforming_naca0012.cfg_file  = "inv_NACA0012_pitching_deform_ad.cfg"
     unst_deforming_naca0012.test_iter = 4
-    unst_deforming_naca0012.test_vals = [-1.876120, -1.766274, 4314.900000, 0.000003]
+    unst_deforming_naca0012.test_vals = [-1.887695, -1.775300, 4443.200000, 0.000003]
     unst_deforming_naca0012.unsteady  = True
     test_list.append(unst_deforming_naca0012)
 
@@ -300,6 +300,21 @@ def main():
     pass_list.append(discadj_rht.run_filediff(args.tsan, args.asan, args.tapetests))
     test_list.append(discadj_rht)
 
+    # Shape gradient of discadj_incomp_NACA0012. With multigrid, the adjoint and the
+    # mesh-coordinate recordings must use the same MG cycle; its residuals do not check that.
+    discadj_incomp_NACA0012_grad                = TestCase('discadj_incomp_NACA0012_grad')
+    discadj_incomp_NACA0012_grad.cfg_dir        = "disc_adj_incomp_euler/naca0012"
+    discadj_incomp_NACA0012_grad.cfg_file       = "incomp_NACA0012_disc.cfg"
+    discadj_incomp_NACA0012_grad.test_iter      = 20
+    discadj_incomp_NACA0012_grad.command        = TestCase.Command(exec = "discrete_adjoint.py", param = "-m adj -f")
+    discadj_incomp_NACA0012_grad.timeout        = 1600
+    discadj_incomp_NACA0012_grad.reference_file = "of_grad_cl.csv.ref"
+    discadj_incomp_NACA0012_grad.test_file      = "of_grad_cl.csv"
+    discadj_incomp_NACA0012_grad.tol_file_percent = 0.1
+    discadj_incomp_NACA0012_grad.enabled_with_asan = False
+    pass_list.append(discadj_incomp_NACA0012_grad.run_filediff(args.tsan, args.asan, args.tapetests))
+    test_list.append(discadj_incomp_NACA0012_grad)
+
     # Coupled CFD-RHT adjoint with the total heat flux, including radiation, as objective
     discadj_rht_heatflux                = TestCase('discadj_rht_heatflux')
     discadj_rht_heatflux.cfg_dir        = "radiation/p1adjoint"
@@ -330,6 +345,20 @@ def main():
     discadj_euler_py.enabled_with_asan = False
     pass_list.append(discadj_euler_py.run_filediff(args.tsan, args.asan, args.tapetests))
     test_list.append(discadj_euler_py)
+
+    # test discrete_adjoint.py with outlet backflow from a reservoir (MARKER_OUTLET_BACKFLOW)
+    discadj_outlet_backflow_py = TestCase('discadj_outlet_backflow_py')
+    discadj_outlet_backflow_py.cfg_dir = "navierstokes/periodic2D"
+    discadj_outlet_backflow_py.cfg_file  = "no_limiter_backflow_tangential.cfg"
+    discadj_outlet_backflow_py.test_iter = 20
+    discadj_outlet_backflow_py.command   = TestCase.Command(exec = "discrete_adjoint.py", param = "-f")
+    discadj_outlet_backflow_py.timeout   = 1600
+    discadj_outlet_backflow_py.reference_file = "of_grad_mfr_backflow.csv.ref"
+    discadj_outlet_backflow_py.test_file = "of_grad_mfr.csv"
+    discadj_outlet_backflow_py.tol_file_percent = 0.1
+    discadj_outlet_backflow_py.enabled_with_asan = False
+    pass_list.append(discadj_outlet_backflow_py.run_filediff(args.tsan, args.asan, args.tapetests))
+    test_list.append(discadj_outlet_backflow_py)
 
     # test discrete_adjoint with multiple ffd boxes
     discadj_multiple_ffd_py = TestCase('discadj_multiple_ffd_py')
