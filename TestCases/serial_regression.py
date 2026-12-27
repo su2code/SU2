@@ -1123,6 +1123,14 @@ def main():
     edge_PPR.test_vals = [-12.051128, -5.877603, -0.000034, 0.000000]
     test_list.append(edge_PPR)
 
+    # Supersonic inlet with a non-ideal fluid
+    wedge_ss_inlet_PR           = TestCase('wedge_ss_inlet_PR')
+    wedge_ss_inlet_PR.cfg_dir   = "nicf/supersonic_inlet"
+    wedge_ss_inlet_PR.cfg_file  = "wedge_ss_inlet_PR.cfg"
+    wedge_ss_inlet_PR.test_iter = 20
+    wedge_ss_inlet_PR.test_vals = [0.545083, 6.672793, 1000000.000000, 1000000.000000, 61.838000, 61.838000]
+    test_list.append(wedge_ss_inlet_PR)
+
     # Peng-Robinson inlet state much lighter than the initial state, the iteration for it used to be endless
     wedge_dense_start_PR           = TestCase('wedge_dense_start_PR')
     wedge_dense_start_PR.cfg_dir   = "nicf/peng_robinson"
@@ -1381,7 +1389,7 @@ def main():
     p1rad.cfg_dir   = "radiation/p1model"
     p1rad.cfg_file  = "configp1.cfg"
     p1rad.test_iter = 50
-    p1rad.test_vals = [-8.284673, -8.008659, -2.424204, 0.389030, -56.560000]
+    p1rad.test_vals = [-8.283551, -8.006877, -2.428448, 0.398372, -3307.000000, -1960.500000, -3155.800000, 1273.100000, -77.877000]
     test_list.append(p1rad)
 
     # ###############################
@@ -1403,6 +1411,15 @@ def main():
     cht_incompressible.test_vals = [-1.376345, -0.591212, -0.591212, -0.591212]
     cht_incompressible.multizone = True
     test_list.append(cht_incompressible)
+
+    # CHT incompressible with P1 radiation in the fluid zone
+    cht_incompressible_rad           = TestCase('cht_incompressible_rad')
+    cht_incompressible_rad.cfg_dir   = "coupled_cht/incomp_2d"
+    cht_incompressible_rad.cfg_file  = "cht_2d_3cylinders_rad.cfg"
+    cht_incompressible_rad.test_iter = 10
+    cht_incompressible_rad.test_vals = [-1.233814, -0.037031, -2037.200000, -1967.400000, -536.290000, -536.270000, -536.300000]
+    cht_incompressible_rad.multizone = True
+    test_list.append(cht_incompressible_rad)
 
      # CHT compressible
     cht_incompressible           = TestCase('cht_compressible')
