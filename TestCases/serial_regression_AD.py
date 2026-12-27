@@ -315,6 +315,19 @@ def main():
     pass_list.append(discadj_incomp_NACA0012_grad.run_filediff(args.tsan, args.asan, args.tapetests))
     test_list.append(discadj_incomp_NACA0012_grad)
 
+    # Coupled CFD-RHT adjoint with the total heat flux, including radiation, as objective
+    discadj_rht_heatflux                = TestCase('discadj_rht_heatflux')
+    discadj_rht_heatflux.cfg_dir        = "radiation/p1adjoint"
+    discadj_rht_heatflux.cfg_file       = "configp1adjoint_heatflux.cfg"
+    discadj_rht_heatflux.test_iter      = 10
+    discadj_rht_heatflux.command        = TestCase.Command(exec = "discrete_adjoint.py", param = "-f")
+    discadj_rht_heatflux.timeout        = 1600
+    discadj_rht_heatflux.reference_file = "of_grad_totheat.csv.ref"
+    discadj_rht_heatflux.test_file      = "of_grad_totheat.csv"
+    discadj_rht_heatflux.enabled_with_asan = False
+    pass_list.append(discadj_rht_heatflux.run_filediff(args.tsan, args.asan, args.tapetests))
+    test_list.append(discadj_rht_heatflux)
+
     ######################################
     ### RUN PYTHON TESTS               ###
     ######################################
@@ -332,6 +345,20 @@ def main():
     discadj_euler_py.enabled_with_asan = False
     pass_list.append(discadj_euler_py.run_filediff(args.tsan, args.asan, args.tapetests))
     test_list.append(discadj_euler_py)
+
+    # test discrete_adjoint.py with outlet backflow from a reservoir (MARKER_OUTLET_BACKFLOW)
+    discadj_outlet_backflow_py = TestCase('discadj_outlet_backflow_py')
+    discadj_outlet_backflow_py.cfg_dir = "navierstokes/periodic2D"
+    discadj_outlet_backflow_py.cfg_file  = "no_limiter_backflow_tangential.cfg"
+    discadj_outlet_backflow_py.test_iter = 20
+    discadj_outlet_backflow_py.command   = TestCase.Command(exec = "discrete_adjoint.py", param = "-f")
+    discadj_outlet_backflow_py.timeout   = 1600
+    discadj_outlet_backflow_py.reference_file = "of_grad_mfr_backflow.csv.ref"
+    discadj_outlet_backflow_py.test_file = "of_grad_mfr.csv"
+    discadj_outlet_backflow_py.tol_file_percent = 0.1
+    discadj_outlet_backflow_py.enabled_with_asan = False
+    pass_list.append(discadj_outlet_backflow_py.run_filediff(args.tsan, args.asan, args.tapetests))
+    test_list.append(discadj_outlet_backflow_py)
 
     # test discrete_adjoint with multiple ffd boxes
     discadj_multiple_ffd_py = TestCase('discadj_multiple_ffd_py')

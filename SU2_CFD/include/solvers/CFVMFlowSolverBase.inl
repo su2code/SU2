@@ -31,6 +31,7 @@
 #include "../limiters/computeLimiters.hpp"
 #include "../numerics_simd/CNumericsSIMD.hpp"
 #include "CFVMFlowSolverBase.hpp"
+#include "CRadP1Solver.hpp"
 
 template <class V, ENUM_REGIME R>
 void CFVMFlowSolverBase<V, R>::AeroCoeffsArray::allocate(int size) {
@@ -2705,6 +2706,11 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
     }
     const bool catalytic = nemo && config->GetCatalytic_Wall(iMarker);
 
+    /*--- With a radiation model, walls also absorb the radiative heat flux of the Marshak condition,
+     *    computed by the radiation solver with the wall temperature of its boundary conditions. ---*/
+    const bool radiative_wall = (RadSolver != nullptr) && (KindBC == BC_TYPE::ISOTHERMAL ||
+                                KindBC == BC_TYPE::HEAT_FLUX || KindBC == BC_TYPE::CHT_WALL_INTERFACE);
+
     /*--- Loop over the vertices to compute the forces (work-shared across threads, see
      *    Pressure_Forces for why the chunk size is computed and the barrier skipped). ---*/
 
@@ -2814,6 +2820,10 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
           su2double dTdn = GeometryToolbox::DotProduct(nDim, Grad_Temp, UnitNormal);
           if (FlowRegime == ENUM_REGIME::INCOMPRESSIBLE && !energy) dTdn = 0.0;
           HeatFlux[iMarker][iVertex] = thermal_conductivity * dTdn * RefHeatFlux;
+        }
+
+        if (radiative_wall) {
+          HeatFlux[iMarker][iVertex] += RadSolver->GetBoundaryHeatFlux_Rad(geometry, config, nodes, iMarker, iVertex);
         }
       } else {
 
