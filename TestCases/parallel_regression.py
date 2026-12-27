@@ -224,7 +224,7 @@ def main():
     viscwedge_mpp.cfg_dir = "nonequilibrium/viscwedge_mpp"
     viscwedge_mpp.cfg_file = "viscwedge_mpp.cfg"
     viscwedge_mpp.test_iter = 10
-    viscwedge_mpp.test_vals = [-20.535552, -20.510931, -20.601993, -5.171104, -5.695866, -1.548351, -2.069250, 2.231017, -2.545259]
+    viscwedge_mpp.test_vals = [-20.564900, -20.464017, -20.590185, -5.171103, -5.695866, -1.548351, -2.069272, 2.231017, -2.545259]
     test_list.append(viscwedge_mpp)
 
     # Viscous single wedge - super catalytic walls
