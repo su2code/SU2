@@ -78,6 +78,16 @@ bool LocalStopFileCheck() {
   return true;
 }
 
+/*--- Remove a stop file left by a previous run, once per process. ---*/
+void RemoveOldStopFile() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  if (SU2_MPI::GetRank() != MASTER_NODE || !std::ifstream(STOP_FILE_NAME).good()) return;
+  std::remove(STOP_FILE_NAME);
+  std::cout << "WARNING: removed the stop file \"" << STOP_FILE_NAME << "\" left by a previous run.\n";
+}
+
 /*!
  * \brief Read the column names and the last row of an existing history file.
  * \param[in] filename - Name of the history file.
@@ -249,6 +259,8 @@ COutput::COutput(const CConfig *config, unsigned short ndim, bool fem_output):
   /*--- Setup a signal handler for SIGTERM. ---*/
 
   signal(SIGTERM, signalHandler);
+
+  RemoveOldStopFile();
 }
 
 COutput::~COutput() {
