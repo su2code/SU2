@@ -619,7 +619,8 @@ public:
    *            dual time stepping, whose restart needs the solutions of two consecutive time steps: the step
    *            at which the file is found is written as restart (see GetStopFileDelayed) and the solver
    *            stops after the next one.
-   * \return Boolean indicating whether the solver should stop now because of the stop file.
+   *            An interrupt signal received on any rank is handled in the same way.
+   * \return Boolean indicating whether the solver should stop now because of the stop file or a signal.
    */
   static bool CheckStopFile(bool delayOneStep = false);
 

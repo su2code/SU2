@@ -110,11 +110,14 @@ void ReadHistoryFile(const string& filename, bool tecplot, char sep, vector<stri
 }
 
 bool COutput::CheckStopFile(bool delayOneStep) {
-  const unsigned short local = LocalStopFileCheck();
-  unsigned short global = 0;
-  SU2_MPI::Allreduce(&local, &global, 1, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
-  STOP_FILE_FOUND = global > 0;
-  if (!STOP_FILE_FOUND) return false;
+  /*--- An interrupt signal received on any rank also stops the solver. ---*/
+  const unsigned short local[2] = {static_cast<unsigned short>(LocalStopFileCheck()),
+                                   static_cast<unsigned short>(STOP != 0)};
+  unsigned short global[2] = {0, 0};
+  SU2_MPI::Allreduce(local, global, 2, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
+  STOP_FILE_FOUND = global[0] > 0;
+  if (global[1] > 0) STOP = 1;
+  if (!STOP_FILE_FOUND && !STOP) return false;
 
   /*--- First detection with a delayed stop: write the restart of this step and stop after the next one. ---*/
   if (delayOneStep && !STOP_FILE_DELAYED) {
