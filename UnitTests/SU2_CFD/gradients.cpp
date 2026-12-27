@@ -190,6 +190,7 @@ TEST_CASE("Periodic stencils", "[Periodic][Gradients]") {
   const auto scheme = GENERATE(0u, 1u, 2u);
   /*--- Without caching the LS gradients use the solver Rmatrix, as for the discrete adjoint. ---*/
   const bool caching = GENERATE(true, false);
+  const bool weighted = GENERATE(true, false);
   const bool msw = scheme == 1, incompressible = scheme == 2;
   UnitQuadTestCase field;
   const char* custom[] = {"MARKER_CUSTOM= (y_minus,y_plus,z_plus,z_minus)", "MARKER_CUSTOM= (z_plus,z_minus)", ""};
@@ -275,7 +276,7 @@ TEST_CASE("Periodic stencils", "[Periodic][Gradients]") {
   SU2_MPI::Allreduce(&localTarget, &globalTarget, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
   REQUIRE(globalTarget == 1);
   INFO("pairs " << nPairs << ", diagonal " << diagonal << ", MSW " << msw << ", incompressible " << incompressible
-                << ", caching " << caching);
+                << ", caching " << caching << ", weighted " << weighted);
   if (target < field.geometry->GetnPoint()) {
     CHECK(field.geometry->nodes->GetnNeighbor(target) == nStencil);
     /*--- Constant density makes the incompressible sensor zero for any stencil, so it is not checked. ---*/
@@ -297,20 +298,21 @@ TEST_CASE("Periodic stencils", "[Periodic][Gradients]") {
       nodes->SetPrimitive(i, v, value(x[0], x[1], x[2]) + slopeZ * x[2]);
   }
   SU2_OMP_PARALLEL {
-    computeGradientsLeastSquares(solver, MPI_QUANTITIES::PRIMITIVE_GRADIENT, PERIODIC_PRIM_LS, *field.geometry,
-                                 *field.config, true, nodes->GetPrimitive(), 0, solver->GetnPrimVarGrad(), -1, gradient,
-                                 matrix);
+    computeGradientsLeastSquares(solver, MPI_QUANTITIES::PRIMITIVE_GRADIENT,
+                                 weighted ? PERIODIC_PRIM_LS : PERIODIC_PRIM_ULS, *field.geometry, *field.config,
+                                 weighted, nodes->GetPrimitive(), 0, solver->GetnPrimVarGrad(), -1, gradient, matrix);
   }
   END_SU2_OMP_PARALLEL
   if (target < field.geometry->GetnPoint()) {
-    /*--- Weighted LS normal matrix by hand: the sum of d d^T / |d|^2 over the stencil, stored as the upper
-     * triangle with the xz term repeated in entry (2,1). ---*/
+    /*--- LS normal matrix by hand: the sum of d d^T (divided by |d|^2 if weighted) over the stencil, stored as
+     * the upper triangle with the xz term repeated in entry (2,1). ---*/
     su2double expected[3][3] = {};
-    for (auto k = 0u; k < nStencil; ++k)
+    for (auto k = 0u; k < nStencil; ++k) {
+      const su2double scale = weighted ? 1 / GeometryToolbox::SquaredNorm(3, offsets[k]) : 1;
       for (auto i = 0u; i < 3; ++i)
-        for (auto j = 0u; j < 3; ++j)
-          expected[i][j] += offsets[k][i] * offsets[k][j] / GeometryToolbox::SquaredNorm(3, offsets[k]);
-    checkNormalMatrix(*field.geometry, *field.config, true, matrix, target, expected);
+        for (auto j = 0u; j < 3; ++j) expected[i][j] += offsets[k][i] * offsets[k][j] * scale;
+    }
+    checkNormalMatrix(*field.geometry, *field.config, weighted, matrix, target, expected);
     CHECK(gradient(target, 0, 0) == Approx(0).margin(1e-12));
     CHECK(gradient(target, 0, 1) == Approx(0).margin(1e-12));
     CHECK(gradient(target, 0, 2) == Approx(nPairs == 3 ? 0.0 : 0.3 * (1 - 2 * z) + slopeZ).margin(1e-12));
