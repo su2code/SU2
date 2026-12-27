@@ -51,14 +51,23 @@ def main():
     cfd_cantera_dc_ch4.new_output = True
     test_list.append(cfd_cantera_dc_ch4)
 
-    # 2D planar laminar premixed hydrogen flame on isothermal burner (restart)
+    # 2D planar laminar premixed hydrogen flame on isothermal burner (restart, equilibrium spark from iteration 5)
     cfd_cantera_dc_h2 = TestCase('cfd_cantera_dc_h2')
     cfd_cantera_dc_h2.cfg_dir = "combustion/h2o2_hydrogen_air"
     cfd_cantera_dc_h2.cfg_file = "2d_slit_burner_h2.cfg"
     cfd_cantera_dc_h2.test_iter = 10
-    cfd_cantera_dc_h2.test_vals = [-16.392162, -17.509604, -32.000000, 6.000000, -2.247652, 100.000000]
+    cfd_cantera_dc_h2.test_vals = [-9.281292, -10.405493, -32.000000, 5.000000, -2.019978, 100.000000]
     cfd_cantera_dc_h2.new_output = True
     test_list.append(cfd_cantera_dc_h2)
+
+    # 3-species mixing with Cantera and unity Lewis number, species linear systems solved one at a time
+    species3_primitiveVenturi_CANTERA = TestCase('species3_primitiveVenturi_CANTERA')
+    species3_primitiveVenturi_CANTERA.cfg_dir = "species_transport/venturi_primitive_3species"
+    species3_primitiveVenturi_CANTERA.cfg_file = "species3_primitiveVenturi_CANTERA.cfg"
+    species3_primitiveVenturi_CANTERA.test_iter = 50
+    species3_primitiveVenturi_CANTERA.test_vals = [-5.580345, -4.960149, -5.098858, -0.648757, -6.754915, 0.235690, -5.964984, -6.550010, 5.000000, -1.658452, 5.000000, -5.298358, 5.000000, -2.796842, 0.000005, 0.000005, 0.000000, 0.000000]
+    species3_primitiveVenturi_CANTERA.new_output = True
+    test_list.append(species3_primitiveVenturi_CANTERA)
 
     #######################
     ### Flamelet solver ###
