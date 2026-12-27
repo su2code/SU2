@@ -149,18 +149,6 @@ struct NEMOConvectionFixture {
   }
 
   /*!
-   * \brief Flux between two states.
-   */
-  std::vector<su2double> Flux(CNumerics& numerics, const NEMOFaceState& state_i, const NEMOFaceState& state_j) {
-    const auto U_i = Conservatives(state_i);
-    const auto U_j = Conservatives(state_j);
-    Tve_start[0] = state_i.temperature_ve;
-    Tve_start[1] = state_j.temperature_ve;
-    const auto residual = Evaluate(numerics, U_i, U_j);
-    return {residual.residual, residual.residual + nVar};
-  }
-
-  /*!
    * \brief Largest difference between the Jacobians of the numerics and central finite differences
    * of its flux. Each column is scaled with the size of its conservative variable, and the
    * difference is then divided by the largest entry of its row, so that all equations count.
@@ -226,53 +214,3 @@ struct NEMOConvectionFixture {
     return error;
   }
 };
-
-/*!
- * \brief A pair of states with a name for the report of the test.
- */
-struct NEMOFaceCase {
-  std::string name;
-  NEMOFaceState state_i, state_j;
-};
-
-/*!
- * \brief States that cover the branches of the AUSM-type schemes. Velocities are given as the
- * components normal and tangential to the face.
- */
-inline std::vector<NEMOFaceCase> FaceCases(const NEMOConvectionFixture& f) {
-  return {
-      {"subsonic, from i to j",
-       {20000.0, 2500.0, 2300.0, f.Velocity(450.0, 200.0)},
-       {18000.0, 2400.0, 2350.0, f.Velocity(520.0, 150.0)}},
-      {"subsonic, from j to i",
-       {20000.0, 2500.0, 2300.0, f.Velocity(-450.0, 200.0)},
-       {18000.0, 2400.0, 2350.0, f.Velocity(-520.0, -150.0)}},
-      {"supersonic, from i to j",
-       {5000.0, 900.0, 1200.0, f.Velocity(2200.0, 500.0)},
-       {5600.0, 950.0, 1150.0, f.Velocity(2100.0, 650.0)}},
-      {"supersonic, from j to i",
-       {5000.0, 900.0, 1200.0, f.Velocity(-2200.0, 500.0)},
-       {5600.0, 950.0, 1150.0, f.Velocity(-2100.0, 650.0)}},
-      {"transonic, from i to j",
-       {9000.0, 1500.0, 1400.0, f.Velocity(900.0, -300.0)},
-       {11000.0, 1650.0, 1450.0, f.Velocity(650.0, -250.0)}},
-      {"transonic, from j to i",
-       {11000.0, 1650.0, 1450.0, f.Velocity(-650.0, 250.0)},
-       {9000.0, 1500.0, 1400.0, f.Velocity(-900.0, 300.0)}},
-      {"through Mach 1, from i to j",
-       {11000.0, 1650.0, 1450.0, f.Velocity(480.0, 250.0)},
-       {9000.0, 1500.0, 1400.0, f.Velocity(950.0, 300.0)}},
-      {"through Mach 1, from j to i",
-       {9000.0, 1500.0, 1400.0, f.Velocity(-950.0, 300.0)},
-       {11000.0, 1650.0, 1450.0, f.Velocity(-480.0, 250.0)}},
-      {"strong shock, from i to j",
-       {1000.0, 300.0, 300.0, f.Velocity(1900.0, 400.0)},
-       {33000.0, 1900.0, 800.0, f.Velocity(350.0, 400.0)}},
-      {"strong shock, from j to i",
-       {33000.0, 1900.0, 800.0, f.Velocity(-350.0, -400.0)},
-       {1000.0, 300.0, 300.0, f.Velocity(-1900.0, -400.0)}},
-      {"strong expansion",
-       {30000.0, 2000.0, 1800.0, f.Velocity(-300.0, 100.0)},
-       {3000.0, 1000.0, 1500.0, f.Velocity(500.0, -200.0)}},
-  };
-}
