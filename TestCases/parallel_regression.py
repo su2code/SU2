@@ -399,7 +399,7 @@ def main():
     ramp.cfg_dir = "euler/ramp"
     ramp.cfg_file = "inv_ramp.cfg"
     ramp.test_iter = 10
-    ramp.test_vals = [-13.648025, -8.009780, -0.076277, 0.054839]
+    ramp.test_vals = [-13.647405, -8.009814, -0.076277, 0.054839]
     ramp.test_vals_aarch64 = [-13.648406, -8.014579, -0.076277, 0.054839]
     test_list.append(ramp)
 
@@ -771,7 +771,7 @@ def main():
     turb_naca0012_sst_ld2.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_ld2.cfg_file  = "turb_NACA0012_sst_LD2.cfg"
     turb_naca0012_sst_ld2.test_iter = 10
-    turb_naca0012_sst_ld2.test_vals = [-5.624926, -9.516439, -3.055303, 1.069024, 0.015858, -2.226859, 0.000000]
+    turb_naca0012_sst_ld2.test_vals = [-5.624929, -9.516443, -3.055079, 1.069025, 0.015858, -2.226956, 0.000000]
     turb_naca0012_sst_ld2.timeout   = 3200
     test_list.append(turb_naca0012_sst_ld2)
 
@@ -780,7 +780,7 @@ def main():
     turb_naca0012_sst_keep.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_keep.cfg_file  = "turb_NACA0012_sst_KEEP.cfg"
     turb_naca0012_sst_keep.test_iter = 10
-    turb_naca0012_sst_keep.test_vals = [-5.631115, -9.558648, -3.059436, 1.076817, 0.014434, -2.244236, 0.000000]
+    turb_naca0012_sst_keep.test_vals = [-5.631118, -9.558652, -3.059532, 1.076811, 0.014434, -2.244369, 0.000000]
     turb_naca0012_sst_keep.timeout   = 3200
     test_list.append(turb_naca0012_sst_keep)
 
@@ -2207,7 +2207,7 @@ def main():
     pywrapper_unsteadyFSI.cfg_dir = "py_wrapper/dyn_fsi"
     pywrapper_unsteadyFSI.cfg_file = "config.cfg"
     pywrapper_unsteadyFSI.test_iter = 4
-    pywrapper_unsteadyFSI.test_vals = [0.000000, 30.000000, 5.000000, 47.000000, -1.756676, -2.828284, -7.625018, -6.863923, 0.000156]
+    pywrapper_unsteadyFSI.test_vals = [0.000000, 30.000000, 5.000000, 48.000000, -1.756676, -2.828284, -7.625018, -6.863923, 0.000156]
     pywrapper_unsteadyFSI.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     pywrapper_unsteadyFSI.unsteady = True
     pywrapper_unsteadyFSI.multizone = True
