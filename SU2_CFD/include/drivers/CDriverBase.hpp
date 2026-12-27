@@ -444,11 +444,18 @@ class CDriverBase {
   }
 
   /*!
-   * \brief Get read/write view of the gradients of a solver variable in a point.
+   * \brief Get a read/write view of the gradient of the solution on all mesh nodes of a solver.
+   * Only solvers that store the gradient of their solution variables (e.g. turbulence, species, heat) provide it.
    */
   inline CPyWrapper3DMatrixView Gradient(unsigned short iSolver) {
     auto* solver = GetSolverAndCheckMarker(iSolver);
-    return CPyWrapper3DMatrixView(solver->GetNodes()->GetGradient(), "Gradient of " + solver->GetSolverName(), false);
+    auto& gradient = solver->GetNodes()->GetGradient();
+    if (gradient.cols() == 0) {
+      SU2_MPI::Error(
+          "The solver " + solver->GetSolverName() + " does not store the gradient of its solution variables.",
+          CURRENT_FUNCTION);
+    }
+    return CPyWrapper3DMatrixView(gradient, "Gradient of " + solver->GetSolverName(), false);
   }
 
   /*!
@@ -626,7 +633,8 @@ class CDriverBase {
 
   /*!
    * \brief Get the wall normal heat flux at a vertex on a specified marker of the flow or heat solver.
-   * \note This can be the output of a heat or flow solver in a CHT setting.
+   * \note This can be the output of a heat or flow solver in a CHT setting. With a RADIATION_MODEL, the flux of the
+   *       flow solver includes the radiative flux on isothermal, heat flux and CHT walls.
    * \param[in] iSolver - Solver identifier, should be either a flow solver or the heat solver.
    * \param[in] iMarker - Marker identifier.
    * \param[in] iVertex - Vertex identifier.
@@ -801,7 +809,7 @@ class CDriverBase {
    */
   inline CSolver* GetSolverAndCheckMarker(unsigned short iSolver,
                                           unsigned short iMarker = std::numeric_limits<unsigned short>::max()) const {
-    if (iMarker < std::numeric_limits<unsigned short>::max() && iMarker > GetNumberMarkers()) {
+    if (iMarker < std::numeric_limits<unsigned short>::max() && iMarker >= GetNumberMarkers()) {
       SU2_MPI::Error("Marker index exceeds size.", CURRENT_FUNCTION);
     }
     auto* solver = solver_container[selected_zone][INST_0][MESH_0][iSolver];

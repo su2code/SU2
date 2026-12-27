@@ -31,6 +31,8 @@
 #include "../../../../Common/include/geometry/CGeometry.hpp"
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <tuple>
 
 const string CCGNSFileWriter::fileExt = ".cgns";
@@ -78,7 +80,7 @@ void CCGNSFileWriter::WriteData(string val_filename) {
   stopTime = SU2_MPI::Wtime();
   usedTime = stopTime - startTime;
   fileSize = DetermineFilesize(val_filename);
-  bandwidth = fileSize / (1.0e6) / usedTime;
+  UpdateBandwidth(SU2_TYPE::GetValue(usedTime));
 
 #endif
 }
@@ -207,7 +209,10 @@ void CCGNSFileWriter::InitializeZone(const string& zoneName) {
   }
 
   nLocalPoints = dataSorter->GetnPoints();
-  GlobalElem = static_cast<cgsize_t>(dataSorter->GetnElemGlobal());
+  const auto nGlobalElem = dataSorter->GetnElemGlobal();
+  if (nGlobalElem > static_cast<std::uintmax_t>(std::numeric_limits<cgsize_t>::max()))
+    SU2_MPI::Error("The global cell count exceeds the CGNS index range", CURRENT_FUNCTION);
+  GlobalElem = static_cast<cgsize_t>(nGlobalElem);
   GlobalPoint = static_cast<cgsize_t>(dataSorter->GetnPointsGlobal());
   cumulative = 0;
 
@@ -284,7 +289,7 @@ void CCGNSFileWriter::PrepareNames() {
 cgsize_t CCGNSFileWriter::SectionCount(GEO_TYPE type) const {
   const auto nTotElem = static_cast<cgsize_t>(dataSorter->GetnElemGlobal(type));
   const auto maxElemSection = static_cast<cgsize_t>(maxSectionEntries / nPointsOfElementType(type));
-  return (nTotElem + maxElemSection - 1) / maxElemSection;
+  return nTotElem / maxElemSection + (nTotElem % maxElemSection != 0);
 }
 
 void CCGNSFileWriter::WriteBoundaries() {
@@ -313,6 +318,8 @@ void CCGNSFileWriter::WriteBoundaries() {
     std::tie(entryOffset, nTotNodeEntries) = GetRankOffset(nLocalEntries);
 
     if (nTotElem == 0) continue;
+    if (nTotElem > static_cast<std::uintmax_t>(std::numeric_limits<cgsize_t>::max() - cumulative))
+      SU2_MPI::Error("The boundary element count exceeds the CGNS index range", CURRENT_FUNCTION);
 
     /*--- A marker with a single element type is written as a section of that type, one with several types
      (e.g. triangles and quadrilaterals) as a MIXED section. ---*/
@@ -350,6 +357,8 @@ void CCGNSFileWriter::WriteBoundaries() {
        each element in the connectivity array is stored in a second array. ---*/
 
       const auto nTotEntries = nTotNodeEntries + nTotElem;
+      if (nTotEntries > static_cast<std::uintmax_t>(std::numeric_limits<cgsize_t>::max()))
+        SU2_MPI::Error("The boundary connectivity size exceeds the CGNS index range", CURRENT_FUNCTION);
 
       vector<cgsize_t> elems, offsets{static_cast<cgsize_t>(entryOffset + elemOffset)};
       elems.reserve(marker.conn.size());
@@ -486,7 +495,10 @@ void CCGNSFileWriter::WriteConnectivity(GEO_TYPE type, const string& SectionName
 
   /*--- First and last element (CGNS numbering starts from 1 and ranges are inclusive) of a section. ---*/
   auto sectionBegin = [&](cgsize_t iSec) { return cumulative + 1 + iSec * maxElemSection; };
-  auto sectionEnd = [&](cgsize_t iSec) { return cumulative + std::min(nTotElemCG, (iSec + 1) * maxElemSection); };
+  auto sectionEnd = [&](cgsize_t iSec) {
+    const auto offset = iSec * maxElemSection;
+    return cumulative + offset + std::min(nTotElemCG - offset, maxElemSection);
+  };
 
   /*--- The sections are metadata, all ranks create them with the same arguments. ---*/
   vector<int> cgnsSections(nSections);

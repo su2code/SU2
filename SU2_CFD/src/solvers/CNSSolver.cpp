@@ -53,7 +53,6 @@ CNSSolver::CNSSolver(CGeometry *geometry, CConfig *config, unsigned short iMesh)
 
   Viscosity_Inf   = config->GetViscosity_FreeStreamND();
   Prandtl_Turb    = config->GetPrandtl_Turb();
-  Tke_Inf         = config->GetTke_FreeStreamND();
 
   /*--- Initialize the seed values for forward mode differentiation. ---*/
 
@@ -311,7 +310,8 @@ void CNSSolver::SetRoe_Dissipation(CGeometry *geometry, CConfig *config, CSolver
 
     if (kind_roe_dissipation == FD || kind_roe_dissipation == FD_DUCROS){
 
-      su2double wall_distance = geometry->nodes->GetWall_Distance(iPoint);
+      /*--- A zero distance gives full upwinding, which the coarse grids keep. ---*/
+      const su2double wall_distance = (MGLevel == MESH_0) ? geometry->nodes->GetWall_Distance(iPoint) : 0.0;
 
       nodes->SetRoe_Dissipation_FD(iPoint, wall_distance);
 
@@ -379,7 +379,8 @@ void CNSSolver::AddDynamicGridResidualContribution(unsigned long iPoint, unsigne
 
     Jacobian_i[nDim+1][nDim+1] += (Gamma-1.0)*ProjGridVel;
 
-    /*--- Now the Jacobian contribution related to the shear stress ---*/
+    /*--- Now the Jacobian contribution related to the shear stress. The normal points out of the domain, so the
+     stress grows with the wall velocity, and its work is subtracted from the residual. ---*/
 
     /*--- Get coordinates of i & nearest normal and compute distance ---*/
 
@@ -401,9 +402,9 @@ void CNSSolver::AddDynamicGridResidualContribution(unsigned long iPoint, unsigne
       su2double pix = GridVel[0]*thetax + GridVel[1]*etaz;
       su2double piy = GridVel[0]*etaz   + GridVel[1]*thetay;
 
-      Jacobian_i[nDim+1][0] += factor*(-pix*GridVel[0]+piy*GridVel[1]);
-      Jacobian_i[nDim+1][1] += factor*pix;
-      Jacobian_i[nDim+1][2] += factor*piy;
+      Jacobian_i[nDim+1][0] += factor*(pix*GridVel[0]+piy*GridVel[1]);
+      Jacobian_i[nDim+1][1] -= factor*pix;
+      Jacobian_i[nDim+1][2] -= factor*piy;
     }
     else {
       su2double thetax = theta2 + UnitNormal[0]*UnitNormal[0]/3.0;
@@ -418,10 +419,10 @@ void CNSSolver::AddDynamicGridResidualContribution(unsigned long iPoint, unsigne
       su2double piy = GridVel[0]*etaz   + GridVel[1]*thetay + GridVel[2]*etax;
       su2double piz = GridVel[0]*etay   + GridVel[1]*etax   + GridVel[2]*thetaz;
 
-      Jacobian_i[nDim+1][0] += factor*(-pix*GridVel[0]+piy*GridVel[1]+piz*GridVel[2]);
-      Jacobian_i[nDim+1][1] += factor*pix;
-      Jacobian_i[nDim+1][2] += factor*piy;
-      Jacobian_i[nDim+1][3] += factor*piz;
+      Jacobian_i[nDim+1][0] += factor*(pix*GridVel[0]+piy*GridVel[1]+piz*GridVel[2]);
+      Jacobian_i[nDim+1][1] -= factor*pix;
+      Jacobian_i[nDim+1][2] -= factor*piy;
+      Jacobian_i[nDim+1][3] -= factor*piz;
     }
   }
 }
@@ -937,12 +938,14 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
 
       if (Y_Plus_Start < config->GetwallModel_MinYPlus()) {
         smallYPlusCounter++;
+        YPlus[iMarker][iVertex] = Y_Plus_Start;
+        nodes->SetTau_Wall(iPoint, -1.0);
         continue;
       }
 
-      /*--- Convergence criterium for the Newton solver, note that 1e-10 is too large ---*/
+      /*--- Newton convergence criterion, relative to y+ because the round-off of diff grows with y+. ---*/
       const su2double tol = 1e-12;
-      while (fabs(diff) > tol) {
+      while (fabs(diff) > tol * max(su2double(1.0), Y_Plus)) {
 
         /*--- Friction velocity and u+ ---*/
 
@@ -1012,8 +1015,8 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
           notConvergedCounter++;
           // use some safe values for convergence
           Y_Plus = 30.0;
-          Eddy_Visc_Wall = 1.0;
-          U_Tau = 1.0;
+          U_Tau = Y_Plus * Lam_Visc_Wall / (Density_Wall * WallDistMod);
+          Eddy_Visc_Wall = kappa * Y_Plus * Lam_Visc_Wall;
           break;
         }
       }
