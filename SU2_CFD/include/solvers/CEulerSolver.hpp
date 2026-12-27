@@ -170,7 +170,8 @@ protected:
   enum OUTLET_FALLBACK : unsigned short {
     OUTLET_SONIC_BACKFLOW = 0,
     OUTLET_INTERIOR_STATE = 1,
-    N_OUTLET_FALLBACKS = 2
+    OUTLET_UNUSED_RESERVOIR = 2, /*!< \brief Backflow without its reservoir state (warning only). */
+    N_OUTLET_FALLBACKS = 3
   };
 
   bool outletFallbacks = false;                    /*!< \brief Steady run: fallback states instead of errors. */
@@ -178,6 +179,10 @@ protected:
   vector<unsigned long> OutletFallbackCountGlobal; /*!< \brief Same, summed over ranks at the last monitor call. */
   vector<unsigned long> OutletFallbackLastWarning; /*!< \brief Inner iteration + 1 of the last warning (0: none). */
   vector<unsigned long> OutletFallbackLastActive;  /*!< \brief Inner iteration + 1 of the last fallback (0: none). */
+
+  /*! \brief Reservoir total temperature per configuration-file marker whose MARKER_OUTLET_BACKFLOW total temperature
+   *         is zero, from the outgoing flow (SetOutletBackflowTotalTemperatures); empty without such markers. */
+  vector<su2double> OutletBackflowTotalTemperature;
 
   inline su2double GetTangGridVelIn(unsigned short val_blade, unsigned long val_span) {
     return TurboVelocityIn[val_blade][val_span][1] - RelTangVelocityIn[val_blade][val_span];
@@ -358,11 +363,41 @@ protected:
    */
   void SetReferenceValues(const CConfig& config) final;
 
+ public:
+  /*!
+   * \brief Backflow reservoir of a static-pressure outlet (MARKER_OUTLET_BACKFLOW), nondimensional.
+   */
+  struct PressureOutletReservoir {
+    su2double totalPressure = 0.0;        /*!< \brief Zero: imposed pressure at zero normal speed. */
+    su2double totalTemperature = 0.0;     /*!< \brief Total temperature. */
+    su2double direction[MAXNDIM] = {0.0}; /*!< \brief Inflow direction; zero means the inward normal. */
+    bool interiorTangential = false;      /*!< \brief Normal inflow plus the interior tangential velocity. */
+    /*--- Total state for a positive total pressure (SetReservoirTotalState). Same at every vertex if no gravity. ---*/
+    bool totalStateSet = false;
+    su2double statePressure = 0.0, stateDensity = 0.0, stateEnergy = 0.0;
+    su2double sonicPressure = 0.0; /*!< \brief Sonic pressure of normal inflow on a fixed grid (zero: unknown). */
+
+    /*!
+     * \brief Reservoir at another height (GRAVITY_FORCE): the total pressure follows the imposed outlet pressure.
+     * \param[in] factor - Hydrostatic factor of the vertex.
+     * \return Copy with the scaled total pressure. Its total state is built where flow enters.
+     */
+    PressureOutletReservoir AtHeight(const su2double& factor) const {
+      auto scaled = *this;
+      scaled.totalPressure *= factor;
+      scaled.totalStateSet = false;
+      return scaled;
+    }
+  };
+
+ protected:
   /*!
    * \brief Boundary state of a static-pressure outlet (see ComputePressureOutletState).
-   * \details If the state cannot be built, steady runs use a fallback and count it: the sonic backflow state
-   *          (ComputeSonicBackflowState) for flow that enters through every characteristic, otherwise the interior
-   *          state. Unsteady and harmonic-balance runs stop with an error instead.
+   * \details With a reservoir, flow that enters relative to the grid takes the reservoir inflow state
+   *          (ComputeReservoirInflowState); if that state cannot be built, the outlet works as without a reservoir.
+   *          If the outlet state cannot be built, steady runs use a fallback and count it:
+   *          the sonic backflow state (ComputeSonicBackflowState) for flow that enters through every characteristic,
+   *          otherwise the interior state. Unsteady and harmonic-balance runs stop with an error instead.
    * \param[in] config - Definition of the particular problem.
    * \param[in] val_marker - Marker index.
    * \param[in] interior - Interior conservative state.
@@ -371,11 +406,36 @@ protected:
    * \param[in] pressure - Imposed static pressure (nondimensional).
    * \param[in] tke - Turbulent kinetic energy contained in the total energy.
    * \param[in] idealGas - Use the closed form of an ideal gas.
+   * \param[in] reservoir - Backflow reservoir of the marker, or nullptr.
    * \param[out] boundary - Conservative boundary state.
    */
   void BuildPressureOutletState(const CConfig* config, unsigned short val_marker, const su2double* interior,
                                 const su2double* unitNormal, su2double gridNormal, su2double pressure, su2double tke,
-                                bool idealGas, su2double* boundary);
+                                bool idealGas, const PressureOutletReservoir* reservoir, su2double* boundary);
+
+  /*!
+   * \brief Backflow reservoir of a static-pressure outlet, from MARKER_OUTLET_BACKFLOW.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] val_marker - Marker index.
+   * \param[in] idealGas - Use the closed form of an ideal gas.
+   * \param[out] reservoir - Nondimensional reservoir, with its total state if the total pressure and the total
+   *             temperature are positive.
+   * \return False if the marker has no reservoir.
+   */
+  bool GetPressureOutletReservoir(const CConfig* config, unsigned short val_marker, bool idealGas,
+                                  PressureOutletReservoir& reservoir) const;
+
+  /*!
+   * \brief Reservoir total temperature of the MARKER_OUTLET_BACKFLOW markers with a zero total temperature.
+   * \details Mass-flow average of the total enthalpy over the vertices where the flow leaves (relative to the grid),
+   *          summed over all ranks, converted by ReservoirTotalTemperature. Without outgoing flow, the free-stream
+   *          total enthalpy is used.
+   * \note Called by every rank, on the master thread.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] solver_container - Container vector with all the solutions.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void SetOutletBackflowTotalTemperatures(CGeometry* geometry, CSolver** solver_container, const CConfig* config);
 
  public:
   CEulerSolver() = delete;
@@ -409,6 +469,7 @@ protected:
 
   /*!
    * \brief Number of static-pressure outlet vertex evaluations that used a fallback state, at the last monitor call.
+   * \note Backflow that could not use its reservoir (MARKER_OUTLET_BACKFLOW) is not counted.
    */
   unsigned long GetPressureOutletFallbacks() const;
 
@@ -470,7 +531,8 @@ protected:
   }
 
   /*!
-   * \brief Hydrostatic factor for the pressure specified on inlet, outlet and Riemann boundaries with GRAVITY_FORCE.
+   * \brief Hydrostatic factor for the pressure specified on inlet, outlet and Riemann boundaries, and for the
+   *        total pressure of a backflow reservoir, with GRAVITY_FORCE.
    * \details The boundary value is taken at z = 0 and follows an isothermal column at the free-stream state,
    *          p(z) = p(0) * exp(-rho_inf * g * z / p_inf). For small heights this is p(0) - rho_inf * g * z.
    * \param[in] config - Definition of the particular problem.
@@ -582,6 +644,62 @@ protected:
    */
   static void OutgoingWaveProjection(unsigned short nVar, const su2double* const* P, const su2double* const* invP,
                                      const su2double* lambda, su2double** projection);
+
+  /*!
+   * \brief Total state of a backflow reservoir with a positive total pressure, which is the same at every vertex.
+   * \note Overwrites the thermodynamic state of the fluid model.
+   * \param[in,out] fluidModel - The fluid model.
+   * \param[in] idealGas - Use the closed form of an ideal gas with the given gamma.
+   * \param[in] gamma - Ratio of specific heats, used only if idealGas is true.
+   * \param[in,out] reservoir - Reservoir; its total state is set.
+   * \return False if the EOS state is not valid.
+   */
+  static bool SetReservoirTotalState(CFluidModel* fluidModel, bool idealGas, su2double gamma,
+                                     PressureOutletReservoir& reservoir);
+
+  /*!
+   * \brief Reservoir total temperature with a given total enthalpy: h = cp T for an ideal gas, otherwise the
+   *        temperature at which h(p, T) is the total enthalpy at the given pressure.
+   * \note Overwrites the thermodynamic state of the fluid model.
+   * \param[in,out] fluidModel - The fluid model.
+   * \param[in] idealGas - Use the closed form of an ideal gas.
+   * \param[in] cp - Specific heat at constant pressure, used only if idealGas is true.
+   * \param[in] totalEnthalpy - Total enthalpy, without turbulent kinetic energy.
+   * \param[in] pressure - Reservoir pressure, used only if idealGas is false.
+   * \param[in,out] temperature - Initial guess (used only if idealGas is false); the total temperature on output.
+   * \return False if no positive temperature was found.
+   */
+  static bool ReservoirTotalTemperature(CFluidModel* fluidModel, bool idealGas, su2double cp, su2double totalEnthalpy,
+                                        su2double pressure, su2double& temperature);
+
+  /*!
+   * \brief Boundary state of a static-pressure outlet where the flow enters from a reservoir at rest.
+   * \details The state has the reservoir total enthalpy and entropy, the reservoir direction (or the interior
+   *          tangential velocity) and meets the interior outgoing acoustic invariant, as a total-condition inlet.
+   *          Its normal speed relative to the grid is at most sonic; flow that enters through every characteristic
+   *          takes the sonic state of the reservoir. If the interior wave cannot draw flow in, or the grid moves
+   *          outward faster than sound in the reservoir, the state is the reservoir at rest.
+   * \note This method is static to improve the chances of it being used in a thread-safe manner.
+   *       It overwrites the thermodynamic state of the fluid model.
+   * \param[in,out] fluidModel - The fluid model.
+   * \param[in] nDim - Number of physical dimensions.
+   * \param[in] interior - Interior conservative state.
+   * \param[in] normal - Outward unit normal.
+   * \param[in] gridNormal - Grid velocity along the normal.
+   * \param[in] targetPressure - Imposed static pressure, used only if the reservoir total pressure is zero.
+   * \param[in] turbulentK - Turbulent kinetic energy contained in the total energy; it is held fixed.
+   * \param[in] idealGas - Use the closed form of an ideal gas with the given gamma.
+   * \param[in] gamma - Ratio of specific heats, used only if idealGas is true.
+   * \param[in] reservoir - Backflow reservoir.
+   * \param[out] boundary - Conservative boundary state, set only if the result is Valid.
+   * \return Valid or InvalidState.
+   */
+  static PressureOutletStatus ComputeReservoirInflowState(CFluidModel* fluidModel, unsigned short nDim,
+                                                          const su2double* interior, const su2double* normal,
+                                                          su2double gridNormal, su2double targetPressure,
+                                                          su2double turbulentK, bool idealGas, su2double gamma,
+                                                          const PressureOutletReservoir& reservoir,
+                                                          su2double* boundary);
 
   /*!
    * \brief Source term integration.
