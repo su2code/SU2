@@ -243,7 +243,8 @@ void CUpwAUSM_SLAU_Base_NEMO::ComputeJacobian(su2double** val_Jacobian_i, su2dou
 
       /*--- Pressure ---*/
       for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++) dP_LP[iSpecies] = dPdU_i[iSpecies];
-      for (auto iDim = 0ul; iDim < nDim; iDim++) dP_LP[nSpecies + iDim] = (-Velocity_i[iDim] * dPdU_i[nSpecies + nDim]);
+      for (auto iDim = 0ul; iDim < nDim; iDim++)
+        dP_LP[nSpecies + iDim] = (-Velocity_i[iDim] * dPdU_i[nSpecies + nDim]);
       dP_LP[nSpecies + nDim] = dPdU_i[nSpecies + nDim];
       dP_LP[nSpecies + nDim + 1] = dPdU_i[nSpecies + nDim + 1];
     }
@@ -344,7 +345,8 @@ void CUpwAUSM_SLAU_Base_NEMO::ComputeJacobian(su2double** val_Jacobian_i, su2dou
 
       /*--- Pressure ---*/
       for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++) dP_RM[iSpecies] = dPdU_j[iSpecies];
-      for (auto iDim = 0ul; iDim < nDim; iDim++) dP_RM[nSpecies + iDim] = -Velocity_j[iDim] * dPdU_j[nSpecies + nDim];
+      for (auto iDim = 0ul; iDim < nDim; iDim++)
+        dP_RM[nSpecies + iDim] = -Velocity_j[iDim] * dPdU_j[nSpecies + nDim];
       dP_RM[nSpecies + nDim] = dPdU_j[nSpecies + nDim];
       dP_RM[nSpecies + nDim + 1] = dPdU_j[nSpecies + nDim + 1];
     }
@@ -635,8 +637,8 @@ void CUpwAUSMPLUSM_NEMO::ComputeInterfaceQuantities(const CConfig* config, su2do
   su2double P_un[MAXNDIM] = {0.0};
 
   for (auto iDim = 0ul; iDim < nDim; iDim++) {
-    P_un[iDim] =
-        -g * Gamma_ij * 0.5 * (Pressure_i + Pressure_j) / A_F * P_LP * P_RM * (Velocity_j[iDim] - Velocity_i[iDim]);
+    P_un[iDim] = -g * Gamma_ij * 0.5 * (Pressure_i + Pressure_j) / A_F * P_LP * P_RM *
+                 (Velocity_j[iDim] - Velocity_i[iDim]);
   }
 
   /*--- Pressure flux ---*/
