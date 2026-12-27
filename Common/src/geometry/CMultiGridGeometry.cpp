@@ -1618,7 +1618,8 @@ CMultiGridGeometry::CFrontSeeds CMultiGridGeometry::SeedFrontNodes(const CGeomet
   /*--- Paving order: a no-slip wall first, a slip wall next, everything else last. ---*/
   auto tierOfBC = [](unsigned short bc) -> char {
     if ((bc == HEAT_FLUX) || (bc == HEAT_TRANSFER) || (bc == ISOTHERMAL) || (bc == CHT_WALL_INTERFACE) ||
-        (bc == SMOLUCHOWSKI_MAXWELL)) return 0;
+        (bc == SMOLUCHOWSKI_MAXWELL))
+      return 0;
     return (bc == EULER_WALL) ? 1 : 2;
   };
 
