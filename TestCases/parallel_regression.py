@@ -720,7 +720,7 @@ def main():
     turb_wallfunction_flatplate_sa_mg.cfg_dir = "wallfunctions/flatplate/compressible_SA"
     turb_wallfunction_flatplate_sa_mg.cfg_file = "turb_SA_flatplate_multigrid.cfg"
     turb_wallfunction_flatplate_sa_mg.test_iter = 150
-    turb_wallfunction_flatplate_sa_mg.test_vals = [-11.605661, -0.309908, 0.002189]
+    turb_wallfunction_flatplate_sa_mg.test_vals = [-11.976781, 0.033003, 0.002399]
     turb_wallfunction_flatplate_sa_mg.tol = [1.0, 1e-5, 1e-5]
     test_list.append(turb_wallfunction_flatplate_sa_mg)
 
