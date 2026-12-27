@@ -79,6 +79,15 @@ def main():
     discadj_arina2k.test_vals    = [-2.929403, -3.352210, 0.073398, 0.000000]
     test_list.append(discadj_arina2k)
 
+    # Forward mode on a single grid, through the separate wall normals at the sharp trailing edge
+    directdiff_naca0012_te           = TestCase('directdiff_naca0012_te')
+    directdiff_naca0012_te.cfg_dir   = "cont_adj_euler/naca0012"
+    directdiff_naca0012_te.cfg_file  = "inv_NACA0012_directdiff_te.cfg"
+    directdiff_naca0012_te.test_iter = 19
+    directdiff_naca0012_te.test_vals = [0.097103, 0.109295, -0.366450, 0.073104]
+    directdiff_naca0012_te.command   = TestCase.Command(exec = "SU2_CFD_DIRECTDIFF")
+    test_list.append(directdiff_naca0012_te)
+
     #######################################################
     ### Disc. adj. compressible RANS                    ###
     #######################################################
