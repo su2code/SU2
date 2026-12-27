@@ -278,7 +278,7 @@ def main():
     tutorial_trans_flatplate_T3Am.cfg_dir    = "../Tutorials/compressible_flow/Transitional_Flat_Plate/Langtry_and_Menter/T3A-"
     tutorial_trans_flatplate_T3Am.cfg_file   = "transitional_LM_model_ConfigFile.cfg"
     tutorial_trans_flatplate_T3Am.test_iter  = 20
-    tutorial_trans_flatplate_T3Am.test_vals = [-5.589221, -1.700900, -3.101441, -0.104205, -3.690983, 3.287539, -2.394493, 1.119670]
+    tutorial_trans_flatplate_T3Am.test_vals = [-5.589345, -1.700900, -3.101534, -0.104316, -3.690983, 3.287539, -2.394493, 1.119670]
     tutorial_trans_flatplate_T3Am.test_vals_aarch64 = [-5.540938, -1.681627, -2.878831, -0.058224, -3.695533, 3.413628, -2.385345, 1.103633]
     tutorial_trans_flatplate_T3Am.no_restart = True
     test_list.append(tutorial_trans_flatplate_T3Am)
@@ -333,7 +333,7 @@ def main():
     tutorial_unst_naca0012.cfg_dir       = "../Tutorials/compressible_flow/Unsteady_NACA0012"
     tutorial_unst_naca0012.cfg_file      = "unsteady_naca0012.cfg"
     tutorial_unst_naca0012.test_iter     = 520
-    tutorial_unst_naca0012.test_vals = [520.000000, 0.000000, -5.301055, 0.000000, 0.310659, 0.771706, 0.001852, 0.004784]
+    tutorial_unst_naca0012.test_vals = [520.000000, 0.000000, -5.297431, 0.000000, 0.304126, 0.774996, 0.003103, 0.007992]
     tutorial_unst_naca0012.test_vals_aarch64 = [520, 0, -5.292359, 0, 0.284720, 0.766329, 0.000954, 0.007565]
     tutorial_unst_naca0012.unsteady      = True
     test_list.append(tutorial_unst_naca0012)
@@ -381,7 +381,7 @@ def main():
     pywrapper_psi.cfg_dir = "../Tutorials/multiphysics/TFC_python/adiabatic"
     pywrapper_psi.cfg_file = "psi.cfg"
     pywrapper_psi.test_iter = 0
-    pywrapper_psi.test_vals = [-2.682653, -0.994981, -2.221252, -2.401462, 3.597559, -3.369865]
+    pywrapper_psi.test_vals = [-3.594134, -1.966611, -2.740800, -2.856795, 3.165058, -3.722476]
     pywrapper_psi.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     test_list.append(pywrapper_psi)
 

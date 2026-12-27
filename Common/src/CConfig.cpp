@@ -1292,6 +1292,8 @@ void CConfig::SetConfig_Options() {
   addBoolOption("READ_BINARY_RESTART", Read_Binary_Restart, true);
   /*!\brief WRT_RESTART_OVERWRITE \n DESCRIPTION: overwrite restart files or append iteration number. \n Options: YES, NO \ingroup Config */
   addBoolOption("WRT_RESTART_OVERWRITE", Wrt_Restart_Overwrite, true);
+  /*!\brief RESTART_AVERAGE \n DESCRIPTION: Restore the running averages from the companion file on restart, so that they continue instead of restarting from zero (unsteady simulations only). \n Options: NO, YES \ingroup Config */
+  addBoolOption("RESTART_AVERAGE", Restart_Average, false);
   /*!\brief WRT_SURFACE_OVERWRITE \n DESCRIPTION: overwrite visualisation files or append iteration number. \n Options: YES, NO \ingroup Config */
   addBoolOption("WRT_SURFACE_OVERWRITE", Wrt_Surface_Overwrite, true);
   /*!\brief WRT_VOLUME_OVERWRITE \n DESCRIPTION: overwrite visualisation files or append iteration number. \n Options: YES, NO \ingroup Config */
@@ -2222,6 +2224,12 @@ void CConfig::SetConfig_Options() {
   addDoubleArrayOption("JST_SENSOR_COEFF", 2, false, jst_coeff);
   /*!\brief LAX_SENSOR_COEFF \n DESCRIPTION: 1st order artificial dissipation coefficients for the Lax-Friedrichs method. \ingroup Config*/
   addDoubleOption("LAX_SENSOR_COEFF", Kappa_1st_Flow, 0.15);
+  /*!\brief LD2_COEFF \n DESCRIPTION: Gradient extrapolation coefficient (alpha) of the LD2 scheme. \ingroup Config*/
+  addDoubleOption("LD2_COEFF", LD2_Coeff, 0.36);
+  /*!\brief KEEP_DUCROS \n DESCRIPTION: Ducros shock sensor switching on Roe dissipation in the KEEP scheme \ingroup Config*/
+  addBoolOption("KEEP_DUCROS", KEEP_Ducros, false);
+  /*!\brief KEEP_DUCROS_THRESHOLD \n DESCRIPTION: Ducros sensor value above which the KEEP scheme adds Roe dissipation \ingroup Config*/
+  addDoubleOption("KEEP_DUCROS_THRESHOLD", KEEP_Ducros_Threshold, 0.65);
   /*!\brief USE_ACCURATE_FLUX_JACOBIANS \n DESCRIPTION: Use numerically computed Jacobians for AUSM+up(2) and SLAU(2) \ingroup Config*/
   addBoolOption("USE_ACCURATE_FLUX_JACOBIANS", Use_Accurate_Jacobians, false);
   /*!\brief USE_EXACT_HLLC_JACOBIANS \n DESCRIPTION: Exact HLLC Jacobians with wave speeds held fixed \ingroup Config*/
@@ -3231,6 +3239,10 @@ void CConfig::SetConfig_Options() {
   addStringListOption("HISTORY_OUTPUT", nHistoryOutput, HistoryOutput);
   /* DESCRIPTION: Type of output printed to the volume solution file */
   addStringListOption("VOLUME_OUTPUT", nVolumeOutput, VolumeOutput);
+  /* DESCRIPTION: Running-average method of the TIME_AVERAGE volume output fields */
+  addEnumOption("TIME_AVG_METHOD", Kind_TimeAvgMethod, TimeAvgMethod_Map, TIME_AVG_METHOD::CUMULATIVE);
+  /* DESCRIPTION: Weight of a new sample when TIME_AVG_METHOD= EXPONENTIAL, in (0, 1] */
+  addDoubleOption("TIME_AVG_EXP_CONST", TimeAvg_Exp_Const, 0.01);
 
   /* DESCRIPTION: History writing frequency (INNER_ITER) */
   addUnsignedLongOption("HISTORY_WRT_FREQ_INNER", HistoryWrtFreq[2], 1);
@@ -3864,6 +3876,9 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
         VolumeOutputFiles[iVolumeFile] == OUTPUT_TYPE::SURFACE_CGNS) {
       SU2_MPI::Error(string("CGNS file requested in option OUTPUT_FILES but SU2 was built without CGNS support.\n"),CURRENT_FUNCTION);
     }
+    if (VolumeOutputFiles[iVolumeFile] == OUTPUT_TYPE::PARAVIEW_HDF) {
+      SU2_MPI::Error("PARAVIEW_HDF requested in option OUTPUT_FILES but SU2 was built without CGNS support, which includes HDF5.", CURRENT_FUNCTION);
+    }
   }
 #endif
 
@@ -4083,6 +4098,7 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       MUSCL_Flow = false;
     }
   }
+
   if (MUSCL_AdjFlow && (Kind_ConvNumScheme_AdjFlow == SPACE_CENTERED)) {
     if (OptionIsSet("MUSCL_ADJFLOW")) {
       SU2_MPI::Error("Centered schemes do not use MUSCL reconstruction (use MUSCL_ADJFLOW= NO).", CURRENT_FUNCTION);
@@ -4357,6 +4373,38 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     if (TimeMarching != TIME_MARCHING::HARMONIC_BALANCE) { TimeMarching = TIME_MARCHING::STEADY; }
   }
 
+  /*--- The averages file is requested in OUTPUT_FILES. ---*/
+  Wrt_Restart_Averages = false;
+  for (unsigned short iFile = 0; iFile < nVolumeOutputFiles; iFile++) {
+    if (VolumeOutputFiles[iFile] == OUTPUT_TYPE::RESTART_AVERAGES) Wrt_Restart_Averages = true;
+  }
+
+  /*--- Running averages are only accumulated in unsteady simulations. ---*/
+  if (!Time_Domain) {
+    if (Wrt_Restart_Averages) {
+      SU2_MPI::Error("OUTPUT_FILES: RESTART_AVERAGES is only available for unsteady simulations.", CURRENT_FUNCTION);
+    }
+    Restart_Average = false;
+  }
+  /*--- The averages file is written and read with the finite volume data structures. ---*/
+  if ((Wrt_Restart_Averages || Restart_Average) && GetFEMSolver()) {
+    SU2_MPI::Error("RESTART_AVERAGES and RESTART_AVERAGE are not available for the FEM solvers.", CURRENT_FUNCTION);
+  }
+
+  /*--- Averages are only restored together with the solution. ---*/
+  if (Restart_Average && !Restart) {
+    SU2_MPI::Error("RESTART_AVERAGE= YES requires RESTART_SOL= YES.", CURRENT_FUNCTION);
+  }
+
+  if (Kind_TimeAvgMethod == TIME_AVG_METHOD::EXPONENTIAL && (TimeAvg_Exp_Const <= 0.0 || TimeAvg_Exp_Const > 1.0)) {
+    SU2_MPI::Error("TIME_AVG_EXP_CONST must be in (0, 1] when TIME_AVG_METHOD= EXPONENTIAL.", CURRENT_FUNCTION);
+  }
+
+  /*--- Restored running averages continue from the restart iteration. ---*/
+  if (Restart_Average && StartWindowIteration > Restart_Iter) {
+    SU2_MPI::Error("WINDOW_START_ITER cannot be larger than RESTART_ITER when RESTART_AVERAGE= YES.", CURRENT_FUNCTION);
+  }
+
   if (Time_Domain && !GetWrt_Restart_Overwrite()){
     SU2_MPI::Error("Appending iterations to the filename (WRT_RESTART_OVERWRITE=NO) is incompatible with transient problems.", CURRENT_FUNCTION);
   }
@@ -4373,6 +4421,23 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   }
   if (GetAppend_History() && !GetWrt_History_Overwrite()){
     SU2_MPI::Error("APPEND_HISTORY=YES and WRT_HISTORY_OVERWRITE=NO cannot be used together.", CURRENT_FUNCTION);
+  }
+
+  /*--- The PARAVIEW_HDF files of all time steps share one mesh. Frame motions, gusts and moving walls only set
+   grid or wall velocities, the coordinates do not change. ---*/
+  bool coordinatesMove = Deform_Mesh || (Kind_GridMovement != NO_MOVEMENT && Kind_GridMovement != ROTATING_FRAME &&
+                                         Kind_GridMovement != STEADY_TRANSLATION && Kind_GridMovement != GUST);
+  for (unsigned short iMarker = 0; iMarker < nKind_SurfaceMovement; iMarker++) {
+    if (Kind_SurfaceMovement[iMarker] != MOVING_WALL) coordinatesMove = true;
+  }
+  for (unsigned short iVolumeFile = 0; iVolumeFile < nVolumeOutputFiles; iVolumeFile++) {
+    if (VolumeOutputFiles[iVolumeFile] != OUTPUT_TYPE::PARAVIEW_HDF) continue;
+    if (!Time_Domain) {
+      SU2_MPI::Error("PARAVIEW_HDF output is a time series, it requires TIME_DOMAIN= YES. Use PARAVIEW instead.", CURRENT_FUNCTION);
+    }
+    if (coordinatesMove) {
+      SU2_MPI::Error("PARAVIEW_HDF output stores the mesh once, it cannot be used with a moving or deforming grid. Use PARAVIEW instead.", CURRENT_FUNCTION);
+    }
   }
 
 
@@ -5400,6 +5465,22 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   Kappa_4th_Flow = jst_coeff[1];
   Kappa_2nd_AdjFlow = jst_adj_coeff[0];
   Kappa_4th_AdjFlow = jst_adj_coeff[1];
+
+  /*--- The default JST_SENSOR_COEFF values leave too much background dissipation for the LD2 scheme:
+        use a smaller default unless set explicitly. ---*/
+
+  if ((Kind_Centered_Flow == CENTERED::LD2) && all_options.count("JST_SENSOR_COEFF")) {
+    Kappa_2nd_Flow = 0.0;
+    Kappa_4th_Flow = 0.002;
+  }
+
+  /*--- KEEP is a non-dissipative scheme: unless JST_SENSOR_COEFF is set explicitly, no
+        artificial dissipation is added (pure scheme of Kuya et al., JCP 2023). ---*/
+
+  if ((Kind_Centered_Flow == CENTERED::KEEP) && all_options.count("JST_SENSOR_COEFF")) {
+    Kappa_2nd_Flow = 0.0;
+    Kappa_4th_Flow = 0.0;
+  }
 
   /*--- Fill MG smooth vectors to size nMGLevels+1.
    Use parsed values (truncating or extending by repeat) or defaults if not set. ---*/
@@ -7909,12 +7990,36 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
         }
         else if (Kind_Centered_Flow == CENTERED::LD2) {
           cout << "Low-Dissipation Low-Dispersion (LD2) scheme for the flow inviscid terms." << endl;
-          if (!(Kind_Solver==MAIN_SOLVER::INC_EULER || Kind_Solver==MAIN_SOLVER::INC_NAVIER_STOKES || Kind_Solver==MAIN_SOLVER::INC_RANS))
-            SU2_MPI::Error("LD2 scheme not yet implemented for the compressible flow solver.", CURRENT_FUNCTION);
-          if (Kind_FluidModel != CONSTANT_DENSITY)
-            SU2_MPI::Error("LD2 scheme available for constant density flows only.", CURRENT_FUNCTION);
-          if (Energy_Equation)
-            cout << "WARNING: Current implementation of the LD2 scheme not compatible with the energy equation. JST employed in energy equation instead." << endl;
+          const bool ld2_incompressible = (Kind_Solver==MAIN_SOLVER::INC_EULER ||
+                                           Kind_Solver==MAIN_SOLVER::INC_NAVIER_STOKES ||
+                                           Kind_Solver==MAIN_SOLVER::INC_RANS);
+          const bool ld2_nemo = (Kind_Solver==MAIN_SOLVER::NEMO_EULER || Kind_Solver==MAIN_SOLVER::NEMO_NAVIER_STOKES);
+          if (ld2_nemo)
+            SU2_MPI::Error("LD2 scheme not implemented for the NEMO solver.", CURRENT_FUNCTION);
+          if (ld2_incompressible) {
+            if (Kind_FluidModel != CONSTANT_DENSITY)
+              SU2_MPI::Error("LD2 scheme available for constant density flows only.", CURRENT_FUNCTION);
+            if (Energy_Equation)
+              cout << "WARNING: Current implementation of the LD2 scheme not compatible with the energy equation. JST employed in energy equation instead." << endl;
+          }
+          else {
+            if (Kind_FluidModel != STANDARD_AIR && Kind_FluidModel != IDEAL_GAS)
+              SU2_MPI::Error("LD2 scheme available for ideal gas (STANDARD_AIR, IDEAL_GAS) compressible flows only.", CURRENT_FUNCTION);
+            cout << "Kinetic-energy preserving central flux (Kok) with gradient extrapolation of velocity and pressure." << endl;
+          }
+          cout << "LD2 coefficient: " << LD2_Coeff << ".\n";
+        }
+        else if (Kind_Centered_Flow == CENTERED::KEEP) {
+          cout << "Kinetic Energy and Entropy Preserving (KEEP) central scheme for the flow inviscid terms." << endl;
+          /*--- The KEEP energy flux and the Ducros-switched Roe dissipation assume a calorically perfect gas. ---*/
+          if (Kind_FluidModel != STANDARD_AIR && Kind_FluidModel != IDEAL_GAS)
+            SU2_MPI::Error("KEEP scheme available for ideal gas (STANDARD_AIR, IDEAL_GAS) compressible flows only.", CURRENT_FUNCTION);
+          if (Kappa_2nd_Flow == 0.0 && Kappa_4th_Flow == 0.0)
+            cout << "No artificial dissipation (non-dissipative scheme)." << endl;
+          else
+            cout << "Scalar JST dissipation added to the KEEP flux." << endl;
+          if (KEEP_Ducros)
+            cout << "Ducros shock sensor: Roe dissipation ramp at " << KEEP_Ducros_Threshold << " +/- 0.1." << endl;
         }
         else {
             cout << "Jameson-Schmidt-Turkel scheme (2nd order in space) for the flow inviscid terms.\n";
