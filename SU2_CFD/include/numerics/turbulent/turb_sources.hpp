@@ -167,9 +167,11 @@ class CSourceBase_TurbSA : public CNumerics {
     const su2double limiter = 5.0;
     if (lesMode_i > threshold) tke = pow(nut/dist_i, 2);
 
-    su2double R12 = - Cmag * tke * ScalarVar_i[3];
-    su2double R13 = + Cmag * tke * ScalarVar_i[2];
-    su2double R23 = - Cmag * tke * ScalarVar_i[1];
+    /*--- Without Langevin equations the SA solution contains only nu_tilde. ---*/
+    const auto* csi = config->GetSBSParam().SBS_Ctau > 0.0 ? ScalarVar_i + 1 : stochSource;
+    su2double R12 = - Cmag * tke * csi[2];
+    su2double R13 = + Cmag * tke * csi[1];
+    su2double R23 = - Cmag * tke * csi[0];
 
     su2double RGradU = R12*Vorticity_i[2] - R13*Vorticity_i[1] + R23*Vorticity_i[0];
 

@@ -4440,20 +4440,9 @@ void CFlowOutput::LoadTimeAveragedData(unsigned long iPoint, const CVariable *No
     }
 
     if (config->GetSBSParam().StochasticBackscatter) {
-      const su2double DES_lengthscale = max(Node_Flow->GetDES_LengthScale(iPoint), 1e-10);
-      const su2double lesSensor = Node_Flow->GetLES_Mode(iPoint);
-      const su2double mag = config->GetSBSParam().SBS_Cmag;
-      const su2double threshold = config->GetSBSParam().stochFdThreshold;
-      su2double tke_estim = 0.0;
-      if (lesSensor > threshold) tke_estim = pow(nu_t/DES_lengthscale, 2);
-      const su2double csi_x = Node_Turb->GetSolution(iPoint, 1);
-      const su2double csi_y = Node_Turb->GetSolution(iPoint, 2);
-      const su2double csi_z = Node_Turb->GetSolution(iPoint, 3);
-      const su2double R_xy = - mag * tke_estim * csi_z;
-      const su2double R_xz = + mag * tke_estim * csi_y;
-      const su2double R_yz = - mag * tke_estim * csi_x;
+      const auto [R_xy, R_xz, R_yz] = GetStochasticStress(iPoint, config, Node_Flow, Node_Turb, nu_t);
       SetAvgVolumeOutputValue("STOCHASTIC_REYNOLDS_STRESS_XY", iPoint, -R_xy);
-      SetAvgVolumeOutputValue("STOCHASTIC_REYNOLDS_STRESS_XY", iPoint, -R_xz);
+      SetAvgVolumeOutputValue("STOCHASTIC_REYNOLDS_STRESS_XZ", iPoint, -R_xz);
       SetAvgVolumeOutputValue("STOCHASTIC_REYNOLDS_STRESS_YZ", iPoint, -R_yz);
     }
   }

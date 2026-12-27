@@ -408,6 +408,19 @@ protected:
   void LoadMeshAdaptationOutputs(const CConfig* config, const CSolver* const* solver, const CGeometry* geometry,
                                  unsigned long iPoint);
 
+  /*! \brief Stochastic stresses in XY, XZ, YZ order, using the same stochastic field as the flow solver. */
+  static std::array<su2double, 3> GetStochasticStress(unsigned long iPoint, const CConfig* config,
+                                                      const CVariable* flow, const CVariable* turb, su2double nu_t) {
+    const auto& sbs = config->GetSBSParam();
+    if (flow->GetLES_Mode(iPoint) <= sbs.stochFdThreshold) return {};
+    const auto length = max(flow->GetDES_LengthScale(iPoint), 1e-10);
+    const su2double scale = sbs.SBS_Cmag * pow(nu_t / length, 2);
+    const auto csi = [&](unsigned short dim) {
+      return sbs.SBS_Ctau > 0.0 ? turb->GetSolution(iPoint, dim + 1) : turb->GetLangevinSourceTerms(iPoint, dim);
+    };
+    return {-scale * csi(2), scale * csi(1), -scale * csi(0)};
+  }
+
   /*!
    * \brief Compute the ratio of the stochastic energy backscatter to the turbulent energy dissipation.
    * \param iPoint - Index of the point.
@@ -419,19 +432,8 @@ protected:
   inline su2double GetEnergyBackscatterRatio(unsigned long iPoint, const CConfig *config, const CVariable *node_flow, const CVariable *node_turb) {
     const su2double rho = node_flow->GetDensity(iPoint);
     const su2double nu_t = node_flow->GetEddyViscosity(iPoint) / rho;
-    const su2double DES_lengthscale = max(node_flow->GetDES_LengthScale(iPoint), 1e-10);
-    const su2double lesSensor = node_flow->GetLES_Mode(iPoint);
-    const su2double mag = config->GetSBSParam().SBS_Cmag;
-    const su2double threshold = config->GetSBSParam().stochFdThreshold;
-    su2double strainMag = node_flow->GetStrainMag(iPoint);
-    su2double tke_estim = 0.0;
-    if (lesSensor > threshold) tke_estim = pow(nu_t/DES_lengthscale, 2);
-    const su2double csi_x = node_turb->GetSolution(iPoint, 1);
-    const su2double csi_y = node_turb->GetSolution(iPoint, 2);
-    const su2double csi_z = node_turb->GetSolution(iPoint, 3);
-    const su2double R_xy = - mag * tke_estim * csi_z;
-    const su2double R_xz = + mag * tke_estim * csi_y;
-    const su2double R_yz = - mag * tke_estim * csi_x;
+    const auto [R_xy, R_xz, R_yz] = GetStochasticStress(iPoint, config, node_flow, node_turb, nu_t);
+    const su2double strainMag = node_flow->GetStrainMag(iPoint);
     const su2double energy_res_to_mod = nu_t * strainMag * strainMag;
     const auto vorticity = node_flow->GetVorticity(iPoint);
     const su2double energy_backscatter = R_xy*vorticity[2] - R_xz*vorticity[1] + R_yz*vorticity[0];
