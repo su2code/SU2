@@ -329,6 +329,34 @@ protected:
   void WriteAdditionalFiles(CConfig *config, CGeometry *geometry, CSolver **solver_container) override;
 
   /*!
+   * \brief Time-averaged fields (TIME_AVERAGE group) requested in VOLUME_OUTPUT, optionally preceded by the coordinates.
+   * \param[in] withCoordinates - Include the coordinates, which the averages file needs for interpolation.
+   * \return Keys of volumeOutput_Map, in volumeOutput_List order.
+   */
+  vector<string> GetActiveAvgFieldNames(bool withCoordinates = false) const;
+
+  /*!
+   * \brief Write the coordinates, the averaged volume output fields and the number of samples (Avg_Samples)
+   *        to a native SU2 binary file.
+   * \param[in] config - Definition of the particular problem per zone.
+   * \param[in] geometry - Geometrical definition of the problem.
+   */
+  void WriteAveragedFields(CConfig *config, CGeometry *geometry) override;
+
+  /*!
+   * \brief Restore the averaged volume output fields and the number of samples written by WriteAveragedFields.
+   * \param[in] config - Definition of the particular problem per zone.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] solver_container - The container holding all solution data, used to read the file.
+   */
+  void RestoreAveragedFields(CConfig *config, CGeometry *geometry, CSolver **solver_container) override;
+
+  /*!
+   * \brief Error if a fluctuation field (e.g. UUPRIME) is active without the mean and RMS it is computed from.
+   */
+  void CheckTimeAveragedFields() const override;
+
+  /*!
    * \brief Determines if the the volume output should be written.
    * \param[in] config - Definition of the particular problem.
    * \param[in] Iter - Current iteration index.
