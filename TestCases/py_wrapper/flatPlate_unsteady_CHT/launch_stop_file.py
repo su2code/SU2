@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 
 ## \file launch_stop_file.py
-#  \brief Check that the stop file (su2_stop) ends a 2nd order dual time run one step later,
-#         is deleted, and that the restarts of both steps are written.
+#  \brief Check that the stop file (su2_stop), or with --signal a SIGTERM on one rank, ends a 2nd order
+#         dual time run one step later, and that the restarts of both steps are written.
 #  \version 8.6.0 "Harrier"
 #
 # SU2 Project Website: https://su2code.github.io
@@ -27,6 +27,7 @@
 
 import glob
 import os
+import signal
 import sys
 import time
 from optparse import OptionParser
@@ -41,6 +42,8 @@ def main():
   parser.add_option("-f", "--file", dest="filename", help="Read config from FILE", metavar="FILE")
   parser.add_option("--parallel", action="store_true", dest="with_MPI", default=False,
                     help="Specify if we need to initialize MPI")
+  parser.add_option("--signal", action="store_true", dest="with_signal", default=False,
+                    help="Stop with SIGTERM on rank 0 instead of the stop file")
   (options, args) = parser.parse_args()
 
   if options.with_MPI:
@@ -82,8 +85,11 @@ def main():
     driver.Update()
 
     if TimeIter == STOP_ITER and rank == 0:
-      open(STOP_FILE, "w").close()
-      time.sleep(1.1)  # The master reads the file at most once per second.
+      if options.with_signal:
+        signal.raise_signal(signal.SIGTERM)  # Handled by SU2, only rank 0 receives it.
+      else:
+        open(STOP_FILE, "w").close()
+        time.sleep(1.1)  # The master reads the file at most once per second.
 
     stopCalc = driver.Monitor(TimeIter)
     driver.Output(TimeIter)
@@ -110,7 +116,7 @@ def main():
     for error in errors:
       print("ERROR: " + error + ".")
     sys.exit(1)
-  print("Stop file test passed.")
+  print("Stop test passed.")
 
 
 if __name__ == "__main__":

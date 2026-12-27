@@ -1232,18 +1232,19 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
 
   if (convFields.empty() || Iteration < config->GetStartConv_Iter()) convergence = false;
 
+  /*--- In steady problems the stop file and a SIGTERM signal interrupt the iterations. In time-domain
+   *    problems both are checked by the drivers at the end of each time step, so that the current one
+   *    is completed with all its inner iterations. ---*/
+
+  const bool checkStopFile = !config->GetTime_Domain();
+
   /*--- If a SIGTERM signal is sent to one of the processes, we set convergence to true so the
    *    solver stops and saves the solution, but remember that the exit was forced by the signal
    *    rather than by the convergence criteria so the exit message stays truthful. ---*/
-  if (STOP) {
+  if (STOP && checkStopFile) {
     if (!convergence) convergenceInterrupted = true;
     convergence = true;
   }
-
-  /*--- For steady problems the stop file also interrupts the iterations. For time-domain problems
-   *    it is checked by the drivers at the end of each time step, so that the current one is completed. ---*/
-
-  const bool checkStopFile = !config->GetTime_Domain();
 
   /*--- Apply the same convergence criteria to all processors, and propagate an
    *    interrupt received on any rank. ---*/
