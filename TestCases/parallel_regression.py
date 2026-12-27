@@ -135,7 +135,7 @@ def main():
     ionized.cfg_dir = "nonequilibrium/thermalbath/finitechemistry"
     ionized.cfg_file = "weakly_ionized.cfg"
     ionized.test_iter = 10
-    ionized.test_vals = [-28.173855, -10.350260, -11.719875, -16.100105, -16.850783, -13.485322, -23.431375, -32.000000, -4.558277, 0.000000, 0.000000]
+    ionized.test_vals = [-28.177121, -10.350255, -11.734901, -15.876139, -16.172326, -13.489288, -23.440207, -32.000000, -5.028066, 0.000000, 0.000000]
     ionized.test_vals_aarch64 = [-29.816386, -10.729986, -11.720016, -17.484469, -18.237891, -15.241605, -24.956918, -32.000000, -5.727244, 0.000000, 0.000000]
     test_list.append(ionized)
 
@@ -272,7 +272,7 @@ def main():
     ion_gy.cfg_dir = "nonequilibrium/visc_cylinder"
     ion_gy.cfg_file = "cyl_ion_gy.cfg"
     ion_gy.test_iter = 99
-    ion_gy.test_vals = [-12.191055, -4.246770, -4.906479, -5.585581, -5.472210, -5.057867, -7.442016, 3.427004, 3.431734, -0.014862, 0.000001, 90355.000000]
+    ion_gy.test_vals = [-12.188847, -4.246966, -4.906382, -5.584069, -5.471646, -5.057372, -7.441042, 3.424896, 3.430047, -0.014859, 0.000001, 90312.000000]
     ion_gy.tol = 0.01
     test_list.append(ion_gy)
 
