@@ -236,12 +236,12 @@ def main():
     test_list.append(visc_cone)
 
     # Viscous single wedge with Mutation++
-    #viscwedge_mpp = TestCase('viscwedge_mpp')
-    #viscwedge_mpp.cfg_dir = "nonequilibrium/viscwedge_mpp"
-    #viscwedge_mpp.cfg_file = "viscwedge_mpp.cfg"
-    #viscwedge_mpp.test_iter = 10
-    #viscwedge_mpp.test_vals = [-20.608474, -20.586446,-20.707524, -5.171304,-5.696067,-1.548350,-2.071211,2.231054,-2.545494]
-    #test_list.append(viscwedge_mpp)
+    viscwedge_mpp = TestCase('viscwedge_mpp')
+    viscwedge_mpp.cfg_dir = "nonequilibrium/viscwedge_mpp"
+    viscwedge_mpp.cfg_file = "viscwedge_mpp.cfg"
+    viscwedge_mpp.test_iter = 10
+    viscwedge_mpp.test_vals = [-20.564900, -20.464017, -20.590185, -5.171103, -5.695866, -1.548351, -2.069272, 2.231017, -2.545259]
+    test_list.append(viscwedge_mpp)
 
     # Viscous single wedge - super catalytic walls
     super_cat = TestCase('super_cat')
