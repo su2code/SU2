@@ -3133,9 +3133,9 @@ bool CFluidDriver::Monitor(unsigned long ExtIter) {
 
   /// TODO: Get convergence from the output class
 
-  /*--- Set StopCalc to true if max. number of iterations has been reached ---*/
+  /*--- Set StopCalc to true if max. number of iterations has been reached or the stop file was found ---*/
 
-  StopCalc = StopCalc || (ExtIter == Max_Iter - 1);
+  StopCalc = StopCalc || (ExtIter == Max_Iter - 1) || COutput::GetStopFileFound();
 
   return StopCalc;
 
