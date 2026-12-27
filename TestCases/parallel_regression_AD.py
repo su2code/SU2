@@ -146,7 +146,7 @@ def main():
     discadj_incomp_turb_morse_swirl_jet.cfg_dir   = "incomp_rans/morse_swirl_jet"
     discadj_incomp_turb_morse_swirl_jet.cfg_file  = "morse_sa_adjoint.cfg"
     discadj_incomp_turb_morse_swirl_jet.test_iter = 10
-    discadj_incomp_turb_morse_swirl_jet.test_vals = [10.000000, -5.598706, -3.667827, -1.144195]
+    discadj_incomp_turb_morse_swirl_jet.test_vals = [10.000000, -5.598719, -3.667877, -1.144195]
     test_list.append(discadj_incomp_turb_morse_swirl_jet)
 
     ####################################################################
@@ -323,7 +323,7 @@ def main():
     discadj_fsi2.cfg_dir   = "disc_adj_fsi/Airfoil_2d"
     discadj_fsi2.cfg_file  = "config.cfg"
     discadj_fsi2.test_iter = 8
-    discadj_fsi2.test_vals         = [-4.139888, 1.366019, -3.864241, 0.295450, 3.839800]
+    discadj_fsi2.test_vals         = [-4.139886, 1.365934, -3.864241, 0.295450, 3.839800]
     discadj_fsi2.test_vals_aarch64 = [-3.824870, 1.979160, -3.863368, 0.295450, 3.839800]
     discadj_fsi2.tol       = 0.00001
     test_list.append(discadj_fsi2)

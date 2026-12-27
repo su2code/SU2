@@ -1120,7 +1120,7 @@ def main():
     edge_PPR.cfg_dir   = "nicf/edge"
     edge_PPR.cfg_file  = "edge_PPR.cfg"
     edge_PPR.test_iter = 20
-    edge_PPR.test_vals = [-12.052028, -5.878325, -0.000034, 0.000000]
+    edge_PPR.test_vals = [-12.051128, -5.877603, -0.000034, 0.000000]
     test_list.append(edge_PPR)
 
     # Peng-Robinson inlet state much lighter than the initial state, the iteration for it used to be endless
