@@ -59,12 +59,7 @@ volatile sig_atomic_t SKIP_SAVE;
 bool SKIP_RESULT_FILES = false;  /*!< \brief SKIP_SAVE agreed on by all ranks. */
 
 void signalHandler(int signum) {
-   if (signum == SIGINT) {
-      std::cout << "Interrupt signal (" << signum << ") received, exiting without saving files.\n";
-      SKIP_SAVE = 1;
-   } else {
-      std::cout << "Interrupt signal (" << signum << ") received, saving files and exiting.\n";
-   }
+   if (signum == SIGINT) SKIP_SAVE = 1;
    STOP = 1;
    /*--- A second signal terminates immediately. ---*/
    signal(signum, SIG_DFL);
@@ -213,11 +208,14 @@ COutput::COutput(const CConfig *config, unsigned short ndim, bool fem_output):
 
   headerNeeded = false;
 
-  /*--- Setup a signal handler for SIGTERM and SIGINT (Ctrl-C). ---*/
+  /*--- Setup a signal handler for SIGTERM. ---*/
 
   signal(SIGTERM, signalHandler);
-  signal(SIGINT, signalHandler);
 }
+
+void COutput::InstallInterruptHandler() { signal(SIGINT, signalHandler); }
+
+bool COutput::GetResultFilesSkipped() { return SKIP_RESULT_FILES; }
 
 COutput::~COutput() {
 

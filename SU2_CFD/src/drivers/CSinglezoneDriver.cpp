@@ -321,6 +321,7 @@ bool CSinglezoneDriver::Monitor(unsigned long TimeIter){
         cout << "Interrupt signal received, exiting before the convergence criteria were satisfied." << endl;
       else if (InnerConvergence) cout << "All convergence criteria satisfied." << endl;
       else cout << "\nMaximum number of iterations reached (ITER = " << nInnerIter << ") before convergence." << endl;
+      if (COutput::GetResultFilesSkipped()) cout << "Result files are not written (SIGINT)." << endl;
       output_container[ZONE_0]->PrintConvergenceSummary();
       cout << "-------------------------------------------------------------------------" << endl;
     }
@@ -337,14 +338,18 @@ bool CSinglezoneDriver::Monitor(unsigned long TimeIter){
     FinalTimeReached = CurTime >= MaxTime;
     MaxIterationsReached = TimeIter+1 >= nTimeIter;
 
-    if ((FinalTimeReached || MaxIterationsReached || TimeConvergence) && (rank == MASTER_NODE)){
+    const bool Interrupted = output_container[ZONE_0]->GetConvergenceInterrupted();
+
+    if ((FinalTimeReached || MaxIterationsReached || TimeConvergence || Interrupted) && (rank == MASTER_NODE)){
       cout << "\n----------------------------- Solver Exit -------------------------------";
+      if (Interrupted) cout << "\nInterrupt signal received, exiting before the final time was reached." << endl;
       if (TimeConvergence) cout << "\nAll windowed time-averaged convergence criteria are fullfilled." << endl;
       if (FinalTimeReached) cout << "\nMaximum time reached (MAX_TIME = " << MaxTime << "s)." << endl;
       if (MaxIterationsReached) cout << "\nMaximum number of time iterations reached (TIME_ITER = " << nTimeIter << ")." << endl;
+      if (COutput::GetResultFilesSkipped()) cout << "Result files are not written (SIGINT)." << endl;
       cout << "-------------------------------------------------------------------------" << endl;
     }
-    StopCalc = FinalTimeReached || MaxIterationsReached || TimeConvergence;
+    StopCalc = FinalTimeReached || MaxIterationsReached || TimeConvergence || Interrupted;
   }
 
   /*--- Reset the inner convergence --- */

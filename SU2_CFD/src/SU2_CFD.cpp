@@ -141,6 +141,8 @@ int main(int argc, char *argv[]) {
 
   /*--- Launch the main external loop of the solver. ---*/
 
+  COutput::InstallInterruptHandler();
+
   driver->StartSolver();
 
   /*--- Finalize solver, delete all the containers, close history file, exit SU2. ---*/

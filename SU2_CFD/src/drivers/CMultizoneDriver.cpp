@@ -660,6 +660,7 @@ bool CMultizoneDriver::Monitor(unsigned long TimeIter) {
         cout << "Interrupt signal received, exiting before the convergence criteria were satisfied." << endl;
       else if (InnerConvergence) cout << "All convergence criteria satisfied." << endl;
       else cout << "\nMaximum number of iterations reached (OUTER_ITER = " << OuterIter+1 << ") before convergence." << endl;
+      if (COutput::GetResultFilesSkipped()) cout << "Result files are not written (SIGINT)." << endl;
       driver_output->PrintConvergenceSummary();
       cout << "-------------------------------------------------------------------------" << endl;
     }
@@ -677,16 +678,19 @@ bool CMultizoneDriver::Monitor(unsigned long TimeIter) {
 
   const bool FinalTimeReached = (CurTime >= MaxTime);
   const bool MaxIterationsReached = (TimeIter+1 >= nTimeIter);
+  const bool Interrupted = driver_output->GetConvergenceInterrupted();
 
-  if ((TimeConvergence || FinalTimeReached || MaxIterationsReached) && (rank == MASTER_NODE)){
+  if ((TimeConvergence || FinalTimeReached || MaxIterationsReached || Interrupted) && (rank == MASTER_NODE)){
     cout << "\n----------------------------- Solver Exit -------------------------------";
+    if (Interrupted) cout << "\nInterrupt signal received, exiting before the final time was reached." << endl;
     if (TimeConvergence)  cout << "\nAll windowed time-averaged convergence criteria are fullfilled." << endl;
     if (FinalTimeReached) cout << "\nMaximum time reached (MAX_TIME = " << MaxTime << "s)." << endl;
-    else cout << "\nMaximum number of time iterations reached (TIME_ITER = " << nTimeIter << ")." << endl;
+    else if (MaxIterationsReached) cout << "\nMaximum number of time iterations reached (TIME_ITER = " << nTimeIter << ")." << endl;
+    if (COutput::GetResultFilesSkipped()) cout << "Result files are not written (SIGINT)." << endl;
     cout << "-------------------------------------------------------------------------" << endl;
   }
 
-  return (FinalTimeReached || MaxIterationsReached);
+  return (FinalTimeReached || MaxIterationsReached || Interrupted);
 }
 
 bool CMultizoneDriver::GetTimeConvergence() const{

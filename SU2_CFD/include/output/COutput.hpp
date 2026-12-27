@@ -612,6 +612,16 @@ public:
   bool GetConvergenceInterrupted() const {return convergenceInterrupted;}
 
   /*!
+   * \brief Catch SIGINT (Ctrl-C): stop at the end of the iteration without writing result files.
+   */
+  static void InstallInterruptHandler();
+
+  /*!
+   * \brief Get whether a SIGINT on any rank disabled the writing of result files.
+   */
+  static bool GetResultFilesSkipped();
+
+  /*!
    * \brief Set the value of the convergence flag.
    * \param[in] conv - New value of the convergence flag.
    */
