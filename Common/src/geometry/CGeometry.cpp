@@ -1206,13 +1206,12 @@ void CGeometry::PreprocessPeriodicGeometry(const CConfig& config) {
     return;
   }
 
-  /*--- Not vector<unsigned short>: with gcc 13 and -ffast-math that changed the inlining, and the rounding, of
-   * ComputeModifiedSymmetryNormals in this file. ---*/
+  /*--- Periodic pair that first reaches each point, 0 if none. ---*/
   vector<unsigned long> firstPair(nPoint, 0);
   unsigned short local[2] = {}, global[2] = {};
   for (auto iMarker = 0u; iMarker < nMarker; ++iMarker) {
     if (config.GetMarker_All_KindBC(iMarker) != PERIODIC_BOUNDARY) continue;
-    const auto pair = (config.GetMarker_All_PerBound(iMarker) - 1) % nPairs + 1;
+    const unsigned long pair = (config.GetMarker_All_PerBound(iMarker) - 1) % nPairs + 1;
     const auto rotation =
         GeometryToolbox::HasRotation(config.GetPeriodicRotAngles(config.GetMarker_All_TagBound(iMarker)));
     if (rotation) local[1] = 1;
