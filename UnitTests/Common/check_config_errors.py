@@ -8,6 +8,10 @@ import subprocess
 CASES = (
     ("HeatSourceRemoved", "HEAT_SOURCE options were removed"),
     ("HeatSourceRemovedRadiation", "HEAT_SOURCE options were removed"),
+    (
+        "OutletBackflowNegativeTemperature",
+        "needs a positive (or zero: average of the outgoing flow) total temperature",
+    ),
 )
 
 
