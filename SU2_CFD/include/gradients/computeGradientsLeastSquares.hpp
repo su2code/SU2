@@ -67,6 +67,34 @@ FORCEINLINE constexpr size_t lsqCacheIdx(size_t nDim, size_t iDim, size_t jDim) 
 }
 
 /*!
+ * \brief Call function(jPoint, dist_ij, weight) for each neighbor of iPoint on an edge shared by intersecting
+ *        periodic pairs, with weight = (w-1) or, if weighted, (w-1)/|dist_ij|^2, w being the edge weight.
+ */
+template<size_t nDim, class Function>
+FORCEINLINE void forEachPeriodicEdgeCorrection(const CGeometry& geometry, bool weighted, size_t iPoint,
+                                               Function function) {
+  if (!geometry.nodes->GetPeriodicBoundary(iPoint)) return;
+  const auto coord_i = geometry.nodes->GetCoord(iPoint);
+
+  for (auto iNeigh = 0u; iNeigh < geometry.nodes->GetnPoint(iPoint); ++iNeigh) {
+    const su2double correction = geometry.GetPeriodicEdgeWeight(geometry.nodes->GetEdge(iPoint, iNeigh)) - 1.0;
+    if (correction == 0.0) continue;
+
+    const auto jPoint = geometry.nodes->GetPoint(iPoint, iNeigh);
+    su2double dist_ij[nDim] = {0.0};
+    GeometryToolbox::Distance(nDim, geometry.nodes->GetCoord(jPoint), coord_i, dist_ij);
+
+    su2double weight = correction;
+    if (weighted) {
+      const su2double dist2 = GeometryToolbox::SquaredNorm(nDim, dist_ij);
+      if (dist2 <= 0.0) continue;
+      weight = correction / dist2;
+    }
+    function(jPoint, dist_ij, weight);
+  }
+}
+
+/*!
  * \brief Prepare Smatrix for 2D.
  * \ingroup FvmAlgos
  */
@@ -506,36 +534,17 @@ void computeLSQMetrics(CGeometry& geometry, const CConfig& config, bool weighted
   }
   END_SU2_OMP_FOR
 
-  /*--- Edges shared by intersecting periodic pairs count with their weight (as in the right-hand
-   *    sides of computeGradientsLeastSquaresCached). The loop above adds them in full, scale them
-   *    back in a separate loop, so the loop above stays as on grids without such pairs (with fast
-   *    math, any change in it changes the rounding of the results of all grids). ---*/
+  /*--- Scale the edges shared by intersecting periodic pairs to their weight (the loop above adds them in full). ---*/
 
   if (geometry.HasPeriodicPairIntersections()) {
     SU2_OMP_FOR_DYN(chunkSize)
     for (size_t iPoint = 0; iPoint < nPointDomain; ++iPoint) {
-      if (!geometry.nodes->GetPeriodicBoundary(iPoint)) continue;
-      const auto coord_i = geometry.nodes->GetCoord(iPoint);
-
-      for (auto iNeigh = 0u; iNeigh < geometry.nodes->GetnPoint(iPoint); ++iNeigh) {
-        const su2double correction = geometry.GetPeriodicEdgeWeight(geometry.nodes->GetEdge(iPoint, iNeigh)) - 1.0;
-        if (correction == 0.0) continue;
-
-        const auto jPoint = geometry.nodes->GetPoint(iPoint, iNeigh);
-        su2double dist_ij[nDim] = {0.0};
-        GeometryToolbox::Distance(nDim, geometry.nodes->GetCoord(jPoint), coord_i, dist_ij);
-
-        su2double weight = correction;
-        if (weighted) {
-          const su2double dist2 = GeometryToolbox::SquaredNorm(nDim, dist_ij);
-          if (dist2 <= 0.0) continue;
-          weight = correction / dist2;
-        }
-
-        for (size_t iDim = 0; iDim < nDim; ++iDim)
-          for (size_t jDim = iDim; jDim < nDim; ++jDim)
-            metricCache(iPoint, lsqCacheIdx(nDim, iDim, jDim)) += dist_ij[iDim]*dist_ij[jDim]*weight;
-      }
+      forEachPeriodicEdgeCorrection<nDim>(geometry, weighted, iPoint,
+        [&](unsigned long, const su2double* dist_ij, su2double weight) {
+          for (size_t iDim = 0; iDim < nDim; ++iDim)
+            for (size_t jDim = iDim; jDim < nDim; ++jDim)
+              metricCache(iPoint, lsqCacheIdx(nDim, iDim, jDim)) += dist_ij[iDim]*dist_ij[jDim]*weight;
+        });
     }
     END_SU2_OMP_FOR
   }
@@ -714,38 +723,20 @@ void computeGradientsLeastSquaresCached(CSolver* solver,
     END_SU2_OMP_FOR
   }
 
-  /*--- Edges shared by intersecting periodic pairs are added once per pair, scale them back to
-   *    their weight (the cached metric terms use the same weights, see computeLSQMetrics). This is
-   *    a separate loop, so the loops above stay as on grids without such pairs. ---*/
+  /*--- Scale the edges shared by intersecting periodic pairs to their weight (the loops above add them in full). ---*/
 
   if (geometry.HasPeriodicPairIntersections()) {
     SU2_OMP_FOR_DYN(chunkSize)
     for (size_t iPoint = 0; iPoint < nPointDomain; ++iPoint) {
-      if (!geometry.nodes->GetPeriodicBoundary(iPoint)) continue;
-      const auto coord_i = geometry.nodes->GetCoord(iPoint);
+      forEachPeriodicEdgeCorrection<nDim>(geometry, weighted, iPoint,
+        [&](unsigned long jPoint, const su2double* dist_ij, su2double weight) {
+          for (size_t iVar = varBegin; iVar < varEnd; ++iVar) {
+            const su2double delta_ij = weight * (field(jPoint,iVar) - field(iPoint,iVar));
 
-      for (auto iNeigh = 0u; iNeigh < geometry.nodes->GetnPoint(iPoint); ++iNeigh) {
-        const su2double correction = geometry.GetPeriodicEdgeWeight(geometry.nodes->GetEdge(iPoint, iNeigh)) - 1.0;
-        if (correction == 0.0) continue;
-
-        const auto jPoint = geometry.nodes->GetPoint(iPoint, iNeigh);
-        su2double dist_ij[nDim] = {0.0};
-        GeometryToolbox::Distance(nDim, geometry.nodes->GetCoord(jPoint), coord_i, dist_ij);
-
-        su2double weight = correction;
-        if (weighted) {
-          const su2double dist2 = GeometryToolbox::SquaredNorm(nDim, dist_ij);
-          if (dist2 <= 0.0) continue;
-          weight = correction / dist2;
-        }
-
-        for (size_t iVar = varBegin; iVar < varEnd; ++iVar) {
-          const su2double delta_ij = weight * (field(jPoint,iVar) - field(iPoint,iVar));
-
-          for (size_t iDim = 0; iDim < nDim; ++iDim)
-            gradient(iPoint, iVar, iDim) += dist_ij[iDim] * delta_ij;
-        }
-      }
+            for (size_t iDim = 0; iDim < nDim; ++iDim)
+              gradient(iPoint, iVar, iDim) += dist_ij[iDim] * delta_ij;
+          }
+        });
     }
     END_SU2_OMP_FOR
   }
@@ -929,31 +920,20 @@ void computeGradientsLeastSquares(CSolver* solver,
       }
     }
 
-    if (periodicWeights && nodes->GetPeriodicBoundary(iPoint)) {
+    if (periodicWeights) {
       /*--- Edges shared by intersecting periodic pairs were added once per pair, scale them back. ---*/
-      for (auto iNeigh = 0u; iNeigh < nodes->GetnPoint(iPoint); ++iNeigh) {
-        const su2double edgeWeight = geometry.GetPeriodicEdgeWeight(nodes->GetEdge(iPoint, iNeigh));
-        if (edgeWeight == 1.0) continue;
+      forEachPeriodicEdgeCorrection<nDim>(geometry, weighted, iPoint,
+        [&](unsigned long jPoint, const su2double* dist_ij, su2double correction) {
+          forEachLeastSquaresNormalEntry<nDim>([&](size_t iDim, size_t jDim, size_t row, size_t col) {
+            Rmatrix(iPoint,iDim,jDim) += dist_ij[row]*dist_ij[col]*correction;
+          });
 
-        const auto jPoint = nodes->GetPoint(iPoint, iNeigh);
-        su2double dist_ij[nDim] = {0.0};
-        GeometryToolbox::Distance(nDim, nodes->GetCoord(jPoint), coord_i, dist_ij);
-
-        su2double weight = 1.0;
-        if (weighted) weight = GeometryToolbox::SquaredNorm(nDim, dist_ij);
-        if (weight <= 0.0) continue;
-        const su2double correction = (edgeWeight - 1.0) / weight;
-
-        forEachLeastSquaresNormalEntry<nDim>([&](size_t iDim, size_t jDim, size_t row, size_t col) {
-          Rmatrix(iPoint,iDim,jDim) += dist_ij[row]*dist_ij[col]*correction;
+          for (size_t iVar = varBegin; iVar < varEnd; ++iVar) {
+            const su2double delta_ij = correction * (field(jPoint,iVar) - field(iPoint,iVar));
+            for (size_t iDim = 0; iDim < nDim; ++iDim)
+              gradient(iPoint, iVar, iDim) += dist_ij[iDim] * delta_ij;
+          }
         });
-
-        for (size_t iVar = varBegin; iVar < varEnd; ++iVar) {
-          const su2double delta_ij = correction * (field(jPoint,iVar) - field(iPoint,iVar));
-          for (size_t iDim = 0; iDim < nDim; ++iDim)
-            gradient(iPoint, iVar, iDim) += dist_ij[iDim] * delta_ij;
-        }
-      }
     }
 
     if (periodic)
