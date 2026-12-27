@@ -53,7 +53,7 @@ def main():
 
   # Remove the files of previous runs in this folder.
   if rank == 0:
-    for name in glob.glob("restart_flow_*") + [STOP_FILE]:
+    for name in glob.glob("restart_flow_*") + glob.glob(STOP_FILE):
       os.remove(name)
   if options.with_MPI:
     comm.Barrier()
