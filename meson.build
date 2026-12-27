@@ -7,7 +7,7 @@ project('SU2', 'c', 'cpp',
                           'warning_level=0',
                           'b_ndebug=true',
                           'c_std=c99',
-                          'cpp_std=c++17'])
+                          'cpp_std=c++20'])
 fsmod = import('fs')
 if not fsmod.exists('su2preconfig.timestamp')
   error('SU2 must be (pre-)configured with the extended Meson script (./meson.py) or with the ./preconfigure.py script in the SU2 root directory.')

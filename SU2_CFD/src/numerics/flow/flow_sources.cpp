@@ -67,7 +67,8 @@ CNumerics::ResidualType<> CSourceAxisymmetric_Flow::ComputeResidual(const CConfi
   su2double rho = U_i[0];                     // density
   su2double u = U_i[1]/U_i[0];                // u-velocity
   su2double r = Coord_i[1];                   // radial coordinate
-  su2double dv_dr = PrimVar_Grad_i[2][1];     // ∂v/∂r (radial velocity gradient)
+  /*--- The solver sets the primitive gradient only for viscous problems. ---*/
+  su2double dv_dr = viscous ? PrimVar_Grad_i[2][1] : 0.0;  // ∂v/∂r (radial velocity gradient)
 
   sq_vel = 0.0;
   for (iDim = 0; iDim < nDim; iDim++) {
@@ -254,7 +255,9 @@ CNumerics::ResidualType<> CSourceGeneralAxisymmetric_Flow::ComputeResidual(const
 
   else {
     /*--- At the axis of symmetry, use L'Hôpital's rule: lim(v/r) = dv/dr ---*/
-    const su2double dv_dr = PrimVar_Grad_i[2][1];  // ∂v/∂r (radial velocity gradient)
+    yinv = 0.0;
+    /*--- The solver sets the primitive gradient only for viscous problems. ---*/
+    const su2double dv_dr = viscous ? PrimVar_Grad_i[2][1] : 0.0;  // ∂v/∂r (radial velocity gradient)
     const su2double u = U_i[1]/U_i[0];            // axial velocity u
     const su2double rho = U_i[0];                 // density
 
@@ -530,8 +533,9 @@ CNumerics::ResidualType<> CSourceGravity::ComputeResidual(const CConfig* config)
   for (iVar = 0; iVar < nVar; iVar++)
     residual[iVar] = 0.0;
 
-  /*--- Evaluate the source term  ---*/
+  /*--- Evaluate the source term: gravity in the last coordinate direction, and its work in the energy equation. ---*/
   residual[nDim] = Volume * U_i[0] * STANDARD_GRAVITY / Force_Ref;
+  residual[nDim+1] = Volume * U_i[nDim] * STANDARD_GRAVITY / Force_Ref;
 
   return ResidualType<>(residual, jacobian, nullptr);
 }
