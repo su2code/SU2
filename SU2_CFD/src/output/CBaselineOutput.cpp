@@ -51,10 +51,16 @@ CBaselineOutput::CBaselineOutput(CConfig *config, unsigned short nDim, CSolver* 
 
   fields.erase(fields.begin());
 
-  /*--- Remove first and last character of the strings (the quotation marks) ---*/
+  /*--- Remove the quotation marks, but only if the names carry them. Binary restart
+   files store the bare field names, while the header of an ASCII restart file is a
+   quoted list, so stripping unconditionally would destroy the names read from a
+   binary file. ---*/
 
   for (unsigned short iField = 0; iField < fields.size(); iField++){
-    fields[iField] = fields[iField].substr(1, fields[iField].size() - 2);
+    auto& name = fields[iField];
+    if (name.size() > 1 && name.front() == '"' && name.back() == '"') {
+      name = name.substr(1, name.size() - 2);
+    }
   }
 
   /*--- Set the volume filename --- */
