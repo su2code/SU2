@@ -1109,7 +1109,6 @@ void CMeshSolver::Surface_Rotating(CGeometry *geometry, CConfig *config, unsigne
   su2double Center[3] = {0.0}, VarCoord[3] = {0.0}, Omega[3] = {0.0},
   rotCoord[3] = {0.0}, r[3] = {0.0}, Center_Aux[3] = {0.0};
   su2double rotMatrix[3][3] = {{0.0}};
-  su2double dtheta, dphi, dpsi;
   unsigned short iMarker, jMarker, iDim;
   unsigned long iPoint, iVertex;
   string Marker_Tag, Moving_Tag;
@@ -1131,6 +1130,19 @@ void CMeshSolver::Surface_Rotating(CGeometry *geometry, CConfig *config, unsigne
   if (iter == 0) time_old = time_new;
   else time_old = (iter-1)*deltaT;
 
+  /*--- Angular velocity, center and rotation matrix of this time step for a moving marker. ---*/
+
+  auto SetMarkerRotation = [&](unsigned short iMarker_Moving) {
+    for (auto kDim = 0u; kDim < 3; kDim++) {
+      Omega[kDim]  = config->GetMarkerRotationRate(iMarker_Moving, kDim)/config->GetOmega_Ref();
+      Center[kDim] = config->GetMarkerMotion_Origin(iMarker_Moving, kDim);
+    }
+    const su2double dtheta = Omega[0]*(time_new-time_old);
+    const su2double dphi   = Omega[1]*(time_new-time_old);
+    const su2double dpsi   = Omega[2]*(time_new-time_old);
+    RotationMatrix(dtheta, dphi, dpsi, rotMatrix);
+  };
+
   /*--- Store displacement of each node on the rotating surface ---*/
   /*--- Loop over markers and find the particular marker(s) (surface) to rotate ---*/
 
@@ -1147,12 +1159,7 @@ void CMeshSolver::Surface_Rotating(CGeometry *geometry, CConfig *config, unsigne
         continue;
       }
 
-      /*--- Rotation origin and angular velocity from config. ---*/
-
-      for (iDim = 0; iDim < 3; iDim++){
-        Omega[iDim]  = config->GetMarkerRotationRate(jMarker, iDim)/config->GetOmega_Ref();
-        Center[iDim] = config->GetMarkerMotion_Origin(jMarker, iDim);
-      }
+      SetMarkerRotation(jMarker);
 
       /*--- Print some information to the console. Be verbose at the first
        iteration only (mostly for debugging purposes). ---*/
@@ -1168,16 +1175,6 @@ void CMeshSolver::Surface_Rotating(CGeometry *geometry, CConfig *config, unsigne
           cout << ", " << Center[1] << ", " << Center[2] << ")." << endl;
         }
       }
-
-      /*--- Compute delta change in the angle about the x, y, & z axes. ---*/
-
-      dtheta = Omega[0]*(time_new-time_old);
-      dphi   = Omega[1]*(time_new-time_old);
-      dpsi   = Omega[2]*(time_new-time_old);
-
-      /*--- Compute rotation matrix. ---*/
-
-      RotationMatrix(dtheta, dphi, dpsi, rotMatrix);
 
       /*--- Apply rotation to the vertices. ---*/
 
@@ -1221,22 +1218,14 @@ void CMeshSolver::Surface_Rotating(CGeometry *geometry, CConfig *config, unsigne
     }
   }
 
-  /*--- When updating the origins it is assumed that all markers have the
-   same rotation movement, because we use the last markers rotation matrix and center.
-   They are taken from the config (last deforming marker), as this rank may not have
-   vertices of the moving markers and the origins must be the same on all ranks. ---*/
+  /*--- All origins are rotated with the motion of the last deforming marker in MARKER_MOVING,
+   which is the same on all ranks (it is assumed that all markers have the same motion). ---*/
 
   for (jMarker = config->GetnMarker_Moving(); jMarker > 0; jMarker--) {
-    if (config->GetKind_SurfaceMovement(jMarker-1) != DEFORMING) continue;
-    for (iDim = 0; iDim < 3; iDim++){
-      Omega[iDim]  = config->GetMarkerRotationRate(jMarker-1, iDim)/config->GetOmega_Ref();
-      Center[iDim] = config->GetMarkerMotion_Origin(jMarker-1, iDim);
+    if (config->GetKind_SurfaceMovement(jMarker-1) == DEFORMING) {
+      SetMarkerRotation(jMarker-1);
+      break;
     }
-    dtheta = Omega[0]*(time_new-time_old);
-    dphi   = Omega[1]*(time_new-time_old);
-    dpsi   = Omega[2]*(time_new-time_old);
-    RotationMatrix(dtheta, dphi, dpsi, rotMatrix);
-    break;
   }
 
   /*--- Set the mesh motion center to the new location after
@@ -1327,6 +1316,16 @@ void CMeshSolver::Surface_Plunging(CGeometry *geometry, CConfig *config, unsigne
   if (iter == 0) time_old = time_new;
   else time_old = (iter-1)*deltaT;
 
+  /*--- Frequency, amplitude and displacement of this time step for a moving marker. ---*/
+
+  auto SetMarkerPlunging = [&](unsigned short iMarker_Moving) {
+    for (auto kDim = 0u; kDim < 3; kDim++) {
+      Ampl[kDim]     = config->GetMarkerPlunging_Ampl(iMarker_Moving, kDim)/Lref;
+      Omega[kDim]    = config->GetMarkerPlunging_Omega(iMarker_Moving, kDim)/config->GetOmega_Ref();
+      VarCoord[kDim] = -Ampl[kDim]*(sin(Omega[kDim]*time_new) - sin(Omega[kDim]*time_old));
+    }
+  };
+
   /*--- Store displacement of each node on the plunging surface ---*/
   /*--- Loop over markers and find the particular marker(s) (surface) to plunge ---*/
 
@@ -1343,13 +1342,7 @@ void CMeshSolver::Surface_Plunging(CGeometry *geometry, CConfig *config, unsigne
         continue;
       }
 
-      /*--- Plunging frequency and amplitude from config. ---*/
-
-      for (iDim = 0; iDim < 3; iDim++){
-        Ampl[iDim]   = config->GetMarkerPlunging_Ampl(jMarker, iDim)/Lref;
-        Omega[iDim]  = config->GetMarkerPlunging_Omega(jMarker, iDim)/config->GetOmega_Ref();
-        Center[iDim] = config->GetMarkerMotion_Origin(jMarker, iDim);
-      }
+      SetMarkerPlunging(jMarker);
 
       /*--- Print some information to the console. Be verbose at the first
        iteration only (mostly for debugging purposes). ---*/
@@ -1367,12 +1360,6 @@ void CMeshSolver::Surface_Plunging(CGeometry *geometry, CConfig *config, unsigne
           cout << ") m."<< endl;
         }
       }
-
-      /*--- Compute delta change in the position in the x, y, & z directions. ---*/
-
-      VarCoord[0] = -Ampl[0]*(sin(Omega[0]*time_new) - sin(Omega[0]*time_old));
-      VarCoord[1] = -Ampl[1]*(sin(Omega[1]*time_new) - sin(Omega[1]*time_old));
-      VarCoord[2] = -Ampl[2]*(sin(Omega[2]*time_new) - sin(Omega[2]*time_old));
 
       for (iVertex = 0; iVertex < geometry->nVertex[iMarker]; iVertex++) {
 
@@ -1395,19 +1382,14 @@ void CMeshSolver::Surface_Plunging(CGeometry *geometry, CConfig *config, unsigne
     }
   }
 
-  /*--- When updating the origins it is assumed that all markers have the
-   same plunging movement, because we use the last VarCoord set. It is taken
-   from the config (last deforming marker), as this rank may not have vertices
-   of the moving markers and the origins must be the same on all ranks. ---*/
+  /*--- All origins are moved with the motion of the last deforming marker in MARKER_MOVING,
+   which is the same on all ranks (it is assumed that all markers have the same motion). ---*/
 
   for (jMarker = config->GetnMarker_Moving(); jMarker > 0; jMarker--) {
-    if (config->GetKind_SurfaceMovement(jMarker-1) != DEFORMING) continue;
-    for (iDim = 0; iDim < 3; iDim++){
-      Ampl[iDim]  = config->GetMarkerPlunging_Ampl(jMarker-1, iDim)/Lref;
-      Omega[iDim] = config->GetMarkerPlunging_Omega(jMarker-1, iDim)/config->GetOmega_Ref();
-      VarCoord[iDim] = -Ampl[iDim]*(sin(Omega[iDim]*time_new) - sin(Omega[iDim]*time_old));
+    if (config->GetKind_SurfaceMovement(jMarker-1) == DEFORMING) {
+      SetMarkerPlunging(jMarker-1);
+      break;
     }
-    break;
   }
 
   /*--- Set the mesh motion center to the new location after
@@ -1467,6 +1449,15 @@ void CMeshSolver::Surface_Translating(CGeometry *geometry, CConfig *config, unsi
   if (iter == 0) time_old = time_new;
   else time_old = (iter-1)*deltaT;
 
+  /*--- Velocity and displacement of this time step for a moving marker. ---*/
+
+  auto SetMarkerTranslation = [&](unsigned short iMarker_Moving) {
+    for (auto kDim = 0u; kDim < 3; kDim++) {
+      xDot[kDim]     = config->GetMarkerTranslationRate(iMarker_Moving, kDim)/config->GetVelocity_Ref();
+      VarCoord[kDim] = xDot[kDim]*(time_new-time_old);
+    }
+  };
+
   /*--- Store displacement of each node on the translating surface ---*/
   /*--- Loop over markers and find the particular marker(s) (surface) to translate ---*/
 
@@ -1483,10 +1474,7 @@ void CMeshSolver::Surface_Translating(CGeometry *geometry, CConfig *config, unsi
         continue;
       }
 
-      for (iDim = 0; iDim < 3; iDim++) {
-        xDot[iDim]   = config->GetMarkerTranslationRate(jMarker, iDim)/config->GetVelocity_Ref();
-        Center[iDim] = config->GetMarkerMotion_Origin(jMarker, iDim);
-      }
+      SetMarkerTranslation(jMarker);
 
       /*--- Print some information to the console. Be verbose at the first
        iteration only (mostly for debugging purposes). ---*/
@@ -1502,12 +1490,6 @@ void CMeshSolver::Surface_Translating(CGeometry *geometry, CConfig *config, unsi
           else cout << ") ft/s." << endl;
         }
       }
-
-      /*--- Compute delta change in the position in the x, y, & z directions. ---*/
-
-      VarCoord[0] = xDot[0]*(time_new-time_old);
-      VarCoord[1] = xDot[1]*(time_new-time_old);
-      VarCoord[2] = xDot[2]*(time_new-time_old);
 
       for (iVertex = 0; iVertex < geometry->nVertex[iMarker]; iVertex++) {
 
@@ -1529,18 +1511,14 @@ void CMeshSolver::Surface_Translating(CGeometry *geometry, CConfig *config, unsi
     }
   }
 
-  /*--- When updating the origins it is assumed that all markers have the
-        same translational velocity, because we use the last VarCoord set. It is
-        taken from the config (last deforming marker), as this rank may not have
-        vertices of the moving markers and the origins must be the same on all ranks. ---*/
+  /*--- All origins are moved with the motion of the last deforming marker in MARKER_MOVING,
+   which is the same on all ranks (it is assumed that all markers have the same motion). ---*/
 
   for (jMarker = config->GetnMarker_Moving(); jMarker > 0; jMarker--) {
-    if (config->GetKind_SurfaceMovement(jMarker-1) != DEFORMING) continue;
-    for (iDim = 0; iDim < 3; iDim++) {
-      xDot[iDim] = config->GetMarkerTranslationRate(jMarker-1, iDim)/config->GetVelocity_Ref();
-      VarCoord[iDim] = xDot[iDim]*(time_new-time_old);
+    if (config->GetKind_SurfaceMovement(jMarker-1) == DEFORMING) {
+      SetMarkerTranslation(jMarker-1);
+      break;
     }
-    break;
   }
 
   /*--- Set the mesh motion center to the new location after
