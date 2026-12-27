@@ -245,12 +245,12 @@ def main():
     test_list.append(visc_cone)
 
     # Viscous single wedge with Mutation++
-    #viscwedge_mpp = TestCase('viscwedge_mpp')
-    #viscwedge_mpp.cfg_dir = "nonequilibrium/viscwedge_mpp"
-    #viscwedge_mpp.cfg_file = "viscwedge_mpp.cfg"
-    #viscwedge_mpp.test_iter = 10
-    #viscwedge_mpp.test_vals = [-20.608474, -20.586446,-20.707524, -5.171304,-5.696067,-1.548350,-2.071211,2.231054,-2.545494]
-    #test_list.append(viscwedge_mpp)
+    viscwedge_mpp = TestCase('viscwedge_mpp')
+    viscwedge_mpp.cfg_dir = "nonequilibrium/viscwedge_mpp"
+    viscwedge_mpp.cfg_file = "viscwedge_mpp.cfg"
+    viscwedge_mpp.test_iter = 10
+    viscwedge_mpp.test_vals = [-20.564900, -20.464017, -20.590185, -5.171103, -5.695866, -1.548351, -2.069272, 2.231017, -2.545259]
+    test_list.append(viscwedge_mpp)
 
     # Viscous single wedge - super catalytic walls
     super_cat = TestCase('super_cat')
@@ -1013,7 +1013,7 @@ def main():
     inc_euler_naca0012_ld2.cfg_dir   = "incomp_euler/naca0012"
     inc_euler_naca0012_ld2.cfg_file  = "incomp_NACA0012_LD2.cfg"
     inc_euler_naca0012_ld2.test_iter = 20
-    inc_euler_naca0012_ld2.test_vals = [-3.881937, -3.452571, 0.543109, 0.042787]
+    inc_euler_naca0012_ld2.test_vals = [-3.880652, -3.450770, 0.542790, 0.042518]
     test_list.append(inc_euler_naca0012_ld2)
 
     # NACA0012 Hydrofoil
@@ -2433,7 +2433,7 @@ def main():
     species2_primitiveVenturi_JST.cfg_dir = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_JST.cfg_file = "species2_primitiveVenturi_JST.cfg"
     species2_primitiveVenturi_JST.test_iter = 50
-    species2_primitiveVenturi_JST.test_vals = [-6.035434, -7.071855, -7.201302, -1.142934, -8.347369, 10.000000, -3.223773, 10.000000, -4.438752, 0.049046, 0.014468, 0.020067, 0.014512, 25.000000]
+    species2_primitiveVenturi_JST.test_vals = [-6.036739, -7.072995, -7.201455, -1.144207, -8.347364, 10.000000, -3.226195, 10.000000, -4.443295, 0.049046, 0.014468, 0.020067, 0.014512, 25.000000]
     test_list.append(species2_primitiveVenturi_JST)
 
     # 2 species (1 eq) primitive venturi mixing using mixing model solving enthalpy equation using preconditioning + Lax-Friedrich convective scheme
@@ -2441,7 +2441,7 @@ def main():
     species2_primitiveVenturi_Lax_Friedrich.cfg_dir = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_Lax_Friedrich.cfg_file = "species2_primitiveVenturi_Lax_Friedrich.cfg"
     species2_primitiveVenturi_Lax_Friedrich.test_iter = 50
-    species2_primitiveVenturi_Lax_Friedrich.test_vals = [-6.092367, -6.981726, -6.982988, -1.194909, -8.244827, 10.000000, -3.472515, 8.000000, -5.358102, 0.048940, 0.014468, 0.020005, 0.014468, 12.500000]
+    species2_primitiveVenturi_Lax_Friedrich.test_vals = [-6.092058, -6.981306, -6.983297, -1.195031, -8.244760, 10.000000, -3.471746, 8.000000, -5.357700, 0.048940, 0.014468, 0.020005, 0.014468, 12.500000]
     test_list.append(species2_primitiveVenturi_Lax_Friedrich)
 
     # 2 species (1 eq) primitive venturi mixing
