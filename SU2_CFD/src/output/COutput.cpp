@@ -2437,8 +2437,20 @@ bool COutput::WriteHistoryFileOutput(const CConfig *config) {
 bool COutput::WriteVolumeOutput(CConfig *config, unsigned long Iter, bool force_writing, unsigned short iFile){
 
   if (config->GetTime_Domain()){
+    const auto freq = config->GetVolumeOutputFrequency(iFile);
+    if ((Iter % freq == 0) || force_writing) return true;
 
-    return ((Iter % config->GetVolumeOutputFrequency(iFile) == 0)) || force_writing;
+    /*--- Second order dual time restarts need the solutions of two consecutive steps. ---*/
+    const auto format = config->GetVolumeOutputFiles()[iFile];
+    const bool writeRestart = format == OUTPUT_TYPE::RESTART_ASCII || format == OUTPUT_TYPE::RESTART_BINARY ||
+                              format == OUTPUT_TYPE::CSV;
+    const bool dualTime2nd = config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND &&
+                             !config->GetDiscrete_Adjoint() && !config->GetContinuous_Adjoint();
+
+    return dualTime2nd && writeRestart &&
+           (((Iter+1) % freq == 0) ||                  // Restarts need 2 old solutions.
+            ((Iter+2) == config->GetnTime_Iter()) ||   // The last timestep is written anyway but one needs the step before.
+            GetStopFileDelayed());                     // Same for a stop requested via the stop file or a signal.
   }
       return ((Iter > 0) && (Iter % config->GetVolumeOutputFrequency(iFile) == 0)) || force_writing;
 
