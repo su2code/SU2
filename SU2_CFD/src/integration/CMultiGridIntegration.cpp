@@ -485,9 +485,7 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
                             FinestMesh, RunTime_EqSystem, &monitor);
 
   /*--- Adapt the damping factors, only meaningful when MG_SMOOTH_EARLY_EXIT= YES.
-   *    Not for the discrete adjoint: each recording of the tape runs one MG cycle, and the
-   *    adjoint is only exact if every recording uses the same cycle. Adapting here would let
-   *    the solution and the mesh-coordinate recordings use different damping factors. ---*/
+   *    Not in the discrete adjoint: every recording of the tape must use the same factors. ---*/
   const auto& mgOptsZone = config[iZone]->GetMGOptions();
   if (mgOptsZone.MG_Smooth_EarlyExit && !config[iZone]->GetDiscrete_Adjoint()) {
     BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
