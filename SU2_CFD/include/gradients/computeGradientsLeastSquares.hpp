@@ -559,8 +559,10 @@ void addPeriodicLSQMetricTerms(CGeometry& geometry, const CConfig& config, bool 
  * \param[in] geometry - Geometric grid properties, owner of the cache.
  * \param[in] config - Configuration of the problem.
  * \param[in] weighted - Use inverse-distance weights.
+ * \tparam periodicWeights - Scale the edges with a periodic weight below one, true only with intersecting periodic
+ *         pairs (a separate instantiation, so that the loops for other grids are compiled as without it).
  */
-template<size_t nDim>
+template<size_t nDim, bool periodicWeights>
 void computeLSQMetrics(CGeometry& geometry, const CConfig& config, bool weighted)
 {
   if (geometry.LSQMetricCacheIsValid(weighted)) return;
@@ -615,8 +617,7 @@ void computeLSQMetrics(CGeometry& geometry, const CConfig& config, bool weighted
 
   /*--- Scale the edges with a periodic weight below one (intersecting periodic pairs) to their weight. ---*/
 
-  if (geometry.HasPeriodicPairIntersections())
-    correctPeriodicEdgesLSQMetrics<nDim>(geometry, weighted, metricCache);
+  if constexpr (periodicWeights) correctPeriodicEdgesLSQMetrics<nDim>(geometry, weighted, metricCache);
 
   /*--- Add the contributions of the neighbors across the periodic boundaries. ---*/
 
@@ -672,7 +673,7 @@ void computeLSQMetrics(CGeometry& geometry, const CConfig& config, bool weighted
  *       periodic communications must exchange only the right-hand sides (which is what
  *       they do when CConfig::GetLSQMetricCaching() is true).
  */
-template<size_t nDim, class FieldType, class GradientType>
+template<size_t nDim, bool periodicWeights, class FieldType, class GradientType>
 void computeGradientsLeastSquaresCached(CSolver* solver,
                                         MPI_QUANTITIES kindMpiComm,
                                         PERIODIC_QUANTITIES kindPeriodicComm,
@@ -794,7 +795,7 @@ void computeGradientsLeastSquaresCached(CSolver* solver,
 
   /*--- Scale the edges with a periodic weight below one (intersecting periodic pairs) to their weight. ---*/
 
-  if (geometry.HasPeriodicPairIntersections())
+  if constexpr (periodicWeights)
     correctPeriodicEdgesLSQGradients<nDim>(geometry, weighted, field, varBegin, varEnd, gradient);
 
   /*--- Complete the RHS with the contributions from across the periodic boundaries. ---*/
@@ -858,7 +859,7 @@ void computeGradientsLeastSquaresCached(CSolver* solver,
  *            periodic boundaries the format of the periodic communications depends on the
  *            caching, hence it is governed by CConfig::GetLSQMetricCaching() instead.
  */
-template<size_t nDim, class FieldType, class GradientType, class RMatrixType>
+template<size_t nDim, bool periodicWeights, class FieldType, class GradientType, class RMatrixType>
 void computeGradientsLeastSquares(CSolver* solver,
                                   MPI_QUANTITIES kindMpiComm,
                                   PERIODIC_QUANTITIES kindPeriodicComm,
@@ -888,9 +889,9 @@ void computeGradientsLeastSquares(CSolver* solver,
   }
 
   if (useCachedMetrics) {
-    computeLSQMetrics<nDim>(geometry, config, weighted);
-    computeGradientsLeastSquaresCached<nDim>(solver, kindMpiComm, kindPeriodicComm, geometry, config,
-                                             weighted, field, varBegin, varEnd, idxVel, gradient);
+    computeLSQMetrics<nDim, periodicWeights>(geometry, config, weighted);
+    computeGradientsLeastSquaresCached<nDim, periodicWeights>(solver, kindMpiComm, kindPeriodicComm, geometry, config,
+                                                              weighted, field, varBegin, varEnd, idxVel, gradient);
     return;
   }
 
@@ -998,8 +999,9 @@ void computeGradientsLeastSquares(CSolver* solver,
   /*--- Scale the edges with a periodic weight below one (intersecting periodic pairs) to their weight, only
    *    when the periodic comms complete the stencil afterwards. ---*/
 
-  if (periodic && geometry.HasPeriodicPairIntersections())
-    correctPeriodicEdgesLSQ<nDim>(geometry, weighted, field, varBegin, varEnd, gradient, Rmatrix);
+  if constexpr (periodicWeights) {
+    if (periodic) correctPeriodicEdgesLSQ<nDim>(geometry, weighted, field, varBegin, varEnd, gradient, Rmatrix);
+  }
 
   /*--- Correct the gradient values across any periodic boundaries. ---*/
 
@@ -1054,14 +1056,25 @@ void computeGradientsLeastSquares(CSolver* solver,
                                   GradientType& gradient,
                                   RMatrixType& Rmatrix,
                                   bool useCaching = false) {
+  /*--- The periodic edge weights are applied only with intersecting periodic pairs (see computeLSQMetrics). ---*/
+  const bool periodicWeights = geometry.HasPeriodicPairIntersections();
+
   switch (geometry.GetnDim()) {
   case 2:
-    detail::computeGradientsLeastSquares<2>(solver, kindMpiComm, kindPeriodicComm, geometry, config,
-                                            weighted, field, varBegin, varEnd, idxVel, gradient, Rmatrix, useCaching);
+    if (periodicWeights)
+      detail::computeGradientsLeastSquares<2, true>(solver, kindMpiComm, kindPeriodicComm, geometry, config, weighted,
+                                                    field, varBegin, varEnd, idxVel, gradient, Rmatrix, useCaching);
+    else
+      detail::computeGradientsLeastSquares<2, false>(solver, kindMpiComm, kindPeriodicComm, geometry, config, weighted,
+                                                     field, varBegin, varEnd, idxVel, gradient, Rmatrix, useCaching);
     break;
   case 3:
-    detail::computeGradientsLeastSquares<3>(solver, kindMpiComm, kindPeriodicComm, geometry, config,
-                                            weighted, field, varBegin, varEnd, idxVel, gradient, Rmatrix, useCaching);
+    if (periodicWeights)
+      detail::computeGradientsLeastSquares<3, true>(solver, kindMpiComm, kindPeriodicComm, geometry, config, weighted,
+                                                    field, varBegin, varEnd, idxVel, gradient, Rmatrix, useCaching);
+    else
+      detail::computeGradientsLeastSquares<3, false>(solver, kindMpiComm, kindPeriodicComm, geometry, config, weighted,
+                                                     field, varBegin, varEnd, idxVel, gradient, Rmatrix, useCaching);
     break;
   default:
     SU2_MPI::Error("Too many dimensions to compute gradients.", CURRENT_FUNCTION);
@@ -1075,12 +1088,20 @@ void computeGradientsLeastSquares(CSolver* solver,
  * \ingroup FvmAlgos
  */
 inline void computeLSQGradientMetrics(CGeometry& geometry, const CConfig& config, bool weighted) {
+  const bool periodicWeights = geometry.HasPeriodicPairIntersections();
+
   switch (geometry.GetnDim()) {
   case 2:
-    detail::computeLSQMetrics<2>(geometry, config, weighted);
+    if (periodicWeights)
+      detail::computeLSQMetrics<2, true>(geometry, config, weighted);
+    else
+      detail::computeLSQMetrics<2, false>(geometry, config, weighted);
     break;
   case 3:
-    detail::computeLSQMetrics<3>(geometry, config, weighted);
+    if (periodicWeights)
+      detail::computeLSQMetrics<3, true>(geometry, config, weighted);
+    else
+      detail::computeLSQMetrics<3, false>(geometry, config, weighted);
     break;
   default:
     SU2_MPI::Error("Too many dimensions to compute gradients.", CURRENT_FUNCTION);

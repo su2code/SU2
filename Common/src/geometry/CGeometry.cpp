@@ -1206,7 +1206,9 @@ void CGeometry::PreprocessPeriodicGeometry(const CConfig& config) {
     return;
   }
 
-  vector<unsigned short> firstPair(nPoint, 0);
+  /*--- Not vector<unsigned short>: with gcc 13 and -ffast-math that changed the inlining, and the rounding, of
+   * ComputeModifiedSymmetryNormals in this file. ---*/
+  vector<unsigned long> firstPair(nPoint, 0);
   unsigned short local[2] = {}, global[2] = {};
   for (auto iMarker = 0u; iMarker < nMarker; ++iMarker) {
     if (config.GetMarker_All_KindBC(iMarker) != PERIODIC_BOUNDARY) continue;
