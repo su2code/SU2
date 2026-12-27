@@ -25,10 +25,32 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <csignal>
 #include "catch.hpp"
 #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
 #include "../../UnitQuadTestCase.hpp"
 #include "../../../Common/include/geometry/CMultiGridGeometry.hpp"
+
+#if defined(HAVE_METIS) && defined(__linux__)
+TEST_CASE("METIS preserves a persistent SIGTERM handler", "[Geometry]") {
+  struct sigaction handler{}, previous{}, restored{};
+  handler.sa_handler = [](int) {};
+  sigemptyset(&handler.sa_mask);
+  handler.sa_flags = SA_RESTART;
+  REQUIRE(sigaction(SIGTERM, &handler, &previous) == 0);
+
+  idx_t vertices = 4, constraints = 1, parts = 2, cut, partition[4];
+  idx_t offsets[] = {0, 1, 3, 5, 6}, neighbors[] = {1, 0, 2, 1, 3, 2};
+  const int result = METIS_PartGraphRecursive(&vertices, &constraints, offsets, neighbors, nullptr, nullptr, nullptr,
+                                              &parts, nullptr, nullptr, nullptr, &cut, partition);
+
+  REQUIRE(sigaction(SIGTERM, &previous, &restored) == 0);
+  REQUIRE(result == METIS_OK);
+  CHECK(restored.sa_handler == handler.sa_handler);
+  CHECK((restored.sa_flags & SA_RESETHAND) == 0);
+  CHECK((restored.sa_flags & SA_RESTART) != 0);
+}
+#endif
 
 std::unique_ptr<UnitQuadTestCase> TestCase;
 

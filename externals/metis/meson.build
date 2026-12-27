@@ -1,5 +1,10 @@
 metis_c_args = ['-D_FILE_OFFSET_BITS=64', '-DNDEBUG', '-DNDEBUG2', '-DHAVE_GETLINE', '-DUSE_GKREGEX']
 
+# In strict C99 glibc's signal() makes the SIGTERM handler restored by GKlib one-shot.
+if host_machine.system() == 'linux'
+  metis_c_args += ['-D_DEFAULT_SOURCE']
+endif
+
 metis_default_warnings = []
 if build_machine.system() != 'windows'
   metis_default_warnings += ['-Wno-implicit-function-declaration']

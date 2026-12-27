@@ -56,9 +56,8 @@
 namespace {
 volatile sig_atomic_t STOP;
 
-void signalHandler(int signum) {
-   std::cout << "Interrupt signal (" << signum << ") received, saving files and exiting.\n";
-   STOP = 1;
+void signalHandler(int) {
+  STOP = 1;
 }
 
 /*!
@@ -1175,6 +1174,12 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
    *    solver stops and saves the solution, but remember that the exit was forced by the signal
    *    rather than by the convergence criteria so the exit message stays truthful. ---*/
   if (STOP) {
+    /*--- Stream output is not safe in the signal handler. ---*/
+    static bool reported = false;
+    if (!reported) {
+      cout << "Interrupt signal (" << SIGTERM << ") received, saving files and exiting." << endl;
+      reported = true;
+    }
     if (!convergence) convergenceInterrupted = true;
     convergence = true;
   }
