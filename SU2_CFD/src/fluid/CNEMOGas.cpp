@@ -171,7 +171,7 @@ void CNEMOGas::ComputedPdU(const su2double *V, const vector<su2double>& val_eves
   for (iSpecies = 0; iSpecies < nSpecies; iSpecies++)
     rhos[iSpecies] = V[RHOS_INDEX + iSpecies];
 
-  const su2double rho_el = ionization ? rhos[0] : 0.0;
+  const su2double rho_el = (nEl > 0) ? rhos[0] : 0.0;
 
   Cvtrs              = GetSpeciesCvTraRot();
   Enthalpy_Formation = GetSpeciesFormationEnthalpy();
@@ -200,12 +200,14 @@ void CNEMOGas::ComputedPdU(const su2double *V, const vector<su2double>& val_eves
                          Ru * conc / rhoCvtr * (-Cvtrs[iSpecies] * (T - Ref_Temperature[iSpecies]) - ef + 0.5 * sqvel);
   }
 
-  if (ionization) {
-    for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++) {
-      val_dPdU[iSpecies] -= rho_el * Ru / MolarMass[0] * val_eves[iSpecies] / rhoCvve;
+  if (nEl > 0) {
+    val_dPdU[0] = Ru * conc / rhoCvtr * (0.5 * sqvel) + Ru / MolarMass[0] * Tve;
+    if (rhoCvve != 0.0) {
+      for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++) {
+        val_dPdU[iSpecies] -= rho_el * Ru / MolarMass[0] * val_eves[iSpecies] / rhoCvve;
+      }
+      val_dPdU[0] -= rho_el * Ru / MolarMass[0] * val_eves[0] / rhoCvve;
     }
-    val_dPdU[0] = Ru * conc / rhoCvtr * (0.5 * sqvel) + Ru / MolarMass[0] * Tve -
-                  rho_el * Ru / MolarMass[0] * val_eves[0] / rhoCvve;
   }
 
   /*--- Momentum derivatives ---*/
@@ -217,7 +219,7 @@ void CNEMOGas::ComputedPdU(const su2double *V, const vector<su2double>& val_eves
 
   /*--- Vib.-el energy derivative ---*/
   val_dPdU[nSpecies + nDim + 1] = -val_dPdU[nSpecies + nDim];
-  if (ionization) {
+  if (nEl > 0 && rhoCvve != 0.0) {
     val_dPdU[nSpecies + nDim + 1] += rho_el * Ru / MolarMass[0] / rhoCvve;
   }
 
@@ -263,21 +265,29 @@ void CNEMOGas::ComputedTdU(const su2double *V, su2double *val_dTdU){
 void CNEMOGas::ComputedTvedU(const su2double *V, const vector<su2double>& val_eves, su2double *val_dTvedU){
 
   /*--- Necessary indexes to assess primitive variables ---*/
-  unsigned long RHOCVVE_INDEX = nSpecies+nDim+7;
+  const unsigned long RHOCVVE_INDEX = nSpecies + nDim + 7;
 
   /*--- Rename for convenience ---*/
-  su2double rhoCvve = V[RHOCVVE_INDEX];
+  const su2double rhoCvve = V[RHOCVVE_INDEX];
+
+  /*--- Momentum and total energy derivatives ---*/
+  for (iDim = 0; iDim < nDim; iDim++)
+    val_dTvedU[nSpecies + iDim] = 0.0;
+  val_dTvedU[nSpecies + nDim] = 0.0;
+
+  if (rhoCvve == 0.0) {
+    for (iSpecies = 0; iSpecies < nSpecies; iSpecies++)
+      val_dTvedU[iSpecies] = 0.0;
+    val_dTvedU[nSpecies + nDim + 1] = 0.0;
+    return;
+  }
 
   /*--- Species density derivatives ---*/
   for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) {
-    val_dTvedU[iSpecies] = -val_eves[iSpecies]/rhoCvve;
+    val_dTvedU[iSpecies] = -val_eves[iSpecies] / rhoCvve;
   }
-  /*--- Momentum derivatives ---*/
-  for (iDim = 0; iDim < nDim; iDim++)
-    val_dTvedU[nSpecies+iDim] = 0.0;
 
-  /*--- Energy derivatives ---*/
-  val_dTvedU[nSpecies+nDim]   = 0.0;
-  val_dTvedU[nSpecies+nDim+1] = 1.0 / rhoCvve;
+  /*--- Vib.-el energy derivative ---*/
+  val_dTvedU[nSpecies + nDim + 1] = 1.0 / rhoCvve;
 
 }

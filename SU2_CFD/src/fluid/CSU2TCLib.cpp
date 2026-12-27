@@ -1729,13 +1729,13 @@ void CSU2TCLib::GetEveSourceTermJacobian(const su2double *V, const su2double *ev
 
 vector<su2double>& CSU2TCLib::ComputeSpeciesEnthalpy(su2double val_T, su2double val_Tve, su2double *val_eves){
 
-  vector<su2double> cvtrs;
-  //TODO: ADD Electrons?
-  cvtrs = GetSpeciesCvTraRot();
+  const auto& cvtrs = GetSpeciesCvTraRot();
 
-  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++){
+  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) {
     eves[iSpecies] = val_eves[iSpecies];
-    hs[iSpecies] = Ru/MolarMass[iSpecies]*val_T + cvtrs[iSpecies]*val_T + Enthalpy_Formation[iSpecies] + eves[iSpecies];
+    const su2double T_s = (iSpecies < nEl) ? val_Tve : val_T;
+    hs[iSpecies] =
+        Ru / MolarMass[iSpecies] * T_s + cvtrs[iSpecies] * val_T + Enthalpy_Formation[iSpecies] + eves[iSpecies];
   }
 
   return hs;

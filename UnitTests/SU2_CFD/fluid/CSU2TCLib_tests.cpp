@@ -114,6 +114,61 @@ State2D BuildState2D(CSU2TCLib& gas, const std::vector<su2double>& rhos, su2doub
   return st;
 }
 
+void CheckDerivativesFD(CSU2TCLib& gas, const State2D& st, su2double Tve_guess, std::vector<su2double>& dPdU,
+                        std::vector<su2double>& dTdU, std::vector<su2double>& dTvedU) {
+  const unsigned short nSpecies = static_cast<unsigned short>(st.rhos.size());
+  const unsigned short nVar = static_cast<unsigned short>(st.U.size());
+  const su2double nan_val = std::numeric_limits<su2double>::quiet_NaN();
+
+  dPdU.assign(nVar, nan_val);
+  dTdU.assign(nVar, nan_val);
+  dTvedU.assign(nVar, nan_val);
+  gas.ComputedPdU(st.V.data(), st.eves, dPdU.data());
+  gas.ComputedTdU(st.V.data(), dTdU.data());
+  gas.ComputedTvedU(st.V.data(), st.eves, dTvedU.data());
+
+  auto eval_state = [&](const std::vector<su2double>& U, su2double& P_out, su2double& T_out, su2double& Tve_out) {
+    std::vector<su2double> rr(nSpecies);
+    su2double r = 0.0;
+    for (unsigned short s = 0; s < nSpecies; ++s) {
+      rr[s] = U[s];
+      r += U[s];
+    }
+    const su2double uu = U[nSpecies] / r;
+    const su2double vv = U[nSpecies + 1] / r;
+    const su2double ke_loc = 0.5 * r * (uu * uu + vv * vv);
+    const auto TT = gas.ComputeTemperatures(rr, U[nSpecies + 2], U[nSpecies + 3], ke_loc, Tve_guess);
+    gas.SetTDStateRhosTTv(rr, TT[0], TT[1]);
+    T_out = TT[0];
+    Tve_out = TT[1];
+    P_out = gas.ComputePressure();
+  };
+
+  for (unsigned short k = 0; k < nVar; ++k) {
+    CAPTURE(k);
+    REQUIRE(std::isfinite(dPdU[k]));
+    REQUIRE(std::isfinite(dTdU[k]));
+    REQUIRE(std::isfinite(dTvedU[k]));
+
+    const su2double eps = 1e-4 * std::max(std::abs(st.U[k]), su2double(1e-12));
+    auto Up = st.U, Um = st.U;
+    Up[k] += eps;
+    Um[k] -= eps;
+    su2double Pp = 0.0, Tp = 0.0, Tvep = 0.0;
+    su2double Pm = 0.0, Tm = 0.0, Tvem = 0.0;
+    eval_state(Up, Pp, Tp, Tvep);
+    eval_state(Um, Pm, Tm, Tvem);
+
+    const su2double fd_P = (Pp - Pm) / (2.0 * eps);
+    const su2double fd_T = (Tp - Tm) / (2.0 * eps);
+    const su2double fd_Tve = (Tvep - Tvem) / (2.0 * eps);
+
+    CHECK(dPdU[k] == Approx(fd_P).epsilon(1e-4).margin(1e-6));
+    CHECK(dTdU[k] == Approx(fd_T).epsilon(1e-4).margin(1e-6));
+    CHECK(dTvedU[k] == Approx(fd_Tve).epsilon(1e-4).margin(1e-6));
+  }
+}
+
 }  // namespace
 
 TEST_CASE("CSU2TCLib AIR-7 ctor initializes Cvtrs, includes NO+, and matches gamma identity", "[CSU2TCLib][NEMO]") {
@@ -173,6 +228,19 @@ TEST_CASE("CSU2TCLib AIR-7 ComputeMixtureEnergies round-trips with ComputeTemper
   const auto T_out = gas.ComputeTemperatures(rhos, rhoE, rhoEve, ke, 4000.0);
   CHECK(std::abs(T_out[0] - T_ref) < 1e-6);
   CHECK(std::abs(T_out[1] - Tve_ref) < 1e-6);
+
+  // Verify electron enthalpy uses Tve (not T) and mixture enthalpy satisfies h = e + P / rho.
+  const su2double Ru = 1000.0 * UNIVERSAL_GAS_CONSTANT;
+  auto eves = gas.ComputeSpeciesEve(Tve_ref);
+  const auto& hs = gas.ComputeSpeciesEnthalpy(T_ref, Tve_ref, eves.data());
+  const su2double expected_h_el = Ru / M[0] * Tve_ref + eves[0];
+  CHECK(hs[0] == Approx(expected_h_el).epsilon(1e-12));
+  const su2double P = gas.ComputePressure();
+  su2double h_mix = 0.0;
+  for (unsigned short s = 0; s < 7; ++s) {
+    h_mix += (rhos[s] / rho_tot) * hs[s];
+  }
+  CHECK(h_mix == Approx(energies[0] + P / rho_tot).epsilon(1e-12));
 }
 
 TEST_CASE("CNEMOGas AIR-7 partial derivatives match finite differences and face-state calls", "[CSU2TCLib][NEMO]") {
@@ -197,51 +265,8 @@ TEST_CASE("CNEMOGas AIR-7 partial derivatives match finite differences and face-
   const State2D st_a = BuildState2D(gas, rhos_a, T_a, Tve_a, 1800.0, 600.0);
 
   const su2double nan_val = std::numeric_limits<su2double>::quiet_NaN();
-  std::vector<su2double> dPdU(nVar, nan_val), dTdU(nVar, nan_val), dTvedU(nVar, nan_val);
-  gas.ComputedPdU(st_a.V.data(), st_a.eves, dPdU.data());
-  gas.ComputedTdU(st_a.V.data(), dTdU.data());
-  gas.ComputedTvedU(st_a.V.data(), st_a.eves, dTvedU.data());
-
-  auto eval_state = [&](const std::vector<su2double>& U, su2double& P_out, su2double& T_out, su2double& Tve_out) {
-    std::vector<su2double> rr(nSpecies);
-    su2double r = 0.0;
-    for (unsigned short s = 0; s < nSpecies; ++s) {
-      rr[s] = U[s];
-      r += U[s];
-    }
-    const su2double uu = U[nSpecies] / r;
-    const su2double vv = U[nSpecies + 1] / r;
-    const su2double ke_loc = 0.5 * r * (uu * uu + vv * vv);
-    const auto TT = gas.ComputeTemperatures(rr, U[nSpecies + 2], U[nSpecies + 3], ke_loc, Tve_a);
-    gas.SetTDStateRhosTTv(rr, TT[0], TT[1]);
-    T_out = TT[0];
-    Tve_out = TT[1];
-    P_out = gas.ComputePressure();
-  };
-
-  for (unsigned short k = 0; k < nVar; ++k) {
-    CAPTURE(k);
-    REQUIRE(std::isfinite(dPdU[k]));
-    REQUIRE(std::isfinite(dTdU[k]));
-    REQUIRE(std::isfinite(dTvedU[k]));
-
-    const su2double eps = 1e-4 * std::max(std::abs(st_a.U[k]), su2double(1e-12));
-    auto Up = st_a.U, Um = st_a.U;
-    Up[k] += eps;
-    Um[k] -= eps;
-    su2double Pp = 0.0, Tp = 0.0, Tvep = 0.0;
-    su2double Pm = 0.0, Tm = 0.0, Tvem = 0.0;
-    eval_state(Up, Pp, Tp, Tvep);
-    eval_state(Um, Pm, Tm, Tvem);
-
-    const su2double fd_P = (Pp - Pm) / (2.0 * eps);
-    const su2double fd_T = (Tp - Tm) / (2.0 * eps);
-    const su2double fd_Tve = (Tvep - Tvem) / (2.0 * eps);
-
-    CHECK(dPdU[k] == Approx(fd_P).epsilon(1e-4).margin(1e-6));
-    CHECK(dTdU[k] == Approx(fd_T).epsilon(1e-4).margin(1e-6));
-    CHECK(dTvedU[k] == Approx(fd_Tve).epsilon(1e-4).margin(1e-6));
-  }
+  std::vector<su2double> dPdU, dTdU, dTvedU;
+  CheckDerivativesFD(gas, st_a, Tve_a, dPdU, dTdU, dTvedU);
 
   // Face-state calling pattern (Roe, Lax, MSW): fresh fluid object without SetTDStateRhosTTv,
   // followed by sequential A -> B -> A state switches with sharply different rho_el and Tve.
@@ -280,33 +305,28 @@ TEST_CASE("CNEMOGas non-ionized models preserve derivatives and avoid low-T 0/0 
   CSU2TCLib air5(cfg_air5.get(), 2, false);
   const std::vector<su2double> rhos_air5 = {0.50e-3, 0.05e-3, 0.05e-3, 0.20e-3, 0.20e-3};
   const State2D st_air5 = BuildState2D(air5, rhos_air5, 6500.0, 4200.0, 1200.0, 400.0);
-  const unsigned short nVar5 = static_cast<unsigned short>(st_air5.U.size());
-  const su2double nan_val = std::numeric_limits<su2double>::quiet_NaN();
-  std::vector<su2double> dPdU5(nVar5, nan_val), dTdU5(nVar5, nan_val);
-  air5.ComputedPdU(st_air5.V.data(), st_air5.eves, dPdU5.data());
-  air5.ComputedTdU(st_air5.V.data(), dTdU5.data());
   const unsigned short P_IDX = 5 + 2 + 2;
   const unsigned short RHO_IDX = 5 + 2 + 3;
   const unsigned short A_IDX = 5 + 2 + 5;
   CHECK(air5.ComputeGamma() ==
         Approx(st_air5.V[A_IDX] * st_air5.V[A_IDX] * st_air5.V[RHO_IDX] / st_air5.V[P_IDX]).epsilon(1e-12));
-  for (unsigned short k = 0; k < nVar5; ++k) {
-    CAPTURE(k);
-    CHECK(std::isfinite(dPdU5[k]));
-    CHECK(std::isfinite(dTdU5[k]));
-  }
+  std::vector<su2double> dPdU5, dTdU5, dTvedU5;
+  CheckDerivativesFD(air5, st_air5, 4200.0, dPdU5, dTdU5, dTvedU5);
 
-  // ARGON at T = Tve = 120 K has rhoCvve == 0 in double precision; non-ionized dPdU must not divide 0/0.
+  // ARGON at T = Tve = 120 K has rhoCvve == 0 in double precision; dPdU and dTvedU must not divide 0/0.
   auto cfg_ar = MakeNemoConfig("ARGON", "1.0");
   CSU2TCLib argon(cfg_ar.get(), 2, false);
   std::vector<su2double> rhos_ar = {1.0e-3};
   const State2D st_ar = BuildState2D(argon, rhos_ar, 120.0, 120.0, 100.0, 0.0);
   REQUIRE(st_ar.V[1 + 2 + 7] == 0.0);
-  std::vector<su2double> dPdU_ar(st_ar.U.size(), nan_val);
+  const su2double nan_val = std::numeric_limits<su2double>::quiet_NaN();
+  std::vector<su2double> dPdU_ar(st_ar.U.size(), nan_val), dTvedU_ar(st_ar.U.size(), nan_val);
   argon.ComputedPdU(st_ar.V.data(), st_ar.eves, dPdU_ar.data());
+  argon.ComputedTvedU(st_ar.V.data(), st_ar.eves, dTvedU_ar.data());
   for (size_t k = 0; k < dPdU_ar.size(); ++k) {
     CAPTURE(k);
     CHECK(std::isfinite(dPdU_ar[k]));
+    CHECK(dTvedU_ar[k] == 0.0);
   }
   CHECK(dPdU_ar[4] == Approx(-dPdU_ar[3]).epsilon(1e-14).margin(1e-15));
 }
