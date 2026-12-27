@@ -3066,23 +3066,26 @@ void CornerVector(unsigned short nDim, CPoint* nodes, const CPrimalGrid* elem, u
 bool CGeometry::UseBoundaryFaceGroups(const CConfig* config) {
   if ((config->GetKind_SU2() != SU2_COMPONENT::SU2_CFD) || config->GetDynamic_Grid() || config->GetDeform_Mesh() ||
       config->GetnMGLevels() != 0 || config->GetnMarker_Periodic() != 0 || config->GetMultizone_Problem() ||
-      config->GetContinuous_Adjoint() || config->GetDiscrete_Adjoint() ||
-      (config->GetKind_Species_Model() == SPECIES_MODEL::FLAMELET))
+      config->GetContinuous_Adjoint() || (config->GetKind_Species_Model() == SPECIES_MODEL::FLAMELET))
     return false;
   switch (config->GetKind_Solver()) {
     case MAIN_SOLVER::EULER:
     case MAIN_SOLVER::NAVIER_STOKES:
     case MAIN_SOLVER::RANS:
+    case MAIN_SOLVER::DISC_ADJ_EULER:
+    case MAIN_SOLVER::DISC_ADJ_NAVIER_STOKES:
+    case MAIN_SOLVER::DISC_ADJ_RANS:
       return true;
     default:
       return false;
   }
 }
 
-void CGeometry::ComputeBoundaryFaceGroups(const CConfig* config) {
+void CGeometry::ComputeBoundaryFaceGroups(const CConfig* config, unsigned short action) {
   boundaryFaceGroupPoints.clear();
   boundaryFaceGroupVertices.clear();
-  if (!UseBoundaryFaceGroups(config)) return;
+  if (action == ALLOCATE) useBoundaryFaceGroups = UseBoundaryFaceGroups(config);
+  if (!useBoundaryFaceGroups) return;
   boundaryFaceGroupVertices.resize(nMarker);
 
   /*--- Wall faces of the owned points. Every rank has all the boundary elements of its owned points, see

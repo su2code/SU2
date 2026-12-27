@@ -268,6 +268,7 @@ class CGeometry {
   };
   vector<BoundaryFaceGroupPoint> boundaryFaceGroupPoints;            /*!< \brief Points with stored face groups. */
   vector<vector<BoundaryFaceGroupVertex>> boundaryFaceGroupVertices; /*!< \brief By marker and vertex. */
+  bool useBoundaryFaceGroups = false; /*!< \brief UseBoundaryFaceGroups at the allocation of the grid. */
 
   /*! \brief Face-group data of a vertex with stored groups, nullptr for the other vertices. */
   const BoundaryFaceGroupVertex* StoredVertexGroups(unsigned short iMarker, unsigned long iVertex) const;
@@ -992,8 +993,9 @@ class CGeometry {
 
   /*!
    * \brief Whether the boundary face groups are computed (ComputeBoundaryFaceGroups): SU2_CFD with the compressible
-   *        finite-volume flow solvers (EULER, NAVIER_STOKES, RANS), primal only, on fixed single-zone grids without
-   *        multigrid or periodicity.
+   *        finite-volume flow solvers (EULER, NAVIER_STOKES, RANS), primal or discrete adjoint, on fixed single-zone
+   *        grids without multigrid or periodicity. Not with the continuous adjoint, whose wall conditions use the
+   *        vertex normal.
    * \param[in] config - Definition of the particular problem.
    */
   static bool UseBoundaryFaceGroups(const CConfig* config);
@@ -1004,8 +1006,10 @@ class CGeometry {
    *        without wall functions the other. Data are stored for points with several groups or several markers of a
    *        family; the accessors below return the vertex values elsewhere.
    * \param[in] config - Definition of the particular problem.
+   * \param[in] action - ALLOCATE evaluates UseBoundaryFaceGroups, the other actions keep that answer (the number of
+   *            multigrid levels can drop after the allocation of the finest grid).
    */
-  void ComputeBoundaryFaceGroups(const CConfig* config);
+  void ComputeBoundaryFaceGroups(const CConfig* config, unsigned short action);
 
   /*!
    * \brief Whether face groups are stored for a boundary vertex (see ComputeBoundaryFaceGroups).

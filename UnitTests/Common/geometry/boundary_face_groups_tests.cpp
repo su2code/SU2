@@ -351,6 +351,76 @@ TEST_CASE("Boundary face groups: slip normals of convex folds", "[BoundaryFaceGr
   }
 }
 
+#if defined(CODI_REVERSE_TYPE) || defined(CODI_FORWARD_TYPE)
+TEST_CASE("Boundary face groups: derivatives with respect to the coordinates", "[BoundaryFaceGroups]") {
+  if (SU2_MPI::GetSize() > 1) return;
+  WriteLMesh("face_groups_derivative.su2", false);
+  /*--- The AD unit tests default to MATH_PROBLEM= DISCRETE_ADJOINT, the forward mode ones to DIRECT. ---*/
+  const auto test = BuildGeometry(
+      "SOLVER= EULER\nMARKER_EULER= ( wall )\nMESH_FILENAME= face_groups_derivative.su2\nMESH_FORMAT= SU2\n"
+      "MACH_NUMBER= 0.3\nMARKER_FAR= ( far )\n");
+  auto& geometry = *test.geometry;
+#ifdef CODI_REVERSE_TYPE
+  REQUIRE(test.config->GetDiscrete_Adjoint());
+#endif
+  REQUIRE(CGeometry::UseBoundaryFaceGroups(test.config.get()));
+  unsigned long corner = 0;
+  while (PointKey(geometry, corner, 0.5) != Key{2, 2, 0}) ++corner;
+  const unsigned short first = 0;
+  const unsigned short marker = (test.config->GetMarker_All_TagBound(first) == "wall") ? 0 : 1;
+  const auto vertex = geometry.nodes->GetVertex(corner, marker);
+  REQUIRE(vertex >= 0);
+
+  /*--- A function of the group areas and unit normals and of the slip basis at the convex corner (1,1). The groups
+   * get different weights: the sum of the area-weighted group normals is the vertex normal, which does not depend on
+   * the corner position. ---*/
+  auto objective = [&]() {
+    geometry.SetBoundControlVolume(test.config.get(), UPDATE);
+    REQUIRE(geometry.GetnVertexGroups(marker, vertex) == 2);
+    su2double J = 0.0;
+    for (size_t iGroup = 0; iGroup < 2; ++iGroup) {
+      su2double normal[3] = {}, area = 0.0;
+      geometry.GetVertexGroupNormal(marker, vertex, iGroup, normal, area);
+      J += (1.0 + 2.0 * iGroup) * (area + normal[0] + 2.0 * normal[1]);
+    }
+    su2double Q[3][3] = {};
+    REQUIRE(geometry.GetSlipBasis(marker, vertex, Q) == 1);
+    return J + 3.0 * Q[0][0] * Q[0][0] + Q[0][1];
+  };
+
+  /*--- Move the corner off the diagonal, the wall then turns by 107 degrees: two groups, one slip normal. Central
+   * differences of the passive values give the reference. ---*/
+  const double x0[2] = {0.9, 0.92}, h = 1e-6;
+  for (unsigned short iDim = 0; iDim < 2; ++iDim) {
+    double fd = 0.0;
+    for (const double sign : {1.0, -1.0}) {
+      for (unsigned short jDim = 0; jDim < 2; ++jDim) geometry.nodes->SetCoord(corner, jDim, x0[jDim]);
+      geometry.nodes->SetCoord(corner, iDim, x0[iDim] + sign * h);
+      fd += sign * SU2_TYPE::GetValue(objective()) / (2.0 * h);
+    }
+    for (unsigned short jDim = 0; jDim < 2; ++jDim) geometry.nodes->SetCoord(corner, jDim, x0[jDim]);
+    su2double& coord = geometry.nodes->GetCoord(corner)[iDim];
+#ifdef CODI_REVERSE_TYPE
+    AD::StartRecording();
+    AD::RegisterInput(coord);
+    su2double J = objective();
+    AD::RegisterOutput(J);
+    AD::StopRecording();
+    SU2_TYPE::SetDerivative(J, 1.0);
+    AD::ComputeAdjoint();
+    const double derivative = SU2_TYPE::GetDerivative(coord);
+    AD::Reset();
+#else
+    SU2_TYPE::SetDerivative(coord, 1.0);
+    const double derivative = SU2_TYPE::GetDerivative(objective());
+    SU2_TYPE::SetDerivative(coord, 0.0);
+#endif
+    CHECK(std::fabs(fd) > 0.1);
+    CHECK(derivative == Approx(fd).epsilon(1e-6));
+  }
+}
+#endif
+
 TEST_CASE("Boundary face groups: 3D cube corner with the wall on 1, 2, 3 and per-face markers",
           "[BoundaryFaceGroups]") {
   if (SU2_MPI::GetSize() > 1) return;  // serial geometry test
@@ -376,7 +446,8 @@ TEST_CASE("Boundary face groups: 3D cube corner with the wall on 1, 2, 3 and per
         test.geometry->ComputeSurfaceAreaCfgFile(test.config.get());
         for (unsigned short iMarker = 0; iMarker < test.geometry->GetnMarker(); ++iMarker)
           if (test.config->GetMarker_All_TagBound(iMarker) == "wall")
-            CHECK(test.geometry->GetSurfaceArea(test.config.get(), iMarker) == Approx(3.0).epsilon(1e-14));
+            CHECK(SU2_TYPE::GetValue(test.geometry->GetSurfaceArea(test.config.get(), iMarker)) ==
+                  Approx(3.0).epsilon(1e-14));
       }
 
       /*--- One marker: 19 wall points; the corner (0,0,0) has three groups (rank 3), the other points of the three
@@ -450,19 +521,25 @@ TEST_CASE("Boundary face groups: incompressible integrated flux uses vertex area
       CHECK_FALSE(geometry.HasVertexGroups(marker, vertex));
       area += GeometryToolbox::Norm(geometry.GetnDim(), geometry.vertex[marker][vertex]->GetNormal());
     }
-    CHECK(geometry.GetSurfaceArea(test.config.get(), marker) == Approx(SU2_TYPE::GetValue(area)));
+    CHECK(SU2_TYPE::GetValue(geometry.GetSurfaceArea(test.config.get(), marker)) == Approx(SU2_TYPE::GetValue(area)));
   }
 }
 
 TEST_CASE("Boundary face groups: unsupported problems keep the vertex normals", "[BoundaryFaceGroups]") {
   if (SU2_MPI::GetSize() > 1) return;
   WriteCubeMesh("face_groups_unsupported.su2", 1);
-  /*--- A steady problem with DEFORM_MESH moves the grid but is not a dynamic grid problem. ---*/
-  for (const std::string option : {"MGLEVEL= 1\n", "DEFORM_MESH= YES\nMARKER_DEFORM_MESH= ( wall )\n"}) {
+  /*--- A steady problem with DEFORM_MESH moves the grid but is not a dynamic grid problem. The continuous adjoint
+   * wall conditions use the vertex normal. ---*/
+  for (const std::string option :
+       {"MGLEVEL= 1\n", "DEFORM_MESH= YES\nMARKER_DEFORM_MESH= ( wall )\n", "MATH_PROBLEM= CONTINUOUS_ADJOINT\n"}) {
     const auto test = BuildGeometry("SOLVER= EULER\nMARKER_EULER= ( wall )\n" + option +
                                     "MESH_FILENAME= face_groups_unsupported.su2\nMESH_FORMAT= SU2\n"
                                     "MACH_NUMBER= 0.3\nMARKER_FAR= ( far )\n");
     CHECK_FALSE(CGeometry::UseBoundaryFaceGroups(test.config.get()));
+    /*--- The multigrid levels can drop to 0 after the finest grid is built (MG_MIN_MESHSIZE); an update of the grid,
+     * e.g. in an adjoint recording, keeps the answer of the allocation. ---*/
+    test.config->SetMGLevels(0);
+    test.geometry->SetBoundControlVolume(test.config.get(), UPDATE);
     for (unsigned short marker = 0; marker < test.geometry->GetnMarker(); ++marker)
       for (unsigned long vertex = 0; vertex < test.geometry->GetnVertex(marker); ++vertex)
         CHECK_FALSE(test.geometry->HasVertexGroups(marker, vertex));

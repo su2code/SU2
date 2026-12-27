@@ -52,6 +52,7 @@ su2_cfd_tests = files(['Common/CConfig_tests.cpp',
 
 # Reverse-mode (algorithmic differentiation) tests:
 su2_cfd_tests_ad = files(['Common/simple_ad_test.cpp',
+                          'Common/geometry/boundary_face_groups_tests.cpp',
                           'SU2_CFD/solvers/pressure_outlet_ad_tests.cpp',
                           'SU2_CFD/scalar_limiter_eps.cpp',
                           'SU2_CFD/solvers/under_relaxation_ad_tests.cpp',
@@ -60,6 +61,7 @@ su2_cfd_tests_ad = files(['Common/simple_ad_test.cpp',
 
 # Forward-mode (direct differentiation) tests:
 su2_cfd_tests_dd = files(['Common/simple_directdiff_test.cpp',
+                          'Common/geometry/boundary_face_groups_tests.cpp',
                           'SU2_CFD/solvers/pressure_outlet_ad_tests.cpp',
                           'SU2_CFD/scalar_limiter_eps.cpp',
                           'SU2_CFD/solvers/under_relaxation_ad_tests.cpp'])

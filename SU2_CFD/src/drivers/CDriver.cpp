@@ -800,7 +800,7 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
       cout << "Separate wall normals at sharp edges: on." << endl;
     else
       cout << "Separate wall normals at sharp edges: off (not available for multigrid, periodic, moving grid, "
-              "multizone, adjoint and flamelet problems)." << endl;
+              "multizone, continuous adjoint and flamelet problems)." << endl;
   }
 
   /*--- Visualize a dual control volume if requested ---*/
