@@ -2695,9 +2695,7 @@ void CSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *config)
       base_nodes->SetUnd_Lapl(iPoint, iVar, 0.0);
 
     /*--- Loop over the neighbors of point i. ---*/
-    for (auto iNeigh = 0u; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {
-      const auto jPoint = geometry->nodes->GetPoint(iPoint, iNeigh);
-      const auto iEdge = geometry->nodes->GetEdge(iPoint, iNeigh);
+    for (auto jPoint : geometry->nodes->GetPoints(iPoint)) {
 
       bool boundary_j = geometry->nodes->GetPhysicalBoundary(jPoint);
 
@@ -2708,8 +2706,21 @@ void CSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *config)
 
       for (unsigned short iVar = 0; iVar < nVar; iVar++) {
         su2double delta = base_nodes->GetSolution(jPoint,iVar)-base_nodes->GetSolution(iPoint,iVar);
-        if (periodicWeights) delta *= geometry->GetPeriodicEdgeWeight(iEdge);
         base_nodes->AddUnd_Lapl(iPoint, iVar, delta);
+      }
+    }
+
+    if (!periodicWeights || !geometry->nodes->GetPeriodicBoundary(iPoint)) continue;
+
+    /*--- Edges shared by intersecting periodic pairs were added once per pair, scale them back. ---*/
+    for (auto iNeigh = 0u; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {
+      const auto jPoint = geometry->nodes->GetPoint(iPoint, iNeigh);
+      const su2double correction = geometry->GetPeriodicEdgeWeight(geometry->nodes->GetEdge(iPoint, iNeigh)) - 1.0;
+      if (correction == 0.0 || (boundary_i && !geometry->nodes->GetPhysicalBoundary(jPoint))) continue;
+
+      for (unsigned short iVar = 0; iVar < nVar; iVar++) {
+        const su2double delta = base_nodes->GetSolution(jPoint,iVar)-base_nodes->GetSolution(iPoint,iVar);
+        base_nodes->AddUnd_Lapl(iPoint, iVar, correction * delta);
       }
     }
   }
