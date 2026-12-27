@@ -697,7 +697,7 @@ bool CMultizoneDriver::Monitor(unsigned long TimeIter) {
     cout << "-------------------------------------------------------------------------" << endl;
   }
 
-  return (FinalTimeReached || MaxIterationsReached || StopFileFound);
+  return (TimeConvergence || FinalTimeReached || MaxIterationsReached || StopFileFound);
 }
 
 bool CMultizoneDriver::GetTimeConvergence() const{
