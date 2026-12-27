@@ -1911,6 +1911,15 @@ def main():
     rotating_leading_edge.unsteady  = True
     test_list.append(rotating_leading_edge)
 
+    # Same airfoil with a plunging, translating and rotating leading edge that moves its motion origin
+    plunging_leading_edge           = TestCase('plunging_leading_edge')
+    plunging_leading_edge.cfg_dir   = "fea_fsi/Airfoil_RBF"
+    plunging_leading_edge.cfg_file  = "plunging_leading_edge.cfg"
+    plunging_leading_edge.test_iter = 2
+    plunging_leading_edge.test_vals = [-2.253265, 0.153231, 0.038056, 0.061668]
+    plunging_leading_edge.unsteady  = True
+    test_list.append(plunging_leading_edge)
+
     # FSI, Dynamic, 2D, new mesh solver
     dyn_fsi           = TestCase('dyn_fsi')
     dyn_fsi.cfg_dir   = "fea_fsi/dyn_fsi"
