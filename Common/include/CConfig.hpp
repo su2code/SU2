@@ -1127,6 +1127,7 @@ private:
   unsigned short DirectDiff;        /*!< \brief Direct Differentation mode. */
   bool DiscreteAdjoint,                /*!< \brief AD-based discrete adjoint mode. */
   DiscreteAdjointDebug;                /*!< \brief Discrete adjoint debug mode using tags. */
+  bool LSQMetricCaching = true;        /*!< \brief Cache the LSQ metric terms (if not discrete adjoint), off only in tests. */
   su2double Const_DES;                 /*!< \brief Detached Eddy Simulation Constant. */
   WINDOW_FUNCTION Kind_WindowFct;      /*!< \brief Type of window (weight) function for objective functional. */
   unsigned short Kind_HybridRANSLES;   /*!< \brief Kind of Hybrid RANS/LES. */
@@ -10003,7 +10004,13 @@ public:
    *        boundaries the cached metrics include the periodic contributions and the periodic
    *        least-squares communications exchange only the right-hand sides.
    */
-  bool GetLSQMetricCaching() const { return !DiscreteAdjoint; }
+  bool GetLSQMetricCaching() const { return LSQMetricCaching && !DiscreteAdjoint; }
+
+  /*!
+   * \brief Switch the caching of the least-squares metric terms off (or back on), only for tests of the uncached
+   *        path that the discrete adjoint uses. Must be set before any least-squares gradient is computed.
+   */
+  void SetLSQMetricCaching(bool caching) { LSQMetricCaching = caching; }
 
   /*!
    * \brief Get Compute Average.

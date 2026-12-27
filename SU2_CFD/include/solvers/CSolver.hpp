@@ -138,6 +138,8 @@ protected:
 
   /*--- End variables that need to go. ---*/
 
+  su2activevector periodicNeighborCount; /*!< \brief Partial periodic stencil count, including shared edges. */
+
   su2activevector iPoint_UndLapl;  /*!< \brief Auxiliary variable for the undivided Laplacians. */
   su2activevector jPoint_UndLapl;  /*!< \brief Auxiliary variable for the undivided Laplacians. */
 
@@ -188,6 +190,13 @@ protected:
   void SetUndivided_Laplacian(CGeometry *geometry, const CConfig *config);
 
 private:
+
+  /*!
+   * \brief Scale the edges with a periodic weight below one to their weight in the undivided Laplacian.
+   * \note Separate pass after the main loop of SetUndivided_Laplacian, which adds these edges in full.
+   * \param[in] geometry - Geometrical definition of the problem.
+   */
+  NEVERINLINE void CorrectPeriodicEdgesUndividedLaplacian(const CGeometry *geometry);
 
   /*!
    * \brief Interpolate Restart_Data after reading it.

@@ -71,6 +71,15 @@ struct UnitQuadTestCase {
       config_options.replace(start, config_options.find('\n', start) - start, optionLine);
   }
 
+  /*! \brief Replace the base heat flux and custom markers with the given marker options (may be empty). */
+  void SetBoundaryMarkers(const std::string& markerOptions) {
+    for (const std::string key : {"MARKER_HEATFLUX=", "MARKER_CUSTOM="}) {
+      const auto start = config_options.find(key);
+      if (start != std::string::npos) config_options.erase(start, config_options.find('\n', start) + 1 - start);
+    }
+    if (!markerOptions.empty()) AddOption(markerOptions);
+  }
+
   /*!
    * \brief Initialize the config structure
    */
