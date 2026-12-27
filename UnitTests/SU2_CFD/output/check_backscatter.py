@@ -11,7 +11,8 @@ import tempfile
 def check(solver, timescale, field):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory)
-        (path / "box.cfg").write_text(f"""SOLVER= INC_RANS
+        (path / "box.cfg").write_text(
+            f"""SOLVER= INC_RANS
 KIND_TURB_MODEL= SA
 HYBRID_RANSLES= SA_DDES
 STOCHASTIC_BACKSCATTER= YES
@@ -40,7 +41,8 @@ OUTPUT_FILES= RESTART_ASCII
 RESTART_FILENAME= restart_flow
 WRT_RESTART_COMPACT= NO
 VOLUME_OUTPUT= (SOLUTION, PRIMITIVE, LES_SENSOR, DES_LENGTHSCALE, BACKSCATTER, TIME_AVERAGE)
-""")
+"""
+        )
         subprocess.run([solver, "box.cfg"], cwd=path, check=True)
         with (path / "restart_flow_00000.csv").open() as data:
             nonzero = False
@@ -49,12 +51,18 @@ VOLUME_OUTPUT= (SOLUTION, PRIMITIVE, LES_SENSOR, DES_LENGTHSCALE, BACKSCATTER, T
                     continue
                 nu_t = float(row["Eddy_Viscosity"]) / float(row["Density"])
                 scale = (nu_t / max(float(row["DES_LengthScale"]), 1e-10)) ** 2
-                for component, axis, sign in (("XY", "z", 1), ("XZ", "y", -1), ("YZ", "x", 1)):
+                for component, axis, sign in (
+                    ("XY", "z", 1),
+                    ("XZ", "y", -1),
+                    ("YZ", "x", 1),
+                ):
                     expected = sign * scale * float(row[field + axis])
                     actual = float(row["StochasticReynoldsStress_" + component])
                     nonzero |= expected != 0
                     if not math.isclose(actual, expected, rel_tol=1e-5):
-                        raise AssertionError((timescale, row["PointID"], component, actual, expected))
+                        raise AssertionError(
+                            (timescale, row["PointID"], component, actual, expected)
+                        )
             if not nonzero:
                 raise AssertionError("No active stochastic stress in the box")
 
