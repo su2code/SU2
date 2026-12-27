@@ -50,7 +50,7 @@ CNEMONSSolver::CNEMONSSolver(CGeometry *geometry, CConfig *config, unsigned shor
       if (field == "HEAT_FLUX_COMPONENTS" || field == "HEAT_FLUX_TR" || field == "HEAT_FLUX_VE" ||
           field == "HEAT_FLUX_DIFF") {
         HeatFluxComponents.resize(nMarker);
-        for (unsigned short iMarker = 0; iMarker < nMarker; ++iMarker)
+        for (unsigned long iMarker = 0; iMarker < nMarker; ++iMarker)
           if (config->GetViscous_Wall(iMarker)) HeatFluxComponents[iMarker].resize(nVertex[iMarker]);
         break;
       }

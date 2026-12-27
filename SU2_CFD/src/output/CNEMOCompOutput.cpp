@@ -257,7 +257,7 @@ void CNEMOCompOutput::SetVolumeOutputFields(CConfig *config){
                     "Translational-rotational conduction contribution to the wall heat flux");
     AddVolumeOutput("HEAT_FLUX_VE", "Heat_Flux_ve", "HEAT_FLUX_COMPONENTS",
                     "Vibrational-electronic conduction contribution to the wall heat flux");
-    AddVolumeOutput("HEAT_FLUX_DIFF", "Heat_Flux_Diff", "HEAT_FLUX_COMPONENTS",
+    AddVolumeOutput("HEAT_FLUX_DIFF", "Heat_Flux_diff", "HEAT_FLUX_COMPONENTS",
                     "Species enthalpy diffusion contribution to the wall heat flux (zero on non-catalytic walls)");
     AddVolumeOutput("Y_PLUS", "Y_Plus", "PRIMITIVE", "Non-dim. wall distance (Y-Plus)");
 

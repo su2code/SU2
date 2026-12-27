@@ -407,7 +407,7 @@ TEST_CASE("NEMO wall heat flux components use the signed wall normal and catalyt
   std::getline(data, line);
   REQUIRE(line ==
           "\"PointID\",\"x\",\"y\",\"z\",\"Thermal_Conductivity_tr\",\"Thermal_Conductivity_ve\","
-          "\"Heat_Flux\",\"Heat_Flux_tr\",\"Heat_Flux_ve\",\"Heat_Flux_Diff\"");
+          "\"Heat_Flux\",\"Heat_Flux_tr\",\"Heat_Flux_ve\",\"Heat_Flux_diff\"");
   unsigned int left = 0, right = 0;
   while (std::getline(data, line)) {
     std::replace(line.begin(), line.end(), ',', ' ');
