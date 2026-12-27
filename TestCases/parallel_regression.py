@@ -106,7 +106,7 @@ def main():
     cfd_flamelet_ch4_partial_premix_backflow.cfg_dir = "flamelet/06_laminar_partial_premixed_ch4_flame_cfd"
     cfd_flamelet_ch4_partial_premix_backflow.cfg_file = "lam_partial_prem_ch4_cfd_backflow.cfg"
     cfd_flamelet_ch4_partial_premix_backflow.test_iter = 10
-    cfd_flamelet_ch4_partial_premix_backflow.test_vals = [-6.127865, -7.401936, -6.904827, -7.360877, 0.343345, -9.145683, 87.000000]
+    cfd_flamelet_ch4_partial_premix_backflow.test_vals = [-6.123915, -7.071071, -6.877298, -7.214145, 0.343777, -9.145683, 87.000000]
     cfd_flamelet_ch4_partial_premix_backflow.new_output = True
     test_list.append(cfd_flamelet_ch4_partial_premix_backflow)
 

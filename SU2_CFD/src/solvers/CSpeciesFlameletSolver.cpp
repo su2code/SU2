@@ -565,9 +565,9 @@ void CSpeciesFlameletSolver::BC_Outlet(CGeometry* geometry, CSolver** solver_con
 
     if (Vn >= 0.0) continue;
 
-    /*--- Interior scalars, unburnt progress variable, enthalpy blended toward the unburnt value. ---*/
+    /*--- Interior scalars from the base strong BC, unburnt progress variable, enthalpy blended to unburnt. ---*/
     su2double scalar_backflow[MAXNVAR];
-    for (auto iVar = 0u; iVar < nVar; iVar++) scalar_backflow[iVar] = nodes->GetSolution(iPoint, iVar);
+    for (auto iVar = 0u; iVar < nVar; iVar++) scalar_backflow[iVar] = nodes->GetSolution_Old(iPoint, iVar);
     scalar_backflow[I_PROGVAR] = prog_unburnt;
 
     su2double enth_unburnt = enth_backflow;
