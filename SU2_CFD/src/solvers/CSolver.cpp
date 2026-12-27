@@ -2678,10 +2678,29 @@ void CSolver::SetHessian_GG(CGeometry *geometry, const CConfig *config, short id
                             *geometry, *config, gradient, 0, nHess, idxVel, hessian);
 }
 
+NEVERINLINE void CSolver::CorrectPeriodicEdgesUndividedLaplacian(const CGeometry *geometry) {
+  SU2_OMP_FOR_DYN(256)
+  for (unsigned long iPoint = 0; iPoint < nPointDomain; ++iPoint) {
+    if (!geometry->nodes->GetPeriodicBoundary(iPoint)) continue;
+
+    const bool boundary_i = geometry->nodes->GetPhysicalBoundary(iPoint);
+
+    for (auto iNeigh = 0u; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {
+      const auto jPoint = geometry->nodes->GetPoint(iPoint, iNeigh);
+      const su2double correction = geometry->GetPeriodicEdgeWeight(geometry->nodes->GetEdge(iPoint, iNeigh)) - 1.0;
+      if (correction == 0.0 || (boundary_i && !geometry->nodes->GetPhysicalBoundary(jPoint))) continue;
+
+      for (unsigned short iVar = 0; iVar < nVar; iVar++) {
+        const su2double delta = base_nodes->GetSolution(jPoint,iVar)-base_nodes->GetSolution(iPoint,iVar);
+        base_nodes->AddUnd_Lapl(iPoint, iVar, correction * delta);
+      }
+    }
+  }
+  END_SU2_OMP_FOR
+}
+
 void CSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *config) {
   SU2_ZONE_SCOPED
-
-  const bool periodicWeights = geometry->HasPeriodicPairIntersections();
 
   /*--- Loop domain points. ---*/
 
@@ -2709,22 +2728,12 @@ void CSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *config)
         base_nodes->AddUnd_Lapl(iPoint, iVar, delta);
       }
     }
-
-    if (!periodicWeights || !geometry->nodes->GetPeriodicBoundary(iPoint)) continue;
-
-    /*--- Edges shared by intersecting periodic pairs were added once per pair, scale them back. ---*/
-    for (auto iNeigh = 0u; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {
-      const auto jPoint = geometry->nodes->GetPoint(iPoint, iNeigh);
-      const su2double correction = geometry->GetPeriodicEdgeWeight(geometry->nodes->GetEdge(iPoint, iNeigh)) - 1.0;
-      if (correction == 0.0 || (boundary_i && !geometry->nodes->GetPhysicalBoundary(jPoint))) continue;
-
-      for (unsigned short iVar = 0; iVar < nVar; iVar++) {
-        const su2double delta = base_nodes->GetSolution(jPoint,iVar)-base_nodes->GetSolution(iPoint,iVar);
-        base_nodes->AddUnd_Lapl(iPoint, iVar, correction * delta);
-      }
-    }
   }
   END_SU2_OMP_FOR
+
+  /*--- Scale the edges with a periodic weight below one (intersecting periodic pairs) to their weight. ---*/
+
+  if (geometry->HasPeriodicPairIntersections()) CorrectPeriodicEdgesUndividedLaplacian(geometry);
 
   /*--- Correct the Laplacian across any periodic boundaries. ---*/
 

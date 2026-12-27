@@ -787,6 +787,34 @@ class CFVMFlowSolverBase : public CSolver {
     CompleteComms(geometry, config, MPI_QUANTITIES::MAX_EIGENVALUE);
   }
 
+ private:
+  /*!
+   * \brief Scale the edges with a periodic weight below one to their weight in the sensor accumulators.
+   * \note Separate pass after the main loop of SetCentered_Dissipation_Sensor_impl, which adds these edges in full.
+   */
+  template<class SensVarFunc>
+  NEVERINLINE void CorrectPeriodicEdgesSensor(const SensVarFunc& sensVar, const CGeometry *geometry) {
+    SU2_OMP_FOR_DYN(omp_chunk_size)
+    for (unsigned long iPoint = 0; iPoint < nPointDomain; ++iPoint) {
+      if (!geometry->nodes->GetPeriodicBoundary(iPoint)) continue;
+
+      const bool boundary_i = geometry->nodes->GetPhysicalBoundary(iPoint);
+      const su2double sensVar_i = sensVar(*nodes, iPoint);
+
+      for (auto iNeigh = 0u; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {
+        const auto jPoint = geometry->nodes->GetPoint(iPoint, iNeigh);
+        const su2double correction = geometry->GetPeriodicEdgeWeight(geometry->nodes->GetEdge(iPoint, iNeigh)) - 1.0;
+        if (correction == 0.0 || (boundary_i && !geometry->nodes->GetPhysicalBoundary(jPoint))) continue;
+
+        const su2double sensVar_j = sensVar(*nodes, jPoint);
+        iPoint_UndLapl[iPoint] += correction * (sensVar_j - sensVar_i);
+        jPoint_UndLapl[iPoint] += correction * (sensVar_j + sensVar_i);
+      }
+    }
+    END_SU2_OMP_FOR
+  }
+
+ protected:
   /*!
    * \brief Compute the dissipation sensor for centered schemes.
    * \param[in] geometry - Geometrical definition of the problem.
@@ -801,7 +829,6 @@ class CFVMFlowSolverBase : public CSolver {
     /*--- We can access memory more efficiently if there are no periodic boundaries. ---*/
 
     const bool isPeriodic = (config->GetnMarker_Periodic() > 0);
-    const bool periodicWeights = geometry->HasPeriodicPairIntersections();
 
     /*--- Loop domain points. ---*/
 
@@ -837,25 +864,17 @@ class CFVMFlowSolverBase : public CSolver {
         }
       }
 
-      if (periodicWeights && !msw && geometry->nodes->GetPeriodicBoundary(iPoint)) {
-        /*--- Edges shared by intersecting periodic pairs were added once per pair, scale them back. ---*/
-        for (auto iNeigh = 0u; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {
-          const auto jPoint = geometry->nodes->GetPoint(iPoint, iNeigh);
-          const su2double correction = geometry->GetPeriodicEdgeWeight(geometry->nodes->GetEdge(iPoint, iNeigh)) - 1.0;
-          if (correction == 0.0 || (boundary_i && !geometry->nodes->GetPhysicalBoundary(jPoint))) continue;
-
-          const su2double sensVar_j = sensVar(*nodes, jPoint);
-          iPoint_UndLapl[iPoint] += correction * (sensVar_j - sensVar_i);
-          jPoint_UndLapl[iPoint] += correction * (sensVar_j + sensVar_i);
-        }
-      }
-
       if (!isPeriodic) {
         /*--- Every neighbor is accounted for, sensor can be computed. ---*/
         nodes->SetSensor(iPoint, fabs(iPoint_UndLapl[iPoint]) / jPoint_UndLapl[iPoint]);
       }
     }
     END_SU2_OMP_FOR
+
+    /*--- Scale the edges with a periodic weight below one (intersecting periodic pairs, which imply isPeriodic,
+     *    hence the sensor is set below) to their weight. ---*/
+
+    if (geometry->HasPeriodicPairIntersections() && !msw) CorrectPeriodicEdgesSensor(sensVar, geometry);
 
     if (isPeriodic) {
       /*--- Correct the sensor values across any periodic boundaries. ---*/

@@ -310,6 +310,15 @@ protected:
    */
   void SetUndivided_Laplacian(CGeometry *geometry, const CConfig *config);
 
+private:
+  /*!
+   * \brief Scale the edges with a periodic weight below one to their weight in the undivided Laplacian.
+   * \note Separate pass after the main loop of SetUndivided_Laplacian, which adds these edges in full.
+   * \param[in] geometry - Geometrical definition of the problem.
+   */
+  NEVERINLINE void CorrectPeriodicEdgesUndividedLaplacian(const CGeometry *geometry);
+
+protected:
   /*!
    * \brief Compute the dissipation sensor for centered schemes.
    * \param[in] geometry - Geometrical definition of the problem.

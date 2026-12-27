@@ -67,8 +67,8 @@ FORCEINLINE constexpr size_t lsqCacheIdx(size_t nDim, size_t iDim, size_t jDim) 
 }
 
 /*!
- * \brief Call function(jPoint, dist_ij, weight) for each neighbor of iPoint on an edge shared by intersecting
- *        periodic pairs, with weight = (w-1) or, if weighted, (w-1)/|dist_ij|^2, w being the edge weight.
+ * \brief Call function(jPoint, dist_ij, weight) for each neighbor of iPoint on an edge with a periodic weight w
+ *        below one, with weight = (w-1) or, if weighted, (w-1)/|dist_ij|^2.
  */
 template<size_t nDim, class Function>
 FORCEINLINE void forEachPeriodicEdgeCorrection(const CGeometry& geometry, bool weighted, size_t iPoint,
@@ -92,6 +92,85 @@ FORCEINLINE void forEachPeriodicEdgeCorrection(const CGeometry& geometry, bool w
     }
     function(jPoint, dist_ij, weight);
   }
+}
+
+/*!
+ * \brief Scale the edges with a periodic weight below one to their weight in the cached normal matrices.
+ * \note Separate pass after the main loop of computeLSQMetrics, which adds these edges in full.
+ */
+template<size_t nDim, class MatrixType>
+NEVERINLINE void correctPeriodicEdgesLSQMetrics(const CGeometry& geometry, bool weighted, MatrixType& metricCache) {
+  const size_t nPointDomain = geometry.GetnPointDomain();
+#ifdef HAVE_OMP
+  const size_t chunkSize = computeStaticChunkSize(nPointDomain, omp_get_max_threads(), 512);
+#endif
+  SU2_OMP_FOR_DYN(chunkSize)
+  for (size_t iPoint = 0; iPoint < nPointDomain; ++iPoint) {
+    forEachPeriodicEdgeCorrection<nDim>(geometry, weighted, iPoint,
+      [&](unsigned long, const su2double* dist_ij, su2double weight) {
+        for (size_t iDim = 0; iDim < nDim; ++iDim)
+          for (size_t jDim = iDim; jDim < nDim; ++jDim)
+            metricCache(iPoint, lsqCacheIdx(nDim, iDim, jDim)) += dist_ij[iDim]*dist_ij[jDim]*weight;
+      });
+  }
+  END_SU2_OMP_FOR
+}
+
+/*!
+ * \brief Scale the edges with a periodic weight below one to their weight in the LS right-hand sides.
+ * \note Separate pass after the main loops of computeGradientsLeastSquaresCached, which add these edges in full.
+ */
+template<size_t nDim, class FieldType, class GradientType>
+NEVERINLINE void correctPeriodicEdgesLSQGradients(const CGeometry& geometry, bool weighted, const FieldType& field,
+                                                  size_t varBegin, size_t varEnd, GradientType& gradient) {
+  const size_t nPointDomain = geometry.GetnPointDomain();
+#ifdef HAVE_OMP
+  const size_t chunkSize = computeStaticChunkSize(nPointDomain, omp_get_max_threads(), 512);
+#endif
+  SU2_OMP_FOR_DYN(chunkSize)
+  for (size_t iPoint = 0; iPoint < nPointDomain; ++iPoint) {
+    forEachPeriodicEdgeCorrection<nDim>(geometry, weighted, iPoint,
+      [&](unsigned long jPoint, const su2double* dist_ij, su2double weight) {
+        for (size_t iVar = varBegin; iVar < varEnd; ++iVar) {
+          const su2double delta_ij = weight * (field(jPoint,iVar) - field(iPoint,iVar));
+
+          for (size_t iDim = 0; iDim < nDim; ++iDim)
+            gradient(iPoint, iVar, iDim) += dist_ij[iDim] * delta_ij;
+        }
+      });
+  }
+  END_SU2_OMP_FOR
+}
+
+/*!
+ * \brief Scale the edges with a periodic weight below one to their weight in the LS matrices and right-hand sides.
+ * \note Separate pass after the first loop of the uncached computeGradientsLeastSquares, which adds these edges
+ *       in full, before the periodic comms. It is outside the AD preaccumulation of that loop.
+ */
+template<size_t nDim, class FieldType, class GradientType, class RMatrixType>
+NEVERINLINE void correctPeriodicEdgesLSQ(const CGeometry& geometry, bool weighted, const FieldType& field,
+                                         size_t varBegin, size_t varEnd, GradientType& gradient,
+                                         RMatrixType& Rmatrix) {
+  const size_t nPointDomain = geometry.GetnPointDomain();
+#ifdef HAVE_OMP
+  const size_t chunkSize = computeStaticChunkSize(nPointDomain, omp_get_max_threads(), 512);
+#endif
+  SU2_OMP_FOR_DYN(chunkSize)
+  for (size_t iPoint = 0; iPoint < nPointDomain; ++iPoint) {
+    forEachPeriodicEdgeCorrection<nDim>(geometry, weighted, iPoint,
+      [&](unsigned long jPoint, const su2double* dist_ij, su2double weight) {
+        forEachLeastSquaresNormalEntry<nDim>([&](size_t iDim, size_t jDim, size_t row, size_t col) {
+          Rmatrix(iPoint,iDim,jDim) += dist_ij[row]*dist_ij[col]*weight;
+        });
+
+        for (size_t iVar = varBegin; iVar < varEnd; ++iVar) {
+          const su2double delta_ij = weight * (field(jPoint,iVar) - field(iPoint,iVar));
+          for (size_t iDim = 0; iDim < nDim; ++iDim)
+            gradient(iPoint, iVar, iDim) += dist_ij[iDim] * delta_ij;
+        }
+      });
+  }
+  END_SU2_OMP_FOR
 }
 
 /*!
@@ -534,20 +613,10 @@ void computeLSQMetrics(CGeometry& geometry, const CConfig& config, bool weighted
   }
   END_SU2_OMP_FOR
 
-  /*--- Scale the edges shared by intersecting periodic pairs to their weight (the loop above adds them in full). ---*/
+  /*--- Scale the edges with a periodic weight below one (intersecting periodic pairs) to their weight. ---*/
 
-  if (geometry.HasPeriodicPairIntersections()) {
-    SU2_OMP_FOR_DYN(chunkSize)
-    for (size_t iPoint = 0; iPoint < nPointDomain; ++iPoint) {
-      forEachPeriodicEdgeCorrection<nDim>(geometry, weighted, iPoint,
-        [&](unsigned long, const su2double* dist_ij, su2double weight) {
-          for (size_t iDim = 0; iDim < nDim; ++iDim)
-            for (size_t jDim = iDim; jDim < nDim; ++jDim)
-              metricCache(iPoint, lsqCacheIdx(nDim, iDim, jDim)) += dist_ij[iDim]*dist_ij[jDim]*weight;
-        });
-    }
-    END_SU2_OMP_FOR
-  }
+  if (geometry.HasPeriodicPairIntersections())
+    correctPeriodicEdgesLSQMetrics<nDim>(geometry, weighted, metricCache);
 
   /*--- Add the contributions of the neighbors across the periodic boundaries. ---*/
 
@@ -723,23 +792,10 @@ void computeGradientsLeastSquaresCached(CSolver* solver,
     END_SU2_OMP_FOR
   }
 
-  /*--- Scale the edges shared by intersecting periodic pairs to their weight (the loops above add them in full). ---*/
+  /*--- Scale the edges with a periodic weight below one (intersecting periodic pairs) to their weight. ---*/
 
-  if (geometry.HasPeriodicPairIntersections()) {
-    SU2_OMP_FOR_DYN(chunkSize)
-    for (size_t iPoint = 0; iPoint < nPointDomain; ++iPoint) {
-      forEachPeriodicEdgeCorrection<nDim>(geometry, weighted, iPoint,
-        [&](unsigned long jPoint, const su2double* dist_ij, su2double weight) {
-          for (size_t iVar = varBegin; iVar < varEnd; ++iVar) {
-            const su2double delta_ij = weight * (field(jPoint,iVar) - field(iPoint,iVar));
-
-            for (size_t iDim = 0; iDim < nDim; ++iDim)
-              gradient(iPoint, iVar, iDim) += dist_ij[iDim] * delta_ij;
-          }
-        });
-    }
-    END_SU2_OMP_FOR
-  }
+  if (geometry.HasPeriodicPairIntersections())
+    correctPeriodicEdgesLSQGradients<nDim>(geometry, weighted, field, varBegin, varEnd, gradient);
 
   /*--- Complete the RHS with the contributions from across the periodic boundaries. ---*/
 
@@ -847,9 +903,6 @@ void computeGradientsLeastSquares(CSolver* solver,
                      omp_get_max_threads(), OMP_MAX_CHUNK);
 #endif
 
-  /*--- Shared edges are only scaled when periodic comms complete the stencil afterwards. ---*/
-  const bool periodicWeights = periodic && geometry.HasPeriodicPairIntersections();
-
   /*--- First loop over non-halo points of the grid. ---*/
 
   SU2_OMP_FOR_DYN(chunkSize)
@@ -920,22 +973,6 @@ void computeGradientsLeastSquares(CSolver* solver,
       }
     }
 
-    if (periodicWeights) {
-      /*--- Edges shared by intersecting periodic pairs were added once per pair, scale them back. ---*/
-      forEachPeriodicEdgeCorrection<nDim>(geometry, weighted, iPoint,
-        [&](unsigned long jPoint, const su2double* dist_ij, su2double correction) {
-          forEachLeastSquaresNormalEntry<nDim>([&](size_t iDim, size_t jDim, size_t row, size_t col) {
-            Rmatrix(iPoint,iDim,jDim) += dist_ij[row]*dist_ij[col]*correction;
-          });
-
-          for (size_t iVar = varBegin; iVar < varEnd; ++iVar) {
-            const su2double delta_ij = correction * (field(jPoint,iVar) - field(iPoint,iVar));
-            for (size_t iDim = 0; iDim < nDim; ++iDim)
-              gradient(iPoint, iVar, iDim) += dist_ij[iDim] * delta_ij;
-          }
-        });
-    }
-
     if (periodic)
     {
       /*--- A second loop is required after periodic comms, checkpoint the preacc. ---*/
@@ -957,6 +994,12 @@ void computeGradientsLeastSquares(CSolver* solver,
     }
   }
   END_SU2_OMP_FOR
+
+  /*--- Scale the edges with a periodic weight below one (intersecting periodic pairs) to their weight, only
+   *    when the periodic comms complete the stencil afterwards. ---*/
+
+  if (periodic && geometry.HasPeriodicPairIntersections())
+    correctPeriodicEdgesLSQ<nDim>(geometry, weighted, field, varBegin, varEnd, gradient, Rmatrix);
 
   /*--- Correct the gradient values across any periodic boundaries. ---*/
 

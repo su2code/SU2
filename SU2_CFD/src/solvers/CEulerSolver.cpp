@@ -2392,10 +2392,33 @@ void CEulerSolver::SetMax_Eigenvalue(CGeometry *geometry, const CConfig *config)
 
 }
 
+NEVERINLINE void CEulerSolver::CorrectPeriodicEdgesUndividedLaplacian(const CGeometry *geometry) {
+  SU2_OMP_FOR_DYN(omp_chunk_size)
+  for (unsigned long iPoint = 0; iPoint < nPointDomain; ++iPoint) {
+    if (!geometry->nodes->GetPeriodicBoundary(iPoint)) continue;
+
+    const bool boundary_i = geometry->nodes->GetPhysicalBoundary(iPoint);
+    const su2double Pressure_i = nodes->GetPressure(iPoint);
+
+    for (auto iNeigh = 0u; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {
+      const auto jPoint = geometry->nodes->GetPoint(iPoint, iNeigh);
+      const su2double correction = geometry->GetPeriodicEdgeWeight(geometry->nodes->GetEdge(iPoint, iNeigh)) - 1.0;
+      if (correction == 0.0 || (boundary_i && !geometry->nodes->GetPhysicalBoundary(jPoint))) continue;
+
+      for (unsigned short iVar = 0; iVar < nVar; iVar++) {
+        const su2double delta = nodes->GetSolution(jPoint,iVar)-nodes->GetSolution(iPoint,iVar);
+        nodes->AddUnd_Lapl(iPoint, iVar, correction * delta);
+      }
+      nodes->AddUnd_Lapl(iPoint, nVar-1, correction * (nodes->GetPressure(jPoint)-Pressure_i));
+      if (nodes->GetUndivided_Laplacian().cols() > nVar)
+        nodes->AddUnd_Lapl(iPoint, nVar, correction * (nodes->GetRhoTke(jPoint) - nodes->GetRhoTke(iPoint)));
+    }
+  }
+  END_SU2_OMP_FOR
+}
+
 void CEulerSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *config) {
   SU2_ZONE_SCOPED
-
-  const bool periodicWeights = geometry->HasPeriodicPairIntersections();
 
   /*--- Loop domain points. ---*/
 
@@ -2428,23 +2451,12 @@ void CEulerSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *co
       if (nodes->GetUndivided_Laplacian().cols() > nVar)
         nodes->AddUnd_Lapl(iPoint, nVar, nodes->GetRhoTke(jPoint) - nodes->GetRhoTke(iPoint));
     }
-
-    if (!periodicWeights || !geometry->nodes->GetPeriodicBoundary(iPoint)) continue;
-
-    /*--- Edges shared by intersecting periodic pairs were added once per pair, scale them back. ---*/
-    for (auto iNeigh = 0u; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {
-      const auto jPoint = geometry->nodes->GetPoint(iPoint, iNeigh);
-      const su2double correction = geometry->GetPeriodicEdgeWeight(geometry->nodes->GetEdge(iPoint, iNeigh)) - 1.0;
-      if (correction == 0.0 || (boundary_i && !geometry->nodes->GetPhysicalBoundary(jPoint))) continue;
-
-      for (unsigned short iVar = 0; iVar < nVar; iVar++)
-        nodes->AddUnd_Lapl(iPoint, iVar, correction * (nodes->GetSolution(jPoint,iVar)-nodes->GetSolution(iPoint,iVar)));
-      nodes->AddUnd_Lapl(iPoint, nVar-1, correction * (nodes->GetPressure(jPoint)-Pressure_i));
-      if (nodes->GetUndivided_Laplacian().cols() > nVar)
-        nodes->AddUnd_Lapl(iPoint, nVar, correction * (nodes->GetRhoTke(jPoint) - nodes->GetRhoTke(iPoint)));
-    }
   }
   END_SU2_OMP_FOR
+
+  /*--- Scale the edges with a periodic weight below one (intersecting periodic pairs) to their weight. ---*/
+
+  if (geometry->HasPeriodicPairIntersections()) CorrectPeriodicEdgesUndividedLaplacian(geometry);
 
   /*--- Correct the Laplacian across any periodic boundaries. ---*/
 

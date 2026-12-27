@@ -190,6 +190,13 @@ protected:
 private:
 
   /*!
+   * \brief Scale the edges with a periodic weight below one to their weight in the undivided Laplacian.
+   * \note Separate pass after the main loop of SetUndivided_Laplacian, which adds these edges in full.
+   * \param[in] geometry - Geometrical definition of the problem.
+   */
+  NEVERINLINE void CorrectPeriodicEdgesUndividedLaplacian(const CGeometry *geometry);
+
+  /*!
    * \brief Interpolate Restart_Data after reading it.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] config - Definition of the particular problem.
