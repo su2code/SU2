@@ -633,7 +633,8 @@ class CDriverBase {
 
   /*!
    * \brief Get the wall normal heat flux at a vertex on a specified marker of the flow or heat solver.
-   * \note This can be the output of a heat or flow solver in a CHT setting.
+   * \note This can be the output of a heat or flow solver in a CHT setting. With a RADIATION_MODEL, the flux of the
+   *       flow solver includes the radiative flux on isothermal, heat flux and CHT walls.
    * \param[in] iSolver - Solver identifier, should be either a flow solver or the heat solver.
    * \param[in] iMarker - Marker identifier.
    * \param[in] iVertex - Vertex identifier.
