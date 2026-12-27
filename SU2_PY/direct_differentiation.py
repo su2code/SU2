@@ -121,24 +121,7 @@ def direct_differentiation(filename, partitions=0, quiet=False, nzones=1):
                 os.mkdir("DIRECTDIFF")
             os.mkdir("DIRECTDIFF/DIRECT")
 
-        restart_name = config["RESTART_FILENAME"].split(".")[0]
-        restart_filename = (
-            restart_name + "_" + str(int(config["RESTART_ITER"]) - 1).zfill(5) + ".dat"
-        )
-        if not os.path.isfile("DIRECTDIFF/DIRECT/" + restart_filename):
-            # throw, if restart file does not exist
-            if not os.path.isfile(restart_filename):
-                sys.exit("Error: Restart file <" + restart_filename + "> not found.")
-            shutil.copyfile(restart_filename, "DIRECTDIFF/DIRECT/" + restart_filename)
-
-        # use only, if time integration is second order
-        if config.get("TIME_MARCHING", "NO") == "DUAL_TIME_STEPPING-2ND_ORDER":
-            restart_filename = (
-                restart_name
-                + "_"
-                + str(int(config["RESTART_ITER"]) - 2).zfill(5)
-                + ".dat"
-            )
+        for restart_filename in SU2.io.unsteady_restart_files(config):
             if not os.path.isfile("DIRECTDIFF/DIRECT/" + restart_filename):
                 # throw, if restart file does not exist
                 if not os.path.isfile(restart_filename):
