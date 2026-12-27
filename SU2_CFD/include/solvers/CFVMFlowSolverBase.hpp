@@ -176,6 +176,7 @@ class CFVMFlowSolverBase : public CSolver {
   vector<su2double> MaxHF_Visc;          /*!< \brief Maximum heat flux (viscous contribution) for each boundary. */
   su2double AllBound_HF_Visc = 0.0;      /*!< \brief Heat load (viscous contribution) for all the boundaries. */
   su2double AllBound_MaxHF_Visc = 0.0;   /*!< \brief Maximum heat flux (viscous contribution) for all boundaries. */
+  const CRadP1Solver* RadSolver = nullptr;    /*!< \brief Radiation solver, whose wall heat flux is added to HeatFlux. */
 
   vector<vector<su2double> > Inlet_Ptotal;      /*!< \brief Value of the Total P. */
   vector<vector<su2double> > Inlet_Ttotal;      /*!< \brief Value of the Total T. */
@@ -1103,6 +1104,16 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] reconstruction - indicator that the gradient being computed is for upwind reconstruction.
    */
   void SetPrimitive_Gradient_LS(CGeometry* geometry, const CConfig* config, bool reconstruction = false) final;
+
+  /*!
+   * \brief Compute the primitive gradient needed by centered schemes in inviscid runs
+   *        (LD2 extrapolation, Ducros sensor of KEEP), on the finest grid only.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iMesh - Multigrid level.
+   * \param[in] Output - Whether this is an output (post-processing) call, which skips the computation.
+   */
+  void SetCenteredScheme_Gradient(CGeometry* geometry, const CConfig* config, unsigned short iMesh, bool Output);
 
   /*!
    * \brief Compute the limiter of the primitive variables.
@@ -2035,6 +2046,14 @@ class CFVMFlowSolverBase : public CSolver {
    * \return Value of the integrated heat flux (viscous contribution) on the surface <i>val_marker</i>.
    */
   inline su2double GetSurface_HF_Visc(unsigned short val_marker) const final { return Surface_HF_Visc[val_marker]; }
+
+  /*!
+   * \brief Get the radiation solver whose wall heat flux is added to HeatFlux.
+   */
+  inline const CRadP1Solver* GetRadSolver() const final { return RadSolver; }
+
+  /*!\brief Set the radiation solver for the finest mesh. */
+  inline void SetRadSolver(const CRadP1Solver* solver) { RadSolver = solver; }
 
   /*!
    * \brief Get the maximum (per surface) heat flux.

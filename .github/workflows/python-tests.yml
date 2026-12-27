@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "SU2_PY/**"
+      - "TestCases/fea_topology/quick_start/**"
       - ".github/workflows/python-tests.yml"
 
 jobs:
@@ -16,6 +17,6 @@ jobs:
         with:
           python-version: '3.10'
       - name: Install dependencies
-        run: pip install numpy pandas matplotlib
+        run: pip install numpy pandas matplotlib scipy
       - name: Run tests
         run: python3 -m unittest discover -s SU2_PY/tests -v
