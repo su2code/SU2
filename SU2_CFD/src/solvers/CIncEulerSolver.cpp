@@ -1193,6 +1193,10 @@ void CIncEulerSolver::Preprocessing(CGeometry *geometry, CSolver **solver_contai
 
     if (limiter && !van_albada) SetPrimitive_Limiter(geometry, config);
   }
+
+  /*--- Primitive gradient for LD2 (CIncNSSolver::Preprocessing computes it unconditionally). ---*/
+
+  SetCenteredScheme_Gradient(geometry, config, iMesh, Output);
 }
 
 unsigned long CIncEulerSolver::SetPrimitive_Variables(CSolver **solver_container, const CConfig *config) {
