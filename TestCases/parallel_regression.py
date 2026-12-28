@@ -1113,6 +1113,14 @@ def main():
     inc_buoyancy.test_vals = [-3.860462, -3.122401, 1.322722, -23.414000]
     test_list.append(inc_buoyancy)
 
+    # Natural convection in a heated square cavity, Boussinesq
+    inc_lam_boussinesq_cavity           = TestCase('inc_lam_boussinesq_cavity')
+    inc_lam_boussinesq_cavity.cfg_dir   = "incomp_navierstokes/boussinesq_cavity"
+    inc_lam_boussinesq_cavity.cfg_file  = "lam_boussinesq_cavity.cfg"
+    inc_lam_boussinesq_cavity.test_iter = 20
+    inc_lam_boussinesq_cavity.test_vals = [-3.889242, -4.664787, -4.877220, -0.266032, -139.140000]
+    test_list.append(inc_lam_boussinesq_cavity)
+
     # Laminar heated cylinder with polynomial fluid model
     inc_poly_cylinder          = TestCase('inc_poly_cylinder')
     inc_poly_cylinder.cfg_dir   = "incomp_navierstokes/cylinder"
