@@ -404,7 +404,11 @@ void CBaselineSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConf
     Read_SU2_Restart_ASCII(geometry[iInst], config, restart_filename);
   }
 
+  /*--- Compressible adjoint files have no grid velocities, do not warn about them. ---*/
+
   const auto gridVelIndex = GetRestartGridVelIndex();
+  if (dynamic_grid && val_update_geo && gridVelIndex < 0 && !steady_restart && !adjoint && rank == MASTER_NODE)
+    cout << "\nWARNING: The restart file does not contain grid velocities, these will be set to zero.\n" << endl;
 
   int counter = 0;
   long iPoint_Local = 0; unsigned long iPoint_Global = 0;
