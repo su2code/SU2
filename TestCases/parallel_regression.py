@@ -2986,7 +2986,6 @@ def main():
     fd_sp_pinArray_cht_2d_dp_hf.comp_threshold  = 1e-6
     fd_sp_pinArray_cht_2d_dp_hf.tol_file_percent = 0.2
     fd_sp_pinArray_cht_2d_dp_hf.reference_file = "of_grad_findiff.csv.ref"
-    fd_sp_pinArray_cht_2d_dp_hf.reference_file_aarch64 = "of_grad_findiff_aarch64.csv.ref"
     fd_sp_pinArray_cht_2d_dp_hf.test_file = "FINDIFF/of_grad_findiff.csv"
     fd_sp_pinArray_cht_2d_dp_hf.multizone = True
 

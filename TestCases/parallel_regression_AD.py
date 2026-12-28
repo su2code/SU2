@@ -591,7 +591,6 @@ def main():
     dyn_discadj_fsi.command = TestCase.Command("mpirun -n 2", "SU2_CFD_AD")
     dyn_discadj_fsi.timeout   = 1600
     dyn_discadj_fsi.reference_file = "grad_dv.opt.ref"
-    dyn_discadj_fsi.reference_file_aarch64 = "grad_dv_aarch64.opt.ref"
     dyn_discadj_fsi.test_file = "grad_young.opt"
     dyn_discadj_fsi.comp_threshold = 1e-6
     dyn_discadj_fsi.tol_file_percent = 0.1
