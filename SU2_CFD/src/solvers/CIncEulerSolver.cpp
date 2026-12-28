@@ -1733,6 +1733,10 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
 
       LinSysRes.AddBlock(iPoint, residual);
 
+      /*--- Add the implicit Jacobian contribution ---*/
+
+      if (implicit) Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
+
     }
     END_SU2_OMP_FOR
   }

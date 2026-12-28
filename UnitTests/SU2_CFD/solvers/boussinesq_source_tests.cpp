@@ -46,7 +46,7 @@ TEST_CASE("Boussinesq source is proportional to the temperature difference", "[B
       "SOLVER= INC_NAVIER_STOKES\nINC_DENSITY_MODEL= BOUSSINESQ\nINC_ENERGY_EQUATION= YES\n"
       "INC_DENSITY_INIT= 1.2\nINC_TEMPERATURE_INIT= 320\nINC_VELOCITY_INIT= (5,0,0)\nTHERMAL_EXPANSION_COEFF= 3e-3\n"
       "INC_DENSITY_REF= 2\nINC_TEMPERATURE_REF= 280\nINC_VELOCITY_REF= 3\n"
-      "VISCOSITY_MODEL= CONSTANT_VISCOSITY\nCONV_NUM_METHOD_FLOW= FDS\n"
+      "VISCOSITY_MODEL= CONSTANT_VISCOSITY\nCONV_NUM_METHOD_FLOW= FDS\nTIME_DISCRE_FLOW= EULER_IMPLICIT\n"
       "MESH_BOX_SIZE= (3,3,3)\n";
   test.AddOption("MESH_FORMAT= " + std::string(mesh));
   test.AddOption("INC_NONDIM= " + std::string(nondim));
@@ -71,13 +71,18 @@ TEST_CASE("Boussinesq source is proportional to the temperature difference", "[B
 
   const auto temperature = [&](unsigned long iPoint) -> su2double { return T0 - 8.0 + 2.5 * iPoint; };
 
-  for (auto iPoint = 0ul; iPoint < geometry->GetnPointDomain(); ++iPoint) {
-    nodes->SetSolution(iPoint, nDim + 1, cp * (temperature(iPoint) - STD_REF_TEMP) / config->GetEnergy_Ref());
-    nodes->SetPrimVar(iPoint, 0.0, 0.0, flow->GetFluidModel(), nullptr);
-  }
+  const auto compute_source = [&](su2double enthalpy_change) {
+    for (auto iPoint = 0ul; iPoint < geometry->GetnPointDomain(); ++iPoint) {
+      const su2double enthalpy = cp * (temperature(iPoint) - STD_REF_TEMP) / config->GetEnergy_Ref();
+      nodes->SetSolution(iPoint, nDim + 1, enthalpy + enthalpy_change);
+      nodes->SetPrimVar(iPoint, 0.0, 0.0, flow->GetFluidModel(), nullptr);
+    }
+    flow->LinSysRes.SetValZero();
+    flow->Jacobian.SetValZero();
+    flow->Source_Residual(geometry, test.solver, numerics.data(), config, MESH_0);
+  };
 
-  flow->LinSysRes.SetValZero();
-  flow->Source_Residual(geometry, test.solver, numerics.data(), config, MESH_0);
+  compute_source(0.0);
 
   /*--- The residual is minus the integral of the force. ---*/
 
@@ -89,6 +94,24 @@ TEST_CASE("Boussinesq source is proportional to the temperature difference", "[B
     for (auto iVar = 0u; iVar < nVar; ++iVar) {
       const su2double expected = iVar == nDim ? -force * geometry->nodes->GetVolume(iPoint) : 0.0;
       CHECK(flow->LinSysRes(iPoint, iVar) * momentum_ref == Approx(expected).margin(1e-10));
+    }
+  }
+
+  /*--- The source is linear in the enthalpy, one finite difference gives the exact Jacobian. ---*/
+
+  const auto residual = flow->LinSysRes;
+  const su2double step = cp / config->GetEnergy_Ref();
+  compute_source(step);
+
+  for (auto iPoint = 0ul; iPoint < geometry->GetnPointDomain(); ++iPoint) {
+    CAPTURE(iPoint);
+    const auto* jacobian = flow->Jacobian.GetBlock(iPoint, iPoint);
+    for (auto iVar = 0u; iVar < nVar; ++iVar) {
+      const su2double derivative = (flow->LinSysRes(iPoint, iVar) - residual(iPoint, iVar)) / step;
+      for (auto jVar = 0u; jVar < nVar; ++jVar) {
+        const su2double expected = jVar == nDim + 1u ? derivative : su2double(0.0);
+        CHECK(jacobian[iVar * nVar + jVar] * step == Approx(expected * step).margin(1e-10));
+      }
     }
   }
 }
