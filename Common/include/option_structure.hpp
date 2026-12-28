@@ -950,6 +950,7 @@ enum class CENTERED {
   JST_MAT,        /*!< \brief JST with matrix dissipation. */
   JST_KE,         /*!< \brief Kinetic Energy preserving Jameson-Smith-Turkel centered numerical method. */
   LD2,            /*!< \brief Low-Dissipation Low-Dispersion (LD2) centered scheme. */
+  KEEP,           /*!< \brief Kinetic Energy and Entropy Preserving centered scheme (Kuya et al., JCP 2023). */
   CDS             /*!< \brief Central Difference Scheme used for pressure based solver. */
 };
 static const MapType<std::string, CENTERED> Centered_Map = {
@@ -959,6 +960,7 @@ static const MapType<std::string, CENTERED> Centered_Map = {
   MakePair("JST_MAT", CENTERED::JST_MAT)
   MakePair("LAX-FRIEDRICH", CENTERED::LAX)
   MakePair("LD2", CENTERED::LD2)
+  MakePair("KEEP", CENTERED::KEEP)
   MakePair("CDS", CENTERED::CDS)
 };
 
@@ -2234,6 +2236,18 @@ static const MapType<std::string, INLET_TYPE> Inlet_Map = {
   MakePair("INPUT_FILE", INLET_TYPE::INPUT_FILE)
   MakePair("VELOCITY_INLET", INLET_TYPE::VELOCITY_INLET)
   MakePair("PRESSURE_INLET", INLET_TYPE::PRESSURE_INLET)
+};
+
+/*!
+ * \brief Velocity of the backflow that enters a static-pressure outlet from its reservoir (MARKER_OUTLET_BACKFLOW).
+ */
+enum class OUTLET_BACKFLOW_TYPE {
+  DIRECTION,           /*!< \brief Along the given direction (zero: inward normal), no other velocity. */
+  INTERIOR_TANGENTIAL, /*!< \brief Along the inward normal, plus the tangential velocity of the interior. */
+};
+static const MapType<std::string, OUTLET_BACKFLOW_TYPE> OutletBackflow_Map = {
+  MakePair("DIRECTION", OUTLET_BACKFLOW_TYPE::DIRECTION)
+  MakePair("INTERIOR_TANGENTIAL", OUTLET_BACKFLOW_TYPE::INTERIOR_TANGENTIAL)
 };
 
 /*!
