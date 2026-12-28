@@ -888,12 +888,13 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
       su2double T_Wall = nodes->GetTemperature(iPoint);
       const su2double Conductivity_Wall = nodes->GetThermalConductivity(iPoint);
 
-      /*--- If a wall temperature was given, we compute the local heat flux using k*dT/dn ---*/
+      /*--- Heat flux from the fluid to the wall, as defined by Nichols & Nelson (2004). The heat flux in the
+       *    config is positive when it heats the fluid, hence the minus sign. ---*/
 
       su2double q_w = 0.0;
 
       if (config->GetMarker_All_KindBC(iMarker) == HEAT_FLUX) {
-        q_w = config->GetWall_HeatFlux(Marker_Tag) / config->GetHeat_Flux_Ref();
+        q_w = -config->GetWall_HeatFlux(Marker_Tag) / config->GetHeat_Flux_Ref();
       }
 
       /*--- Extrapolate the pressure from the interior & compute the
