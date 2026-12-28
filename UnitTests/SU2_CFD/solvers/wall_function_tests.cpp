@@ -28,8 +28,13 @@
 #include "../../UnitQuadTestCase.hpp"
 
 TEST_CASE("Compressible wall functions keep the state of the wall nodes consistent", "[WallFunctions]") {
+  /*--- Adiabatic and heated wall (W/m^2). ---*/
+  const std::string heatFlux = GENERATE(std::string("0.0"), std::string("1e4"));
+  CAPTURE(heatFlux);
+
   UnitQuadTestCase test;
   test.SetOption("SOLVER= RANS");
+  test.SetOption("MARKER_HEATFLUX= ( y_minus, " + heatFlux + ", y_plus, 0.0 )");
   test.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
   test.AddOption("KIND_TURB_MODEL= SA");
   test.AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
