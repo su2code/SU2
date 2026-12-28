@@ -55,6 +55,16 @@
 using namespace std;
 
 /*!
+ * \brief Backflow reservoir of a static-pressure outlet (MARKER_OUTLET_BACKFLOW and OUTLET_BACKFLOW_TYPE).
+ */
+struct OutletBackflowSpec {
+  su2double totalTemperature = 0.0;     /*!< \brief Dimensional total temperature. */
+  su2double totalPressure = 0.0;        /*!< \brief Dimensional total pressure; zero means the imposed pressure. */
+  const su2double* direction = nullptr; /*!< \brief Three components; zero means the inward normal. */
+  OUTLET_BACKFLOW_TYPE type = OUTLET_BACKFLOW_TYPE::DIRECTION; /*!< \brief Velocity of the inflow. */
+};
+
+/*!
  * \class CConfig
  * \brief Main class for defining the problem; basically this class reads the configuration file, and
  *        stores all the information.
@@ -596,6 +606,7 @@ private:
   INCOMP_SYSTEM Kind_Incomp_System;      /*< \brief Kind of incompressible solver. */
 
   bool MUSCL,              /*!< \brief MUSCL scheme (for the runtime eq. system). */
+  KEEP_Ducros,             /*!< \brief Ducros shock sensor switching on Roe dissipation in the KEEP scheme. */
   MUSCL_Flow,              /*!< \brief MUSCL scheme for the flow equations.*/
   MUSCL_Turb,              /*!< \brief MUSCL scheme for the turbulence equations.*/
   MUSCL_Heat,              /*!< \brief MUSCL scheme for the (fvm) heat equation.*/
@@ -688,6 +699,8 @@ private:
   Kappa_1st_Flow,           /*!< \brief Lax 1st order dissipation coefficient for flow equations (coarse multigrid levels). */
   Kappa_2nd_Flow,           /*!< \brief JST 2nd order dissipation coefficient for flow equations. */
   Kappa_4th_Flow,           /*!< \brief JST 4th order dissipation coefficient for flow equations. */
+  LD2_Coeff,                /*!< \brief Gradient extrapolation coefficient (alpha) of the LD2 scheme. */
+  KEEP_Ducros_Threshold,    /*!< \brief Ducros sensor threshold above which the KEEP scheme adds Roe dissipation. */
   Cent_Jac_Fix_Factor,              /*!< \brief Multiply the dissipation contribution to the Jacobian of central schemes
                                                 by this factor to make the global matrix more diagonal dominant. */
   Cent_Inc_Jac_Fix_Factor;          /*!< \brief Multiply the dissipation contribution to the Jacobian of incompressible central schemes */
@@ -1384,6 +1397,16 @@ private:
    class of COptionBase that turns the string into a value) ---*/
 
   map<string, COptionBase*> option_map;
+
+  /*--- Backflow reservoirs (MARKER_OUTLET_BACKFLOW, OUTLET_BACKFLOW_TYPE). ---*/
+  unsigned short nMarker_Outlet_Backflow;     /*!< \brief Number of outlets with backflow reservoir data. */
+  string *Marker_Outlet_Backflow;             /*!< \brief Static-pressure outlets with backflow reservoir data. */
+  su2double *OutletBackflow_Ttotal;           /*!< \brief Reservoir total temperature for outlet backflow. */
+  su2double *OutletBackflow_Ptotal;           /*!< \brief Reservoir total pressure for outlet backflow. */
+  su2double **OutletBackflow_FlowDir;         /*!< \brief Backflow direction for outlets (zero: boundary normal). */
+  OUTLET_BACKFLOW_TYPE *Kind_Outlet_Backflow; /*!< \brief Backflow velocity type per MARKER_OUTLET_BACKFLOW entry. */
+  unsigned short nOutlet_Backflow_Types;      /*!< \brief Number of OUTLET_BACKFLOW_TYPE entries. */
+  vector<OutletBackflowSpec> OutletBackflowSpecs; /*!< \brief Checked reservoir data per marker. */
 
 
   // All of the addXxxOptions take in the name of the option, and a reference to the field of that option
@@ -5168,6 +5191,37 @@ public:
   su2double GetKappa_4th_Flow(void) const { return Kappa_4th_Flow; }
 
   /*!
+   * \brief Value of the gradient extrapolation coefficient (alpha) of the LD2 scheme.
+   * \return LD2 coefficient (1/3 recovers 4th order on uniform grids).
+   */
+  su2double GetLD2_Coeff(void) const { return LD2_Coeff; }
+
+  /*!
+   * \brief Whether the KEEP scheme uses the Ducros shock sensor to switch on upwind (Roe) dissipation.
+   */
+  bool GetKEEP_Ducros(void) const { return KEEP_Ducros; }
+
+  /*!
+   * \brief Ducros sensor threshold of the KEEP scheme (upwind dissipation where sensor > threshold).
+   */
+  su2double GetKEEP_Ducros_Threshold(void) const { return KEEP_Ducros_Threshold; }
+
+  /*!
+   * \brief Whether the KEEP scheme adds the JST dissipation (any JST_SENSOR_COEFF > 0).
+   */
+  bool GetKEEP_JST_Dissipation(void) const {
+    return (Kind_Centered_Flow == CENTERED::KEEP) && ((Kappa_2nd_Flow > 0.0) || (Kappa_4th_Flow > 0.0));
+  }
+
+  /*!
+   * \brief Whether the centered scheme needs the primitive gradient (LD2, or KEEP with the Ducros sensor).
+   */
+  bool GetCentered_Gradient(void) const {
+    return (Kind_ConvNumScheme_Flow == SPACE_CENTERED) &&
+           ((Kind_Centered_Flow == CENTERED::LD2) || (Kind_Centered_Flow == CENTERED::KEEP && KEEP_Ducros));
+  }
+
+  /*!
    * \brief Factor by which to multiply the dissipation contribution to Jacobians of central schemes.
    * \return The factor.
    */
@@ -7567,6 +7621,13 @@ public:
   su2double GetOutlet_Pressure(const string& val_index) const;
 
   /*!
+   * \brief Get the backflow reservoir of a static-pressure outlet.
+   * \param[in] val_marker - Marker tag.
+   * \return Reservoir data, or nullptr if the marker has none.
+   */
+  const OutletBackflowSpec* GetOutletBackflowSpec(const string& val_marker) const;
+
+  /*!
    * \brief Set the back pressure (static) at an outlet boundary.
    * \param[in] val_pressure - Pressure value at the outlet boundary.
    * \param[in] val_index - Index corresponding to the outlet boundary.
@@ -9961,6 +10022,15 @@ public:
    * \return YES if the passed values is the integrated heat flux over the marker's surface.
    */
   bool GetIntegrated_HeatFlux() const { return Integrated_HeatFlux; }
+
+  /*!
+   * \brief Whether the factorized least-squares gradient metric terms are cached and reused
+   *        across evaluations. This is the default behavior, except for the discrete adjoint
+   *        (the coordinate dependence of the metrics must remain on the tape). With periodic
+   *        boundaries the cached metrics include the periodic contributions and the periodic
+   *        least-squares communications exchange only the right-hand sides.
+   */
+  bool GetLSQMetricCaching() const { return !DiscreteAdjoint; }
 
   /*!
    * \brief Get Compute Average.

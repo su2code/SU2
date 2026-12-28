@@ -216,6 +216,11 @@ CSolver** CSolverFactory::CreateSolverContainer(MAIN_SOLVER kindMainSolver, CCon
       solver = nullptr;
   }
 
+  /*--- Couple the P1 wall heat flux to the finest flow mesh. ---*/
+  if (iMGLevel == MESH_0 && solver[RAD_SOL]) {
+    static_cast<CIncEulerSolver*>(solver[FLOW_SOL])->SetRadSolver(static_cast<CRadP1Solver*>(solver[RAD_SOL]));
+  }
+
   solver[MESH_SOL]    = CreateSubSolver(SUB_SOLVER_TYPE::MESH, solver, geometry, config, iMGLevel);
   solver[ADJMESH_SOL] = CreateSubSolver(SUB_SOLVER_TYPE::DISC_ADJ_MESH, solver, geometry, config, iMGLevel);
 
