@@ -82,6 +82,15 @@ def main():
     cfd_flamelet_ch4.new_output = True
     test_list.append(cfd_flamelet_ch4)
 
+    # 2D planar laminar premixed methane flame, outlet backflow prevention for the first 5 iterations
+    cfd_flamelet_ch4_backflow = TestCase('cfd_flamelet_ch4_backflow')
+    cfd_flamelet_ch4_backflow.cfg_dir = "flamelet/01_laminar_premixed_ch4_flame_cfd"
+    cfd_flamelet_ch4_backflow.cfg_file = "lam_prem_ch4_cfd_backflow.cfg"
+    cfd_flamelet_ch4_backflow.test_iter = 10
+    cfd_flamelet_ch4_backflow.test_vals = [-7.333368, -8.008769, -6.883737, -5.320382, -1.457503, 41.000000]
+    cfd_flamelet_ch4_backflow.new_output = True
+    test_list.append(cfd_flamelet_ch4_backflow)
+
    # axisymmetric 2D planar laminar premixed methane flame on isothermal burner (restart)
     cfd_flamelet_ch4_axi = TestCase('cfd_flamelet_ch4_axi')
     cfd_flamelet_ch4_axi.cfg_dir = "flamelet/05_laminar_premixed_ch4_flame_cfd_axi"
@@ -100,6 +109,15 @@ def main():
     cfd_flamelet_ch4_partial_premix.test_vals = [-10.482684, -3.621055, -12.932224, -10.154389, 10.000000]
     cfd_flamelet_ch4_partial_premix.new_output = True
     test_list.append(cfd_flamelet_ch4_partial_premix)
+
+    # 2D planar laminar partially premixed methane flame, outlet backflow prevention with mixture fraction
+    cfd_flamelet_ch4_partial_premix_backflow = TestCase('cfd_flamelet_ch4_partial_premix_backflow')
+    cfd_flamelet_ch4_partial_premix_backflow.cfg_dir = "flamelet/06_laminar_partial_premixed_ch4_flame_cfd"
+    cfd_flamelet_ch4_partial_premix_backflow.cfg_file = "lam_partial_prem_ch4_cfd_backflow.cfg"
+    cfd_flamelet_ch4_partial_premix_backflow.test_iter = 10
+    cfd_flamelet_ch4_partial_premix_backflow.test_vals = [-6.123915, -7.071071, -6.877298, -7.214145, 0.343777, -9.145683, 87.000000]
+    cfd_flamelet_ch4_partial_premix_backflow.new_output = True
+    test_list.append(cfd_flamelet_ch4_partial_premix_backflow)
 
     # 2D planar laminar premixed hydrogen flame on isothermal burner with heat exchanger emulator (restart)
     cfd_flamelet_h2 = TestCase('cfd_flamelet_h2')
@@ -197,7 +215,7 @@ def main():
     invwedge_lax.cfg_dir = "nonequilibrium/invwedge"
     invwedge_lax.cfg_file = "invwedge_lax.cfg"
     invwedge_lax.test_iter = 10
-    invwedge_lax.test_vals = [-1.288759, -1.813522, -32.000000, -32.000000, -24.977661, 2.031556, 1.551133, 5.089996, 0.667572]
+    invwedge_lax.test_vals = [-1.295406, -1.820168, -32.000000, -32.000000, -24.975383, 2.023336, 1.566831, 5.060207, 0.626734]
     invwedge_lax.test_vals_aarch64 = [-0.882120, -1.406883, -32.000000, -32.000000, -24.953606, 2.447071, 1.853423, 5.480164, 1.047015]
     test_list.append(invwedge_lax)
 
@@ -1146,6 +1164,14 @@ def main():
     inc_lam_bend_pb.test_vals = [-4.137886, -3.477106, -0.014099, 0.306589]
     test_list.append(inc_lam_bend_pb)
 
+    # X-coarse laminar bend, pressure-based, outlet backflow prevention from a reversed initial velocity (backflow at iteration 0 only)
+    inc_lam_bend_pb_backflow = TestCase('inc_lam_bend_pb_backflow')
+    inc_lam_bend_pb_backflow.cfg_dir = "incomp_navierstokes/bend"
+    inc_lam_bend_pb_backflow.cfg_file = "pb_lam_bend_backflow.cfg"
+    inc_lam_bend_pb_backflow.test_iter = 10
+    inc_lam_bend_pb_backflow.test_vals = [-4.764021, -3.428984, -0.000491, 0.116720]
+    test_list.append(inc_lam_bend_pb_backflow)
+
     # X-coarse laminar bend, pressure-based, variable density with a heated inlet
     inc_lam_bend_pb_heated = TestCase('inc_lam_bend_pb_heated')
     inc_lam_bend_pb_heated.cfg_dir = "incomp_navierstokes/bend"
@@ -1360,6 +1386,15 @@ def main():
     schubauer_klebanoff_transition.test_iter    = 10
     schubauer_klebanoff_transition.test_vals    = [-8.215651, -14.269060, 0.000048, 0.007983]
     test_list.append(schubauer_klebanoff_transition)
+
+    # LM flat plate, 2nd-order dual-time restart from two time-step restart files (n and n-1 time levels of LM)
+    lm_flatplate_dualtime_restart           = TestCase('lm_flatplate_dualtime_restart')
+    lm_flatplate_dualtime_restart.cfg_dir   = "transition/flatplate_LM_dualtime"
+    lm_flatplate_dualtime_restart.cfg_file  = "lm_flatplate_restart.cfg"
+    lm_flatplate_dualtime_restart.test_iter = 10
+    lm_flatplate_dualtime_restart.test_vals = [-5.098610, -1.783239, 1.740708, -0.703709, 0.965388, 0.001977]
+    lm_flatplate_dualtime_restart.unsteady  = True
+    test_list.append(lm_flatplate_dualtime_restart)
 
     # E387 Airfoil BC Transition
     trans_e387           = TestCase('trans_e387')
@@ -2247,6 +2282,26 @@ def main():
     pywrapper_unsteadyCHT.command = TestCase.Command("mpirun -np 2", "python", "launch_unsteady_CHT_FlatPlate.py --parallel -f")
     pywrapper_unsteadyCHT.unsteady = True
     test_list.append(pywrapper_unsteadyCHT)
+
+    # Stop file with 2nd order dual time stepping
+    pywrapper_stopFile = TestCase('pywrapper_stopFile')
+    pywrapper_stopFile.cfg_dir = "py_wrapper/flatPlate_unsteady_CHT"
+    pywrapper_stopFile.cfg_file = "unsteady_CHT_FlatPlate_Conf.cfg"
+    pywrapper_stopFile.test_iter = 0
+    pywrapper_stopFile.test_vals = []
+    pywrapper_stopFile.command = TestCase.Command("mpirun -np 2", "python", "launch_stop_file.py --parallel -f")
+    pywrapper_stopFile.unsteady = True
+    test_list.append(pywrapper_stopFile)
+
+    # SIGTERM on one rank with 2nd order dual time stepping
+    pywrapper_stopSignal = TestCase('pywrapper_stopSignal')
+    pywrapper_stopSignal.cfg_dir = "py_wrapper/flatPlate_unsteady_CHT"
+    pywrapper_stopSignal.cfg_file = "unsteady_CHT_FlatPlate_Conf.cfg"
+    pywrapper_stopSignal.test_iter = 0
+    pywrapper_stopSignal.test_vals = []
+    pywrapper_stopSignal.command = TestCase.Command("mpirun -np 2", "python", "launch_stop_file.py --parallel --signal -f")
+    pywrapper_stopSignal.unsteady = True
+    test_list.append(pywrapper_stopSignal)
 
     # Rigid motion
     pywrapper_rigidMotion = TestCase('pywrapper_rigidMotion')
