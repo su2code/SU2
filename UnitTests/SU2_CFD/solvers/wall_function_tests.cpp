@@ -32,7 +32,6 @@ TEST_CASE("Compressible wall functions keep the state of the wall nodes consiste
   test.SetOption("SOLVER= RANS");
   test.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
   test.AddOption("KIND_TURB_MODEL= SA");
-  test.AddOption("REYNOLDS_NUMBER= 1e6");
   test.AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
   /*--- High viscosity, so that the y+ of this coarse mesh is in the range of the wall model. ---*/
   test.AddOption("MU_CONSTANT= 0.02");
