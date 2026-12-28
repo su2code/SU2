@@ -37,11 +37,16 @@ machines without a display.
     SU2_LIVE -f history.csv               follow an existing history file
     SU2_LIVE -f history.csv -o Rho,RhoE   plot only some residuals
     SU2_LIVE -l -f history.csv            list the residual columns
+
+When the output is not a terminal (piped or redirected), there is no live
+view: the solver output is passed through, or the history file is summarized
+once, followed by the same final report.
 """
 
 from __future__ import annotations
 
 import argparse
+import collections
 import math
 import os
 import re
@@ -145,7 +150,7 @@ class History:
             self.reset()
 
         try:
-            with open(self.path, "r") as f:
+            with open(self.path, encoding="utf-8", errors="replace") as f:
                 f.seek(self.pos)
                 chunk = f.read()
                 self.pos = f.tell()
@@ -289,7 +294,7 @@ def read_option(cfg_path: str, option: str, default=None):
     pattern = re.compile(rf"^\s*{re.escape(option)}\s*=\s*(.+?)\s*$")
     value = default
     try:
-        with open(cfg_path) as f:
+        with open(cfg_path, encoding="utf-8", errors="replace") as f:
             for line in f:
                 if line.lstrip().startswith("%"):
                     continue
@@ -661,13 +666,16 @@ class Screen:
     screen mode uses the alternate screen and restores the terminal on exit.
     """
 
-    def __init__(self, inline=True):
+    def __init__(self, inline=True, enabled=True):
         self.inline = inline
+        self.enabled = enabled
         self.active = False
         self.prev_lines = 0
         self.prev_size = None
 
     def __enter__(self):
+        if not self.enabled:
+            return self
         sys.stdout.write("\033[?25l" if self.inline else ALT_ON)
         sys.stdout.flush()
         self.active = True
@@ -682,6 +690,8 @@ class Screen:
         return False
 
     def draw(self, lines):
+        if not self.enabled:
+            return
         size = shutil.get_terminal_size((100, 30))
 
         if not self.inline:
@@ -783,12 +793,20 @@ def report(hist, path, target, only=None):
     for label, ys in series:
         print(f"  {label:<10} {ys[-1]:>12.6f}   min {min(ys):>12.6f}")
     if series:
+        line = summary_line(analyse(hist.iters, series[0][1], target), target)
+        if not sys.stdout.isatty():
+            line = re.sub(r"\033\[[0-9;]*m", "", line)
         print()
-        print("  " + summary_line(analyse(hist.iters, series[0][1], target), target))
+        print("  " + line)
 
 
 def run_follow(path, interval, window, target, inline=True, height=None, only=None):
     hist = History(path)
+    if not sys.stdout.isatty():
+        # Piped or redirected: no live view, summarize what is there now.
+        hist.poll()
+        report(hist, path, target, only)
+        return
     pace = Pace()
     max_height = height or (14 if inline else 26)
     with Screen(inline=inline) as screen:
@@ -821,6 +839,10 @@ def run_follow(path, interval, window, target, inline=True, height=None, only=No
     report(hist, path, target, only)
 
 
+# Lines of solver output printed when the solver exits with an error.
+ERROR_TAIL = 25
+
+
 def run_wrap(
     exe, cfg, interval, window, tail_lines, inline=True, height=None, only=None
 ):
@@ -842,30 +864,36 @@ def run_wrap(
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         bufsize=1,
     )
 
     hist = History(hist_file)
-    tail: list[str] = []
+    # Recent solver output: shown under the plot, and printed after an error.
+    tail = collections.deque(maxlen=max(tail_lines, ERROR_TAIL))
     pace = Pace()
     max_height = height or (14 if inline else 26)
     title = os.path.basename(cfg)
+    # Piped or redirected: pass the solver output through instead of redrawing.
+    live = sys.stdout.isatty()
+    interrupted = False
 
-    with Screen(inline=inline) as screen:
+    with Screen(inline=inline, enabled=live) as screen:
         try:
             last = 0.0
             for line in proc.stdout:
                 line = line.rstrip("\n")
+                if not live:
+                    print(line, flush=True)
                 if line.strip():
                     tail.append(line)
-                    if tail_lines and len(tail) > tail_lines:
-                        del tail[:-tail_lines]
                 hist.poll()
                 pace.update(len(hist.iters))
                 now = time.time()
                 if now - last >= interval:
                     size = shutil.get_terminal_size((100, 30))
-                    shown = tail[-tail_lines:] if tail_lines else []
+                    shown = list(tail)[-tail_lines:] if tail_lines else []
                     screen.draw(
                         build_frame(
                             hist,
@@ -882,11 +910,20 @@ def run_wrap(
                     last = now
             proc.wait()
         except KeyboardInterrupt:
+            interrupted = True
             proc.send_signal(signal.SIGINT)
             proc.wait()
 
     hist.poll()
     report(hist, hist_file, target, only)
+    if proc.returncode and live and not interrupted:
+        # The live view only showed a few lines; make the error visible.
+        print(
+            f"\nsolver exited with code {proc.returncode}, last output:",
+            file=sys.stderr,
+        )
+        for line in tail:
+            print(f"  {line}", file=sys.stderr)
     return proc.returncode
 
 

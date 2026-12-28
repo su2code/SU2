@@ -24,8 +24,10 @@
 # You should have received a copy of the GNU Lesser General Public
 # License along with SU2. If not, see <http://www.gnu.org/licenses/>.
 
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import math
 import sys
 import tempfile
@@ -284,6 +286,65 @@ class PlotTests(unittest.TestCase):
     def test_frame_survives_nan(self):
         lines = LIVE.frame([("Rho", [float("nan")] * 10)], list(range(10)), 40, 5)
         self.assertTrue(lines)
+
+
+class TtyStdout(io.StringIO):
+    def isatty(self):
+        return True
+
+
+class RunTests(unittest.TestCase):
+    """Run modes with a fake solver: a Python script that writes a history file."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.cfg = Path(self.dir.name) / "case.cfg"
+        self.cfg.write_text("CONV_RESIDUAL_MINVAL= -10\n")
+
+    def solver(self, code):
+        script = Path(self.dir.name) / "fake_solver.py"
+        script.write_text(code)
+        return [sys.executable, str(script)]
+
+    def run_wrap(self, exe, out):
+        err = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = LIVE.run_wrap(exe, str(self.cfg), 0.0, None, 5)
+        return rc, err.getvalue()
+
+    def test_piped_output_has_no_escape_codes(self):
+        exe = self.solver(
+            "import sys\n"
+            f"open('history.csv', 'w').write({HEADER!r} + '\\n' + {rows(50)!r})\n"
+            "print('solver line')\n"
+        )
+        out = io.StringIO()
+        rc, _ = self.run_wrap(exe, out)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("\033", out.getvalue())
+        self.assertIn("solver line", out.getvalue())
+        self.assertIn("50 rows from history.csv", out.getvalue())
+
+    def test_solver_error_is_shown(self):
+        exe = self.solver("import sys\nprint('Error in mesh file')\nsys.exit(3)\n")
+        rc, err = self.run_wrap(exe, TtyStdout())
+        self.assertEqual(rc, 3)
+        self.assertIn("solver exited with code 3", err)
+        self.assertIn("Error in mesh file", err)
+
+    def test_follow_piped_summarizes_once(self):
+        path = Path(self.dir.name) / "history.csv"
+        path.write_text(HEADER + "\n" + rows(40))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            LIVE.run_follow(str(path), 0.0, None, None)
+        self.assertIn("40 rows from history.csv", out.getvalue())
+        self.assertNotIn("\033", out.getvalue())
+
+    def test_non_utf8_config_is_read(self):
+        self.cfg.write_bytes(b"% temp\xb0 C\nCONV_RESIDUAL_MINVAL= -9\n")
+        self.assertEqual(LIVE.convergence_target(str(self.cfg)), -9.0)
 
 
 if __name__ == "__main__":
