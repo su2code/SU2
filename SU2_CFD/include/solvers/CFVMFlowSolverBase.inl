@@ -31,6 +31,7 @@
 #include "../limiters/computeLimiters.hpp"
 #include "../numerics_simd/CNumericsSIMD.hpp"
 #include "CFVMFlowSolverBase.hpp"
+#include "CRadP1Solver.hpp"
 
 template <class V, ENUM_REGIME R>
 void CFVMFlowSolverBase<V, R>::AeroCoeffsArray::allocate(int size) {
@@ -2313,6 +2314,13 @@ void AccumulateMoment(unsigned short nDim, su2double RefLength, const su2double*
   MomentZ_Force[1] += (Force[1] * Coord[0]);
 }
 
+/*--- Keep the diagnostic products separate so the compiler can still fuse a multiply-add
+ * in the original total heat flux expression, even when the components are requested. ---*/
+NEVERINLINE CSolver::WallHeatFluxComponents NEMOHeatFluxComponents(su2double ktr, su2double dTdn, su2double kve,
+                                                                  su2double dTvedn, su2double sumJhs) {
+  return {-(ktr * dTdn), -(kve * dTvedn), sumJhs};
+}
+
 } // namespace
 
 template <class V, ENUM_REGIME FlowRegime>
@@ -2705,6 +2713,11 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
     }
     const bool catalytic = nemo && config->GetCatalytic_Wall(iMarker);
 
+    /*--- With a radiation model, walls also absorb the radiative heat flux of the Marshak condition,
+     *    computed by the radiation solver with the wall temperature of its boundary conditions. ---*/
+    const bool radiative_wall = (RadSolver != nullptr) && (KindBC == BC_TYPE::ISOTHERMAL ||
+                                KindBC == BC_TYPE::HEAT_FLUX || KindBC == BC_TYPE::CHT_WALL_INTERFACE);
+
     /*--- Loop over the vertices to compute the forces (work-shared across threads, see
      *    Pressure_Forces for why the chunk size is computed and the barrier skipped). ---*/
 
@@ -2815,6 +2828,10 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
           if (FlowRegime == ENUM_REGIME::INCOMPRESSIBLE && !energy) dTdn = 0.0;
           HeatFlux[iMarker][iVertex] = thermal_conductivity * dTdn * RefHeatFlux;
         }
+
+        if (radiative_wall) {
+          HeatFlux[iMarker][iVertex] += RadSolver->GetBoundaryHeatFlux_Rad(geometry, config, nodes, iMarker, iVertex);
+        }
       } else {
 
         const auto& thermal_conductivity_tr = nodes->GetThermalConductivity(iPoint);
@@ -2827,6 +2844,7 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
         HeatFlux[iMarker][iVertex] = -(thermal_conductivity_tr*dTdn + thermal_conductivity_ve*dTvedn);
 
         /*--- Compute enthalpy transport to surface due to mass diffusion ---*/
+        su2double sumJhs = 0.0;
         if (catalytic) {
 
           const auto nSpecies = config->GetnSpecies();
@@ -2836,7 +2854,6 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
           const auto& hs = nodes->GetEnthalpys(iPoint);
           const su2double rho = PrimVar[prim_idx.Density()];
 
-          su2double sumJhs = 0.0;
           for (auto iSpecies = 0u; iSpecies < nSpecies; iSpecies++) {
             for (auto iDim = 0u; iDim < nDim; iDim++) {
               su2double dYdn = 1.0/rho*(Grad_PrimVar[iSpecies][iDim] - PrimVar[iSpecies]*Grad_PrimVar[prim_idx.Density()][iDim]/rho);
@@ -2845,7 +2862,12 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
           }
           /*--- Surface energy balance: mass diffusion ---*/
           HeatFlux[iMarker][iVertex] += sumJhs;
+        }
 
+        /*--- Use the same sign convention as HeatFlux, including zero diffusion on non-catalytic walls. ---*/
+        if (!HeatFluxComponents.empty()) {
+          HeatFluxComponents[iMarker][iVertex] =
+              NEMOHeatFluxComponents(thermal_conductivity_tr, dTdn, thermal_conductivity_ve, dTvedn, sumJhs);
         }
       }
 

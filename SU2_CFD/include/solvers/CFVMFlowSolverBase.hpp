@@ -176,11 +176,13 @@ class CFVMFlowSolverBase : public CSolver {
   vector<su2double> MaxHF_Visc;          /*!< \brief Maximum heat flux (viscous contribution) for each boundary. */
   su2double AllBound_HF_Visc = 0.0;      /*!< \brief Heat load (viscous contribution) for all the boundaries. */
   su2double AllBound_MaxHF_Visc = 0.0;   /*!< \brief Maximum heat flux (viscous contribution) for all boundaries. */
+  const CRadP1Solver* RadSolver = nullptr;    /*!< \brief Radiation solver, whose wall heat flux is added to HeatFlux. */
 
   vector<vector<su2double> > Inlet_Ptotal;      /*!< \brief Value of the Total P. */
   vector<vector<su2double> > Inlet_Ttotal;      /*!< \brief Value of the Total T. */
   vector<su2activematrix> Inlet_FlowDir;        /*!< \brief Value of the Flow Direction. */
   vector<vector<su2double> > HeatFlux;          /*!< \brief Heat transfer coefficient for each boundary and vertex. */
+  vector<vector<WallHeatFluxComponents>> HeatFluxComponents;  /*!< \brief Optional NEMO wall fluxes by marker and vertex. */
   vector<vector<su2double> > HeatFluxTarget;    /*!< \brief Heat transfer coefficient for each boundary and vertex. */
   vector<su2activematrix> CharacPrimVar;        /*!< \brief Value of the characteristic variables at each boundary. */
   vector<su2activematrix> CSkinFriction;        /*!< \brief Skin friction coefficient for each boundary and vertex. */
@@ -2047,6 +2049,14 @@ class CFVMFlowSolverBase : public CSolver {
   inline su2double GetSurface_HF_Visc(unsigned short val_marker) const final { return Surface_HF_Visc[val_marker]; }
 
   /*!
+   * \brief Get the radiation solver whose wall heat flux is added to HeatFlux.
+   */
+  inline const CRadP1Solver* GetRadSolver() const final { return RadSolver; }
+
+  /*!\brief Set the radiation solver for the finest mesh. */
+  inline void SetRadSolver(const CRadP1Solver* solver) { RadSolver = solver; }
+
+  /*!
    * \brief Get the maximum (per surface) heat flux.
    * \param[in] val_marker - Surface marker where the heat flux is computed.
    * \return Value of the maximum heat flux (viscous contribution) on the surface <i>val_marker</i>.
@@ -2443,6 +2453,12 @@ class CFVMFlowSolverBase : public CSolver {
    */
   inline su2double GetHeatFlux(unsigned short val_marker, unsigned long val_vertex) const final {
     return HeatFlux[val_marker][val_vertex];
+  }
+
+  /*! \brief Access the optional contributions at the same marker and vertex as GetHeatFlux. */
+  const WallHeatFluxComponents* GetHeatFluxComponents(unsigned short iMarker, unsigned long iVertex) const final {
+    if (HeatFluxComponents.empty() || HeatFluxComponents[iMarker].empty()) return nullptr;
+    return &HeatFluxComponents[iMarker][iVertex];
   }
 
   /*!
