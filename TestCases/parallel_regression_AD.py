@@ -230,6 +230,25 @@ def main():
     discadj_pitchingNACA0012.unsteady  = True
     test_list.append(discadj_pitchingNACA0012)
 
+    # Aeroelastic NACA64A010, writes the flow files for the adjoint case below
+    aeroelastic_primal           = TestCase('aeroelastic_NACA64A010_primal')
+    aeroelastic_primal.cfg_dir   = "aeroelastic"
+    aeroelastic_primal.cfg_file  = "aeroelastic_NACA64A010_primal.cfg"
+    aeroelastic_primal.test_iter = 4
+    aeroelastic_primal.test_vals = [-1.731729, 4.191910, 0.098672, 0.025428, -0.006316, -0.000907]
+    aeroelastic_primal.command   = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    aeroelastic_primal.unsteady  = True
+    test_list.append(aeroelastic_primal)
+
+    # Adjoint of the aeroelastic NACA64A010, the grid deforms in time (test depends on "aeroelastic_NACA64A010_primal")
+    discadj_aeroelastic           = TestCase('discadj_aeroelastic_NACA64A010')
+    discadj_aeroelastic.cfg_dir   = "aeroelastic"
+    discadj_aeroelastic.cfg_file  = "aeroelastic_NACA64A010_ad.cfg"
+    discadj_aeroelastic.test_iter = 2
+    discadj_aeroelastic.test_vals = [-3.326583, -8.873864, 2.234100]
+    discadj_aeroelastic.unsteady  = True
+    test_list.append(discadj_aeroelastic)
+
     #######################################################
     ### Disc. adj. multizone interfaces                 ###
     #######################################################
