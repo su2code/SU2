@@ -993,6 +993,13 @@ public:
   }
 
   /*!
+   * \brief Get the turbulent kinetic energy per unit volume, rho*k, contained in the total energy (SST).
+   * \param[in] iPoint - Point index.
+   * \return rho*k, zero for variables without k in the total energy.
+   */
+  inline virtual su2double GetRhoTke(unsigned long iPoint) const { return 0.0; }
+
+  /*!
    * \brief Get the undivided laplacian of the solution.
    * \param[in] iPoint - Point index.
    * \return Pointer to the undivided laplacian vector.

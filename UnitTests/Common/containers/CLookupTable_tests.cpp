@@ -27,8 +27,11 @@
 
 #include "catch.hpp"
 
+#include <array>
+#include <random>
 #include <sstream>
 #include <stdio.h>
+#include <vector>
 
 #include "../../../Common/include/CConfig.hpp"
 #include "../../../Common/include/containers/CTrapezoidalMap.hpp"
@@ -135,4 +138,103 @@ TEST_CASE("LUTreader_3D", "[tabulated chemistry]") {
   idx_tag = look_up_table.GetIndexOfVar(look_up_tag);
   look_up_table.LookUp_XYZ(idx_tag, &look_up_dat, prog, enth, mfrac);
   CHECK(look_up_dat == Approx(1.1738796125));
+}
+
+namespace {
+/*!
+ * \brief Structured table of nx by ny points split into triangles. The rows are displaced in y by
+ * a tanh profile (shear), and the points are displaced randomly in x (jitter).
+ */
+struct TriangulatedTable {
+  std::vector<su2double> x, y;
+  std::vector<unsigned long> triangles;
+
+  TriangulatedTable(unsigned long nx, unsigned long ny, passivedouble x_scale, passivedouble y_scale,
+                    passivedouble shear, passivedouble jitter) {
+    std::mt19937 gen(1);
+    std::uniform_real_distribution<passivedouble> dist(-jitter, jitter);
+
+    for (auto i = 0ul; i < nx; ++i) {
+      for (auto j = 0ul; j < ny; ++j) {
+        const bool boundary = i == 0 || i == nx - 1;
+        const passivedouble s = passivedouble(i) / (nx - 1);
+        x.push_back(x_scale * (s + (boundary ? 0.0 : dist(gen) / (nx - 1))));
+        y.push_back(y_scale * (passivedouble(j) / (ny - 1) + shear * std::tanh(40 * (s - 0.5))));
+      }
+    }
+    for (auto i = 0ul; i < nx - 1; ++i) {
+      for (auto j = 0ul; j < ny - 1; ++j) {
+        const auto p = i * ny + j;
+        for (const auto q : {p, p + ny, p + ny + 1, p, p + ny + 1, p + 1}) triangles.push_back(q);
+      }
+    }
+  }
+
+  /*!
+   * \brief Point with the given barycentric coordinates in a triangle.
+   */
+  std::array<su2double, 2> Point(unsigned long i_tri, const std::array<su2double, 3>& bary) const {
+    std::array<su2double, 2> point = {0.0, 0.0};
+    for (auto i = 0ul; i < 3; ++i) {
+      point[0] += bary[i] * x[triangles[3 * i_tri + i]];
+      point[1] += bary[i] * y[triangles[3 * i_tri + i]];
+    }
+    return point;
+  }
+};
+
+void CheckTriangleSearch(const TriangulatedTable& table, passivedouble x_scale, passivedouble y_scale) {
+  const auto n_triangles = table.triangles.size() / 3;
+  CTrapezoidalMap map;
+  REQUIRE(map.Build(table.x.size(), n_triangles, table.x.data(), table.y.data(), table.triangles.data()));
+
+  unsigned long n_not_found = 0, n_wrong = 0;
+
+  for (auto i_tri = 0ul; i_tri < n_triangles; ++i_tri) {
+    /*--- Two interior points, one edge midpoint, and one vertex. ---*/
+    const std::array<std::array<su2double, 3>, 4> queries = {
+        {{0.3, 0.3, 0.4}, {0.9, 0.04, 0.06}, {0.5, 0.5, 0.0}, {1.0, 0.0, 0.0}}};
+
+    for (auto i = 0ul; i < queries.size(); ++i) {
+      const auto point = table.Point(i_tri, queries[i]);
+      unsigned long id = n_triangles;
+      std::array<su2double, 3> bary;
+      if (!map.FindTriangle(point[0], point[1], id, bary)) {
+        ++n_not_found;
+        continue;
+      }
+      /*--- Vertices and edges are shared, only interior points have a unique triangle. ---*/
+      if (i < 2 && id != i_tri) ++n_wrong;
+
+      const auto found = table.Point(id, bary);
+      if (std::abs(SU2_TYPE::GetValue(found[0] - point[0])) > 1e-9 * x_scale ||
+          std::abs(SU2_TYPE::GetValue(found[1] - point[1])) > 1e-9 * y_scale) {
+        ++n_wrong;
+      }
+    }
+  }
+  CHECK(n_not_found == 0);
+  CHECK(n_wrong == 0);
+
+  /*--- Points outside of the table. ---*/
+  unsigned long id = 0;
+  std::array<su2double, 3> bary;
+  CHECK_FALSE(map.FindTriangle(0.5 * x_scale, 20 * y_scale, id, bary));
+  CHECK_FALSE(map.FindTriangle(0.5 * x_scale, -20 * y_scale, id, bary));
+  CHECK_FALSE(map.FindTriangle(-0.1 * x_scale, 0.5 * y_scale, id, bary));
+  CHECK_FALSE(map.FindTriangle(1.1 * x_scale, 0.5 * y_scale, id, bary));
+}
+}  // namespace
+
+TEST_CASE("Trapezoidal map triangle search", "[tabulated chemistry]") {
+  SECTION("Structured table, edges span the bands") {
+    CheckTriangleSearch(TriangulatedTable(20, 400, 1.0, 1.0, 0.0, 0.0), 1.0, 1.0);
+  }
+  SECTION("Steep edges") { CheckTriangleSearch(TriangulatedTable(60, 100, 1.0, 1.0, 10.0, 0.0), 1.0, 1.0); }
+  SECTION("Unique x coordinates, edges end inside the bands") {
+    CheckTriangleSearch(TriangulatedTable(20, 400, 1.0, 1.0, 0.0, 0.3), 1.0, 1.0);
+  }
+  SECTION("Dimensional pressure and enthalpy ranges") {
+    CheckTriangleSearch(TriangulatedTable(20, 400, 1e5, 1e6, 0.0, 0.3), 1e5, 1e6);
+  }
 }

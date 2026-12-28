@@ -30,7 +30,10 @@
 
 unsigned long EulerNPrimVarGrad(const CConfig *config, unsigned long ndim) {
   if (config->GetContinuous_Adjoint()) return ndim + 4;
-  if (config->GetKind_ConvNumScheme_Flow() == SPACE_CENTERED) return ndim + 1;
+  if (config->GetKind_ConvNumScheme_Flow() == SPACE_CENTERED) {
+    /*--- The LD2 scheme also extrapolates pressure, hence needs its gradient. ---*/
+    return (config->GetKind_Centered_Flow() == CENTERED::LD2) ? ndim + 2 : ndim + 1;
+  }
 
   const bool ideal_gas = config->GetKind_FluidModel() == STANDARD_AIR ||
                          config->GetKind_FluidModel() == IDEAL_GAS;
@@ -53,6 +56,7 @@ unsigned long EulerNSecVar(const CConfig *config) {
 CEulerVariable::CEulerVariable(su2double density, const su2double *velocity, su2double energy, unsigned long npoint,
                                unsigned long ndim, unsigned long nvar, const CConfig *config)
   : CFlowVariable(npoint, ndim, nvar, ndim + 9, EulerNPrimVarGrad(config, ndim), config),
+    Gamma(config->GetGamma()),
     indices(ndim, 0) {
 
   const bool dual_time = (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_1ST) ||
@@ -60,6 +64,11 @@ CEulerVariable::CEulerVariable(su2double density, const su2double *velocity, su2
   const bool classical_rk4 = (config->GetKind_TimeIntScheme_Flow() == CLASSICAL_RK4_EXPLICIT);
 
   nSecondaryVar = EulerNSecVar(config);
+
+  /*--- With SST and JST_MAT, an extra column holds the Laplacian of rho*k (see CJSTmatScheme). ---*/
+  if (Undivided_Laplacian.size() && config->GetKind_Turb_Model() == TURB_MODEL::SST &&
+      config->GetKind_Centered_Flow() == CENTERED::JST_MAT)
+    Undivided_Laplacian.resize(nPoint, nVar + 1);
 
   /*--- Solution initialization ---*/
 

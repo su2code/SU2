@@ -59,7 +59,7 @@ unique_ptr<CViscosityModel> CFluidModel::MakeLaminarViscosityModel(const CConfig
                                                      config->GetMu_SND(iSpecies)));
     case VISCOSITYMODEL::POLYNOMIAL:
       return unique_ptr<CPolynomialViscosity<N_POLY_COEFFS>>(
-          new CPolynomialViscosity<N_POLY_COEFFS>(config->GetMu_PolyCoeffND()));
+          new CPolynomialViscosity<N_POLY_COEFFS>(config->GetMu_PolyCoeffsND(iSpecies)));
     case VISCOSITYMODEL::FLAMELET:
       /*--- Viscosity is obtained from the LUT ---*/
       return nullptr;
@@ -110,10 +110,11 @@ unique_ptr<CConductivityModel> CFluidModel::MakeThermalConductivityModel(const C
     case CONDUCTIVITYMODEL::POLYNOMIAL:
       if (config->GetKind_ConductivityModel_Turb() == CONDUCTIVITYMODEL_TURB::CONSTANT_PRANDTL) {
         return unique_ptr<CPolynomialConductivityRANS<N_POLY_COEFFS>>(
-            new CPolynomialConductivityRANS<N_POLY_COEFFS>(config->GetKt_PolyCoeffND(), config->GetPrandtl_Turb()));
+            new CPolynomialConductivityRANS<N_POLY_COEFFS>(config->GetKt_PolyCoeffsND(iSpecies),
+                                                           config->GetPrandtl_Turb(iSpecies)));
       } else {
         return unique_ptr<CPolynomialConductivity<N_POLY_COEFFS>>(
-            new CPolynomialConductivity<N_POLY_COEFFS>(config->GetKt_PolyCoeffND()));
+            new CPolynomialConductivity<N_POLY_COEFFS>(config->GetKt_PolyCoeffsND(iSpecies)));
       }
       break;
     case CONDUCTIVITYMODEL::FLAMELET:

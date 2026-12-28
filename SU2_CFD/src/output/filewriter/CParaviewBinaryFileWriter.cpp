@@ -25,6 +25,7 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "../../../include/output/filewriter/CParaviewFieldLayout.hpp"
 #include "../../../include/output/filewriter/CParaviewBinaryFileWriter.hpp"
 #include "../../../../Common/include/toolboxes/SwapBytes.hpp"
 #include <cstdint>
@@ -240,51 +241,27 @@ void CParaviewBinaryFileWriter::WritePointData() {
 
   WriteMPIString("\nPOINT_DATA " + std::to_string(dataSorter->GetnPointsGlobal()) + "\n", MASTER_NODE);
 
-  /*--- Skip the coordinates, which are the first fields. ---*/
-
-  const unsigned short varStart = (dataSorter->GetnDim() == 3) ? 3 : 2;
-
-  /*--- Group the vector and tensor components of the fields. ---*/
-
-  const auto fieldKinds = ClassifyFields(fieldNames, varStart, dataSorter->GetnDim());
-
-  /*--- Loop over all variables that have been registered in the output. ---*/
-
-  for (unsigned long iField = varStart; iField < fieldNames.size(); iField++) {
-
-    string fieldname = UnquotedFieldName(fieldNames[iField]);
-
-    switch (fieldKinds[iField]) {
+  for (const auto& field : GetParaviewFields(fieldNames, dataSorter->GetnDim())) {
+    switch (field.kind) {
       case FieldKind::TENSOR:
-
-        /*--- Remove the "_xx" from the name; tensors are written as full 3x3 matrices. ---*/
-
-        fieldname.erase(fieldname.end()-3, fieldname.end());
-        WriteMPIString("\nTENSORS " + fieldname + " float\n", MASTER_NODE);
-        WriteTensorArray(iField);
+        /*--- Tensors are written as full 3x3 matrices. ---*/
+        WriteMPIString("\nTENSORS " + field.name + " float\n", MASTER_NODE);
+        WriteTensorArray(field.first);
         break;
 
       case FieldKind::VECTOR:
-
-        /*--- Remove the "_x" from the name. ---*/
-
-        fieldname.erase(fieldname.end()-2, fieldname.end());
-        WriteMPIString("\nVECTORS " + fieldname + " float\n", MASTER_NODE);
-        WriteVectorArray(iField);
+        WriteMPIString("\nVECTORS " + field.name + " float\n", MASTER_NODE);
+        WriteVectorArray(field.first);
         break;
 
-      case FieldKind::SCALAR: {
-        WriteMPIString("\nSCALARS " + fieldname + " float 1\n", MASTER_NODE);
-        WriteMPIString("LOOKUP_TABLE default\n", MASTER_NODE);
-
+      default: {
+        WriteMPIString("\nSCALARS " + field.name + " float 1\nLOOKUP_TABLE default\n", MASTER_NODE);
         vector<float> buffer(myPoint);
-        for (auto iPoint = 0ul; iPoint < myPoint; iPoint++) buffer[iPoint] = (float)dataSorter->GetData(iField, iPoint);
+        for (auto iPoint = 0ul; iPoint < myPoint; iPoint++)
+          buffer[iPoint] = static_cast<float>(dataSorter->GetData(field.first, iPoint));
         WritePointArray(buffer, 1);
         break;
       }
-
-      case FieldKind::SKIP:
-        break;
     }
   }
 }
