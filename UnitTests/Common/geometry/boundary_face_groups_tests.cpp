@@ -371,52 +371,71 @@ TEST_CASE("Boundary face groups: derivatives with respect to the coordinates", "
   const auto vertex = geometry.nodes->GetVertex(corner, marker);
   REQUIRE(vertex >= 0);
 
-  /*--- A function of the group areas and unit normals and of the slip basis at the convex corner (1,1). The groups
-   * get different weights: the sum of the area-weighted group normals is the vertex normal, which does not depend on
-   * the corner position. ---*/
-  auto objective = [&]() {
+  /*--- Two parts at the corner (1,1): the group areas and unit normals (part 0), and the first row of the slip basis
+   * (part 1). The groups get different weights: the sum of the area-weighted group normals is the vertex normal, which
+   * does not depend on the corner position. ---*/
+  unsigned short rank = 0;
+  auto objective = [&](int part) -> su2double {
     geometry.SetBoundControlVolume(test.config.get(), UPDATE);
     REQUIRE(geometry.GetnVertexGroups(marker, vertex) == 2);
-    su2double J = 0.0;
-    for (size_t iGroup = 0; iGroup < 2; ++iGroup) {
-      su2double normal[3] = {}, area = 0.0;
-      geometry.GetVertexGroupNormal(marker, vertex, iGroup, normal, area);
-      J += (1.0 + 2.0 * iGroup) * (area + normal[0] + 2.0 * normal[1]);
+    if (part == 0) {
+      su2double J = 0.0;
+      for (size_t iGroup = 0; iGroup < 2; ++iGroup) {
+        su2double normal[3] = {}, area = 0.0;
+        geometry.GetVertexGroupNormal(marker, vertex, iGroup, normal, area);
+        J += (1.0 + 2.0 * iGroup) * (area + normal[0] + 2.0 * normal[1]);
+      }
+      return J;
     }
     su2double Q[3][3] = {};
-    REQUIRE(geometry.GetSlipBasis(marker, vertex, Q) == 1);
-    return J + 3.0 * Q[0][0] * Q[0][0] + Q[0][1];
+    REQUIRE(geometry.GetSlipBasis(marker, vertex, Q) == rank);
+    return 3.0 * Q[0][0] * Q[0][0] + Q[0][1];
   };
 
-  /*--- Move the corner off the diagonal, the wall then turns by 107 degrees: two groups, one slip normal. Central
-   * differences of the passive values give the reference. ---*/
-  const double x0[2] = {0.9, 0.92}, h = 1e-6;
-  for (unsigned short iDim = 0; iDim < 2; ++iDim) {
-    double fd = 0.0;
-    for (const double sign : {1.0, -1.0}) {
-      for (unsigned short jDim = 0; jDim < 2; ++jDim) geometry.nodes->SetCoord(corner, jDim, x0[jDim]);
-      geometry.nodes->SetCoord(corner, iDim, x0[iDim] + sign * h);
-      fd += sign * SU2_TYPE::GetValue(objective()) / (2.0 * h);
-    }
-    for (unsigned short jDim = 0; jDim < 2; ++jDim) geometry.nodes->SetCoord(corner, jDim, x0[jDim]);
-    su2double& coord = geometry.nodes->GetCoord(corner)[iDim];
+  /*--- Two positions of the corner off the diagonal. The wall turns by 107 degrees: one slip normal, the vertex normal,
+   * so the slip part does not change. The wall turns by 137 degrees: two slip normals, the first one is the normal of
+   * the first group. Central differences of the passive values give the reference. ---*/
+  struct Fold {
+    double x[2];
+    unsigned short rank;
+  };
+  const double h = 1e-6;
+  for (const auto& fold : {Fold{{0.9, 0.92}, 1}, Fold{{0.6, 0.62}, 2}}) {
+    rank = fold.rank;
+    for (int part = 0; part < 2; ++part) {
+      for (unsigned short iDim = 0; iDim < 2; ++iDim) {
+        double fd = 0.0;
+        for (const double sign : {1.0, -1.0}) {
+          for (unsigned short jDim = 0; jDim < 2; ++jDim) geometry.nodes->SetCoord(corner, jDim, fold.x[jDim]);
+          geometry.nodes->SetCoord(corner, iDim, fold.x[iDim] + sign * h);
+          fd += sign * SU2_TYPE::GetValue(objective(part)) / (2.0 * h);
+        }
+        for (unsigned short jDim = 0; jDim < 2; ++jDim) geometry.nodes->SetCoord(corner, jDim, fold.x[jDim]);
+        su2double& coord = geometry.nodes->GetCoord(corner)[iDim];
 #ifdef CODI_REVERSE_TYPE
-    AD::StartRecording();
-    AD::RegisterInput(coord);
-    su2double J = objective();
-    AD::RegisterOutput(J);
-    AD::StopRecording();
-    SU2_TYPE::SetDerivative(J, 1.0);
-    AD::ComputeAdjoint();
-    const double derivative = SU2_TYPE::GetDerivative(coord);
-    AD::Reset();
+        AD::StartRecording();
+        AD::RegisterInput(coord);
+        su2double J = objective(part);
+        AD::RegisterOutput(J);
+        AD::StopRecording();
+        SU2_TYPE::SetDerivative(J, 1.0);
+        AD::ComputeAdjoint();
+        const double derivative = SU2_TYPE::GetDerivative(coord);
+        AD::Reset();
 #else
-    SU2_TYPE::SetDerivative(coord, 1.0);
-    const double derivative = SU2_TYPE::GetDerivative(objective());
-    SU2_TYPE::SetDerivative(coord, 0.0);
+        SU2_TYPE::SetDerivative(coord, 1.0);
+        const double derivative = SU2_TYPE::GetDerivative(objective(part));
+        SU2_TYPE::SetDerivative(coord, 0.0);
 #endif
-    CHECK(std::fabs(fd) > 0.1);
-    CHECK(derivative == Approx(fd).epsilon(1e-6));
+        if (part == 1 && rank == 1) {
+          CHECK(fd == Approx(0.0).margin(1e-6));
+          CHECK(derivative == Approx(0.0).margin(1e-10));
+        } else {
+          CHECK(std::fabs(fd) > 0.1);
+          CHECK(derivative == Approx(fd).epsilon(1e-6));
+        }
+      }
+    }
   }
 }
 #endif
