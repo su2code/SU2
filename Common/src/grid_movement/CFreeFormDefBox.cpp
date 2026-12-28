@@ -623,6 +623,9 @@ void CFreeFormDefBox::SetCGNS(CGeometry* geometry, unsigned short iFFDBox, bool 
   cgns_err = cg_famname_write(Tag.c_str());
   if (cgns_err) cg_error_print();
 
+  /*--- The datatype has to match the buffer, which holds passivedouble. ---*/
+  constexpr auto writeType = std::is_same_v<passivedouble, double> ? CGNS_ENUMV(RealDouble) : CGNS_ENUMV(RealSingle);
+
   const char* coord_names[3] = {"CoordinateX", "CoordinateY", "CoordinateZ"};
   for (iDim = 0; iDim < nDim; iDim++) {
     outDim = nDim == 2 ? 0 : nDegree;
@@ -634,14 +637,12 @@ void CFreeFormDefBox::SetCGNS(CGeometry* geometry, unsigned short iFFDBox, bool 
         }
       }
     }
-    cgns_err = cg_coord_write(FFDBox_cgns_file, cgns_base, cgns_zone, CGNS_ENUMV(RealDouble), coord_names[iDim], buffer,
-                              &dummy);
+    cgns_err = cg_coord_write(FFDBox_cgns_file, cgns_base, cgns_zone, writeType, coord_names[iDim], buffer, &dummy);
     if (cgns_err) cg_error_print();
   }
   if (nDim == 2) {
     std::fill_n(buffer, pointlen, 0.0);
-    cgns_err =
-        cg_coord_write(FFDBox_cgns_file, cgns_base, cgns_zone, CGNS_ENUMV(RealDouble), coord_names[2], buffer, &dummy);
+    cgns_err = cg_coord_write(FFDBox_cgns_file, cgns_base, cgns_zone, writeType, coord_names[2], buffer, &dummy);
     if (cgns_err) cg_error_print();
   }
 

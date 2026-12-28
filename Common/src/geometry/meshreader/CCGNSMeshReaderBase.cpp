@@ -197,6 +197,8 @@ void CCGNSMeshReaderBase::ReadCGNSPointCoordinates() {
   cgsize_t range_min = (cgsize_t)pointPartitioner.GetFirstIndexOnRank(rank) + 1;
   auto range_max = (cgsize_t)pointPartitioner.GetLastIndexOnRank(rank);
 
+  constexpr auto readType = std::is_same_v<passivedouble, double> ? RealDouble : RealSingle;
+
   /*--- Loop over each set of coordinates. ---*/
 
   for (int k = 0; k < dimension; k++) {
@@ -234,7 +236,6 @@ void CCGNSMeshReaderBase::ReadCGNSPointCoordinates() {
      Ask for the datatype of passivedouble and let CGNS library do the
      translation when the file uses a different one. ---*/
 
-    const auto readType = std::is_same_v<passivedouble, double> ? RealDouble : RealSingle;
     if (cg_coord_read(cgnsFileID, cgnsBase, cgnsZone, coordname, readType, &range_min, &range_max,
                       localPointCoordinates[indC].data()))
       cg_error_exit();
