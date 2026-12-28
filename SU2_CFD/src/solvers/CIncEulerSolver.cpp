@@ -1103,6 +1103,10 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
     END_SU2_OMP_SAFE_GLOBAL_ACCESS
   }
 
+  /*--- Update the beta value based on the maximum velocity. Before the eigenvalues, which use it. ---*/
+
+  if (!pressure_based) SetBeta_Parameter(geometry, solver_container, config, iMesh);
+
   /*--- Artificial dissipation ---*/
 
   if (center && !Output) {
@@ -1112,10 +1116,6 @@ void CIncEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_
       SetUndivided_Laplacian(geometry, config);
     }
   }
-
-  /*--- Update the beta value based on the maximum velocity. ---*/
-
-  if (!pressure_based) SetBeta_Parameter(geometry, solver_container, config, iMesh);
 
   /*--- Update the pressure range in the domain for target outflow mass flow rate. ---*/
 
@@ -1193,6 +1193,10 @@ void CIncEulerSolver::Preprocessing(CGeometry *geometry, CSolver **solver_contai
 
     if (limiter && !van_albada) SetPrimitive_Limiter(geometry, config);
   }
+
+  /*--- Primitive gradient for LD2 (CIncNSSolver::Preprocessing computes it unconditionally). ---*/
+
+  SetCenteredScheme_Gradient(geometry, config, iMesh, Output);
 }
 
 unsigned long CIncEulerSolver::SetPrimitive_Variables(CSolver **solver_container, const CConfig *config) {

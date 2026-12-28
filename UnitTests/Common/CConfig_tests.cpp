@@ -104,6 +104,14 @@ TEST_CASE("HEAT_SOURCE options are rejected with a radiation model", "[.HeatSour
   SUCCEED("HEAT_SOURCE_VAL was not rejected");
 }
 
+TEST_CASE("MARKER_OUTLET_BACKFLOW rejects a negative total temperature", "[.OutletBackflowNegativeTemperature]") {
+  BuildConfig(
+      "SOLVER= EULER\nMESH_FORMAT= RECTANGLE\nMESH_BOX_SIZE= 5,5,0\nMESH_BOX_LENGTH= 1,1,0\n"
+      "MARKER_EULER= (x_minus, y_minus, y_plus)\nMARKER_OUTLET= (x_plus, 101325)\n"
+      "MARKER_OUTLET_BACKFLOW= (x_plus, -1, 0, 0, 0, 0)\n");
+  SUCCEED("A negative MARKER_OUTLET_BACKFLOW total temperature was not rejected");
+}
+
 TEST_CASE("INIT_OPTION_INC defaults", "[Config]") {
   /*--- Without the option each fluid model keeps the density it used before INIT_OPTION_INC existed. ---*/
 
