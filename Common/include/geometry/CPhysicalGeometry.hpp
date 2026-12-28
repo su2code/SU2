@@ -358,7 +358,8 @@ class CPhysicalGeometry final : public CGeometry {
                             unsigned short nComp = 1) const;
 
   /*!
-   * \brief Joins points into lines along the strong anisotropic edges and names each line by its lowest global index.
+   * \brief Joins points into lines along edges that both points choose among their two strongest.
+   * Names each line by its lowest global index.
    * \param[in] adjwgt - Anisotropy weight of every entry of the adjacency array.
    * \param[out] lineEdge - Whether each entry of the adjacency array is a line edge.
    * \return Global index of the root of the line of every local point, the point itself when it is on no line.
