@@ -69,6 +69,8 @@
 
 using namespace std;
 
+class CRadP1Solver;
+
 class CSolver {
 protected:
   enum : size_t {OMP_MIN_SIZE = 32}; /*!< \brief Chunk size for small loops. */
@@ -2408,6 +2410,12 @@ public:
   inline virtual su2double GetTotal_HeatFlux() const { return 0; }
 
   /*!
+   * \brief Get the radiation solver coupled to a flow solver.
+   * \return Pointer to the radiation solver, or nullptr when there is no radiation model.
+   */
+  inline virtual const CRadP1Solver* GetRadSolver() const { return nullptr; }
+
+  /*!
    * \brief A virtual member.
    * \return Value of the heat load (integrated heat flux).
    */
@@ -3162,6 +3170,14 @@ public:
    */
   inline virtual su2double GetHeatFlux(unsigned short val_marker, unsigned long val_vertex) const { return 0; }
 
+  /*! \brief Signed contributions to the reported NEMO wall heat flux per unit area. */
+  struct WallHeatFluxComponents {
+    su2double tr = 0.0, ve = 0.0, diffusion = 0.0;
+  };
+
+  /*! \brief Return the wall heat flux components, or nullptr when they are not stored. */
+  virtual const WallHeatFluxComponents* GetHeatFluxComponents(unsigned short, unsigned long) const { return nullptr; }
+
   /*!
    * \brief A virtual member.
    * \param[in] val_marker - Surface marker where the coefficient is computed.
@@ -3599,6 +3615,18 @@ public:
   void Read_SU2_Restart_Binary(CGeometry *geometry,
                                const CConfig *config,
                                string val_filename);
+
+  /*!
+   * \brief Read the owned points of a native SU2 binary file of point data (e.g. the averages file),
+   *        with Read_SU2_Restart_Binary, without changing the data of the solver.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] val_filename - Name of the file, with extension.
+   * \param[out] fieldNames - Names of the fields of the file.
+   * \param[out] data - Values of the fields, nPointDomain x fieldNames.size(), by local point index.
+   */
+  void ReadSU2BinaryPointData(CGeometry *geometry, const CConfig *config, const string& val_filename,
+                              vector<string>& fieldNames, su2passivematrix& data);
 
   /*!
    * \brief Read the metadata from a native SU2 restart file (ASCII or binary).
