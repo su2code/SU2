@@ -561,7 +561,8 @@ void CSpeciesFlameletSolver::BC_Outlet(CGeometry* geometry, CSolver** solver_con
     const auto* Normal = geometry->vertex[val_marker][iVertex]->GetNormal();
     const auto V_domain = flow_solver->GetNodes()->GetPrimitive(iPoint);
     const su2double Area = GeometryToolbox::Norm(nDim, Normal);
-    const su2double Vn = -GeometryToolbox::DotProduct(nDim, &V_domain[prim_idx.Velocity()], Normal) / Area;
+    su2double Vn = -GeometryToolbox::DotProduct(nDim, &V_domain[prim_idx.Velocity()], Normal) / Area;
+    if (dynamic_grid) Vn += GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), Normal) / Area;
 
     if (Vn >= 0.0) continue;
 

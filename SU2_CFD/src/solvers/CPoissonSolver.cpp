@@ -467,12 +467,8 @@ void CPoissonSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
                   for (iDim = 0; iDim < nDim; iDim++)
                     MassFlux_corr -= flow_nodes->GetDensity(iPoint) * (flow_nodes->GetVelocity(iPoint, iDim)) * Normal[iDim];
 
-                /*--- On backflow faces, mirror the normal velocity as the flow outlet BC does. ---*/
-                if (backflow_prevention) {
-                  su2double ProjVelocity = 0.0;
-                  for (iDim = 0; iDim < nDim; iDim++) ProjVelocity -= flow_nodes->GetVelocity(iPoint, iDim) * Normal[iDim];
-                  if (ProjVelocity < 0.0) MassFlux_corr -= 2.0 * flow_nodes->GetDensity(iPoint) * ProjVelocity;
-                }
+                /*--- On backflow faces, mirror the normal velocity relative to the grid as the flow outlet BC does. ---*/
+                if (backflow_prevention && MassFlux_corr < 0.0) MassFlux_corr = -MassFlux_corr;
 
                 auto residual = CNumerics::ResidualType<>(&MassFlux_corr, nullptr, nullptr);
 

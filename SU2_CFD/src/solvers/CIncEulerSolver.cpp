@@ -3014,10 +3014,11 @@ void CIncEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container,
 
     P_domain = nodes->GetPressure(iPoint);
 
-    /*--- Compute the face area and normal velocity (positive = outflow, negative = backflow). ---*/
+    /*--- Compute the face area and normal velocity relative to the grid (positive = outflow, negative = backflow). ---*/
 
     const su2double Area = GeometryToolbox::Norm(nDim, Normal);
-    const su2double Vn   = GeometryToolbox::DotProduct(nDim, &V_domain[prim_idx.Velocity()], Normal) / Area;
+    su2double Vn = GeometryToolbox::DotProduct(nDim, &V_domain[prim_idx.Velocity()], Normal) / Area;
+    if (dynamic_grid) Vn -= GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), Normal) / Area;
 
     nBackflow_loc += (Vn < 0.0);
 

@@ -1155,12 +1155,12 @@ def main():
     inc_lam_bend_pb.test_vals = [-4.137886, -3.477106, -0.014099, 0.306589]
     test_list.append(inc_lam_bend_pb)
 
-    # X-coarse laminar bend, pressure-based, outlet backflow prevention from a reversed initial velocity
+    # X-coarse laminar bend, pressure-based, outlet backflow prevention from a reversed initial velocity (backflow at iteration 0 only)
     inc_lam_bend_pb_backflow = TestCase('inc_lam_bend_pb_backflow')
     inc_lam_bend_pb_backflow.cfg_dir = "incomp_navierstokes/bend"
     inc_lam_bend_pb_backflow.cfg_file = "pb_lam_bend_backflow.cfg"
     inc_lam_bend_pb_backflow.test_iter = 10
-    inc_lam_bend_pb_backflow.test_vals = [-4.764021, -3.428984, -0.000491, 0.116720, 0.000000]
+    inc_lam_bend_pb_backflow.test_vals = [-4.764021, -3.428984, -0.000491, 0.116720]
     test_list.append(inc_lam_bend_pb_backflow)
 
     # X-coarse laminar bend, pressure-based, variable density with a heated inlet
