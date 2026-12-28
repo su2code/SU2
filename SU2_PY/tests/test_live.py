@@ -33,6 +33,7 @@ import random
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 MODULE_PATH = Path(__file__).parents[1] / "SU2_LIVE"
@@ -54,10 +55,10 @@ def exp_decay(n=3000, tau=1800, floor=-12.0, start=-2.0):
     return [start + (floor - start) * (1 - math.exp(-i / tau)) for i in range(n)]
 
 
-def rows(n, unsteady=False, shift=0.0):
+def rows(n, unsteady=False, shift=0.0, inner=15):
     out = []
     for i in range(n):
-        t, k = (i // 15, i % 15) if unsteady else (0, i)
+        t, k = (i // inner, i % inner) if unsteady else (0, i)
         b = -2 - 7 * (1 - math.exp(-i / 500)) + shift
         out.append(
             "%12d,           0,%12d,%18.9f,%18.9f,%18.9f,%18.9f\n"
@@ -114,11 +115,18 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(self.status(ys, list(range(300))), LIVE.CONVERGING)
 
     def test_cycle_after_transient(self):
-        # an initial drop followed by a slow cycle, as seen with ROE and the
-        # Venkatakrishnan limiter on the supersonic biparabolic case
+        # an initial drop followed by a slow cycle
         ys = [-1.6 - 2.2 * (1 - math.exp(-i / 80)) for i in range(300)]
         ys += [-3.82 + 0.18 * math.sin(2 * math.pi * i / 150) for i in range(700)]
         self.assertEqual(self.status(ys, list(range(1000))), LIVE.CYCLING)
+
+    def test_rise_then_decay_is_not_a_cycle(self):
+        # an initial rise, then a decay back below the starting level
+        for n, peak, end in ((1500, 2.0, -0.2), (3000, 1.0, -0.2), (5000, 3.0, -0.5)):
+            ys = [-6 + peak * (1 - math.exp(-i / 100)) for i in range(300)]
+            top, m = ys[-1], n - 300
+            ys += [top + (end - 6 - top) * (1 - math.exp(-4 * i / m)) for i in range(m)]
+            self.assertNotEqual(self.status(ys, list(range(n))), LIVE.CYCLING, n)
 
     def test_diverging(self):
         self.assertEqual(
@@ -198,6 +206,25 @@ class HistoryTests(unittest.TestCase):
         hist = self.read(HEADER + "\n" + rows(300, unsteady=True))
         self.assertTrue(all(b >= a for a, b in zip(hist.iters, hist.iters[1:])))
         self.assertGreater(len(set(hist.iters)), 1)
+
+    def test_unsteady_axis_with_many_inner_iterations(self):
+        # The first time step alone is longer than 30 rows.
+        hist = self.read(HEADER + "\n" + rows(40, unsteady=True, inner=40))
+        self.assertEqual(hist.iter_name, "Inner_Iter")
+        with open(self.path, "a") as f:
+            f.write(rows(200, unsteady=True, inner=40)[len(rows(40, True, inner=40)) :])
+        hist.poll()
+        self.assertEqual(hist.iter_name, "Time_Iter")
+        self.assertEqual(len(hist.iters), 200)
+        self.assertTrue(all(b >= a for a, b in zip(hist.iters, hist.iters[1:])))
+
+    def test_bad_counter_keeps_axis_aligned(self):
+        text = HEADER + "\n" + rows(5, unsteady=True)
+        text += "   n/a,           0,           5, -3.0, -1.0, -1.5, 0.5\n"
+        text += rows(300, unsteady=True)[len(rows(6, True)) :]
+        hist = self.read(text)
+        self.assertNotEqual(hist.iter_name, "Time_Iter")
+        self.assertEqual(len(hist.iters), len(hist.cols["rms[Rho]"]))
 
     def test_multizone_summary(self):
         header = '"Time_Iter","Outer_Iter","Inner_Iter",   "bgs[Rho][0]"  ,  "bgs[RhoE][0]"  ,    "bgs[T][1]"   \n'
@@ -303,10 +330,48 @@ class ConfigTests(unittest.TestCase):
     def test_commented_options_are_ignored(self):
         self.assertEqual(self.path_for("% TABULAR_FORMAT= TECPLOT\n"), "history.csv")
 
+    def test_conv_field(self):
+        cfg = Path(self.dir.name) / "case.cfg"
+        for raw, short in (
+            ("RMS_ENERGY", "RhoE"),
+            ("(RMS_NU_TILDE, LIFT)", "nu"),
+            ("RMS_ADJ_DENSITY", "A_Rho"),
+            ("RMS_H2O", "H2O"),
+            ("LIFT", None),
+        ):
+            cfg.write_text(f"CONV_FIELD= {raw}\n")
+            self.assertEqual(LIVE.convergence_field(str(cfg)), short, raw)
+
     def test_target(self):
         cfg = Path(self.dir.name) / "case.cfg"
         cfg.write_text("CONV_RESIDUAL_MINVAL= -10 % comment\n")
         self.assertEqual(LIVE.convergence_target(str(cfg)), -10.0)
+
+
+class PaceTests(unittest.TestCase):
+    class Hist:
+        iter_name = "Inner_Iter"
+
+        def __init__(self):
+            self.iters = []
+
+    def test_clock_starts_at_first_row(self):
+        pace, hist = LIVE.Pace(), self.Hist()
+        pace.update(hist)  # solver output but no row yet
+        self.assertIsNone(pace.t0)
+        hist.iters = [0]
+        pace.update(hist)
+        self.assertEqual(pace.x0, 0)
+
+    def test_counts_iterations_not_rows(self):
+        # HISTORY_WRT_FREQ_INNER= 10: one row every 10 iterations
+        pace, hist = LIVE.Pace(), self.Hist()
+        hist.iters = [0]
+        pace.update(hist)
+        pace.t0 -= 10.0
+        hist.iters = list(range(0, 1000, 10))
+        pace.update(hist)
+        self.assertAlmostEqual(pace.per_iter(), 10.0 / 990, places=3)
 
 
 class PlotTests(unittest.TestCase):
@@ -317,6 +382,13 @@ class PlotTests(unittest.TestCase):
         )
         # title, 10 plot rows, axis line, x labels, legend, one annotation
         self.assertEqual(len(lines), 15)
+
+    def test_full_screen_does_not_scroll(self):
+        out = TtyStdout()
+        with unittest.mock.patch.dict("os.environ", {"LINES": "10", "COLUMNS": "80"}):
+            with contextlib.redirect_stdout(out):
+                LIVE.Screen(inline=False).draw([f"line {i}" for i in range(20)])
+        self.assertLessEqual(out.getvalue().count("\n"), 9)
 
     def test_frame_survives_nan(self):
         lines = LIVE.frame([("Rho", [float("nan")] * 10)], list(range(10)), 40, 5)
@@ -376,6 +448,25 @@ class RunTests(unittest.TestCase):
             LIVE.run_follow(str(path), 0.0, None, None)
         self.assertIn("40 rows from history.csv", out.getvalue())
         self.assertNotIn("\033", out.getvalue())
+
+    def test_analysis_follows_conv_field(self):
+        hist = LIVE.History("unused")
+        hist.cols = {"rms[Rho]": [1.0], "rms[RhoE]": [2.0]}
+        series = hist.select(["Rho"])
+        self.assertEqual(hist.watched(series, "RhoE"), ("RhoE", [2.0]))
+        self.assertEqual(hist.watched(series, None), ("Rho", [1.0]))
+
+    def test_quoted_solver_command(self):
+        script = Path(self.dir.name) / "a dir" / "solver.py"
+        script.parent.mkdir()
+        script.write_text("print('quoted ok')\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = LIVE.main(
+                ["-e", f'"{sys.executable}" "{script}"', "--tail", "0", str(self.cfg)]
+            )
+        self.assertEqual(rc, 0)
+        self.assertIn("quoted ok", out.getvalue())
 
     def test_non_utf8_config_is_read(self):
         self.cfg.write_bytes(b"% temp\xb0 C\nCONV_RESIDUAL_MINVAL= -9\n")
