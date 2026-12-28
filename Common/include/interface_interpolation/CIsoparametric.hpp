@@ -71,7 +71,6 @@ class CIsoparametric final : public CInterpolator {
    */
   void PrintStatistics(void) const override;
 
- private:
   /*!
    * \brief Compute the isoparametric interpolation coefficients for a 2D line element.
    * \param[in] X - Coordinate matrix defining the line.
@@ -81,6 +80,7 @@ class CIsoparametric final : public CInterpolator {
    */
   static int LineIsoparameters(const su2double X[][3], const su2double* xj, su2double* isoparams);
 
+ private:
   /*!
    * \brief Compute the isoparametric interpolation coefficients for a 3D triangle element.
    * \param[in] X - Coordinate matrix defining the triangle.

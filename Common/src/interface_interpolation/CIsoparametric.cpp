@@ -279,8 +279,14 @@ int CIsoparametric::LineIsoparameters(const su2double X[][3], const su2double* x
 
   const int outOfBounds = (l0j + lj1) > (2 * l01);
 
-  isoparams[0] = max(-0.5, min(lj1 / l01, 1.5));
-  isoparams[1] = 1.0 - isoparams[0];
+  /*--- Signed position along the line, negative before X[0] and larger than 1 past X[1]. ---*/
+
+  su2double r01[2] = {0.0}, r0j[2] = {0.0};
+  Distance(2, X[1], X[0], r01);
+  Distance(2, xprj, X[0], r0j);
+
+  isoparams[1] = max(-0.5, min(DotProduct(2, r0j, r01) / SquaredNorm(2, r01), 1.5));
+  isoparams[0] = 1.0 - isoparams[1];
 
   return outOfBounds;
 }
