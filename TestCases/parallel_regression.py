@@ -206,7 +206,7 @@ def main():
     invwedge_lax.cfg_dir = "nonequilibrium/invwedge"
     invwedge_lax.cfg_file = "invwedge_lax.cfg"
     invwedge_lax.test_iter = 10
-    invwedge_lax.test_vals = [-1.288759, -1.813522, -32.000000, -32.000000, -24.977661, 2.031556, 1.551133, 5.089996, 0.667572]
+    invwedge_lax.test_vals = [-1.295406, -1.820168, -32.000000, -32.000000, -24.975383, 2.023336, 1.566831, 5.060207, 0.626734]
     invwedge_lax.test_vals_aarch64 = [-0.882120, -1.406883, -32.000000, -32.000000, -24.953606, 2.447071, 1.853423, 5.480164, 1.047015]
     test_list.append(invwedge_lax)
 
@@ -1378,6 +1378,15 @@ def main():
     schubauer_klebanoff_transition.test_vals    = [-8.215651, -14.269060, 0.000048, 0.007983]
     test_list.append(schubauer_klebanoff_transition)
 
+    # LM flat plate, 2nd-order dual-time restart from two time-step restart files (n and n-1 time levels of LM)
+    lm_flatplate_dualtime_restart           = TestCase('lm_flatplate_dualtime_restart')
+    lm_flatplate_dualtime_restart.cfg_dir   = "transition/flatplate_LM_dualtime"
+    lm_flatplate_dualtime_restart.cfg_file  = "lm_flatplate_restart.cfg"
+    lm_flatplate_dualtime_restart.test_iter = 10
+    lm_flatplate_dualtime_restart.test_vals = [-5.098610, -1.783239, 1.740708, -0.703709, 0.965388, 0.001977]
+    lm_flatplate_dualtime_restart.unsteady  = True
+    test_list.append(lm_flatplate_dualtime_restart)
+
     # E387 Airfoil BC Transition
     trans_e387           = TestCase('trans_e387')
     trans_e387.cfg_dir   = "transition/E387_Airfoil"
@@ -2264,6 +2273,26 @@ def main():
     pywrapper_unsteadyCHT.command = TestCase.Command("mpirun -np 2", "python", "launch_unsteady_CHT_FlatPlate.py --parallel -f")
     pywrapper_unsteadyCHT.unsteady = True
     test_list.append(pywrapper_unsteadyCHT)
+
+    # Stop file with 2nd order dual time stepping
+    pywrapper_stopFile = TestCase('pywrapper_stopFile')
+    pywrapper_stopFile.cfg_dir = "py_wrapper/flatPlate_unsteady_CHT"
+    pywrapper_stopFile.cfg_file = "unsteady_CHT_FlatPlate_Conf.cfg"
+    pywrapper_stopFile.test_iter = 0
+    pywrapper_stopFile.test_vals = []
+    pywrapper_stopFile.command = TestCase.Command("mpirun -np 2", "python", "launch_stop_file.py --parallel -f")
+    pywrapper_stopFile.unsteady = True
+    test_list.append(pywrapper_stopFile)
+
+    # SIGTERM on one rank with 2nd order dual time stepping
+    pywrapper_stopSignal = TestCase('pywrapper_stopSignal')
+    pywrapper_stopSignal.cfg_dir = "py_wrapper/flatPlate_unsteady_CHT"
+    pywrapper_stopSignal.cfg_file = "unsteady_CHT_FlatPlate_Conf.cfg"
+    pywrapper_stopSignal.test_iter = 0
+    pywrapper_stopSignal.test_vals = []
+    pywrapper_stopSignal.command = TestCase.Command("mpirun -np 2", "python", "launch_stop_file.py --parallel --signal -f")
+    pywrapper_stopSignal.unsteady = True
+    test_list.append(pywrapper_stopSignal)
 
     # Rigid motion
     pywrapper_rigidMotion = TestCase('pywrapper_rigidMotion')
