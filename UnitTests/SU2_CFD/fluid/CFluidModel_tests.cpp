@@ -30,6 +30,7 @@
 #include "../../../SU2_CFD/include/fluid/CFluidModel.hpp"
 #include "../../../SU2_CFD/include/fluid/CIdealGas.hpp"
 #include "../../../SU2_CFD/include/fluid/CPengRobinson.hpp"
+#include "../../../SU2_CFD/include/fluid/CVanDerWaalsGas.hpp"
 #include "../../../SU2_CFD/include/fluid/CDataDrivenFluid.hpp"
 #include "../../../SU2_CFD/include/fluid/CIncIdealGasPolynomial.hpp"
 
@@ -118,6 +119,34 @@ TEST_CASE("Peng-Robinson state with a compressibility factor above 1") {
 
   CHECK(fluid_model.GetPressure() == Approx(20.0e6));
   CHECK(fluid_model.GetTemperature() == Approx(800.0));
+}
+
+TEST_CASE("Van der Waals state with a compressibility factor above 1") {
+  /*--- Nitrogen at high reduced temperature, where the repulsion between the molecules dominates. ---*/
+  const su2double conditions[][2] = {{10.0e6, 450.0}, {30.0e6, 300.0}, {50.0e6, 600.0}, {100.0e6, 450.0}};
+
+  for (const auto& condition : conditions) {
+    CVanDerWaalsGas fluid_model(1.4, 296.8, 3395800.0, 126.192);
+    fluid_model.SetTDState_PT(condition[0], condition[1]);
+
+    CHECK(fluid_model.GetPressure() == Approx(condition[0]));
+    CHECK(fluid_model.GetTemperature() == Approx(condition[1]));
+  }
+}
+
+TEST_CASE("Van der Waals state from pressure and temperature after a dense state") {
+  /*--- MDM, the iteration for the compressibility factor starts from the previous state. ---*/
+  const su2double conditions[][2] = {
+      {850000.0, 592.0}, {500000.0, 582.0}, {750000.0, 574.0}, {50000.0, 566.0}, {100000.0, 520.0}};
+
+  for (const auto& condition : conditions) {
+    CVanDerWaalsGas fluid_model(1.0165, 35.23, 1415000.0, 564.1);
+    fluid_model.SetTDState_PT(1500000.0, 562.0);
+    fluid_model.SetTDState_PT(condition[0], condition[1]);
+
+    CHECK(fluid_model.GetPressure() == Approx(condition[0]));
+    CHECK(fluid_model.GetTemperature() == Approx(condition[1]));
+  }
 }
 
 TEST_CASE("Test case for data-driven fluid model") {
