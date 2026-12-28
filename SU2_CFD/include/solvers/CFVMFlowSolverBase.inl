@@ -980,7 +980,7 @@ void CFVMFlowSolverBase<V, R>::SetCompressibleNonDimValues(CConfig *config, su2d
 template <class V, ENUM_REGIME R>
 void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver ***solver, CConfig *config, int iter,
                                                 bool update_geo, su2double* SolutionRestart,
-                                                unsigned short nVar_Restart, unsigned short nVar_Flow) {
+                                                unsigned short nVar_Flow) {
   SU2_ZONE_SCOPED
 
   /*--- Restart the solution from file information ---*/
@@ -991,8 +991,7 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
   /*--- To make this routine safe to call in parallel most of it can only be executed by one thread. ---*/
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
 
-    if (nVar_Restart == 0) nVar_Restart = nVar;
-    if (nVar_Flow == 0) nVar_Flow = nVar_Restart;
+    if (nVar_Flow == 0) nVar_Flow = nVar;
 
     /*--- Skip coordinates ---*/
 
@@ -1008,13 +1007,11 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
     }
 
     bool steady_restart = config->GetSteadyRestart();
-    if (update_geo && dynamic_grid) {
-      auto notFound = fields.end();
-      if (find(fields.begin(), notFound, string("\"Grid_Velocity_x\"")) == notFound) {
-        if (rank == MASTER_NODE)
-          cout << "\nWARNING: The restart file does not contain grid velocities, these will be set to zero.\n" << endl;
-        steady_restart = true;
-      }
+    const auto gridVelIndex = GetRestartGridVelIndex();
+    if (update_geo && dynamic_grid && gridVelIndex < 0) {
+      if (rank == MASTER_NODE)
+        cout << "\nWARNING: The restart file does not contain grid velocities, these will be set to zero.\n" << endl;
+      steady_restart = true;
     }
 
     /*--- Load data from the restart into correct containers. ---*/
@@ -1061,7 +1058,7 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
           su2double GridVel[MAXNDIM] = {0.0};
           if (!steady_restart) {
             /*--- Move the index forward to get the grid velocities. ---*/
-            index += skipVars + nVar_Restart + config->GetnTurbVar();
+            index += gridVelIndex;
             for (auto iDim = 0u; iDim < nDim; iDim++) { GridVel[iDim] = Restart_Data[index+iDim]; }
           }
 
@@ -1233,12 +1230,18 @@ void CFVMFlowSolverBase<V, R>::PushSolutionBackInTime(unsigned long TimeIter, bo
   /*--- Push back the initial condition to previous solution containers
    for a 1st-order restart or when simply initializing to freestream. ---*/
 
+  const bool trans = rans && (config->GetKind_Trans_Model() != TURB_TRANS_MODEL::NONE);
+
   for (unsigned short iMesh = 0; iMesh <= config->GetnMGLevels(); iMesh++) {
     solver_container[iMesh][FLOW_SOL]->GetNodes()->Set_Solution_time_n();
     solver_container[iMesh][FLOW_SOL]->GetNodes()->Set_Solution_time_n1();
     if (rans) {
       solver_container[iMesh][TURB_SOL]->GetNodes()->Set_Solution_time_n();
       solver_container[iMesh][TURB_SOL]->GetNodes()->Set_Solution_time_n1();
+    }
+    if (trans) {
+      solver_container[iMesh][TRANS_SOL]->GetNodes()->Set_Solution_time_n();
+      solver_container[iMesh][TRANS_SOL]->GetNodes()->Set_Solution_time_n1();
     }
 
     if (dynamic_grid) {
@@ -1262,11 +1265,16 @@ void CFVMFlowSolverBase<V, R>::PushSolutionBackInTime(unsigned long TimeIter, bo
     if (rans)
       solver_container[MESH_0][TURB_SOL]->LoadRestart(geometry, solver_container, config, TimeIter-1, false);
 
+    /*--- Load an additional restart file for the transition model. ---*/
+    if (trans)
+      solver_container[MESH_0][TRANS_SOL]->LoadRestart(geometry, solver_container, config, TimeIter-1, false);
+
     /*--- Push back this new solution to time level N. ---*/
 
     for (unsigned short iMesh = 0; iMesh <= config->GetnMGLevels(); iMesh++) {
       solver_container[iMesh][FLOW_SOL]->GetNodes()->Set_Solution_time_n();
       if (rans) solver_container[iMesh][TURB_SOL]->GetNodes()->Set_Solution_time_n();
+      if (trans) solver_container[iMesh][TRANS_SOL]->GetNodes()->Set_Solution_time_n();
 
       geometry[iMesh]->nodes->SetVolume_n();
       if (config->GetGrid_Movement()) geometry[iMesh]->nodes->SetCoord_n();
