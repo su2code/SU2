@@ -1178,6 +1178,9 @@ CSU2TCLib::CSU2TCLib(const CConfig* config, unsigned short val_nDim, bool viscou
 
   if (ionization) { nHeavy = nSpecies-1; nEl = 1; }
   else            { nHeavy = nSpecies;   nEl = 0; }
+
+  /*--- Populate constant translational-rotational specific heats. ---*/
+  GetSpeciesCvTraRot();
 }
 
 CSU2TCLib::~CSU2TCLib()= default;
@@ -1198,10 +1201,10 @@ void CSU2TCLib::SetTDStateRhosTTv(vector<su2double>& val_rhos, su2double val_tem
 
 vector<su2double>& CSU2TCLib::GetSpeciesCvTraRot(){
 
-  if(ionization) Cvtrs[0] = 0.0;
+  if (ionization) Cvtrs[0] = 0.0;
 
-  for (iSpecies = nEl; iSpecies < nHeavy; iSpecies++)
-    Cvtrs[iSpecies] = (3.0/2.0 + RotationModes[iSpecies]/2.0) * Ru/MolarMass[iSpecies];
+  for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++)
+    Cvtrs[iSpecies] = (3.0 / 2.0 + RotationModes[iSpecies] / 2.0) * Ru / MolarMass[iSpecies];
 
   return Cvtrs;
 }
@@ -1269,12 +1272,13 @@ vector<su2double>& CSU2TCLib::ComputeMixtureEnergies(){
 
   // Electrons
   for (iSpecies = 0; iSpecies < nEl; iSpecies++) {
-
     // Species formation energy
-    Ef = Enthalpy_Formation[iSpecies] - Ru/MolarMass[iSpecies] * Ref_Temperature[iSpecies];
+    Ef = Enthalpy_Formation[iSpecies] - Ru / MolarMass[iSpecies] * Ref_Temperature[iSpecies];
 
-    // Electron t-r mode contributes to mixture vib-el energy
-    rhoEve += rhos[iSpecies]*((3.0/2.0) * Ru/MolarMass[iSpecies] * (Tve - Ref_Temperature[iSpecies]));
+    // Electron translational energy contributes to both total and vib-el energy
+    const su2double Ee_el = (3.0 / 2.0) * Ru / MolarMass[iSpecies] * (Tve - Ref_Temperature[iSpecies]) + Ef;
+    rhoEmix += rhos[iSpecies] * Ee_el;
+    rhoEve += rhos[iSpecies] * Ee_el;
   }
 
   for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++){
@@ -1725,13 +1729,13 @@ void CSU2TCLib::GetEveSourceTermJacobian(const su2double *V, const su2double *ev
 
 vector<su2double>& CSU2TCLib::ComputeSpeciesEnthalpy(su2double val_T, su2double val_Tve, su2double *val_eves){
 
-  vector<su2double> cvtrs;
-  //TODO: ADD Electrons?
-  cvtrs = GetSpeciesCvTraRot();
+  const auto& cvtrs = GetSpeciesCvTraRot();
 
-  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++){
+  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) {
     eves[iSpecies] = val_eves[iSpecies];
-    hs[iSpecies] = Ru/MolarMass[iSpecies]*val_T + cvtrs[iSpecies]*val_T + Enthalpy_Formation[iSpecies] + eves[iSpecies];
+    const su2double T_s = (iSpecies < nEl) ? val_Tve : val_T;
+    hs[iSpecies] =
+        Ru / MolarMass[iSpecies] * T_s + cvtrs[iSpecies] * val_T + Enthalpy_Formation[iSpecies] + eves[iSpecies];
   }
 
   return hs;
