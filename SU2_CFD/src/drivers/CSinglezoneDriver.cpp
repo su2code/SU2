@@ -318,7 +318,8 @@ bool CSinglezoneDriver::Monitor(unsigned long TimeIter){
     if ((MaxIterationsReached || InnerConvergence) && (rank == MASTER_NODE)) {
       cout << "\n----------------------------- Solver Exit -------------------------------" << endl;
       if (output_container[ZONE_0]->GetConvergenceInterrupted())
-        cout << "Interrupt signal received, exiting before the convergence criteria were satisfied." << endl;
+        cout << (COutput::GetStopFileFound() ? "Stop file found" : "Interrupt signal received")
+             << ", exiting before the convergence criteria were satisfied." << endl;
       else if (InnerConvergence) cout << "All convergence criteria satisfied." << endl;
       else cout << "\nMaximum number of iterations reached (ITER = " << nInnerIter << ") before convergence." << endl;
       if (COutput::GetResultFilesSkipped()) cout << "Result files are not written (SIGINT)." << endl;
@@ -337,19 +338,23 @@ bool CSinglezoneDriver::Monitor(unsigned long TimeIter){
 
     FinalTimeReached = CurTime >= MaxTime;
     MaxIterationsReached = TimeIter+1 >= nTimeIter;
+    /*--- Second order dual time restarts need two consecutive solutions, hence the stop is delayed by one step. ---*/
+    const bool DelayStop = (config_container[ZONE_0]->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND) &&
+                           !config_container[ZONE_0]->GetDiscrete_Adjoint();
+    const bool StopFileFound = COutput::CheckStopFile(DelayStop);
 
-    const bool Interrupted = COutput::GetInterruptReceived();
-
-    if ((FinalTimeReached || MaxIterationsReached || TimeConvergence || Interrupted) && (rank == MASTER_NODE)){
+    if ((FinalTimeReached || MaxIterationsReached || TimeConvergence || StopFileFound) && (rank == MASTER_NODE)){
       cout << "\n----------------------------- Solver Exit -------------------------------";
-      if (Interrupted) cout << "\nInterrupt signal received, exiting before the final time was reached." << endl;
       if (TimeConvergence) cout << "\nAll windowed time-averaged convergence criteria are fullfilled." << endl;
       if (FinalTimeReached) cout << "\nMaximum time reached (MAX_TIME = " << MaxTime << "s)." << endl;
       if (MaxIterationsReached) cout << "\nMaximum number of time iterations reached (TIME_ITER = " << nTimeIter << ")." << endl;
+      if (StopFileFound)
+        cout << (COutput::GetStopFileFound() ? "\nStop file found" : "\nInterrupt signal received")
+             << ", exiting after time iteration " << TimeIter << "." << endl;
       if (COutput::GetResultFilesSkipped()) cout << "Result files are not written (SIGINT)." << endl;
       cout << "-------------------------------------------------------------------------" << endl;
     }
-    StopCalc = FinalTimeReached || MaxIterationsReached || TimeConvergence || Interrupted;
+    StopCalc = FinalTimeReached || MaxIterationsReached || TimeConvergence || StopFileFound;
   }
 
   /*--- Reset the inner convergence --- */
