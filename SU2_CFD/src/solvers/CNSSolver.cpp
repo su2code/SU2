@@ -969,11 +969,10 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
             T_Wall = T_Normal / denum;
           }
           else {
-            SU2_OMP_CRITICAL
-            {
-              cout << "Warning: T_Wall < 0 " << endl;
-            }
-            END_SU2_OMP_CRITICAL
+            /*--- T_Wall would be negative, because the start value of U_Tau is too low for this heat flux.
+             *    Try again with a larger one. ---*/
+            U_Tau *= 2.0;
+            if (++counter <= max_iter) continue;
           }
         }
 

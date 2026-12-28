@@ -39,8 +39,9 @@ static double YPlusNicholsNelson(double uPlus, double gam, double beta) {
 }
 
 TEST_CASE("Compressible wall functions keep the state of the wall nodes consistent", "[WallFunctions]") {
-  /*--- Adiabatic and heated wall (W/m^2). ---*/
-  const std::string heatFlux = GENERATE(std::string("0.0"), std::string("1e4"));
+  /*--- Adiabatic and heated wall (W/m^2). With the largest flux, the start value of the friction velocity gives a
+   *    negative wall temperature in the wall model. ---*/
+  const std::string heatFlux = GENERATE(std::string("0.0"), std::string("1e4"), std::string("5e4"));
   CAPTURE(heatFlux);
 
   UnitQuadTestCase test;
