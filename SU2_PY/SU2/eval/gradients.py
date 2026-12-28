@@ -1057,9 +1057,6 @@ def geometry(func_name, config, state=None):
         name = su2io.expand_part(name, config)
         link.extend(name)
 
-        # update function name
-        ## TODO
-
         # output redirection
         with redirect_folder("GEOMETRY", pull, link) as push:
             with redirect_output(log_geom):
