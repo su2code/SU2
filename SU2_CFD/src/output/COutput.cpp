@@ -57,12 +57,15 @@ namespace {
 volatile sig_atomic_t STOP;
 volatile sig_atomic_t SKIP_SAVE;
 bool SKIP_RESULT_FILES = false;  /*!< \brief SKIP_SAVE agreed on by all ranks. */
+bool STOP_RECEIVED = false;  /*!< \brief STOP agreed on by all ranks. */
 
 void signalHandler(int signum) {
-   if (signum == SIGINT) SKIP_SAVE = 1;
    STOP = 1;
-   /*--- A second signal terminates immediately. ---*/
-   signal(signum, SIG_DFL);
+   /*--- A second SIGINT terminates immediately. ---*/
+   if (signum == SIGINT) {
+     SKIP_SAVE = 1;
+     signal(SIGINT, SIG_DFL);
+   }
 }
 
 /*!
@@ -216,6 +219,8 @@ COutput::COutput(const CConfig *config, unsigned short ndim, bool fem_output):
 void COutput::InstallInterruptHandler() { signal(SIGINT, signalHandler); }
 
 bool COutput::GetResultFilesSkipped() { return SKIP_RESULT_FILES; }
+
+bool COutput::GetInterruptReceived() { return STOP_RECEIVED; }
 
 COutput::~COutput() {
 
@@ -1192,15 +1197,17 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
   /*--- Apply the same convergence criteria to all processors, and propagate an
    *    interrupt received on any rank. ---*/
 
-  unsigned short local[3] = {static_cast<unsigned short>(convergence),
+  unsigned short local[4] = {static_cast<unsigned short>(convergence),
                              static_cast<unsigned short>(convergenceInterrupted),
-                             static_cast<unsigned short>(SKIP_SAVE != 0)};
-  unsigned short global[3] = {0, 0, 0};
+                             static_cast<unsigned short>(SKIP_SAVE != 0),
+                             static_cast<unsigned short>(STOP != 0)};
+  unsigned short global[4] = {0, 0, 0, 0};
 
-  SU2_MPI::Allreduce(local, global, 3, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(local, global, 4, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
   convergence = global[0] > 0;
   convergenceInterrupted = global[1] > 0;
   SKIP_RESULT_FILES = global[2] > 0;
+  STOP_RECEIVED = global[3] > 0;
 
   return convergence;
 }

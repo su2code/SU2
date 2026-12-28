@@ -309,7 +309,7 @@ bool CFluidIteration::Monitor(COutput* output, CIntegration**** integration, CGe
 
   /* --- Checking convergence of Fixed CL mode to target CL, and perform finite differencing if needed  --*/
 
-  if (config[val_iZone]->GetFixed_CL_Mode() && !output->GetConvergenceInterrupted()) {
+  if (config[val_iZone]->GetFixed_CL_Mode() && !COutput::GetInterruptReceived()) {
     StopCalc = MonitorFixed_CL(output, geometry[val_iZone][INST_0][MESH_0], solver[val_iZone][INST_0][MESH_0],
                                config[val_iZone]);
   }

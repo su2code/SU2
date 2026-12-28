@@ -261,6 +261,8 @@ void CDiscAdjMultizoneDriver::StartSolver() {
 
     Run();
 
+    if (COutput::GetInterruptReceived()) break;
+
     TimeIter++;
   }
 

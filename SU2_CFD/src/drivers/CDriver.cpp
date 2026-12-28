@@ -3105,7 +3105,7 @@ bool CFluidDriver::Monitor(unsigned long ExtIter) {
 
   /*--- Set StopCalc to true if max. number of iterations has been reached ---*/
 
-  StopCalc = StopCalc || (ExtIter == Max_Iter - 1);
+  StopCalc = StopCalc || (ExtIter == Max_Iter - 1) || COutput::GetInterruptReceived();
 
   return StopCalc;
 

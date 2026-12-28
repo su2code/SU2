@@ -678,7 +678,7 @@ bool CMultizoneDriver::Monitor(unsigned long TimeIter) {
 
   const bool FinalTimeReached = (CurTime >= MaxTime);
   const bool MaxIterationsReached = (TimeIter+1 >= nTimeIter);
-  const bool Interrupted = driver_output->GetConvergenceInterrupted();
+  const bool Interrupted = COutput::GetInterruptReceived();
 
   if ((TimeConvergence || FinalTimeReached || MaxIterationsReached || Interrupted) && (rank == MASTER_NODE)){
     cout << "\n----------------------------- Solver Exit -------------------------------";

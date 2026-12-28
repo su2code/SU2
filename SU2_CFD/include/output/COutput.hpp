@@ -622,6 +622,11 @@ public:
   static bool GetResultFilesSkipped();
 
   /*!
+   * \brief Get whether a SIGINT or SIGTERM was received on any rank.
+   */
+  static bool GetInterruptReceived();
+
+  /*!
    * \brief Set the value of the convergence flag.
    * \param[in] conv - New value of the convergence flag.
    */

@@ -338,7 +338,7 @@ bool CSinglezoneDriver::Monitor(unsigned long TimeIter){
     FinalTimeReached = CurTime >= MaxTime;
     MaxIterationsReached = TimeIter+1 >= nTimeIter;
 
-    const bool Interrupted = output_container[ZONE_0]->GetConvergenceInterrupted();
+    const bool Interrupted = COutput::GetInterruptReceived();
 
     if ((FinalTimeReached || MaxIterationsReached || TimeConvergence || Interrupted) && (rank == MASTER_NODE)){
       cout << "\n----------------------------- Solver Exit -------------------------------";
