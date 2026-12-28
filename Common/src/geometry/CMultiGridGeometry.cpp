@@ -1595,12 +1595,12 @@ CMultiGridGeometry::CFrontSeeds CMultiGridGeometry::SeedFrontNodes(const CGeomet
   CFrontSeeds seeds;
   vector<char> taken(fine_grid->GetnPoint(), 0);
 
-  /*--- Stiffness the smoother sees across an edge, from the dual face it carries. ---*/
-  auto edgeWeight = [&](unsigned long iPoint, unsigned short iNeigh) {
+  /*--- Stiffness the smoother sees across an edge, from the dual face it carries. The return type
+   *    is needed with AD, an expression would keep a reference to the local area. ---*/
+  auto edgeWeight = [&](unsigned long iPoint, unsigned short iNeigh) -> su2double {
     const auto jPoint = fine_grid->nodes->GetPoint(iPoint, iNeigh);
     const auto iEdge = fine_grid->nodes->GetEdge(iPoint, iNeigh);
-    /*--- Only the value is needed: the weights order the seeds and are not differentiated. ---*/
-    const passivedouble area = SU2_TYPE::GetValue(GeometryToolbox::Norm(nDim, fine_grid->edges->GetNormal(iEdge)));
+    const su2double area = GeometryToolbox::Norm(nDim, fine_grid->edges->GetNormal(iEdge));
     return 0.5 * area * (1.0 / fine_grid->nodes->GetVolume(iPoint) + 1.0 / fine_grid->nodes->GetVolume(jPoint));
   };
 
