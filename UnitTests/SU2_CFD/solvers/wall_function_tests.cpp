@@ -28,7 +28,7 @@
 #include "../../UnitQuadTestCase.hpp"
 
 /*!
- * \brief y+ as function of u+, eqs. 8 and 9 of Nichols and Nelson, AIAA J. 42(6), 2004.
+ * \brief y+ as function of u+ from Nichols and Nelson, AIAA J. 42(6), 2004.
  */
 static double YPlusNicholsNelson(double uPlus, double gam, double beta) {
   const double kappa = 0.41, B = 5.5;
@@ -93,7 +93,7 @@ TEST_CASE("Compressible wall functions keep the state of the wall nodes consiste
       if (!geometry->nodes->GetDomain(iPoint) || nodes->GetTau_Wall(iPoint) <= 0.0) continue;
       ++nActive;
 
-      /*--- Wall density and temperature of the model, from the definition of y+ (eq. 3) and p = rho R T. ---*/
+      /*--- Wall density and temperature of the model, from the definition of y+ and p = rho R T. ---*/
       const auto jPoint = geometry->vertex[iMarker][iVertex]->GetNormal_Neighbor();
       const double dist = SU2_TYPE::GetValue(geometry->nodes->GetCoord(jPoint, 1));
       const double vel =
@@ -104,7 +104,7 @@ TEST_CASE("Compressible wall functions keep the state of the wall nodes consiste
       const double tauWall = densityWall * uTau * uTau;
       const double tempWall = SU2_TYPE::GetValue(nodes->GetPressure(jPoint)) / (gasConstant * densityWall);
 
-      /*--- Eq. 10 with dimensions: friction and a flux into the fluid make the wall hotter than the fluid. ---*/
+      /*--- Crocco-Busemann equation: friction and a flux into the fluid make the wall hotter than the fluid. ---*/
       const double tempNormal = SU2_TYPE::GetValue(nodes->GetTemperature(jPoint));
       CHECK(tempWall ==
             Approx(tempNormal + recovery * vel * vel / (2 * cp) + heating * prandtl * vel / (cp * tauWall)));

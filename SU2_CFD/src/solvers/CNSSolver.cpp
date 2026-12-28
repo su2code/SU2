@@ -969,8 +969,8 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
             T_Wall = T_Normal / denum;
           }
           else {
-            /*--- T_Wall would be negative, because the start value of U_Tau is too low for this heat flux.
-             *    Try again with a larger one. ---*/
+            /*--- T_Wall would be negative. With a strong heat flux to the fluid, this happens when U_Tau is too low,
+             *    so try again with a larger one. ---*/
             U_Tau *= 2.0;
             if (++counter <= max_iter) continue;
           }
