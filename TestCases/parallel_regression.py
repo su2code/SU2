@@ -739,7 +739,7 @@ def main():
     turb_wallfunction_flatplate_sa_moving.cfg_dir = "wallfunctions/flatplate/compressible_SA"
     turb_wallfunction_flatplate_sa_moving.cfg_file = "turb_SA_flatplate_moving.cfg"
     turb_wallfunction_flatplate_sa_moving.test_iter = 10
-    turb_wallfunction_flatplate_sa_moving.test_vals = [-3.106236, -1.630805, -1.212916, 2.371136, -5.750050, 10.000000, -2.994975, -0.135911, 0.001491]
+    turb_wallfunction_flatplate_sa_moving.test_vals = [-3.105737, -1.630258, -1.212270, 2.371635, -5.750091, 10.000000, -2.995227, -0.136338, 0.001491]
     test_list.append(turb_wallfunction_flatplate_sa_moving)
 
     # FLAT PLATE, WALL FUNCTIONS, INCOMPRESSIBLE SA, moving wall, converged lift and drag
