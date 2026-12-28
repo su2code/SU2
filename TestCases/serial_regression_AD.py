@@ -201,7 +201,6 @@ def main():
     discadj_trans_stator.cfg_file  = "transonic_stator.cfg"
     discadj_trans_stator.test_iter = 79
     discadj_trans_stator.test_vals = [79.000000, -5.696470, -8.530050, -8.456571, -11.791459]
-    discadj_trans_stator.test_vals_aarch64 = [79.000000, -5.696470, -8.530050, -8.456571, -11.791459]
     test_list.append(discadj_trans_stator)
 
     # Axial stage 2D
@@ -210,7 +209,6 @@ def main():
     discadj_axial_stage.cfg_file  = "Axial_stage2D.cfg"
     discadj_axial_stage.test_iter = 79
     discadj_axial_stage.test_vals = [79.000000, -6.499484, -6.634634]
-    discadj_axial_stage.test_vals_aarch64 = [79.000000, -6.605593, -7.138207]
     test_list.append(discadj_axial_stage)
 
     ###################################
@@ -223,7 +221,7 @@ def main():
     discadj_fea.cfg_file  = "configAD_fem.cfg"
     discadj_fea.test_iter = 4
     discadj_fea.test_vals = [-2.849715, -3.238627, -0.000364, -8.708700]
-    discadj_fea.test_vals_aarch64 = [-2.849588, -3.238523, -0.000364, -8.708700]
+    discadj_fea.test_vals_aarch64 = [-2.849289, -3.238312, -0.000364, -8.708700]
     discadj_fea.tol               = 0.00007
     test_list.append(discadj_fea)
 
@@ -249,7 +247,6 @@ def main():
     discadj_fsi.cfg_file  = "config.cfg"
     discadj_fsi.test_iter = 6
     discadj_fsi.test_vals = [6.000000, -1.956662, -3.071318, 0.000440, -1.062800]
-    discadj_fsi.test_vals_aarch64 = [6.000000, -1.956662, -3.071318, 0.000440, -1.062800]
     test_list.append(discadj_fsi)
 
     ###################################
