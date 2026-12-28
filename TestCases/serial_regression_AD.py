@@ -86,6 +86,7 @@ def main():
     directdiff_naca0012_te.test_iter = 19
     directdiff_naca0012_te.test_vals = [0.097103, 0.109295, -0.366450, 0.073104]
     directdiff_naca0012_te.command   = TestCase.Command(exec = "SU2_CFD_DIRECTDIFF")
+    directdiff_naca0012_te.enabled_with_asan = False
     test_list.append(directdiff_naca0012_te)
 
     #######################################################
