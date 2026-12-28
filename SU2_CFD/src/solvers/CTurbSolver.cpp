@@ -286,6 +286,7 @@ void CTurbSolver::ComputeUnderRelaxationFactorHelper(CSolver** solver_container,
   SU2_OMP_FOR_STAT(omp_chunk_size)
   for (unsigned long iPoint = 0; iPoint < nPointDomain; iPoint++) {
     su2double localUnderRelaxation = 1.0;
+    bool limitedDecrease = false;
 
     for (unsigned short iVar = 0; iVar < nVar; iVar++) {
 
@@ -300,15 +301,20 @@ void CTurbSolver::ComputeUnderRelaxationFactorHelper(CSolver** solver_container,
       /* We impose a limit on the maximum percentage that the
       turbulence variables can change over a nonlinear iteration. */
       if (ratio > allowableRatio) {
-        localUnderRelaxation = min(allowableRatio / ratio, localUnderRelaxation);
+        const su2double factor = allowableRatio / ratio;
+        if (factor < localUnderRelaxation) {
+          localUnderRelaxation = factor;
+          limitedDecrease = LinSysSol(iPoint, iVar) < 0.0;
+        }
       }
     }
 
     /* Threshold the relaxation factor in the event that there is
      a very small value. This helps avoid catastrophic crashes due
-     to non-realizable states by canceling the update. */
+     to non-realizable states by canceling the update. Only a decrease
+     can be non-realizable, an increase from the lower limit is kept. */
 
-    if (localUnderRelaxation < 1e-10) localUnderRelaxation = 0.0;
+    if (localUnderRelaxation < 1e-10 && limitedDecrease) localUnderRelaxation = 0.0;
 
     /* Store the under-relaxation factor for this point. */
 
@@ -322,8 +328,9 @@ su2double CTurbSolver::ShearLayerAdaptedLengthScale(const CGeometry* geometry, u
                                                     ShearLayerWorkspace& workspace) const {
   const su2double omega = GeometryToolbox::Norm(int(MAXNDIM), vorticity);
 
-  /*--- Without vorticity its direction is undefined and Delta_omega vanishes, use the standard DES length-scale. ---*/
-  if (omega < 1e-12) return geometry->nodes->GetMaxLength(iPoint);
+  /*--- Without vorticity its direction is undefined and Delta_omega vanishes, use the standard DES length-scale.
+   Coarse grids have no elements, so they use it too. ---*/
+  if (omega < 1e-12 || geometry->GetMGLevel() != MESH_0) return geometry->nodes->GetMaxLength(iPoint);
 
   su2double direction[MAXNDIM];
   for (auto iDim = 0u; iDim < MAXNDIM; iDim++) direction[iDim] = vorticity[iDim] / omega;

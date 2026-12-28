@@ -104,7 +104,7 @@ def main():
     discadj_incomp_NACA0012.cfg_dir   = "disc_adj_incomp_euler/naca0012"
     discadj_incomp_NACA0012.cfg_file  = "incomp_NACA0012_disc.cfg"
     discadj_incomp_NACA0012.test_iter = 20
-    discadj_incomp_NACA0012.test_vals = [20.000000, -3.126844, -2.284292, 0.000000]
+    discadj_incomp_NACA0012.test_vals = [20.000000, -3.126694, -2.284263, 0.000000]
     test_list.append(discadj_incomp_NACA0012)
 
     #####################################
@@ -146,7 +146,7 @@ def main():
     discadj_incomp_turb_morse_swirl_jet.cfg_dir   = "incomp_rans/morse_swirl_jet"
     discadj_incomp_turb_morse_swirl_jet.cfg_file  = "morse_sa_adjoint.cfg"
     discadj_incomp_turb_morse_swirl_jet.test_iter = 10
-    discadj_incomp_turb_morse_swirl_jet.test_vals = [10.000000, -5.548813, -3.649165, -1.128723]
+    discadj_incomp_turb_morse_swirl_jet.test_vals = [10.000000, -5.548801, -3.649226, -1.128723]
     test_list.append(discadj_incomp_turb_morse_swirl_jet)
 
     ####################################################################
@@ -225,10 +225,29 @@ def main():
     discadj_pitchingNACA0012.cfg_dir   = "disc_adj_euler/naca0012_pitching"
     discadj_pitchingNACA0012.cfg_file  = "inv_NACA0012_pitching.cfg"
     discadj_pitchingNACA0012.test_iter = 4
-    discadj_pitchingNACA0012.test_vals = [-1.115587, -1.573317, -0.006474, 0.000010]
+    discadj_pitchingNACA0012.test_vals = [-1.081610, -1.545200, -0.006287, 0.000011]
     discadj_pitchingNACA0012.tol = 0.01
     discadj_pitchingNACA0012.unsteady  = True
     test_list.append(discadj_pitchingNACA0012)
+
+    # Aeroelastic NACA64A010, writes the flow files for the adjoint case below
+    aeroelastic_primal           = TestCase('aeroelastic_NACA64A010_primal')
+    aeroelastic_primal.cfg_dir   = "aeroelastic"
+    aeroelastic_primal.cfg_file  = "aeroelastic_NACA64A010_primal.cfg"
+    aeroelastic_primal.test_iter = 4
+    aeroelastic_primal.test_vals = [-1.731729, 4.191910, 0.098672, 0.025428, -0.006316, -0.000907]
+    aeroelastic_primal.command   = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    aeroelastic_primal.unsteady  = True
+    test_list.append(aeroelastic_primal)
+
+    # Adjoint of the aeroelastic NACA64A010, the grid deforms in time (test depends on "aeroelastic_NACA64A010_primal")
+    discadj_aeroelastic           = TestCase('discadj_aeroelastic_NACA64A010')
+    discadj_aeroelastic.cfg_dir   = "aeroelastic"
+    discadj_aeroelastic.cfg_file  = "aeroelastic_NACA64A010_ad.cfg"
+    discadj_aeroelastic.test_iter = 2
+    discadj_aeroelastic.test_vals = [-3.326583, -8.873864, 2.234100]
+    discadj_aeroelastic.unsteady  = True
+    test_list.append(discadj_aeroelastic)
 
     #######################################################
     ### Disc. adj. multizone interfaces                 ###
@@ -323,7 +342,7 @@ def main():
     discadj_fsi2.cfg_dir   = "disc_adj_fsi/Airfoil_2d"
     discadj_fsi2.cfg_file  = "config.cfg"
     discadj_fsi2.test_iter = 8
-    discadj_fsi2.test_vals         = [-4.139888, 1.366019, -3.864241, 0.295450, 3.839800]
+    discadj_fsi2.test_vals         = [-4.139885, 1.365904, -3.864241, 0.295450, 3.839800]
     discadj_fsi2.test_vals_aarch64 = [-3.824870, 1.979160, -3.863368, 0.295450, 3.839800]
     discadj_fsi2.tol       = 0.00001
     test_list.append(discadj_fsi2)
