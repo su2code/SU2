@@ -1139,11 +1139,11 @@ class CGeometry {
    * \brief How the velocity of a no-slip wall is known, see GetWallMotion.
    */
   enum class WallVelocitySource {
-    AT_REST,                /*!< \brief Static grid, the wall does not move. */
+    AT_REST,                /*!< \brief The wall does not move. */
     RIGID_RATES,            /*!< \brief Rigid motion given by rates: xDot + Omega x (x - Center). */
     GRID_VELOCITY_OFF_WALL, /*!< \brief Rigid mesh motion, the grid velocity of any point is that of the wall motion. */
-    GRID_VELOCITY_AT_WALL,  /*!< \brief Only the grid velocity of the wall node is a wall velocity (deforming,
-                                         aeroelastic or externally driven surfaces). */
+    GRID_VELOCITY_AT_WALL,  /*!< \brief Only the grid velocity of the wall node is a wall velocity (shrouds, gusts,
+                                         deforming, aeroelastic or externally driven surfaces). */
   };
 
   /*!

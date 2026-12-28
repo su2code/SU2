@@ -4299,11 +4299,14 @@ CGeometry::WallMotion CGeometry::GetWallMotion(const CConfig* config, unsigned s
 
   const auto kind = config->GetKind_GridMovement();
 
-  /*--- Shrouds of a rotating frame are at rest (see SetShroudVelocity). ---*/
+  /*--- Shrouds: the grid velocity of the wall node, which SetShroudVelocity can set to zero. ---*/
 
-  if (kind == ROTATING_FRAME) {
+  if (kind == ROTATING_FRAME || kind == STEADY_TRANSLATION) {
     for (auto iShroud = 0u; iShroud < config->GetnMarker_Shroud(); iShroud++) {
-      if (config->GetMarker_Shroud(iShroud) == tag) return motion;
+      if (config->GetMarker_Shroud(iShroud) == tag) {
+        motion.source = WallVelocitySource::GRID_VELOCITY_AT_WALL;
+        return motion;
+      }
     }
   }
 
