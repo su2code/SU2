@@ -95,7 +95,10 @@ class History:
     def __init__(self, path: str):
         self.path = path
         self.pos = 0
-        self.leftover = ""
+        self.leftover = b""
+        # Inode and last bytes read, to notice a file rewritten by a new run.
+        self._inode: int | None = None
+        self._sig = b""
         self.header: list[str] | None = None
         self.keep: list[tuple[int, str]] = []
         self.iters: list[int] = []
@@ -139,35 +142,56 @@ class History:
                 break
         self._x_checked = False
 
+    def _rewritten(self, stat) -> bool:
+        """True if a new run replaced or rewrote the part already read."""
+        if not self.pos:
+            return False
+        if stat.st_ino != self._inode or stat.st_size < self.pos:
+            return True
+        try:
+            with open(self.path, "rb") as f:
+                f.seek(self.pos - len(self._sig))
+                return f.read(len(self._sig)) != self._sig
+        except OSError:
+            return False
+
     def poll(self) -> int:
         """Read any new rows. Returns how many were added."""
         try:
-            size = os.path.getsize(self.path)
+            stat = os.stat(self.path)
         except OSError:
             return 0
 
-        if size < self.pos:  # file replaced or truncated
+        if self._rewritten(stat):
             self.reset()
 
         try:
-            with open(self.path, encoding="utf-8", errors="replace") as f:
+            with open(self.path, "rb") as f:
                 f.seek(self.pos)
                 chunk = f.read()
                 self.pos = f.tell()
         except OSError:
             return 0
+        self._inode = stat.st_ino
 
         if not chunk:
             return 0
+        self._sig = (self._sig + chunk)[-64:]
 
-        lines = (self.leftover + chunk).split("\n")
+        lines = (self.leftover + chunk).split(b"\n")
         self.leftover = lines.pop()  # possibly partial trailing line
 
         added = 0
-        for line in lines:
+        for raw in lines:
+            line = raw.decode("utf-8", errors="replace")
             if not line.strip():
                 continue
             if self._is_header(line):
+                if self.header is not None:
+                    # A second header: a new run appended to the same file.
+                    self.iters.clear()
+                    self.cols.clear()
+                    self.alt.clear()
                 self._adopt_header(self._split_header(line))
                 continue
             if self.header is None:
@@ -238,7 +262,9 @@ class History:
 
     def reset(self) -> None:
         self.pos = 0
-        self.leftover = ""
+        self.leftover = b""
+        self._inode = None
+        self._sig = b""
         self.header = None
         self.keep = []
         self.iters.clear()
@@ -469,14 +495,19 @@ def analyse(iters, values, target=None, window=None) -> Diagnosis:
 
     # A slow oscillation can fill the whole window with one limb. Compare
     # against the longer history: if the residual keeps crossing its mean or
-    # has made no net progress over a wide band, it is cycling.
+    # has made no net progress over a wide band, it is cycling. Noise on a
+    # long descent also crosses the mean, so a large net change rules it out.
     if n >= window * 2:
         long_ys = values[-window * 3 :]
         long_span = max(long_ys) - min(long_ys)
         long_net = abs(long_ys[-1] - long_ys[0])
         level = sum(long_ys) / len(long_ys)
         long_cross = crossings(long_ys, level, 0.1 * long_span)
-        if long_span > 0.3 and (long_cross >= 2 or long_net < long_span * 0.35):
+        if (
+            long_span > 0.3
+            and long_net < long_span * 0.6
+            and (long_cross >= 2 or long_net < long_span * 0.35)
+        ):
             return Diagnosis(
                 CYCLING,
                 m,

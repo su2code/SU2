@@ -29,6 +29,7 @@ import importlib.machinery
 import importlib.util
 import io
 import math
+import random
 import sys
 import tempfile
 import unittest
@@ -53,11 +54,11 @@ def exp_decay(n=3000, tau=1800, floor=-12.0, start=-2.0):
     return [start + (floor - start) * (1 - math.exp(-i / tau)) for i in range(n)]
 
 
-def rows(n, unsteady=False):
+def rows(n, unsteady=False, shift=0.0):
     out = []
     for i in range(n):
         t, k = (i // 15, i % 15) if unsteady else (0, i)
-        b = -2 - 7 * (1 - math.exp(-i / 500))
+        b = -2 - 7 * (1 - math.exp(-i / 500)) + shift
         out.append(
             "%12d,           0,%12d,%18.9f,%18.9f,%18.9f,%18.9f\n"
             % (t, k, b, b + 2, b + 1.5, b + 3.5)
@@ -70,6 +71,14 @@ class AnalysisTests(unittest.TestCase):
 
     def status(self, ys, xs=STEADY):
         return LIVE.analyse(xs, ys, -12).status
+
+    def test_noisy_descent_is_not_a_cycle(self):
+        # Noise on a steady descent from -2 to -6 crosses the long-history
+        # mean more than once; these samples were called a cycle about -4.
+        for seed in (4, 18, 29, 39):
+            rng = random.Random(seed)
+            ys = [-2 - 4 * i / 3000 + 0.2 * rng.gauss(0, 1) for i in STEADY]
+            self.assertEqual(self.status(ys), LIVE.CONVERGING, f"seed {seed}")
 
     def test_converging(self):
         self.assertEqual(self.status(exp_decay()), LIVE.CONVERGING)
@@ -225,6 +234,32 @@ class HistoryTests(unittest.TestCase):
         self.path.write_text(HEADER + "\n" + rows(5))
         hist.poll()
         self.assertEqual(len(hist.iters), 5)
+
+    def test_rewritten_longer_file_resets(self):
+        # A new run rewrites the file in place and passes the old read position
+        # before the next poll.
+        hist = self.read(HEADER + "\n" + rows(50))
+        self.path.write_text(HEADER + "\n" + rows(80, shift=-1.0))
+        hist.poll()
+        self.assertEqual(len(hist.iters), 80)
+        self.assertAlmostEqual(hist.cols["rms[Rho]"][0], -3.0)
+
+    def test_replaced_file_resets(self):
+        hist = self.read(HEADER + "\n" + rows(50))
+        new = self.path.with_name("new.csv")
+        new.write_text(HEADER + "\n" + rows(60, shift=-1.0))
+        new.replace(self.path)
+        hist.poll()
+        self.assertEqual(len(hist.iters), 60)
+        self.assertAlmostEqual(hist.cols["rms[Rho]"][0], -3.0)
+
+    def test_second_header_starts_over(self):
+        hist = self.read(HEADER + "\n" + rows(50))
+        with open(self.path, "a") as f:
+            f.write(HEADER + "\n" + rows(10, shift=-1.0))
+        hist.poll()
+        self.assertEqual(len(hist.iters), 10)
+        self.assertAlmostEqual(hist.cols["rms[Rho]"][0], -3.0)
 
     def test_selection(self):
         hist = self.read(HEADER + "\n" + rows(50))
