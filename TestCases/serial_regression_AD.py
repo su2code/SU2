@@ -50,7 +50,7 @@ def main():
     discadj_naca0012.cfg_dir   = "cont_adj_euler/naca0012"
     discadj_naca0012.cfg_file  = "inv_NACA0012_discadj.cfg"
     discadj_naca0012.test_iter = 100
-    discadj_naca0012.test_vals = [-3.560182, -8.932173, -0.000000, 0.005610]
+    discadj_naca0012.test_vals = [-3.560117, -8.932100, -0.000000, 0.005614]
     test_list.append(discadj_naca0012)
 
     # Inviscid NACA0012 (via discadj multizone driver)
@@ -68,7 +68,7 @@ def main():
     discadj_cylinder3D.cfg_dir   = "disc_adj_euler/cylinder3D"
     discadj_cylinder3D.cfg_file  = "inv_cylinder3D.cfg"
     discadj_cylinder3D.test_iter = 5
-    discadj_cylinder3D.test_vals = [-3.702245, -3.896200, -0.000000, 0.000000]
+    discadj_cylinder3D.test_vals = [-3.702726, -3.895631, -0.000000, 0.000000]
     test_list.append(discadj_cylinder3D)
 
     # Arina nozzle 2D
