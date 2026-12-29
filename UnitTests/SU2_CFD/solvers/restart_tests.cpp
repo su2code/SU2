@@ -52,6 +52,7 @@ struct RestartCase : UnitQuadTestCase {
 
   ~RestartCase() {
     if (solver) {
+      delete solver[RAD_SOL];
       delete solver[SPECIES_SOL];
       delete solver[TRANS_SOL];
       delete solver[TURB_SOL];
@@ -155,4 +156,18 @@ TEST_CASE("An SA restart into SST finds transition fields without primitive outp
   test.Load(flow + ",Nu_Tilde,LM_Re_t,LM_gamma", "1,0,0,3,0.125,250,0.5", TRANS_SOL);
   test.Check(TRANS_SOL, 0, 0.5);
   test.Check(TRANS_SOL, 1, 250.0);
+}
+
+TEST_CASE("P1 radiation restart with species finds Radiative_Energy(P1) by name", "[P1][Species][Restart]") {
+  RestartCase test(
+      "SOLVER= INC_NAVIER_STOKES\nINC_NONDIM= DIMENSIONAL\nINC_ENERGY_EQUATION= YES\n"
+      "VISCOSITY_MODEL= CONSTANT_VISCOSITY\nCONDUCTIVITY_MODEL= CONSTANT_CONDUCTIVITY\n"
+      "KIND_SCALAR_MODEL= SPECIES_TRANSPORT\nSPECIES_INIT= 0.1,0.2\nDIFFUSIVITY_CONSTANT= 0.001\n"
+      "RADIATION_MODEL= P1\nABSORPTION_COEFF= 0.2\n"
+      "MARKER_EMISSIVITY= (x_minus,1.0,x_plus,1.0,y_minus,1.0,y_plus,1.0)\n");
+  const std::string incFlow = "Pressure,Velocity_x,Velocity_y,Temperature";
+  test.Load(incFlow + ",Species_0,Species_1,Radiative_Energy(P1)", "0,1,0,300,0.1,0.2,42.5", RAD_SOL);
+  test.Check(RAD_SOL, 0, 42.5);
+  test.Load(incFlow + ",Species_0,\"Radiative_Energy(P1)\",Species_1", "0,1,0,300,0.1,55.25,0.2", RAD_SOL);
+  test.Check(RAD_SOL, 0, 55.25);
 }

@@ -3489,12 +3489,7 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
   }
 }
 
-long CSolver::GetRestartGridVelIndex() const {
-  const auto field = find(fields.begin(), fields.end(), string("\"Grid_Velocity_x\""));
-
-  /*--- The first field is the point ID, which is not part of Restart_Data. ---*/
-  return field == fields.end() ? -1 : distance(fields.begin(), field) - 1;
-}
+long CSolver::GetRestartGridVelIndex() const { return GetRestartFieldIndices({"Grid_Velocity_x"})[0]; }
 
 void CSolver::ReadSU2BinaryPointData(CGeometry *geometry, const CConfig *config, const string& val_filename,
                                      vector<string>& fieldNames, su2passivematrix& data) {
