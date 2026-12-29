@@ -770,6 +770,16 @@ def main():
     turb_oneram6.timeout   = 3200
     test_list.append(turb_oneram6)
 
+    # ONERA M6 Wing, ParMETIS partitioning weighted by the cell anisotropy
+    turb_oneram6_parmetis           = TestCase('turb_oneram6_parmetis')
+    turb_oneram6_parmetis.cfg_dir   = "rans/oneram6"
+    turb_oneram6_parmetis.cfg_file  = "turb_ONERAM6_parmetis.cfg"
+    turb_oneram6_parmetis.test_iter = 10
+    turb_oneram6_parmetis.test_vals = [-2.419977, -6.631995, 0.238576, 0.159694, 5.000000, -4.956478]
+    turb_oneram6_parmetis.command   = TestCase.Command("mpirun --oversubscribe -n 4", "SU2_CFD")
+    turb_oneram6_parmetis.timeout   = 3200
+    test_list.append(turb_oneram6_parmetis)
+
     # ONERA M6 Wing - vorticity confinement
     turb_oneram6_vc = TestCase('turb_oneram6_vc')
     turb_oneram6_vc.cfg_dir = "rans/oneram6"
