@@ -274,6 +274,14 @@ def main():
     heatflux_wall.test_vals = [-5.047176, -5.571938, -32.000000, -32.000000, -32.000000, 1.425740, -2.855459, -0.289500, 0.657285, -44846.000000]
     test_list.append(heatflux_wall)
 
+    # Viscous single wedge - heat flux wall, Green-Gauss gradients
+    heatflux_wall_gg = TestCase('heatflux_wall_gg')
+    heatflux_wall_gg.cfg_dir = "nonequilibrium/visc_wedge"
+    heatflux_wall_gg.cfg_file = "heatflux_wall_gg.cfg"
+    heatflux_wall_gg.test_iter = 10
+    heatflux_wall_gg.test_vals = [-5.103102, -5.627865, 1.370212, -2.855960, -0.315262, 0.665241, -45852.000000]
+    test_list.append(heatflux_wall_gg)
+
     # Viscous single wedge - partially catalytic walls
     partial_cat = TestCase('partial_cat')
     partial_cat.cfg_dir = "nonequilibrium/visc_wedge"
