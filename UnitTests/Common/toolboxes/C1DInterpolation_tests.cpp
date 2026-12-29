@@ -73,6 +73,18 @@ TEST_CASE("C1DInterpolation", "[Toolboxes]") {
   }
 }
 
+TEST_CASE("Cubic spline with two knots", "[Toolboxes]") {
+  /*--- Interpolate x^3 on a single interval with analytical end conditions. ---*/
+  const std::vector<su2double> x{0.0, 2.0}, y{0.0, 8.0};
+  CCubicSpline clamped(x, y, CCubicSpline::FIRST, 0.0, CCubicSpline::FIRST, 12.0);
+  CCubicSpline left(x, y, CCubicSpline::FIRST, 0.0, CCubicSpline::SECOND, 12.0);
+  CCubicSpline right(x, y, CCubicSpline::SECOND, 0.0, CCubicSpline::FIRST, 12.0);
+
+  CHECK(clamped(1.0) == Approx(1.0));
+  CHECK(left(1.0) == Approx(1.0));
+  CHECK(right(1.0) == Approx(1.0));
+}
+
 TEST_CASE("Akima interpolation", "[Toolboxes]") {
   const std::vector<su2double> x{{0, 1, 2, 3, 4, 5, 6, 7}}, y{{0, 0, 0, 1, 1, 1, 3, 3}};
 

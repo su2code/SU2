@@ -48,6 +48,7 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
   /*--- Dimension of the problem --> dependent on the turbulence model. ---*/
 
   nVar = 2;
+  restartFieldNames = {"Turb_Kin_Energy", "Omega"};
   nPrimVar = 2;
   nPoint = geometry->GetnPoint();
   nPointDomain = geometry->GetnPointDomain();

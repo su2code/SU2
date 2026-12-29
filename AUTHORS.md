@@ -85,6 +85,7 @@ Gaurav Bansal
 Giacomo Baldan
 Giulio Gori
 Guillaume Bâty
+Haojia Zhao
 Harichand M V
 HL Kline
 HL Zhi
