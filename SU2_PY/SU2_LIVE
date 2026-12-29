@@ -76,6 +76,8 @@ COLORS = [
 ALT_ON = "\033[?1049h\033[?25l"
 ALT_OFF = "\033[?25h\033[?1049l"
 HOME = "\033[H"
+WRAP_OFF = "\033[?7l"
+WRAP_ON = "\033[?7h"
 CLEAR_EOL = "\033[K"
 
 # ------------------------------------------------------------ history file
@@ -233,20 +235,22 @@ class History:
         return True
 
     def _choose_axis(self) -> None:
-        """Use the first counter that is non-decreasing and has changed.
+        """Use the outermost counter that is non-decreasing and has changed.
 
-        Steady single zone runs increment Inner_Iter throughout. Unsteady runs
-        reset it each time step and multizone runs keep it at zero, so switch
-        to Time_Iter or Outer_Iter as soon as the rows show it, or to the row
-        number if no counter is usable. A counter that has not changed yet is
-        given the benefit of the doubt for the first rows.
+        Unsteady runs write one row per time step by default, so Inner_Iter
+        stays at the last inner iteration or only creeps up, and multizone
+        runs keep it at zero: Time_Iter, then Outer_Iter, are preferred once
+        they move. Steady histories also have Time_Iter, constant at zero,
+        so Inner_Iter is used there. Before a counter moves, the first rows
+        are plotted against the first counter found, later against the row.
         """
         best = "row"
-        for name in COUNTERS:
-            if name in self.alt and self._mono[name]:
-                if self._moved[name] or len(self.alt[name]) < 30:
-                    best = name
-                    break
+        if len(self.iters) < 30:
+            best = next((name for name in COUNTERS if name in self.alt), "row")
+        for name in ("Time_Iter", "Outer_Iter", "Inner_Iter"):
+            if name in self.alt and self._mono[name] and self._moved[name]:
+                best = name
+                break
         if best != self.iter_name:
             # Rebuild the axis from the counters already collected.
             self.iter_name = best
@@ -359,8 +363,18 @@ def history_path(cfg_path: str, workdir: str | None = None) -> str:
         read_option(cfg_path, "SOLVER", "")
     ).upper() == "MULTIPHYSICS" or _yes(read_option(cfg_path, "MULTIZONE", "NO"))
     if multizone:
-        return os.path.join(workdir, os.path.basename(cfg_path).split(".")[0] + ext)
+        path = os.path.join(workdir, os.path.basename(cfg_path).split(".")[0] + ext)
+    else:
+        path = _single_zone_history(cfg_path, workdir, ext)
 
+    if _yes(read_option(cfg_path, "RESTART_SOL", "NO")) and not _yes(
+        read_option(cfg_path, "WRT_HISTORY_OVERWRITE", "YES")
+    ):
+        path = _restart_history(path, tecplot, multizone)
+    return path
+
+
+def _single_zone_history(cfg_path: str, workdir: str, ext: str) -> str:
     name = read_option(cfg_path, "CONV_FILENAME", "history")
     for old in (".dat", ".csv"):
         if name.endswith(old):
@@ -374,6 +388,42 @@ def history_path(cfg_path: str, workdir: str | None = None) -> str:
             restart_iter = 1
         name += f"_{restart_iter:05d}"
     return os.path.join(workdir, name + ext)
+
+
+def _header_and_last_row(path: str, tecplot: bool):
+    """Column names and last non-blank row of a history file, as lists."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return [], []
+    lines = lines[1:] if tecplot else lines
+    rows = [ln for ln in lines[1:] if ln.strip()]
+    if not lines or not rows:
+        return [], []
+    header = [v.strip() for v in lines[0].split(",")]
+    return header, [v.strip() for v in rows[-1].split(",")]
+
+
+def _restart_history(path: str, tecplot: bool, multizone: bool) -> str:
+    """History file of a restart with WRT_HISTORY_OVERWRITE= NO.
+
+    Follows COutput::PrepareHistoryFile: the new file is named after the
+    iteration the run starts from, found by adding up the last iteration of
+    history.csv, history_<N>.csv, ... until a file is missing or empty.
+    """
+    base, ext = os.path.splitext(path)
+    column = '"Outer_Iter"' if multizone else '"Inner_Iter"'
+    start = 0
+    header, last = _header_and_last_row(path, tecplot)
+    while last:
+        try:
+            start += int(last[header.index(column)]) + 1
+        except (ValueError, IndexError):
+            return path  # SU2 stops with an error in this case
+        path = f"{base}_{start:06d}{ext}"
+        header, last = _header_and_last_row(path, tecplot)
+    return path
 
 
 # History field name -> column header of the residuals, as registered with
@@ -434,8 +484,17 @@ def convergence_field(cfg_path: str):
         return None
     name = re.split(r"[\s,()]+", raw.strip("() "))[0]
     header = RMS_FIELDS.get(name.upper())
-    if header is None and name.upper().startswith("RMS_"):
-        header = f"rms[{name[4:]}]"  # species and flamelet variables
+    if header is None:
+        # Fields named after species labels or flamelet variables.
+        for prefix, fmt in (
+            ("RMS_ADJ_SPECIES_", "rms[A_rho*Y_{}]"),
+            ("RMS_SPECIES_", "rms[rho*Y_{}]"),
+            ("RMS_ADJ_", "rms[{}]"),
+            ("RMS_", "rms[{}]"),
+        ):
+            if name.upper().startswith(prefix):
+                header = fmt.format(name[len(prefix) :])
+                break
     return History.short(header) if header else None
 
 
@@ -488,6 +547,18 @@ def slope(xs, ys) -> float:
     num = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
     den = sum((x - mx) ** 2 for x in xs)
     return num / den if den else 0.0
+
+
+def block_means(ys, blocks=50) -> list:
+    """Average ys over about `blocks` consecutive blocks.
+
+    Noise from one iteration to the next crosses any band set from the span,
+    while a limit cycle survives the averaging, so the cycle checks use these.
+    """
+    size = max(1, len(ys) // blocks)
+    return [
+        sum(ys[i : i + size]) / len(ys[i : i + size]) for i in range(0, len(ys), size)
+    ]
 
 
 def crossings(ys, level, band) -> int:
@@ -550,16 +621,20 @@ def analyse(iters, values, target=None, window=None) -> Diagnosis:
     # An oscillation crosses its own mean repeatedly while the endpoints stay
     # at a similar level. Check that before trusting the sign of the slope:
     # a window landing on one limb of a cycle looks like a clean trend.
-    mean_level = sum(ys) / len(ys)
     # With the hysteresis band a trend crosses its mean once, so two
     # crossings with the endpoints back at the same level is already a cycle.
-    net = abs(ys[-1] - ys[0])
-    swings = crossings(ys, mean_level, 0.1 * span)
-    if span > 0.15 and (
-        (swings >= 4 and net < span * 0.6) or (swings >= 2 and net < span * 0.3)
+    # The checks use block means, so that noise neither crosses the band nor
+    # sets the span and the endpoints.
+    smooth = block_means(ys)
+    mean_level = sum(smooth) / len(smooth)
+    s_span = max(smooth) - min(smooth)
+    net = abs(smooth[-1] - smooth[0])
+    swings = crossings(smooth, mean_level, 0.1 * s_span)
+    if s_span > 0.15 and (
+        (swings >= 4 and net < s_span * 0.6) or (swings >= 2 and net < s_span * 0.3)
     ):
         return Diagnosis(
-            CYCLING, m, None, f"oscillating +/-{span / 2:.2f} about {mean_level:.2f}"
+            CYCLING, m, None, f"oscillating +/-{s_span / 2:.2f} about {mean_level:.2f}"
         )
 
     # A slow oscillation can fill the whole window with one limb. Compare
@@ -568,7 +643,7 @@ def analyse(iters, values, target=None, window=None) -> Diagnosis:
     # the start crosses twice, and noise on a long descent crosses too but
     # makes net progress, so ask for three crossings and a small net change.
     if n >= window * 2:
-        long_ys = values[-window * 3 :]
+        long_ys = block_means(values[-window * 3 :])
         long_span = max(long_ys) - min(long_ys)
         long_net = abs(long_ys[-1] - long_ys[0])
         level = sum(long_ys) / len(long_ys)
@@ -774,12 +849,15 @@ class Screen:
         if not self.enabled:
             return self
         sys.stdout.write("\033[?25l" if self.inline else ALT_ON)
+        # A line wider than the terminal would wrap and shift the next redraw.
+        sys.stdout.write(WRAP_OFF)
         sys.stdout.flush()
         self.active = True
         return self
 
     def __exit__(self, *exc):
         if self.active:
+            sys.stdout.write(WRAP_ON)
             sys.stdout.write("\033[?25h" if self.inline else ALT_OFF)
             sys.stdout.write("\n")
             sys.stdout.flush()
@@ -839,8 +917,9 @@ class Pace:
         if not hist.iters:
             return
         x = hist.iters[-1]
-        if self.x0 is None or hist.iter_name != self.axis:
-            # first row, or the axis changed (e.g. Inner_Iter -> Time_Iter)
+        if self.x0 is None or hist.iter_name != self.axis or x < self.last_x:
+            # first row, the axis changed (e.g. Inner_Iter -> Time_Iter), or
+            # a new run rewrote the history
             self.x0, self.t0, self.axis = x, time.time(), hist.iter_name
         self.last_x = x
 
@@ -871,7 +950,8 @@ def build_frame(
         return [f"{DIM}{title}{RESET}", "", "  waiting for output..."]
 
     width = max(20, min(size.columns - 12, 200))
-    height = max(5, min(size.lines - 6 - len(tail), max_height or 26))
+    tail_rows = len(tail) + 1 if tail else 0  # with the blank line above it
+    height = max(5, min(size.lines - 6 - tail_rows, max_height or 26))
 
     _, ys = hist.watched(series, conv)
     if window and 0 < window < len(ys):
@@ -912,6 +992,8 @@ def report(hist, path, target, only=None, conv=None):
         print(f"  {label:<10} {ys[-1]:>12.6f}   min {min(ys):>12.6f}")
     if series:
         label, ys = hist.watched(series, conv)
+        if conv and label and label.lower() != conv.lower():
+            print(f"  CONV_FIELD residual {conv} is not in the history, using {label}")
         line = summary_line(analyse(hist.iters, ys, target), target)
         if conv and label:
             line = f"{label}: {line}"
@@ -965,15 +1047,26 @@ ERROR_TAIL = 25
 
 
 def run_wrap(
-    exe, cfg, interval, window, tail_lines, inline=True, height=None, only=None
+    exe,
+    cfg,
+    interval,
+    window,
+    tail_lines,
+    inline=True,
+    height=None,
+    only=None,
+    target=None,
 ):
     workdir = os.path.dirname(os.path.abspath(cfg)) or "."
     hist_file = history_path(cfg, workdir)
-    target = convergence_target(cfg)
+    if target is None:
+        target = convergence_target(cfg)
     conv = convergence_field(cfg)
 
-    # Move any previous history aside so only this run is plotted.
-    if os.path.exists(hist_file):
+    # Move any previous history aside so only this run is plotted, unless
+    # SU2 appends to it (APPEND_HISTORY= YES).
+    append = _yes(read_option(cfg, "APPEND_HISTORY", "NO"))
+    if os.path.exists(hist_file) and not append:
         try:
             os.replace(hist_file, hist_file + ".prev")
         except OSError:
@@ -1036,6 +1129,7 @@ def run_wrap(
             interrupted = True
             proc.send_signal(signal.SIGINT)
             proc.wait()
+    proc.stdout.close()
 
     hist.poll()
     report(hist, hist_file, target, only, conv)
@@ -1166,6 +1260,9 @@ def main(argv=None):
         print(f"no such config: {args.config}", file=sys.stderr)
         return 1
     exe = shlex.split(args.exe)
+    if os.sep in exe[0]:
+        # The solver runs from the config folder: resolve the path from here.
+        exe[0] = os.path.abspath(exe[0])
     if shutil.which(exe[0]) is None:
         print(f"{exe[0]} not found on PATH", file=sys.stderr)
         return 1
@@ -1179,6 +1276,7 @@ def main(argv=None):
         args.inline,
         args.height,
         only,
+        args.target,
     )
 
 

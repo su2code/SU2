@@ -29,9 +29,11 @@ import importlib.machinery
 import importlib.util
 import io
 import math
+import os
 import random
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -70,16 +72,23 @@ def rows(n, unsteady=False, shift=0.0, inner=15):
 class AnalysisTests(unittest.TestCase):
     """Classification of residual histories seen on SU2 test cases."""
 
-    def status(self, ys, xs=STEADY):
-        return LIVE.analyse(xs, ys, -12).status
+    def status(self, ys, xs=None):
+        return LIVE.analyse(xs or STEADY, ys, -12).status
 
     def test_noisy_descent_is_not_a_cycle(self):
-        # Noise on a steady descent from -2 to -6 crosses the long-history
-        # mean more than once; these samples were called a cycle about -4.
-        for seed in (4, 18, 29, 39):
+        # Noise on a steady descent from -2 to -6 crosses the mean of the
+        # window many times; 60 of these seeds were called a cycle.
+        for seed in range(100):
             rng = random.Random(seed)
             ys = [-2 - 4 * i / 3000 + 0.2 * rng.gauss(0, 1) for i in STEADY]
             self.assertEqual(self.status(ys), LIVE.CONVERGING, f"seed {seed}")
+
+    def test_noisy_limit_cycle(self):
+        # the averaging must not hide a cycle with the same noise on top
+        for seed in range(20):
+            rng = random.Random(seed)
+            ys = [-9 + 0.5 * math.sin(i / 40) + 0.2 * rng.gauss(0, 1) for i in STEADY]
+            self.assertEqual(self.status(ys), LIVE.CYCLING, f"seed {seed}")
 
     def test_converging(self):
         self.assertEqual(self.status(exp_decay()), LIVE.CONVERGING)
@@ -211,12 +220,28 @@ class HistoryTests(unittest.TestCase):
         # The first time step alone is longer than 30 rows.
         hist = self.read(HEADER + "\n" + rows(40, unsteady=True, inner=40))
         self.assertEqual(hist.iter_name, "Inner_Iter")
-        with open(self.path, "a") as f:
+        with open(self.path, "a", encoding="utf-8") as f:
             f.write(rows(200, unsteady=True, inner=40)[len(rows(40, True, inner=40)) :])
         hist.poll()
         self.assertEqual(hist.iter_name, "Time_Iter")
         self.assertEqual(len(hist.iters), 200)
         self.assertTrue(all(b >= a for a, b in zip(hist.iters, hist.iters[1:])))
+
+    def test_unsteady_axis_one_row_per_time_step(self):
+        # Default unsteady output: one row per time step, Inner_Iter at the
+        # last inner iteration, constant or slowly growing.
+        for inner in ([99] * 10, [20, 21, 23, 23, 24, 26, 27, 27, 28, 30]):
+            text = HEADER + "\n"
+            for t, k in enumerate(inner):
+                text += f"{t}, 0, {k}, {-2 - t * 0.1}, -1, -1, -1\n"
+            hist = self.read(text)
+            self.assertEqual(hist.iter_name, "Time_Iter", inner)
+            self.assertEqual(hist.iters, list(range(10)))
+
+    def test_steady_axis_ignores_constant_time_iter(self):
+        hist = self.read(HEADER + "\n" + rows(100))
+        self.assertEqual(hist.iter_name, "Inner_Iter")
+        self.assertEqual(hist.iters[-1], 99)
 
     def test_bad_counter_keeps_axis_aligned(self):
         text = HEADER + "\n" + rows(5, unsteady=True)
@@ -245,11 +270,11 @@ class HistoryTests(unittest.TestCase):
     def test_incremental_read(self):
         hist = self.read(HEADER + "\n" + rows(50))
         first = len(hist.iters)
-        with open(self.path, "a") as f:
+        with open(self.path, "a", encoding="utf-8") as f:
             f.write("0, 0, 99, -9.0, -7.0, -7.5, -5.5\n0, 0, 100, -9.1")
         hist.poll()
         self.assertEqual(len(hist.iters), first + 1)
-        with open(self.path, "a") as f:
+        with open(self.path, "a", encoding="utf-8") as f:
             f.write(", -7.1, -7.6, -5.6\n")
         hist.poll()
         self.assertEqual(len(hist.iters), first + 2)
@@ -282,7 +307,7 @@ class HistoryTests(unittest.TestCase):
 
     def test_second_header_starts_over(self):
         hist = self.read(HEADER + "\n" + rows(50))
-        with open(self.path, "a") as f:
+        with open(self.path, "a", encoding="utf-8") as f:
             f.write(HEADER + "\n" + rows(10, shift=-1.0))
         hist.poll()
         self.assertEqual(len(hist.iters), 10)
@@ -327,6 +352,17 @@ class ConfigTests(unittest.TestCase):
         text = "SOLVER= MULTIPHYSICS\nCONFIG_LIST= (a.cfg, b.cfg)\n"
         self.assertEqual(self.path_for(text, "cht_2d.cfg"), "cht_2d.csv")
 
+    def test_restart_without_overwrite(self):
+        # WRT_HISTORY_OVERWRITE= NO: the restart writes to a new file named
+        # after the sum of the last iterations of the previous files.
+        d = Path(self.dir.name)
+        (d / "history.csv").write_text(HEADER + "\n" + rows(100))
+        text = "RESTART_SOL= YES\nWRT_HISTORY_OVERWRITE= NO\n"
+        self.assertEqual(self.path_for(text), "history_000100.csv")
+        (d / "history_000100.csv").write_text(HEADER + "\n" + rows(50))
+        self.assertEqual(self.path_for(text), "history_000150.csv")
+        self.assertEqual(self.path_for("WRT_HISTORY_OVERWRITE= NO\n"), "history.csv")
+
     def test_commented_options_are_ignored(self):
         self.assertEqual(self.path_for("% TABULAR_FORMAT= TECPLOT\n"), "history.csv")
 
@@ -337,6 +373,9 @@ class ConfigTests(unittest.TestCase):
             ("(RMS_NU_TILDE, LIFT)", "nu"),
             ("RMS_ADJ_DENSITY", "A_Rho"),
             ("RMS_H2O", "H2O"),
+            ("RMS_SPECIES_0", "rho*Y_0"),
+            ("RMS_ADJ_SPECIES_1", "A_rho*Y_1"),
+            ("RMS_ADJ_PROGVAR", "PROGVAR"),
             ("LIFT", None),
         ):
             cfg.write_text(f"CONV_FIELD= {raw}\n")
@@ -362,6 +401,17 @@ class PaceTests(unittest.TestCase):
         hist.iters = [0]
         pace.update(hist)
         self.assertEqual(pace.x0, 0)
+
+    def test_new_run_restarts_the_clock(self):
+        # follow mode: a new run rewrites the history from iteration 0
+        pace, hist = LIVE.Pace(), self.Hist()
+        hist.iters = list(range(500))
+        pace.update(hist)
+        pace.t0 -= 100.0
+        hist.iters = [0]
+        pace.update(hist)
+        self.assertEqual(pace.x0, 0)
+        self.assertLess(time.time() - pace.t0, 1.0)
 
     def test_counts_iterations_not_rows(self):
         # HISTORY_WRT_FREQ_INNER= 10: one row every 10 iterations
@@ -390,6 +440,25 @@ class PlotTests(unittest.TestCase):
                 LIVE.Screen(inline=False).draw([f"line {i}" for i in range(20)])
         self.assertLessEqual(out.getvalue().count("\n"), 9)
 
+    def test_wrapping_is_turned_off(self):
+        out = TtyStdout()
+        with contextlib.redirect_stdout(out):
+            with LIVE.Screen(inline=True):
+                self.assertIn("\033[?7l", out.getvalue())
+        self.assertTrue(out.getvalue().rstrip("\n").endswith("\033[?25h"))
+        self.assertIn("\033[?7h", out.getvalue())
+
+    def test_frame_with_solver_lines_fits(self):
+        hist = LIVE.History("unused")
+        hist.cols = {"rms[Rho]": exp_decay(200)}
+        hist.iters = list(range(200))
+        tail = [f"solver line {i}" for i in range(5)]
+        for lines in (24, 30, 40):
+            size = os.terminal_size((80, lines))
+            frame = LIVE.build_frame(hist, "t", None, tail, None, None, size)
+            self.assertLessEqual(len(frame), lines - 1, lines)
+            self.assertEqual(frame[-1], f"{LIVE.DIM}solver line 4{LIVE.RESET}")
+
     def test_frame_survives_nan(self):
         lines = LIVE.frame([("Rho", [float("nan")] * 10)], list(range(10)), 40, 5)
         self.assertTrue(lines)
@@ -414,11 +483,16 @@ class RunTests(unittest.TestCase):
         script.write_text(code)
         return [sys.executable, str(script)]
 
-    def run_wrap(self, exe, out):
+    def run_wrap(self, exe, out, **kw):
         err = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = LIVE.run_wrap(exe, str(self.cfg), 0.0, None, 5)
+            rc = LIVE.run_wrap(exe, str(self.cfg), 0.0, None, 5, **kw)
         return rc, err.getvalue()
+
+    def history_writer(self, n=50, mode="w"):
+        return self.solver(
+            f"open('history.csv', {mode!r}).write({HEADER!r} + '\\n' + {rows(n)!r})\n"
+        )
 
     def test_piped_output_has_no_escape_codes(self):
         exe = self.solver(
@@ -450,11 +524,54 @@ class RunTests(unittest.TestCase):
         self.assertNotIn("\033", out.getvalue())
 
     def test_analysis_follows_conv_field(self):
-        hist = LIVE.History("unused")
-        hist.cols = {"rms[Rho]": [1.0], "rms[RhoE]": [2.0]}
-        series = hist.select(["Rho"])
-        self.assertEqual(hist.watched(series, "RhoE"), ("RhoE", [2.0]))
-        self.assertEqual(hist.watched(series, None), ("Rho", [1.0]))
+        self.cfg.write_text("CONV_FIELD= RMS_ENERGY\n")
+        out = io.StringIO()
+        self.run_wrap(self.history_writer(), out)
+        self.assertIn("RhoE: converging", out.getvalue())
+        self.cfg.write_text("CONV_FIELD= RMS_SPECIES_0\n")
+        out = io.StringIO()
+        self.run_wrap(self.history_writer(), out)
+        self.assertIn(
+            "CONV_FIELD residual rho*Y_0 is not in the history, using Rho",
+            out.getvalue(),
+        )
+
+    def test_target_option_overrides_config(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = LIVE.main(
+                ["-e", " ".join(self.history_writer()), "--target", "-3", str(self.cfg)]
+            )
+        self.assertEqual(rc, 0)
+        self.assertIn("iters to -3", out.getvalue())
+
+    def test_append_history_keeps_old_file(self):
+        self.cfg.write_text("APPEND_HISTORY= YES\n")
+        hist = Path(self.dir.name) / "history.csv"
+        hist.write_text(HEADER + "\n" + rows(30))
+        exe = self.solver(f"open('history.csv', 'a').write({rows(20)!r})\n")
+        self.run_wrap(exe, io.StringIO())
+        self.assertFalse(hist.with_suffix(".csv.prev").exists())
+        self.assertEqual(len(hist.read_text().splitlines()), 51)
+
+    def test_relative_solver_path(self):
+        sub = Path(self.dir.name) / "sub"
+        (sub / "bin").mkdir(parents=True)
+        cfg = sub / "case.cfg"
+        cfg.write_text("SOLVER= EULER\n")
+        solver = sub / "bin" / "fake"
+        solver.write_text(f"#!{sys.executable}\nprint('relative ok')\n")
+        solver.chmod(0o755)
+        out = io.StringIO()
+        cwd = os.getcwd()
+        os.chdir(self.dir.name)
+        try:
+            with contextlib.redirect_stdout(out):
+                rc = LIVE.main(["-e", "./sub/bin/fake", "--tail", "0", "sub/case.cfg"])
+        finally:
+            os.chdir(cwd)
+        self.assertEqual(rc, 0)
+        self.assertIn("relative ok", out.getvalue())
 
     def test_quoted_solver_command(self):
         script = Path(self.dir.name) / "a dir" / "solver.py"
