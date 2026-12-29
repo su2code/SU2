@@ -246,7 +246,7 @@ void CSinglezoneDriver::Output(unsigned long TimeIter) {
                                                                TimeIter, StopCalc);
 
   /*--- Save iteration solution for libROM ---*/
-  if (config_container[MESH_0]->GetSave_libROM()) {
+  if (config_container[MESH_0]->GetSave_libROM() && !COutput::GetResultFilesSkipped()) {
     solver_container[ZONE_0][INST_0][MESH_0][FLOW_SOL]->SavelibROM(geometry_container[ZONE_0][INST_0][MESH_0],
                                                                    config_container[ZONE_0], StopCalc);
     wrote_files = true;

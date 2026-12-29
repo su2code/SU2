@@ -160,6 +160,7 @@ int main(int argc, char *argv[]) {
   /*--- Finalize OpenMP. ---*/
   omp_finalize();
 
-  return EXIT_SUCCESS;
+  /*--- 128 + SIGINT: the run was interrupted and the result files were not written. ---*/
+  return COutput::GetResultFilesSkipped() ? 130 : EXIT_SUCCESS;
 
 }

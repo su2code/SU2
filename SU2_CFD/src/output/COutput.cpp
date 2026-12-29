@@ -281,7 +281,10 @@ COutput::COutput(const CConfig *config, unsigned short ndim, bool fem_output):
   RemoveOldStopFile();
 }
 
-void COutput::InstallInterruptHandler() { signal(SIGINT, signalHandler); }
+void COutput::InstallInterruptHandler() {
+  /*--- Keep SIGINT ignored if the parent process requested it. ---*/
+  if (signal(SIGINT, SIG_IGN) != SIG_IGN) signal(SIGINT, signalHandler);
+}
 
 bool COutput::GetResultFilesSkipped() { return SKIP_RESULT_FILES; }
 
@@ -1279,6 +1282,10 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
   convergence = global[0] > 0;
   convergenceInterrupted = global[1] > 0;
   SKIP_RESULT_FILES = global[3] > 0;
+  if (global[4] > 0 && !STOP_RECEIVED && rank == MASTER_NODE) {
+    cout << "\nInterrupt signal received, completing the current "
+         << (config->GetTime_Domain() ? "time step" : "iteration") << " first." << endl;
+  }
   STOP_RECEIVED = global[4] > 0;
 
   if (global[2] > 0) {
