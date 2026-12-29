@@ -187,6 +187,13 @@ protected:
    */
   void SetUndivided_Laplacian(CGeometry *geometry, const CConfig *config);
 
+  /*!
+   * \brief Map restart field names to zero-based columns in Restart_Data.
+   * \param[in] names - Field names in the order expected by the solver.
+   * \return One column per name, or -1 for each missing field.
+   */
+  vector<int> GetRestartFieldIndices(const vector<string>& names) const;
+
 private:
 
   /*!
