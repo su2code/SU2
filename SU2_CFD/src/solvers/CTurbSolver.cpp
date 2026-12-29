@@ -26,7 +26,6 @@
  */
 
 #include "../../include/solvers/CTurbSolver.hpp"
-#include <string_view>
 #include "../../../Common/include/parallelization/omp_structure.hpp"
 #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
 #include "../../include/solvers/CScalarSolver.inl"
@@ -110,54 +109,15 @@ void CTurbSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfig* 
       Read_SU2_Restart_ASCII(geometry[MESH_0], config, restart_filename);
     }
 
-    /*--- Match solution fields once per file. Only the header includes PointID.
-          CSV and MPI binary readers may quote the names. ---*/
-
-    const auto fieldName = [&](int i) {
-      std::string_view name(fields[i + 1]);
-      if (name.size() >= 2 && name.front() == '"' && name.back() == '"') return name.substr(1, name.size() - 2);
-      return name;
-    };
-    const int width = Restart_Vars[1];
-    const bool sst = config->GetKind_Turb_Model() == TURB_MODEL::SST;
-    const vector<std::string_view> names = sst ? vector<std::string_view>{"Turb_Kin_Energy", "Omega"}
-                                               : vector<std::string_view>{"Nu_Tilde", "StochVar_x", "StochVar_y", "StochVar_z"};
-    vector<int> column(nVar, -1);
-    for (int i = nDim; i < width; ++i) {
-      const auto name = fieldName(i);
-      for (auto v = 0u; v < nVar; ++v)
-        if (name == names[v]) column[v] = i;
-      if (sst && name == "TKE" && column[0] < 0) column[0] = i;  // SU2 v6
-    }
-
-    /*--- SU2 v5 numbered flow and turbulence together. Accept a complete block
-          with one extra variable for SA or two for SST, never a mixed header. ---*/
-    int first = nDim + solver[MESH_0][FLOW_SOL]->GetnVar();
-    if (config->GetKind_Regime() == ENUM_REGIME::INCOMPRESSIBLE && !config->GetEnergy_Equation() &&
-        !config->GetWeakly_Coupled_Heat())
-      --first;
-    const int end = first + (sst ? 2 : 1);
-    bool numbered = width >= end;
-    for (int i = nDim; numbered && i < end; ++i)
-      numbered = fieldName(i) == "Conservative_" + to_string(i - nDim + 1);
-    for (int i = end; numbered && i < width; ++i) {
-      const auto name = fieldName(i);
-      numbered = !name.starts_with("Conservative_") && !name.starts_with("StochVar_") && name != "Nu_Tilde" &&
-                 name != "Turb_Kin_Energy" && name != "TKE" && name != "Omega";
-    }
-    if (numbered) {
-      column[0] = first;
-      if (sst) column[1] = first + 1;
-      if (rank == MASTER_NODE)
-        cout << "WARNING: Assuming legacy " << (sst ? "SST" : "SA") << " numbering in " << restart_filename << endl;
-    }
+    const auto columns = GetRestartFieldIndices(restartFieldNames);
 
     /*--- On first load the nodes already hold the configured initial values.
           On a later load each missing field retains its current value. ---*/
     if (rank == MASTER_NODE) {
       for (auto v = 0u; v < nVar; ++v)
-        if (column[v] < 0)
-          cout << "WARNING: " << restart_filename << " lacks " << names[v] << ". Keeping current node values." << endl;
+        if (columns[v] < 0)
+          cout << "WARNING: " << restart_filename << " lacks " << restartFieldNames[v]
+               << ". Keeping current node values." << endl;
     }
 
     /*--- Load data from the restart into correct containers. ---*/
@@ -173,9 +133,9 @@ void CTurbSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfig* 
         /*--- We need to store this point's data, so jump to the correct
          offset in the buffer of data from the restart file and load it. ---*/
 
-        const auto index = counter * width;
+        const auto index = counter * Restart_Vars[1];
         for (auto v = 0u; v < nVar; ++v)
-          if (column[v] >= 0) nodes->SetSolution(iPoint_Local, v, Restart_Data[index + column[v]]);
+          if (columns[v] >= 0) nodes->SetSolution(iPoint_Local, v, Restart_Data[index + columns[v]]);
 
         /*--- Increment the overall counter for how many points have been loaded. ---*/
         counter++;

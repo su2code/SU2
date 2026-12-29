@@ -51,7 +51,11 @@ struct RestartCase : UnitQuadTestCase {
   }
 
   ~RestartCase() {
-    if (solver) delete solver[TURB_SOL];
+    if (solver) {
+      delete solver[SPECIES_SOL];
+      delete solver[TRANS_SOL];
+      delete solver[TURB_SOL];
+    }
   }
 
   void Load(const std::string& fields, const std::string& values, unsigned short idx = TURB_SOL) {
@@ -99,16 +103,10 @@ TEST_CASE("SST restart preserves missing fields", "[SST][Restart]") {
     checkRestart(flow + ",Nu_Tilde", ",0.125", k, omega);
     checkRestart(flow + ",\"Nu_Tilde\",\"Pressure\"", ",0.125,12", k, omega);
   }
-  SECTION("Numbered SA and SST with a pressure column") {
-    checkRestart(legacy + ",Pressure", ",0.125,12", k, omega);
-    checkRestart(legacy + ",Conservative_6,Pressure", ",0.125,12,20", 0.125, 12.0);
+  SECTION("Legacy columns are not guessed") {
+    checkRestart(legacy + ",Conservative_6,Pressure", ",0.125,12,20", k, omega);
+    checkRestart(flow + ",TKE,Omega", ",0.125,12", k, 12.0);
   }
-  SECTION("Ambiguous numbering does not imply SST") {
-    checkRestart(flow + ",Conservative_5,Conservative_6", ",0.125,12", k, omega);
-    checkRestart(legacy + ",Conservative_6,Conservative_7", ",0.125,12,20", k, omega);
-    checkRestart(legacy + ",Conservative_6,Nu_Tilde", ",0.125,12,20", k, omega);
-  }
-  SECTION("SU2 v6 SST") { checkRestart("Density,X-Momentum,Y-Momentum,Energy,TKE,Omega", ",0.125,12", 0.125, 12.0); }
   SECTION("Only the named SST field is read") {
     checkRestart(flow + ",Turb_Kin_Energy,Pressure", ",0.125,12", 0.125, omega);
   }
@@ -139,6 +137,22 @@ TEST_CASE("SA restart distinguishes Nu_Tilde from SST variables and output field
     checkRestart(flow + ",Nu_Tilde,Pressure", ",0.125,12", 0.125);
     checkRestart(flow + ",Pressure,\"Nu_Tilde\"", ",12,0.25", 0.25);
     checkRestart(flow + ",Turb_Kin_Energy,Omega", ",0.5,12", 0.25);
-    checkRestart(legacy + ",Pressure", ",0.125,12", 0.125);
+    checkRestart(legacy + ",Pressure", ",0.125,12", 0.25);
   }
+}
+
+TEST_CASE("An SA restart into SST finds species by name", "[SST][Species][Restart]") {
+  RestartCase test(rans +
+                   "KIND_TURB_MODEL= SST\nKIND_SCALAR_MODEL= SPECIES_TRANSPORT\n"
+                   "SPECIES_INIT= 0.1,0.2\nDIFFUSIVITY_CONSTANT= 0.001\n");
+  test.Load(flow + ",Nu_Tilde,Species_1,Pressure,\"Species_0\"", "1,0,0,3,0.125,0.5,12,0.25", SPECIES_SOL);
+  test.Check(SPECIES_SOL, 0, 0.25);
+  test.Check(SPECIES_SOL, 1, 0.5);
+}
+
+TEST_CASE("An SA restart into SST finds transition fields without primitive outputs", "[SST][LM][Restart]") {
+  RestartCase test(rans + "KIND_TURB_MODEL= SST\nKIND_TRANS_MODEL= LM\n");
+  test.Load(flow + ",Nu_Tilde,LM_Re_t,LM_gamma", "1,0,0,3,0.125,250,0.5", TRANS_SOL);
+  test.Check(TRANS_SOL, 0, 0.5);
+  test.Check(TRANS_SOL, 1, 250.0);
 }
