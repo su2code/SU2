@@ -319,7 +319,7 @@ void CPoissonSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
                                   CConfig *config, unsigned short iMesh) {
   SU2_ZONE_SCOPED
 
-  su2double *GridVel_i;
+  su2double *GridVel_i = nullptr;
 
   const CSolver* flow_solver = solver_container[FLOW_SOL];
   const CVariable* flow_nodes = flow_solver->GetNodes();
@@ -403,9 +403,7 @@ void CPoissonSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
             for (iDim = 0; iDim < nDim; iDim++)
             MassFlux_corr -= flow_nodes->GetDensity(iPoint) * flow_nodes->GetVelocity(iPoint, iDim) * Normal[iDim];
 
-          auto residual = CNumerics::ResidualType<>(&MassFlux_corr, nullptr, nullptr);
-
-          if (geometry->nodes->GetDomain(iPoint)) LinSysRes.AddBlock(iPoint, residual);
+          LinSysRes(iPoint, 0) += MassFlux_corr;
 
         }
         END_SU2_OMP_FOR
@@ -431,8 +429,7 @@ void CPoissonSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
              for (iDim = 0; iDim < nDim; iDim++)
               MassFlux_corr -= flow_nodes->GetDensity(iPoint) * flow_nodes->GetVelocity(iPoint, iDim) * Normal[iDim];
 
-            auto residual = CNumerics::ResidualType<>(&MassFlux_corr, nullptr, nullptr);
-            LinSysRes.AddBlock(iPoint, residual);
+            LinSysRes(iPoint, 0) += MassFlux_corr;
 
           }
         }
@@ -470,9 +467,7 @@ void CPoissonSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
                 /*--- On backflow faces, mirror the normal velocity relative to the grid as the flow outlet BC does. ---*/
                 if (backflow_prevention && MassFlux_corr < 0.0) MassFlux_corr = -MassFlux_corr;
 
-                auto residual = CNumerics::ResidualType<>(&MassFlux_corr, nullptr, nullptr);
-
-                if (geometry->nodes->GetDomain(iPoint)) LinSysRes.AddBlock(iPoint, residual);
+                LinSysRes(iPoint, 0) += MassFlux_corr;
               }
             }
             END_SU2_OMP_FOR
