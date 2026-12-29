@@ -1770,6 +1770,14 @@ class CGeometry {
   }
 
   /*!
+   * \brief Check if a marker has customized normal heat fluxes, i.e. if they were allocated by SetCustomBoundary.
+   * \param[in] val_marker - Marker value
+   */
+  inline bool HasCustomBoundaryHeatFlux(unsigned short val_marker) const {
+    return CustomBoundaryHeatFlux != nullptr && CustomBoundaryHeatFlux[val_marker] != nullptr;
+  }
+
+  /*!
    * \brief Get the value of the customized normal heat flux at a specified vertex on a specified marker.
    * \param[in] val_marker - Marker value
    * \param[in] val_vertex - Boundary vertex value
