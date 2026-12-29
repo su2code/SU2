@@ -6325,6 +6325,10 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
         Kind_Solver = MAIN_SOLVER::DISC_ADJ_HEAT;
         break;
       default:
+        /*--- SOLVER= MULTIPHYSICS is the master config of a multizone run. ---*/
+        if (Kind_SU2 == SU2_COMPONENT::SU2_CFD && Kind_Solver != MAIN_SOLVER::MULTIPHYSICS) {
+          SU2_MPI::Error("The discrete adjoint is not available for this solver.", CURRENT_FUNCTION);
+        }
         break;
     }
   }
