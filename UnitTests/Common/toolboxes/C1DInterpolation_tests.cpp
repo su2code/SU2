@@ -72,3 +72,48 @@ TEST_CASE("C1DInterpolation", "[Toolboxes]") {
     CHECK(L(x[i]) == Approx(0.5 * (y[i] + y[i + 1])));
   }
 }
+
+TEST_CASE("Cubic spline with two knots", "[Toolboxes]") {
+  /*--- Interpolate x^3 on a single interval with analytical end conditions. ---*/
+  const std::vector<su2double> x{0.0, 2.0}, y{0.0, 8.0};
+  CCubicSpline clamped(x, y, CCubicSpline::FIRST, 0.0, CCubicSpline::FIRST, 12.0);
+  CCubicSpline left(x, y, CCubicSpline::FIRST, 0.0, CCubicSpline::SECOND, 12.0);
+  CCubicSpline right(x, y, CCubicSpline::SECOND, 0.0, CCubicSpline::FIRST, 12.0);
+
+  CHECK(clamped(1.0) == Approx(1.0));
+  CHECK(left(1.0) == Approx(1.0));
+  CHECK(right(1.0) == Approx(1.0));
+}
+
+TEST_CASE("Akima interpolation", "[Toolboxes]") {
+  const std::vector<su2double> x{{0, 1, 2, 3, 4, 5, 6, 7}}, y{{0, 0, 0, 1, 1, 1, 3, 3}};
+
+  /*--- The shape of the curve does not depend on the magnitude of the data. ---*/
+  for (const su2double scale : {1.0, 1e-5, 1e-10, 1e5}) {
+    std::vector<su2double> ys;
+    for (auto v : y) ys.push_back(scale * v);
+    CAkimaInterpolation A(x, ys);
+
+    /*--- Flat regions are preserved, i.e. there is no overshoot next to the steps. ---*/
+    CHECK(A(1.5) / scale == Approx(0.0).margin(1e-12));
+    CHECK(A(2.5) / scale == Approx(0.5));
+    CHECK(A(3.5) / scale == Approx(1.0));
+    CHECK(A(4.5) / scale == Approx(1.0));
+  }
+
+  /*--- Where the gradients on both sides of a knot are constant their average is used,
+   * regardless of round-off errors in the gradients. ---*/
+  const std::vector<su2double> xk{{0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6}};
+  std::vector<su2double> yk;
+  for (auto v : xk) yk.push_back(fabs(v - 0.3));
+  CAkimaInterpolation K(xk, yk);
+  CHECK(K(0.25) == Approx(K(0.35)));
+
+  /*--- Straight line for the minimum number of points. ---*/
+  CAkimaInterpolation A2({0.0, 1.0}, {0.0, 2.0});
+  CHECK(A2(0.5) == Approx(1.0));
+
+  /*--- Constant for a single point. ---*/
+  CAkimaInterpolation A1({1.0}, {3.0});
+  for (const su2double v : {0.0, 1.0, 2.0}) CHECK(A1(v) == 3.0);
+}

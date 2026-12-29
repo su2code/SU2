@@ -47,6 +47,7 @@ CTurbSASolver::CTurbSASolver(CGeometry *geometry, CConfig *config, const CSolver
   /*--- Dimension of the problem --> dependent of the turbulent model ---*/
 
   nVar = 1;
+  restartFieldNames = {"Nu_Tilde"};
   nPrimVar = 1;
   nPoint = geometry->GetnPoint();
   nPointDomain = geometry->GetnPointDomain();
@@ -63,6 +64,7 @@ CTurbSASolver::CTurbSASolver(CGeometry *geometry, CConfig *config, const CSolver
 
   if (config->GetSBSParam().StochasticBackscatter && config->GetSBSParam().SBS_Ctau > 0.0) {
     nVar += 3;
+    restartFieldNames.insert(restartFieldNames.end(), {"StochVar_x", "StochVar_y", "StochVar_z"});
     nVarGrad = nPrimVar = nVar;
   }
 
@@ -956,7 +958,6 @@ void CTurbSASolver::SetTurbVars_WF(CGeometry *geometry, CSolver **solver_contain
 
   for (auto iVertex = 0u; iVertex < geometry->nVertex[val_marker]; iVertex++) {
 
-    const auto iPoint = geometry->vertex[val_marker][iVertex]->GetNode();
     const auto iPoint_Neighbor = geometry->vertex[val_marker][iVertex]->GetNormal_Neighbor();
 
     /*--- Check if the node belongs to the domain (i.e, not a halo node) ---*/
