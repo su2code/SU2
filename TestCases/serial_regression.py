@@ -581,6 +581,14 @@ def main():
     inc_buoyancy.test_vals = [-3.860466, -3.122403, 1.322721, -23.413000]
     test_list.append(inc_buoyancy)
 
+    # Natural convection in a heated square cavity, Boussinesq
+    inc_lam_boussinesq_cavity           = TestCase('inc_lam_boussinesq_cavity')
+    inc_lam_boussinesq_cavity.cfg_dir   = "incomp_navierstokes/boussinesq_cavity"
+    inc_lam_boussinesq_cavity.cfg_file  = "lam_boussinesq_cavity.cfg"
+    inc_lam_boussinesq_cavity.test_iter = 20
+    inc_lam_boussinesq_cavity.test_vals = [-3.889242, -4.664787, -4.877220, -0.266032, -139.140000]
+    test_list.append(inc_lam_boussinesq_cavity)
+
     # Laminar heated cylinder with polynomial fluid model
     inc_poly_cylinder          = TestCase('inc_poly_cylinder')
     inc_poly_cylinder.cfg_dir   = "incomp_navierstokes/cylinder"
@@ -749,6 +757,15 @@ def main():
     schubauer_klebanoff_transition.test_iter    = 10
     schubauer_klebanoff_transition.test_vals    = [-8.284308, -14.269044, 0.000057, 0.007982]
     test_list.append(schubauer_klebanoff_transition)
+
+    # LM flat plate, 2nd-order dual-time restart from two time-step restart files (n and n-1 time levels of LM)
+    lm_flatplate_dualtime_restart           = TestCase('lm_flatplate_dualtime_restart')
+    lm_flatplate_dualtime_restart.cfg_dir   = "transition/flatplate_LM_dualtime"
+    lm_flatplate_dualtime_restart.cfg_file  = "lm_flatplate_restart.cfg"
+    lm_flatplate_dualtime_restart.test_iter = 10
+    lm_flatplate_dualtime_restart.test_vals = [-5.098610, -1.783239, 1.740709, -0.703709, 0.965388, 0.001977]
+    lm_flatplate_dualtime_restart.unsteady  = True
+    test_list.append(lm_flatplate_dualtime_restart)
 
     # E387 Airfoil BC Transition
     trans_e387           = TestCase('trans_e387')
