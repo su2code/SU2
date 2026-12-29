@@ -164,6 +164,11 @@ void CFlowOutput::SetAnalyzeSurface(const CSolver* const*solver, const CGeometry
   const auto flow_nodes = solver[FLOW_SOL]->GetNodes();
   const CVariable* species_nodes = species ? solver[SPECIES_SOL]->GetNodes() : nullptr;
 
+  /*--- The fluid model is used to compute the thermodynamic state of compressible flows, so that
+   *    non-ideal gases are handled correctly. NEMO uses its own gas model and keeps the ideal relations. ---*/
+  const bool useFluidModel = compressible && !config->GetNEMOProblem();
+  CFluidModel* fluidModel = useFluidModel ? solver[FLOW_SOL]->GetFluidModel() : nullptr;
+
   vector<su2double> Surface_MassFlow          (nMarker,0.0);
   vector<su2double> Surface_Mach              (nMarker,0.0);
   vector<su2double> Surface_Temperature       (nMarker,0.0);
@@ -251,10 +256,25 @@ void CFlowOutput::SetAnalyzeSurface(const CSolver* const*solver, const CGeometry
           }
           else{
             Mach              = sqrt(Velocity2)/SoundSpeed;
-            Temperature       = Pressure / (Gas_Constant * Density);
+            /*--- With SST the enthalpy of the node includes the turbulent kinetic energy. ---*/
             Enthalpy          = flow_nodes->GetEnthalpy(iPoint);
-            TotalTemperature  = Temperature * (1.0 + Mach * Mach * 0.5 * (Gamma - 1.0));
-            TotalPressure     = Pressure * pow( 1.0 + Mach * Mach * 0.5 * (Gamma - 1.0), Gamma / (Gamma - 1.0));
+            if (useFluidModel) {
+              /*--- Total state from the total enthalpy and the static entropy (isentropic stagnation).
+               The total enthalpy is computed without the turbulent kinetic energy, as in the boundary
+               conditions and the turbomachinery output. ---*/
+              Temperature     = flow_nodes->GetTemperature(iPoint);
+              fluidModel->SetTDState_Prho(Pressure, Density);
+              const su2double Entropy = fluidModel->GetEntropy();
+              const su2double TotalEnthalpy = fluidModel->GetStaticEnergy() + Pressure / Density + 0.5 * Velocity2;
+              fluidModel->SetTDState_hs(TotalEnthalpy, Entropy);
+              TotalTemperature = fluidModel->GetTemperature();
+              TotalPressure    = fluidModel->GetPressure();
+            }
+            else {
+              Temperature       = Pressure / (Gas_Constant * Density);
+              TotalTemperature  = Temperature * (1.0 + Mach * Mach * 0.5 * (Gamma - 1.0));
+              TotalPressure     = Pressure * pow( 1.0 + Mach * Mach * 0.5 * (Gamma - 1.0), Gamma / (Gamma - 1.0));
+            }
           }
 
           /*--- Compute the mass Surface_MassFlow ---*/
@@ -1949,9 +1969,9 @@ void CFlowOutput::AddHeatCoefficients(const CConfig* config) {
 
   /// BEGIN_GROUP: HEAT, DESCRIPTION: Heat coefficients on all surfaces set with MARKER_MONITORING.
   /// DESCRIPTION: Total heatflux
-  AddHistoryOutput("TOTAL_HEATFLUX", "HF", ScreenOutputFormat::SCIENTIFIC, "HEAT", "Total heatflux on all surfaces set with MARKER_MONITORING.", HistoryFieldType::COEFFICIENT);
+  AddHistoryOutput("TOTAL_HEATFLUX", "HF", ScreenOutputFormat::SCIENTIFIC, "HEAT", "Total heatflux on all surfaces set with MARKER_MONITORING, including radiation if a RADIATION_MODEL is used.", HistoryFieldType::COEFFICIENT);
   /// DESCRIPTION: Maximal heatflux
-  AddHistoryOutput("MAXIMUM_HEATFLUX", "maxHF", ScreenOutputFormat::SCIENTIFIC, "HEAT", "Maximum heatflux across all surfaces set with MARKER_MONITORING.", HistoryFieldType::COEFFICIENT);
+  AddHistoryOutput("MAXIMUM_HEATFLUX", "maxHF", ScreenOutputFormat::SCIENTIFIC, "HEAT", "Maximum heatflux across all surfaces set with MARKER_MONITORING, including radiation if a RADIATION_MODEL is used.", HistoryFieldType::COEFFICIENT);
 
   vector<string> Marker_Monitoring;
   Marker_Monitoring.reserve(config->GetnMarker_Monitoring());
@@ -4251,33 +4271,8 @@ void CFlowOutput::WriteForcesBreakdown(const CConfig* config, const CSolver* flo
 
 bool CFlowOutput::WriteVolumeOutput(CConfig *config, unsigned long Iter, bool force_writing, unsigned short iFile){
 
-  bool writeRestart = false;
-  auto FileFormat = config->GetVolumeOutputFiles();
-
-  if (config->GetTime_Domain()){
-    if (((config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_1ST) || (config->GetTime_Marching() == TIME_MARCHING::TIME_STEPPING)) &&
-        ((Iter == 0) || (Iter % config->GetVolumeOutputFrequency(iFile) == 0))){
-      return true;
-    }
-
-    /* check if we want to write a restart file*/
-    if (FileFormat[iFile] == OUTPUT_TYPE::RESTART_ASCII || FileFormat[iFile] == OUTPUT_TYPE::RESTART_BINARY || FileFormat[iFile] == OUTPUT_TYPE::CSV) {
-      writeRestart = true;
-    }
-
-    /* only write 'double' files for the restart files */
-    if ((config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND) &&
-      ((Iter == 0) || (Iter % config->GetVolumeOutputFrequency(iFile) == 0) ||
-      (((Iter+1) % config->GetVolumeOutputFrequency(iFile) == 0) && writeRestart) || // Restarts need 2 old solutions.
-      (((Iter+2) == config->GetnTime_Iter()) && writeRestart))){      // The last timestep is written anyway but one needs the step before for restarts.
-      return true;
-    }
-  } else {
-    if (config->GetFixed_CL_Mode() && config->GetFinite_Difference_Mode()) return false;
-    return ((Iter > 0) && Iter % config->GetVolumeOutputFrequency(iFile) == 0) || force_writing;
-  }
-
-  return force_writing;
+  if (!config->GetTime_Domain() && config->GetFixed_CL_Mode() && config->GetFinite_Difference_Mode()) return false;
+  return COutput::WriteVolumeOutput(config, Iter, force_writing, iFile);
 }
 
 void CFlowOutput::SetTimeAveragedFields(const CConfig *config) {
