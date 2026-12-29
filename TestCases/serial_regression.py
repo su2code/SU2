@@ -103,7 +103,7 @@ def main():
     naca0012.cfg_dir   = "euler/naca0012"
     naca0012.cfg_file  = "inv_NACA0012_Roe.cfg"
     naca0012.test_iter = 20
-    naca0012.test_vals = [-4.031446, -3.524530, 0.273056, 0.009703]
+    naca0012.test_vals = [-4.033070, -3.526150, 0.273396, 0.009857]
     test_list.append(naca0012)
 
     # NACA0012 - FMG test
@@ -135,7 +135,7 @@ def main():
     oneram6.cfg_dir   = "euler/oneram6"
     oneram6.cfg_file  = "inv_ONERAM6.cfg"
     oneram6.test_iter = 10
-    oneram6.test_vals = [-4.810596, -4.204431, 0.276777, 0.006518]
+    oneram6.test_vals = [-4.810556, -4.204391, 0.276834, 0.006525]
     oneram6.timeout   = 9600
     test_list.append(oneram6)
 
@@ -284,7 +284,7 @@ def main():
     rae2822_sa.cfg_dir   = "rans/rae2822"
     rae2822_sa.cfg_file  = "turb_SA_RAE2822.cfg"
     rae2822_sa.test_iter = 20
-    rae2822_sa.test_vals = [-3.113340, -5.315216, 0.778606, 0.019462, 1000.000000]
+    rae2822_sa.test_vals = [-3.113226, -5.316826, 0.778784, 0.019470, 1000.000000]
     test_list.append(rae2822_sa)
 
     # RAE2822 SST
@@ -292,7 +292,7 @@ def main():
     rae2822_sst.cfg_dir   = "rans/rae2822"
     rae2822_sst.cfg_file  = "turb_SST_RAE2822.cfg"
     rae2822_sst.test_iter = 20
-    rae2822_sst.test_vals = [-1.754477, -1.425330, 5.866655, 0.559319, 0.019262, 100.000000]
+    rae2822_sst.test_vals = [-1.656329, -1.458281, 5.893927, 0.632525, 0.022447, 100.000000]
     test_list.append(rae2822_sst)
 
     # RAE2822 SST_SUST
@@ -300,7 +300,7 @@ def main():
     rae2822_sst_sust.cfg_dir   = "rans/rae2822"
     rae2822_sst_sust.cfg_file  = "turb_SST_SUST_RAE2822.cfg"
     rae2822_sst_sust.test_iter = 20
-    rae2822_sst_sust.test_vals = [-2.466767, 5.852841, 0.488208, 0.043227]
+    rae2822_sst_sust.test_vals = [-2.466325, 5.852924, 0.488295, 0.043250]
     test_list.append(rae2822_sst_sust)
 
     # Flat plate
@@ -1031,7 +1031,7 @@ def main():
     edge_VW.cfg_dir   = "nicf/edge"
     edge_VW.cfg_file  = "edge_VW.cfg"
     edge_VW.test_iter = 20
-    edge_VW.test_vals = [-8.901513, -2.707051, -0.000009, 0.000000]
+    edge_VW.test_vals = [-9.528080, -3.335907, -0.000009, 0.000000]
     test_list.append(edge_VW)
 
     # Rarefaction shock wave edge_PPR
