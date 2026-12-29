@@ -117,6 +117,15 @@ class AnalysisTests(unittest.TestCase):
             self.status([-9 + 0.5 * math.sin(i / 40) for i in STEADY]), LIVE.CYCLING
         )
 
+    def test_short_limit_cycles(self):
+        # periods of 40 to 100 iterations at any phase; with blocks as long as
+        # the period, or the net change from the endpoints, many were missed
+        xs = list(range(6000))
+        for period in range(40, 101, 4):
+            for phase in (0.0, 1.0, 2.0, 3.0, 4.0, 5.0):
+                ys = [-9 + 0.5 * math.sin(2 * math.pi * i / period + phase) for i in xs]
+                self.assertEqual(self.status(ys, xs), LIVE.CYCLING, (period, phase))
+
     def test_noisy_converging(self):
         # explicit schemes alternate from one iteration to the next on top of
         # a slow decrease, which must not be read as a limit cycle
