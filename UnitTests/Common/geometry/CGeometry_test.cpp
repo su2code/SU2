@@ -143,6 +143,57 @@ TEST_CASE("Set bound control volume", "[Geometry]") {
   CHECK(TestCase->geometry->vertex[5][3]->GetNormal()[2] == 0.03125);
 }
 
+TEST_CASE("Merging of slip wall normals", "[Geometry]") {
+  UnitQuadTestCase field;
+  field.SetOption("MARKER_HEATFLUX= (NONE)");
+  field.SetOption("MARKER_CUSTOM= (x_minus, y_minus, z_plus)");
+  field.AddOption("MARKER_EULER= (x_plus, y_plus)");
+  field.AddOption("MARKER_SYM= (z_minus)");
+  field.AddOption("MARKER_DEFORM_MESH_SYM_PLANE= (z_minus)");
+  field.InitConfig();
+  field.InitGeometry();
+  auto& geometry = *field.geometry;
+
+  /*--- Bend the two walls, the symmetry plane remains flat. ---*/
+  for (auto iPoint = 0ul; iPoint < geometry.GetnPoint(); ++iPoint) {
+    const su2double x = geometry.nodes->GetCoord(iPoint, 0), y = geometry.nodes->GetCoord(iPoint, 1);
+    geometry.nodes->SetCoord(iPoint, 0, x + 0.2 * x * y * (1 - y));
+    geometry.nodes->SetCoord(iPoint, 1, y + 0.2 * y * x * (1 - x));
+  }
+  geometry.SetControlVolume(field.config.get(), UPDATE);
+  geometry.SetBoundControlVolume(field.config.get(), UPDATE);
+
+  /*--- The curved walls act as one surface (same normal), the plane has to remain a separate constraint. ---*/
+  const auto xPlus = field.config->GetMarker_All_TagBound("x_plus");
+  const auto yPlus = field.config->GetMarker_All_TagBound("y_plus");
+  const auto zMinus = field.config->GetMarker_All_TagBound("z_minus");
+
+  auto checkSharedNodes = [&](unsigned short iMarker, unsigned short jMarker, unsigned short other, int expected) {
+    auto unitNormal = [&](unsigned short marker, unsigned long iVertex) {
+      std::array<su2double, 3> normal{};
+      const auto it = geometry.symmetryNormals[marker].find(iVertex);
+      if (it != geometry.symmetryNormals[marker].end()) return it->second;
+      geometry.vertex[marker][iVertex]->GetNormal(normal.data());
+      const su2double area = GeometryToolbox::Norm(3, normal.data());
+      for (auto& component : normal) component /= area;
+      return normal;
+    };
+    auto nShared = 0;
+    for (auto iVertex = 0ul; iVertex < geometry.GetnVertex(iMarker); ++iVertex) {
+      const auto iPoint = geometry.vertex[iMarker][iVertex]->GetNode();
+      const auto jVertex = geometry.nodes->GetVertex(iPoint, jMarker);
+      if (jVertex < 0 || geometry.nodes->GetVertex(iPoint, other) >= 0) continue;
+      ++nShared;
+      const auto iNormal = unitNormal(iMarker, iVertex), jNormal = unitNormal(jMarker, jVertex);
+      CHECK(GeometryToolbox::DotProduct(3, iNormal.data(), jNormal.data()) == Approx(expected).margin(1e-12));
+    }
+    CHECK(nShared == 4);
+  };
+  checkSharedNodes(xPlus, yPlus, zMinus, 1);
+  checkSharedNodes(xPlus, zMinus, yPlus, 0);
+  checkSharedNodes(yPlus, zMinus, xPlus, 0);
+}
+
 TEST_CASE("Periodic slip-wall normal", "[Periodic]") {
   const bool multigrid = GENERATE(false, true);
   UnitQuadTestCase field;
