@@ -738,13 +738,6 @@ public:
   inline virtual void Set_NewSolution() { }
 
   /*!
-   * \brief Load the geometries at the previous time states n and nM1.
-   * \param[in] geometry - Geometrical definition of the problem.
-   * \param[in] config - Definition of the particular problem.
-   */
-  void Restart_OldGeometry(CGeometry *geometry, CConfig *config) const;
-
-  /*!
    * \brief A virtual member.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] solver_container - Container vector with all the solutions.
@@ -3363,6 +3356,12 @@ public:
    * \return Value of the velocity at the infinity.
    */
   inline virtual su2double *GetVelocity_Inf(void) { return nullptr; }
+
+  /*!
+   * \brief Get the number of outlet faces of this rank with reversed normal velocity.
+   * \return Count summed over all outlet markers, finest grid only.
+   */
+  inline virtual unsigned long GetnBackflowFaces() const { return 0; }
 
   /*!
    * \brief A virtual member.
