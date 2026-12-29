@@ -577,7 +577,9 @@ void CTurbSASolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_conta
     /*--- For rough walls, the boundary condition is given by
     * (\frac{\partial \nu}{\partial n})_wall = \frac{\nu}{0.03*k_s}
     * where \nu is the solution variable, $n$ is the wall normal direction
-    * and k_s is the equivalent sand grain roughness specified. ---*/
+    * (pointing into the fluid) and k_s is the equivalent sand grain roughness
+    * specified. \nu decreases towards the wall, therefore the diffusive flux
+    * leaves the domain and is added to the residual. ---*/
 
     /*--- Compute dual-grid area and boundary normal ---*/
     su2double Normal[MAXNDIM] = {0.0};
@@ -596,10 +598,10 @@ void CTurbSASolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_conta
     su2double coeff = (nu_lam + nodes->GetSolution(iPoint,0)) / denom;
 
     su2double Res_Wall = Area * coeff * nodes->GetSolution(iPoint,0);
-    LinSysRes(iPoint, 0) -= Res_Wall;
+    LinSysRes(iPoint, 0) += Res_Wall;
 
     su2double Jac_Wall = Area * (coeff + nodes->GetSolution(iPoint,0) / denom);
-    if (implicit) Jacobian.AddVal2Diag(iPoint, 0, -Jac_Wall);
+    if (implicit) Jacobian.AddVal2Diag(iPoint, 0, Jac_Wall);
   }
   END_SU2_OMP_FOR
 }
