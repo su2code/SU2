@@ -658,6 +658,15 @@ def main():
     turb_flatplate.test_vals = [-0.187388, 0.003749, 10.000000, -1.406182]
     test_list.append(turb_flatplate)
 
+    # Flat plate, ParMETIS partitioning weighted by the cell anisotropy
+    turb_flatplate_parmetis           = TestCase('turb_flatplate_parmetis')
+    turb_flatplate_parmetis.cfg_dir   = "rans/flatplate"
+    turb_flatplate_parmetis.cfg_file  = "turb_SA_flatplate_parmetis.cfg"
+    turb_flatplate_parmetis.test_iter = 20
+    turb_flatplate_parmetis.test_vals = [-0.187371, 0.003736, 10.000000, -1.599023]
+    turb_flatplate_parmetis.command   = TestCase.Command("mpirun --oversubscribe -n 4", "SU2_CFD")
+    test_list.append(turb_flatplate_parmetis)
+
     # Flat plate with SA and the Full-MG startup
     turb_sa_flatplate_fullmg = TestCase('turb_sa_flatplate_fullmg')
     turb_sa_flatplate_fullmg.cfg_dir = "rans/flatplate"
@@ -758,6 +767,16 @@ def main():
     turb_oneram6.test_vals = [-2.419976, -6.631992, 0.238577, 0.159694, 0.000000]
     turb_oneram6.timeout   = 3200
     test_list.append(turb_oneram6)
+
+    # ONERA M6 Wing, ParMETIS partitioning weighted by the cell anisotropy
+    turb_oneram6_parmetis           = TestCase('turb_oneram6_parmetis')
+    turb_oneram6_parmetis.cfg_dir   = "rans/oneram6"
+    turb_oneram6_parmetis.cfg_file  = "turb_ONERAM6_parmetis.cfg"
+    turb_oneram6_parmetis.test_iter = 10
+    turb_oneram6_parmetis.test_vals = [-2.419977, -6.631995, 0.238576, 0.159694, 5.000000, -4.956478]
+    turb_oneram6_parmetis.command   = TestCase.Command("mpirun --oversubscribe -n 4", "SU2_CFD")
+    turb_oneram6_parmetis.timeout   = 3200
+    test_list.append(turb_oneram6_parmetis)
 
     # ONERA M6 Wing - vorticity confinement
     turb_oneram6_vc = TestCase('turb_oneram6_vc')
