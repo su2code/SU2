@@ -635,10 +635,8 @@ void CUpwAUSMPLUSM_NEMO::ComputeInterfaceQuantities(const CConfig* config, su2do
   su2double P_un[MAXNDIM] = {0.0};
 
   for (auto iDim = 0ul; iDim < nDim; iDim++) {
-    su2double Vel_L = (Velocity_i[iDim] + ProjVelocity_i * UnitNormal[iDim]);
-    su2double Vel_R = (Velocity_j[iDim] - ProjVelocity_j * UnitNormal[iDim]);
-
-    P_un[iDim] = -g * Gamma_ij * 0.5 * (Pressure_i + Pressure_j) / A_F * P_LP * P_RM * (Vel_R - Vel_L);
+    P_un[iDim] =
+        -g * Gamma_ij * 0.5 * (Pressure_i + Pressure_j) / A_F * P_LP * P_RM * (Velocity_j[iDim] - Velocity_i[iDim]);
   }
 
   /*--- Pressure flux ---*/
