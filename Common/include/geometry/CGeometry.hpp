@@ -1154,6 +1154,14 @@ class CGeometry {
   void ComputeSurfaceAreaCfgFile(const CConfig* config);
 
   /*!
+   * \brief Compute the surface area of all global markers on the finest grid and copy it to the coarse grids.
+   * \note The area is not computed on each grid because the coarse normals cancel out in part on curved walls.
+   * \param[in] geometry_container - Geometry of all multigrid levels.
+   * \param[in] config - Definition of the particular problem.
+   */
+  static void ComputeSurfaceAreaAllGrids(CGeometry** geometry_container, const CConfig* config);
+
+  /*!
    * \brief Get global Surface Area to a local marker.
    * \param[in] config - Definition of the particular problem.
    * \param[in] val_marker - Local surface marker.

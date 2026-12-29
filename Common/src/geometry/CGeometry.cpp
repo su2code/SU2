@@ -2883,7 +2883,7 @@ void CGeometry::UpdateGeometry(CGeometry** geometry_container, CConfig* config) 
   }
 
   /*--- Compute the global surface areas for all markers. ---*/
-  geometry_container[MESH_0]->ComputeSurfaceAreaCfgFile(config);
+  ComputeSurfaceAreaAllGrids(geometry_container, config);
 }
 
 void CGeometry::SetCustomBoundary(CConfig* config) {
@@ -2943,6 +2943,15 @@ void CGeometry::UpdateCustomBoundaryConditions(CGeometry** geometry_container, C
       }
     }
   }
+}
+
+void CGeometry::ComputeSurfaceAreaAllGrids(CGeometry** geometry_container, const CConfig* config) {
+  geometry_container[MESH_0]->ComputeSurfaceAreaCfgFile(config);
+
+  SU2_OMP_MASTER
+  for (auto iMesh = 1u; iMesh <= config->GetnMGLevels(); iMesh++)
+    geometry_container[iMesh]->SurfaceAreaCfgFile = geometry_container[MESH_0]->SurfaceAreaCfgFile;
+  END_SU2_OMP_MASTER
 }
 
 void CGeometry::ComputeSurfaceAreaCfgFile(const CConfig* config){
