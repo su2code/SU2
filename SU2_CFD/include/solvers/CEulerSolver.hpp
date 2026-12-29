@@ -978,6 +978,17 @@ protected:
   void ComputeUnderRelaxationFactor(const CConfig *config, CSolver **solver_container) final;
 
   /*!
+   * \brief Factor that limits the relative change of density and internal energy at one point to MAX_UPDATE_FLOW.
+   * \param[in] solver_container - Container vector with all the solutions (of the same grid level).
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iPoint - Index of the point.
+   * \param[in] update - Proposed change of the conservative variables at the point.
+   * \return Factor for the whole update of the point.
+   */
+  su2double GetUpdateLimitFactor(CSolver** solver_container, const CConfig* config, unsigned long iPoint,
+                                 const su2double* update) const final;
+
+  /*!
    * \brief Identify points where the static temperature is an outlier to treat them
    *        as non-physical, e.g. force the reconstruction to be 1st order.
    */

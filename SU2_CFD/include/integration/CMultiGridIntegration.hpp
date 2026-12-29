@@ -113,10 +113,13 @@ private:
   /*!
    * \brief Set the value of the corrected fine grid solution.
    * \param[out] sol_fine - Pointer to the solution on the fine grid.
+   * \param[in] solver_container_fine - Container vector with all the solutions on the fine grid.
    * \param[in] geo_fine - Geometrical definition of the fine grid.
    * \param[in] config - Definition of the particular problem.
+   * \param[in] iMesh - Index of the fine grid level.
    */
-  void SetProlongated_Correction(CSolver *sol_fine, CGeometry *geo_fine, CConfig *config, unsigned short iMesh);
+  void SetProlongated_Correction(CSolver *sol_fine, CSolver **solver_container_fine, CGeometry *geo_fine,
+                                 CConfig *config, unsigned short iMesh);
 
   /*!
    * \brief Compute the gradient in coarse grid using the fine grid information.

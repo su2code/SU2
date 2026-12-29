@@ -72,6 +72,11 @@ TEST_CASE("SST relaxation limits thermal energy when k dominates", "[SST][UnderR
   flow->ComputeUnderRelaxationFactor(test.config.get(), test.solver);
   CHECK(nodes->GetUnderRelaxation(0) == Approx(0.02));
   CHECK(201.0 - 10.0 * nodes->GetUnderRelaxation(0) - 200.0 > 0.0);
+  // The multigrid correction uses the same limit, through the base class.
+  CSolver* solver = test.solver[FLOW_SOL];
+  const su2double large[] = {0.0, 0.0, 0.0, -10.0}, small[] = {0.0, 0.0, 0.0, -0.1};
+  CHECK(solver->GetUpdateLimitFactor(test.solver, test.config.get(), 0, large) == Approx(0.02));
+  CHECK(solver->GetUpdateLimitFactor(test.solver, test.config.get(), 0, small) == 1.0);
   // Exercise the production implicit-Euler caller, not only the relaxation helper.
   nodes->Set_OldSolution();
   flow->Jacobian.SetValZero();
