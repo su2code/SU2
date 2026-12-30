@@ -261,10 +261,11 @@ void CDiscAdjMultizoneDriver::StartSolver() {
 
     Run();
 
-    if (COutput::GetInterruptReceived()) {
+    if (COutput::GetStopFileFound() || COutput::GetInterruptReceived()) {
       if (rank == MASTER_NODE) {
         cout << "\n----------------------------- Solver Exit -------------------------------";
-        cout << "\nInterrupt signal received, exiting after time iteration " << TimeIter << "." << endl;
+        cout << (COutput::GetStopFileFound() ? "\nStop file found" : "\nInterrupt signal received")
+             << ", exiting after time iteration " << TimeIter << "." << endl;
         if (COutput::GetResultFilesSkipped()) cout << "Result files are not written (SIGINT)." << endl;
         cout << "-------------------------------------------------------------------------" << endl;
       }
@@ -664,7 +665,8 @@ void CDiscAdjMultizoneDriver::Run() {
 
   if (time_domain) {
     for (const auto& ls : LinSolver) ls.ResetDeflation();
-    EvaluateSensitivities(TimeIter, (TimeIter+1) == driver_config->GetnTime_Iter() || COutput::GetInterruptReceived());
+    const bool stop = COutput::CheckStopFile();
+    EvaluateSensitivities(TimeIter, stop || (TimeIter+1) == driver_config->GetnTime_Iter());
   }
 
 }

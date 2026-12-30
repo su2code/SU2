@@ -284,6 +284,8 @@ COutput::COutput(const CConfig *config, unsigned short ndim, bool fem_output):
 void COutput::InstallInterruptHandler() {
   /*--- Keep SIGINT ignored if the parent process requested it. ---*/
   if (signal(SIGINT, SIG_IGN) != SIG_IGN) signal(SIGINT, signalHandler);
+  /*--- METIS leaves a SIGTERM handler that works only once, install it again. ---*/
+  signal(SIGTERM, signalHandler);
 }
 
 bool COutput::GetResultFilesSkipped() { return SKIP_RESULT_FILES; }
@@ -1254,9 +1256,9 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
 
   if (convFields.empty() || Iteration < config->GetStartConv_Iter()) convergence = false;
 
-  /*--- In steady problems the stop file and a SIGTERM or SIGINT signal interrupt the iterations. In
-   *    time-domain problems all are checked by the drivers at the end of each time step, so that the
-   *    current one is completed with all its inner iterations. ---*/
+  /*--- In steady problems the stop file and a SIGTERM signal interrupt the iterations. In time-domain
+   *    problems both are checked by the drivers at the end of each time step, so that the current one
+   *    is completed with all its inner iterations. SIGINT always interrupts the iterations. ---*/
 
   const bool checkStopFile = !config->GetTime_Domain();
 
@@ -1283,8 +1285,9 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
   convergenceInterrupted = global[1] > 0;
   SKIP_RESULT_FILES = global[3] > 0;
   if (global[4] > 0 && !STOP_RECEIVED && rank == MASTER_NODE) {
-    cout << "\nInterrupt signal received, completing the current "
-         << (config->GetTime_Domain() ? "time step" : "iteration") << " first." << endl;
+    cout << "\nInterrupt signal received, "
+         << (checkStopFile || SKIP_RESULT_FILES ? "stopping after this iteration."
+                                                : "completing the current time step first.") << endl;
   }
   STOP_RECEIVED = global[4] > 0;
 

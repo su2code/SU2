@@ -25,6 +25,8 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <csignal>
+
 #include "../include/SU2_CFD.hpp"
 #include "../../Common/include/tracy_structure.hpp"
 #include "Eigen/src/Core/products/Parallelizer.h"
@@ -160,7 +162,13 @@ int main(int argc, char *argv[]) {
   /*--- Finalize OpenMP. ---*/
   omp_finalize();
 
-  /*--- 128 + SIGINT: the run was interrupted and the result files were not written. ---*/
-  return COutput::GetResultFilesSkipped() ? 130 : EXIT_SUCCESS;
+  /*--- End with the default SIGINT action, so that calling scripts also stop. ---*/
+  if (COutput::GetResultFilesSkipped()) {
+    cout.flush();
+    signal(SIGINT, SIG_DFL);
+    raise(SIGINT);
+  }
+
+  return EXIT_SUCCESS;
 
 }

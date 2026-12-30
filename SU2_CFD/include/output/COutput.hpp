@@ -612,7 +612,8 @@ public:
   bool GetConvergenceInterrupted() const {return convergenceInterrupted;}
 
   /*!
-   * \brief Catch SIGINT (Ctrl-C): stop at the end of the iteration without writing result files.
+   * \brief Catch SIGINT (Ctrl-C) to stop at the end of the iteration without writing result files.
+   *        Call it after the mesh partitioning, it also installs the SIGTERM handler again.
    */
   static void InstallInterruptHandler();
 
