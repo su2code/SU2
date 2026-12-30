@@ -313,6 +313,14 @@ def obj_dp(config, state, this_obj, def_objs):
 #: def obj_dp()
 
 
+def dv_gradient_scale(grad_method, dv_scl):
+    """Factor that turns a gradient from su2grad into the gradient with respect to
+    the optimizer variable x, where the design variable value is dv_scl * x
+    (see Config.unpack_dvs). Finite differences perturb x itself, adjoint and
+    geometry gradients are taken with respect to the design variable value."""
+    return 1.0 if grad_method == "FINDIFF" else dv_scl
+
+
 def obj_df(dvs, config, state=None):
     """vals = SU2.eval.obj_df(dvs,config,state=None)
 
@@ -367,8 +375,9 @@ def obj_df(dvs, config, state=None):
         global_factor = float(config["OPT_GRADIENT_FACTOR"])
         k = 0
         for i_dv, dv_scl in enumerate(dv_scales):
+            dv_factor = dv_gradient_scale(grad_method, dv_scl)
             for i_grd in range(dv_size[i_dv]):
-                grad[k] = grad[k] * global_factor / dv_scl
+                grad[k] = grad[k] * global_factor * dv_factor
                 k = k + 1
 
         vals_out.append(grad)
@@ -397,8 +406,9 @@ def obj_df(dvs, config, state=None):
             # scaling and sign
             k = 0
             for i_dv, dv_scl in enumerate(dv_scales):
+                dv_factor = dv_gradient_scale(grad_method, dv_scl)
                 for i_grd in range(dv_size[i_dv]):
-                    grad[k] = grad[k] * sign * scale * global_factor / dv_scl
+                    grad[k] = grad[k] * sign * scale * global_factor * dv_factor
                     k = k + 1
 
             vals_out.append(grad)
@@ -492,8 +502,9 @@ def con_dceq(dvs, config, state=None):
         # scaling
         k = 0
         for i_dv, dv_scl in enumerate(dv_scales):
+            dv_factor = dv_gradient_scale(grad_method, dv_scl)
             for i_grd in range(dv_size[i_dv]):
-                grad[k] = grad[k] * global_factor / dv_scl
+                grad[k] = grad[k] * global_factor * dv_factor
                 k = k + 1
 
         vals_out.append(grad)
@@ -593,8 +604,9 @@ def con_dcieq(dvs, config, state=None):
         # scaling and sign
         k = 0
         for i_dv, dv_scl in enumerate(dv_scales):
+            dv_factor = dv_gradient_scale(grad_method, dv_scl)
             for i_grd in range(dv_size[i_dv]):
-                grad[k] = grad[k] * sign * global_factor / dv_scl
+                grad[k] = grad[k] * sign * global_factor * dv_factor
                 k = k + 1
 
         vals_out.append(grad)

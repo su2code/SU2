@@ -42,12 +42,31 @@ from __future__ import print_function
 # imports
 import os, sys, shutil
 import argparse
+import tempfile
+from pathlib import Path
 
 sys.path.append(os.environ["SU2_RUN"])
 import SU2
 import SU2.util.polarSweepLib as psl
 import copy
 import numpy as np
+
+
+def merge_history(previous, current):
+    """Prepend the previous sweep without duplicating the solver's header."""
+    with tempfile.TemporaryDirectory(dir=current.parent) as folder:
+        merged = Path(folder) / current.name
+        shutil.copyfile(previous, merged)
+        with merged.open("r+b") as out, current.open("rb") as new:
+            # SU2_CFD writes column names in CSV and a preceding VARIABLES line in Tecplot.
+            for _ in range(2 if current.suffix == ".dat" else 1):
+                if out.readline().strip() != new.readline().strip():
+                    raise ValueError(
+                        f"Incompatible history headers: {previous}, {current}"
+                    )
+            out.seek(0, os.SEEK_END)
+            shutil.copyfileobj(new, out)
+        merged.replace(current)
 
 
 def main():
@@ -418,6 +437,8 @@ def main():
     binary_restart = config.get("READ_BINARY_RESTART", "YES")
     file_ext = ".dat" if binary_restart == "YES" else ".csv"
     solution_file = SU2.io.trim_extension(config.SOLUTION_FILENAME) + file_ext
+    history_ext = SU2.io.get_extension(config.get("TABULAR_FORMAT", "CSV"))
+    history_file = config.CONV_FILENAME + "_direct" + history_ext
 
     firstSweepPoint = True
     # iterate mach
@@ -567,15 +588,10 @@ def main():
             shutil.copy2(solution_file, "DIRECT")
 
             if os.path.isdir(caseName):
-                command = (
-                    "cat "
-                    + caseName
-                    + "/history_direct.dat DIRECT/history_direct.dat > tmp && mv tmp "
-                    + "DIRECT/history_direct.dat"
-                )
-                if options.verbose:
-                    print(command)
-                os.system(command)
+                previous = Path(caseName) / history_file
+                current = Path("DIRECT") / history_file
+                if previous.is_file() and not previous.samefile(current):
+                    merge_history(previous, current)
                 shutil.rmtree(caseName)
 
             command = "cp -p -R DIRECT " + caseName
