@@ -187,6 +187,13 @@ protected:
    */
   void SetUndivided_Laplacian(CGeometry *geometry, const CConfig *config);
 
+  /*!
+   * \brief Map restart field names to zero-based columns in Restart_Data.
+   * \param[in] names - Field names in the order expected by the solver.
+   * \return One column per name, or -1 for each missing field.
+   */
+  vector<int> GetRestartFieldIndices(const vector<string>& names) const;
+
 private:
 
   /*!
@@ -3356,6 +3363,12 @@ public:
    * \return Value of the velocity at the infinity.
    */
   inline virtual su2double *GetVelocity_Inf(void) { return nullptr; }
+
+  /*!
+   * \brief Get the number of outlet faces of this rank with reversed normal velocity.
+   * \return Count summed over all outlet markers, finest grid only.
+   */
+  inline virtual unsigned long GetnBackflowFaces() const { return 0; }
 
   /*!
    * \brief A virtual member.

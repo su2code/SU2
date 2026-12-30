@@ -240,7 +240,9 @@ class CFVMFlowSolverBase : public CSolver {
    * \brief Protected constructor, this class is not directly instantiable.
    */
   CFVMFlowSolverBase(const CGeometry& geometry, const CConfig& config)
-    : CSolver(), prim_idx(geometry.GetnDim(), config.GetnSpecies()) {}
+      : CSolver(),
+        prim_idx(geometry.GetnDim(), config.GetnSpecies()),
+        omp_chunk_size(computeStaticChunkSize(geometry.GetnPoint(), omp_get_max_threads(), OMP_MAX_SIZE)) {}
 
   /*!
    * \brief Set reference values for pressure, forces, etc., e.g. "AeroCoeffForceRef".
@@ -1092,7 +1094,7 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] config - Definition of the particular problem.
    * \param[in] reconstruction - indicator that the gradient being computed is for upwind reconstruction.
    */
-  void SetPrimitive_Gradient_GG(CGeometry* geometry, const CConfig* config, bool reconstruction = false) override;
+  void SetPrimitive_Gradient_GG(CGeometry* geometry, const CConfig* config, bool reconstruction = false) final;
 
   /*!
    * \brief Compute the gradient of the primitive variables using a Least-Squares method,
