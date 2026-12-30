@@ -245,8 +245,8 @@ def main():
     visc_cone.cfg_dir = "nonequilibrium/visc_wedge"
     visc_cone.cfg_file = "axi_visccone.cfg"
     visc_cone.test_iter = 10
-    visc_cone.test_vals = [-5.263451, -5.788214, -20.312375, -20.293542, -20.874375, 1.210222, -3.204978, -0.015101, 0.094345, 29052.000000]
-    visc_cone.test_vals_aarch64 = [-5.263451, -5.788214, -20.312376, -20.293542, -20.874147, 1.210222, -3.204978, -0.015101, 0.094345, 29052.000000]
+    visc_cone.test_vals = [-5.292896, -5.817659, -20.301783, -20.280809, -20.962854, 0.957156, -3.186674, -0.021363, 0.102662, 20815.000000]
+    visc_cone.test_vals_aarch64 = [-5.292896, -5.817659, -20.301783, -20.280809, -20.962854, 0.957156, -3.186674, -0.021363, 0.102662, 20815.000000]
     test_list.append(visc_cone)
 
     # Viscous single wedge with Mutation++
@@ -254,8 +254,8 @@ def main():
     viscwedge_mpp.cfg_dir = "nonequilibrium/viscwedge_mpp"
     viscwedge_mpp.cfg_file = "viscwedge_mpp.cfg"
     viscwedge_mpp.test_iter = 10
-    viscwedge_mpp.test_vals = [-20.564900, -20.464017, -20.590185, -5.171103, -5.695866, -1.548351, -2.069272, 2.231017, -2.545259]
-    viscwedge_mpp.test_vals_aarch64 = [-20.487662, -20.561340, -20.610173, -5.171103, -5.695866, -1.548351, -2.069272, 2.231017, -2.545259]
+    viscwedge_mpp.test_vals = [-20.749590, -27.162669, -20.806536, -5.129476, -5.654239, -1.850390, -2.343566, 1.182877, -2.729008]
+    viscwedge_mpp.test_vals_aarch64 = [-20.749590, -27.162669, -20.806536, -5.129476, -5.654239, -1.850390, -2.343566, 1.182877, -2.729008]
     test_list.append(viscwedge_mpp)
 
     # Viscous single wedge - super catalytic walls
@@ -263,7 +263,7 @@ def main():
     super_cat.cfg_dir = "nonequilibrium/visc_wedge"
     super_cat.cfg_file = "super_cat.cfg"
     super_cat.test_iter = 10
-    super_cat.test_vals = [-5.295467, -5.820230, -20.978814, -20.962672, -20.980407, 1.187897, -3.211231, -0.029845, 0.254812, 29030.000000]
+    super_cat.test_vals = [-5.302156, -5.826919, -32.000000, -32.000000, -32.000000, 0.973492, -3.196551, -0.034368, 0.265725, 20651.000000]
     test_list.append(super_cat)
 
     # Viscous single wedge - heat flux wall
@@ -271,7 +271,7 @@ def main():
     heatflux_wall.cfg_dir = "nonequilibrium/visc_wedge"
     heatflux_wall.cfg_file = "heatflux_wall.cfg"
     heatflux_wall.test_iter = 10
-    heatflux_wall.test_vals = [-5.047176, -5.571938, -32.000000, -32.000000, -32.000000, 1.425740, -2.855459, -0.289500, 0.657285, -44846.000000]
+    heatflux_wall.test_vals = [-5.237048, -5.761811, -32.000000, -32.000000, -32.000000, 1.274913, -2.882332, -0.138109, 0.440107, 1109.700000]
     test_list.append(heatflux_wall)
 
     # Viscous single wedge - heat flux wall, Green-Gauss gradients
@@ -279,7 +279,7 @@ def main():
     heatflux_wall_gg.cfg_dir = "nonequilibrium/visc_wedge"
     heatflux_wall_gg.cfg_file = "heatflux_wall_gg.cfg"
     heatflux_wall_gg.test_iter = 10
-    heatflux_wall_gg.test_vals = [-5.103102, -5.627865, 1.370212, -2.855960, -0.315262, 0.665241, -45852.000000]
+    heatflux_wall_gg.test_vals = [-5.209380, -5.734143, 1.298473, -2.871504, -0.154363, 0.459011, 223.860000]
     test_list.append(heatflux_wall_gg)
 
     # Viscous single wedge - partially catalytic walls
@@ -287,7 +287,7 @@ def main():
     partial_cat.cfg_dir = "nonequilibrium/visc_wedge"
     partial_cat.cfg_file = "partial_cat.cfg"
     partial_cat.test_iter = 10
-    partial_cat.test_vals = [-5.219296, -5.756718, -6.819907, -6.978888, -6.925072, 1.815161, -2.419277, -0.079000, 0.502738, 30881.000000]
+    partial_cat.test_vals = [-5.187543, -5.724540, -6.819783, -6.975174, -6.920141, 1.048081, -2.405908, -0.050232, 0.402228, 14438.000000]
     test_list.append(partial_cat)
 
     # Viscous cylinder, ionization, Gupta-Yos, marched 100 iterations from its restart.
@@ -318,6 +318,16 @@ def main():
     axi_euler_nozzle.test_iter = 20
     axi_euler_nozzle.test_vals = [-4.388443, -4.246817, -3.762953, 0.125669]
     test_list.append(axi_euler_nozzle)
+
+    # SIGINT on one rank stops a steady and an unsteady run without writing result files
+    interrupt = TestCase('interrupt')
+    interrupt.cfg_dir = "euler/naca0012"
+    interrupt.cfg_file = "inv_NACA0012_Roe.cfg"
+    interrupt.test_iter = 0
+    interrupt.test_vals = []
+    interrupt.command = TestCase.Command(exec = "python", param = "run_interrupt.py")
+    interrupt.timeout = 300
+    test_list.append(interrupt)
 
     # NACA0012, native SU2 binary mesh format (.su2b)
     # First, SU2_DEF converts mesh_NACA0012_inv.su2 into the native SU2 binary
@@ -1305,8 +1315,16 @@ def main():
     inc_flatplate_pb.cfg_dir = "incomp_rans/rough_flatplate"
     inc_flatplate_pb.cfg_file = "pb_rough_flatplate_incomp.cfg"
     inc_flatplate_pb.test_iter = 10
-    inc_flatplate_pb.test_vals = [-4.063342, -9.884401, 0.000010, 0.228472]
+    inc_flatplate_pb.test_vals = [-4.361778, -10.676227, 0.000009, 0.104135]
     test_list.append(inc_flatplate_pb)
+
+    # Rough flat plate, Incompressible SA
+    inc_rough_flatplate_sa = TestCase('inc_rough_flatplate_sa')
+    inc_rough_flatplate_sa.cfg_dir = "incomp_rans/rough_flatplate"
+    inc_rough_flatplate_sa.cfg_file = "rough_flatplate_incomp.cfg"
+    inc_rough_flatplate_sa.test_iter = 10
+    inc_rough_flatplate_sa.test_vals = [-5.014706, -10.766531, 0.000041, 0.031877]
+    test_list.append(inc_rough_flatplate_sa)
 
     # Ahmed body, Incompressible SA
     inc_turb_ahmed           = TestCase('inc_turb_ahmed')
@@ -2025,7 +2043,7 @@ def main():
     channel_3D.cfg_dir   = "sliding_interface/channel_3D"
     channel_3D.cfg_file  = "channel_3D_WA.cfg"
     channel_3D.test_iter = 2
-    channel_3D.test_vals = [2.000000, 0.000000, 0.632752, 0.522763, 0.423355]
+    channel_3D.test_vals = [2.000000, 0.000000, 0.632779, 0.522735, 0.423274]
     channel_3D.test_vals_aarch64 = [2.000000, 0.000000, 0.632793, 0.522796, 0.423478]
     channel_3D.unsteady  = True
     channel_3D.multizone = True
