@@ -1526,6 +1526,10 @@ void CConfig::SetConfig_Options() {
   addDoubleOption("INC_INLET_DAMPING", Inc_Inlet_Damping, 0.1);
   /*!\brief INC_OUTLET_DAMPING \n DESCRIPTION: Damping factor applied to the iterative updates to the pressure at a mass flow outlet in incompressible flow (0.1 by default). \ingroup Config*/
   addDoubleOption("INC_OUTLET_DAMPING", Inc_Outlet_Damping, 0.1);
+  /*!\brief INC_OUTLET_BACKFLOW_PREVENTION \n DESCRIPTION: Reflect the normal velocity of the outlet ghost state on backflow faces. For flamelet models with a strong species outlet, backflow nodes also take the unburnt scalars. \ingroup Config*/
+  addBoolOption("INC_OUTLET_BACKFLOW_PREVENTION", Inc_Outlet_BackflowPrevention, false);
+  /*!\brief INC_OUTLET_BACKFLOW_PREVENTION_ITER \n DESCRIPTION: Number of iterations (time, outer for multizone, inner otherwise) for which backflow prevention is active (always active by default). \ingroup Config*/
+  addUnsignedLongOption("INC_OUTLET_BACKFLOW_PREVENTION_ITER", Inc_Outlet_BackflowPrevention_Iter, numeric_limits<unsigned long>::max());
 
   /*--- Options related to the species solver. ---*/
 
@@ -3156,6 +3160,9 @@ void CConfig::SetConfig_Options() {
 
   /* DESCRIPTION: ParMETIS load balancing weight for edges (equiv. to neighbors) */
   addLongOption("PARMETIS_EDGE_WEIGHT", ParMETIS_edgeWgt, 1);
+
+  /* DESCRIPTION: Weight ParMETIS graph edges by cell anisotropy and keep anisotropic lines on one rank */
+  addBoolOption("PARMETIS_ANISOTROPY_WEIGHT", ParMETIS_anisotropyWgt, false);
 
   /*--- options that are used in the Hybrid RANS/LES Simulations  ---*/
   /*!\par CONFIG_CATEGORY:Hybrid_RANSLES Options\ingroup Config*/
@@ -6318,6 +6325,10 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
         Kind_Solver = MAIN_SOLVER::DISC_ADJ_HEAT;
         break;
       default:
+        /*--- SOLVER= MULTIPHYSICS is the master config of a multizone run. ---*/
+        if (Kind_SU2 == SU2_COMPONENT::SU2_CFD && Kind_Solver != MAIN_SOLVER::MULTIPHYSICS) {
+          SU2_MPI::Error("The discrete adjoint is not available for this solver.", CURRENT_FUNCTION);
+        }
         break;
     }
   }
