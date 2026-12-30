@@ -26,6 +26,7 @@
 
 #include "catch.hpp"
 #include "../../../Common/include/interface_interpolation/CIsoparametric.hpp"
+#include "../../UnitQuadTestCase.hpp"
 
 TEST_CASE("Isoparametric line element reproduces points inside and outside of it", "[Interpolation]") {
   /*--- A line that is not aligned with an axis, both node orders. ---*/
@@ -58,4 +59,65 @@ TEST_CASE("Isoparametric line element limits the extrapolation", "[Interpolation
   CHECK(CIsoparametric::LineIsoparameters(X, past, isoparams) == 1);
   CHECK(isoparams[0] == Approx(-0.5));
   CHECK(isoparams[1] == Approx(1.5));
+}
+
+TEST_CASE("Isoparametric triangle element in a plane through the origin", "[Interpolation]") {
+  const su2double triangles[][3][3] = {{{1.0, 1.0, 0.0}, {2.0, 1.0, 0.0}, {1.0, 2.0, 0.0}},
+                                       {{0.3, 0.7, 0.0}, {0.4, 0.7, 0.0}, {0.3, 0.8, 0.0}},
+                                       {{0.3, 0.7, 0.4}, {0.4, 0.7, 0.5}, {0.2, 0.8, 0.1}}};
+  const su2double weights[][3] = {{0.5, 0.3, 0.2}, {1.2, -0.1, -0.1}, {-0.3, 0.6, 0.7}};
+
+  for (const auto& X : triangles) {
+    su2double normal[3] = {0.0};
+    GeometryToolbox::TriangleNormal(X, normal);
+
+    for (const auto& w : weights) {
+      /*--- Move the target off the plane as well, it is projected back. ---*/
+      su2double target[3] = {0.0};
+      for (int i = 0; i < 3; ++i) target[i] = w[0] * X[0][i] + w[1] * X[1][i] + w[2] * X[2][i] + 0.1 * normal[i];
+
+      su2double isoparams[3] = {0.0};
+      CHECK(CIsoparametric::TriangleIsoparameters(X, target, isoparams) == 0);
+      for (int i = 0; i < 3; ++i) CHECK(isoparams[i] == Approx(w[i]).margin(1e-10));
+    }
+  }
+}
+
+TEST_CASE("Isoparametric interpolation uses the element that contains the target", "[Interpolation]") {
+  /*--- Straight interface with donor nodes at 0, 1, 2 and target nodes every 0.1. ---*/
+  UnitQuadTestCase zones[2];
+  const std::string sizes[] = {"3,3,3", "21,3,3"};
+  CGeometry* mesh[2] = {nullptr};
+  CGeometry** instance[2] = {&mesh[0], &mesh[1]};
+  CGeometry*** geometry[2] = {&instance[0], &instance[1]};
+  const CConfig* config[2] = {nullptr};
+
+  for (int iZone = 0; iZone < 2; ++iZone) {
+    zones[iZone].config_options =
+        "SOLVER= EULER\nMESH_FORMAT= RECTANGLE\nMESH_BOX_LENGTH= 2,1,1\nMESH_BOX_SIZE= " + sizes[iZone] +
+        "\nMARKER_EULER= (x_minus, x_plus, y_minus, y_plus)\nMARKER_ZONE_INTERFACE= (y_minus, y_minus)\n";
+    zones[iZone].InitConfig();
+    zones[iZone].InitGeometry();
+    mesh[iZone] = zones[iZone].geometry.get();
+    config[iZone] = zones[iZone].config.get();
+  }
+
+  const CIsoparametric interpolator(geometry, config, 0, 1);
+
+  const auto marker = config[1]->FindInterfaceMarker(0);
+  REQUIRE(marker >= 0);
+  REQUIRE(mesh[1]->GetnVertex(marker) == 21);
+
+  for (auto iVertex = 0ul; iVertex < mesh[1]->GetnVertex(marker); ++iVertex) {
+    const auto x = mesh[1]->nodes->GetCoord(mesh[1]->vertex[marker][iVertex]->GetNode(), 0);
+    const auto& donor = interpolator.targetVertices[marker][iVertex];
+    INFO("Target at " << x);
+
+    su2double xInterp = 0.0;
+    for (auto iDonor = 0ul; iDonor < donor.nDonor(); ++iDonor) {
+      CHECK(donor.coefficient[iDonor] >= 0.0);
+      xInterp += donor.coefficient[iDonor] * mesh[0]->nodes->GetCoord(donor.globalPoint[iDonor], 0);
+    }
+    CHECK(xInterp == Approx(x).margin(1e-12));
+  }
 }
