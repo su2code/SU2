@@ -132,6 +132,30 @@ TEST_CASE("Volume outputs of axisymmetric flows", "[Custom outputs]") {
   CHECK(test.Value("average") == Approx(300 + 10 * 2.0 - 4 * 9.5 / 4.5));
 }
 
+TEST_CASE("Volume outputs over regions of axisymmetric flows", "[Custom outputs]") {
+  VolumeOutputTestCase test(
+      "v_axis : VolumeInt{1}[axis]; v_ring : VolumeInt{1}[ring]; t_ring : VolumeAvg{TEMPERATURE}[ring];"
+      "t_both : VolumeAvg{TEMPERATURE}[axis, ring]; v_outer : VolumeInt{1}[outer]");
+  test.SetOption("MESH_FORMAT= RECTANGLE");
+  test.SetOption("MARKER_CUSTOM= ( x_minus, x_plus )");
+  test.AddOption("AXISYMMETRIC= YES");
+
+  /*--- Points at x = 1 and 2, for y = 0, 1, and 3. ---*/
+  test.SetRegions(
+      "REGION_TAG= axis\nREGION_POINTS= 2\n1 2\nREGION_TAG= ring\nREGION_POINTS= 2\n6 7\n"
+      "REGION_TAG= outer\nREGION_POINTS= 2\n16 17\n");
+  test.Compute();
+
+  /*--- The volume between y = 0.5 and 1.5 is exact, points on the axis have no weight. ---*/
+  CHECK(test.Value("v_axis") == 0);
+  CHECK(test.Value("v_ring") == Approx(2 * PI_NUMBER * (1.5 * 1.5 - 0.5 * 0.5)));
+  CHECK(test.Value("t_ring") == Approx(300 + 10 * 1.5 - 4));
+  CHECK(test.Value("t_both") == Approx(300 + 10 * 1.5 - 4));
+
+  /*--- The dual volumes of the outermost points are between y = 2.5 and 3, but the radius of the points is used. ---*/
+  CHECK(test.Value("v_outer") == Approx(2 * 0.5 * 2 * PI_NUMBER * 3));
+}
+
 TEST_CASE("Volume outputs over regions", "[Custom outputs]") {
   VolumeOutputTestCase test(
       "v_core : VolumeInt{1}[core]; t_core : VolumeAvg{TEMPERATURE}[core]; v_edge : VolumeInt{1}[edge];"

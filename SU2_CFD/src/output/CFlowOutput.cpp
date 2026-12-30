@@ -1082,8 +1082,9 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
         for (auto i = 0ul; i < output.pointIndices.size(); ++i) {
           const auto iPoint = output.pointIndices[i];
 
-          /*--- The contributions of periodic points add up, hence the periodic volume is not needed here. The nodal
-           * radius makes the total volume of axisymmetric meshes exact, points on the axis do not contribute. ---*/
+          /*--- The contributions of periodic points add up, hence the periodic volume is not needed here. Axisymmetric
+           * volumes use the radius of the point, not of the centroid of its dual volume. Points on the axis have no
+           * weight and the outermost points have too much, which cancels out over the entire domain. ---*/
           su2double weight = geometry->nodes->GetVolume(iPoint);
           if (axisymmetric) weight *= 2 * PI_NUMBER * geometry->nodes->GetCoord(iPoint, 1);
           local_integral[1] += weight;
@@ -1121,7 +1122,7 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
 
     const auto local = integral;
     SU2_MPI::Allreduce(local.data(), integral.data(), 2, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
-    if (output.IsVolumeOperation() && !(integral[1] > 0)) {
+    if (output.type == OperationType::VOLUME_AVG && !(integral[1] > 0)) {
       SU2_MPI::Error("The volume of the regions used by " + output.name + " is zero.", CURRENT_FUNCTION);
     }
     if (output.type == OperationType::AREA_AVG || output.type == OperationType::MASSFLOW_AVG ||
