@@ -111,6 +111,9 @@ if get_option('enable-tests')
     test('Restart errors', python,
          args: files('SU2_CFD/solvers/check_restart_errors.py') + [test_driver.full_path()],
          timeout: 300)
+    test('Volume regions errors', python,
+         args: files('SU2_CFD/output/check_volume_regions_errors.py') + [test_driver.full_path()],
+         timeout: 300)
   endif
 
   if get_option('enable-autodiff')

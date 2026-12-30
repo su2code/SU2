@@ -27,6 +27,8 @@
 #include "catch.hpp"
 #include "catch.hpp"
 
+#include <cstdio>
+#include <fstream>
 #include <memory>
 #include <string>
 
@@ -42,6 +44,7 @@ namespace {
  */
 struct VolumeOutputTestCase : UnitQuadTestCase {
   std::unique_ptr<CFlowCompOutput> output;
+  const std::string regionsFile = "volume_regions_test.txt";
 
   explicit VolumeOutputTestCase(const std::string& customOutputs) {
     SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
@@ -50,6 +53,16 @@ struct VolumeOutputTestCase : UnitQuadTestCase {
     AddOption("CUSTOM_OUTPUTS= '" + customOutputs + "'");
     AddOption("HISTORY_OUTPUT= CUSTOM");
     AddOption("SCREEN_OUTPUT= INNER_ITER");
+  }
+
+  ~VolumeOutputTestCase() {
+    if (SU2_MPI::GetRank() == MASTER_NODE) std::remove(regionsFile.c_str());
+  }
+
+  void SetRegions(const std::string& regions) {
+    if (SU2_MPI::GetRank() == MASTER_NODE) std::ofstream(regionsFile) << regions;
+    SU2_MPI::Barrier(SU2_MPI::GetComm());
+    AddOption("VOLUME_REGIONS_FILENAME= " + regionsFile);
   }
 
   static su2double Temperature(const su2double* coord) { return 300 + 10 * coord[0] - 4 * coord[1]; }
@@ -69,12 +82,26 @@ struct VolumeOutputTestCase : UnitQuadTestCase {
     cout.rdbuf(nullptr);
     output = std::make_unique<CFlowCompOutput>(config.get(), nDim);
     output->PreprocessHistoryOutput(config.get(), false);
-    output->SetObjectiveFunctionValues(geometry.get(), solver, config.get());
     cout.rdbuf(orig_buf);
+    output->SetObjectiveFunctionValues(geometry.get(), solver, config.get());
   }
 
   double Value(const std::string& name) const { return SU2_TYPE::GetValue(output->GetHistoryFieldValue(name)); }
 };
+
+/*--- The mesh is numbered in x, then y, then z, with 5 x 4 x 3 points and a dual volume of 0.5 for interior points.
+ * ---*/
+const std::string regions =
+    "% Comments and blank lines are ignored.\n\n"
+    "REGION_TAG= core\nREGION_POINTS= 3\n26 % on the right of the index\n27 28\n"
+    "REGION_TAG= edge\nREGION_POINTS= 4\n27\n0\n0\n59\n";
+
+void CheckRegionError(const std::string& contents,
+                      const std::string& customOutput = "a : VolumeAvg{TEMPERATURE}[core]") {
+  VolumeOutputTestCase test(customOutput);
+  test.SetRegions(contents);
+  test.Compute();
+}
 
 }  // namespace
 
@@ -103,4 +130,67 @@ TEST_CASE("Volume outputs of axisymmetric flows", "[Custom outputs]") {
   /*--- Cylinder of radius 3 and length 4. The average of y is (0 * 0.5 + 1 + 4 + 9 * 0.5) / (1 + 2 + 3 * 0.5). ---*/
   CHECK(test.Value("volume") == Approx(PI_NUMBER * 9.0 * 4.0));
   CHECK(test.Value("average") == Approx(300 + 10 * 2.0 - 4 * 9.5 / 4.5));
+}
+
+TEST_CASE("Volume outputs over regions", "[Custom outputs]") {
+  VolumeOutputTestCase test(
+      "v_core : VolumeInt{1}[core]; t_core : VolumeAvg{TEMPERATURE}[core]; v_edge : VolumeInt{1}[edge];"
+      "t_edge : VolumeAvg{TEMPERATURE}[edge]; v_both : VolumeInt{1}[core, edge]; t_both : VolumeInt{TEMPERATURE}[edge, "
+      "core]");
+  test.SetRegions(regions);
+  test.Compute();
+
+  /*--- Points 26, 27, 28 are at x = 1, 2, 3 and y = 1. ---*/
+  CHECK(test.Value("v_core") == Approx(1.5));
+  CHECK(test.Value("t_core") == Approx(316.0));
+
+  /*--- The corners 0 (300 K) and 59 (328 K) have 1/8 of the volume of an interior point, repeated points count once.
+   * ---*/
+  CHECK(test.Value("v_edge") == Approx(0.625));
+  CHECK(test.Value("t_edge") == Approx((0.5 * 316 + 0.0625 * (300 + 328)) / 0.625));
+
+  /*--- Point 27 is in both regions. ---*/
+  CHECK(test.Value("v_both") == Approx(1.625));
+  CHECK(test.Value("t_both") == Approx(1.5 * 316 + 0.0625 * (300 + 328)));
+}
+
+/*--- Hidden tests that stop with an error, see check_volume_regions_errors.py. ---*/
+
+TEST_CASE("Volume regions without file", "[.VolumeRegionsNoFile]") {
+  VolumeOutputTestCase test("a : VolumeAvg{TEMPERATURE}[core]");
+  test.Compute();
+}
+
+TEST_CASE("Volume regions file not found", "[.VolumeRegionsFileNotFound]") {
+  VolumeOutputTestCase test("a : VolumeAvg{TEMPERATURE}[core]");
+  test.AddOption("VOLUME_REGIONS_FILENAME= not_a_file.txt");
+  test.Compute();
+}
+
+TEST_CASE("Volume region not defined", "[.VolumeRegionsUnknownName]") {
+  CheckRegionError(regions, "a : VolumeAvg{TEMPERATURE}[wake]");
+}
+
+TEST_CASE("Volume region defined twice", "[.VolumeRegionsRepeatedName]") {
+  CheckRegionError("REGION_TAG= core\nREGION_POINTS= 1\n1\nREGION_TAG= core\nREGION_POINTS= 1\n2\n");
+}
+
+TEST_CASE("Volume region without points", "[.VolumeRegionsEmpty]") {
+  CheckRegionError("REGION_TAG= core\nREGION_POINTS= 0\n");
+}
+
+TEST_CASE("Volume region with an index that is not in the mesh", "[.VolumeRegionsInvalidIndex]") {
+  CheckRegionError("REGION_TAG= core\nREGION_POINTS= 1\n60\n");
+}
+
+TEST_CASE("Volume region with a negative index", "[.VolumeRegionsNegativeIndex]") {
+  CheckRegionError("REGION_TAG= core\nREGION_POINTS= 1\n-1\n");
+}
+
+TEST_CASE("Volume region with fewer points than specified", "[.VolumeRegionsMissingPoints]") {
+  CheckRegionError("REGION_TAG= core\nREGION_POINTS= 3\n1\n2\n");
+}
+
+TEST_CASE("Volume region with more points than specified", "[.VolumeRegionsExtraPoints]") {
+  CheckRegionError("REGION_TAG= core\nREGION_POINTS= 1\n1\n2\n");
 }

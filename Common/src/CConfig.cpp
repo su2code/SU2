@@ -2333,6 +2333,8 @@ void CConfig::SetConfig_Options() {
   addStringOption("CUSTOM_OBJFUNC", CustomObjFunc, "");
   /*!\brief CUSTOM_OUTPUTS \n DESCRIPTION: User-provided definitions for custom output. \ingroup Config*/
   addStringOption("CUSTOM_OUTPUTS", CustomOutputs, "");
+  /*!\brief VOLUME_REGIONS_FILENAME \n DESCRIPTION: File that defines the named groups of mesh points (regions) used by the volume averages and integrals of CUSTOM_OUTPUTS. \ingroup Config*/
+  addStringOption("VOLUME_REGIONS_FILENAME", VolumeRegions_FileName, "");
 
   /* DESCRIPTION: parameter for the definition of a complex objective function */
   addDoubleOption("DCD_DCL_VALUE", dCD_dCL, 0.0);
