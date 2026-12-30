@@ -34,6 +34,8 @@
 
 namespace {
 
+const std::string flow = "Density,Momentum_x,Momentum_y,Energy";
+
 struct RestartCase : UnitQuadTestCase {
   std::string name;
   explicit RestartCase(const std::string& options, const std::string& mathProblem = "DIRECT") {
@@ -84,13 +86,24 @@ struct RestartCase : UnitQuadTestCase {
       CHECK(muT > 0.0);
     }
   }
+
+  void CheckCompleteSstRestart() {
+    const auto* nodes = solver[TURB_SOL]->GetNodes();
+    for (auto p = 0ul; p < geometry->GetnPointDomain(); ++p) {
+      CHECK(std::isfinite(SU2_TYPE::GetValue(nodes->GetmuT(p))));
+      CHECK(std::isfinite(SU2_TYPE::GetValue(nodes->GetCrossDiff(p))));
+    }
+    Load(flow + ",Turb_Kin_Energy,Omega", "1,0,0,3,0.125,12");
+    Check(TURB_SOL, 0, 0.125);
+    Check(TURB_SOL, 1, 12.0);
+    CheckFiniteEddyViscosity();
+  }
 };
 
 const std::string rans = "SOLVER= RANS\nMACH_NUMBER= 0.5\nREYNOLDS_NUMBER= 1e6\n";
 const std::string zeroVelSst =
     "SOLVER= RANS\nKIND_TURB_MODEL= SST\nINIT_OPTION= TD_CONDITIONS\n"
     "VISCOSITY_MODEL= CONSTANT_VISCOSITY\nREF_DIMENSIONALIZATION= DIMENSIONAL\nMACH_NUMBER= 0.0\n";
-const std::string flow = "Density,Momentum_x,Momentum_y,Energy";
 const std::string legacy = "Conservative_1,Conservative_2,Conservative_3,Conservative_4,Conservative_5";
 
 }  // namespace
@@ -185,10 +198,7 @@ TEST_CASE("P1 radiation restart with species finds Radiative_Energy(P1) by name"
 TEST_CASE("SST restart with zero free-stream velocity handles complete and sustaining cases", "[SST][Restart]") {
   SECTION("Complete SST restart file succeeds with zero free-stream velocity") {
     RestartCase test(zeroVelSst + "RESTART_SOL= YES\n");
-    test.Load(flow + ",Turb_Kin_Energy,Omega", "1,0,0,3,0.125,12");
-    test.Check(TURB_SOL, 0, 0.125);
-    test.Check(TURB_SOL, 1, 12.0);
-    test.CheckFiniteEddyViscosity();
+    test.CheckCompleteSstRestart();
   }
   SECTION("Missing SST fields succeed with zero free-stream velocity when sustaining ambient is set") {
     RestartCase test(zeroVelSst +
@@ -215,10 +225,7 @@ TEST_CASE("Continuous adjoint restart loads named SA and zero-velocity SST flow 
     RestartCase test(zeroVelSst + "RESTART_SOL= NO\nFROZEN_VISC_CONT= YES\n", "CONTINUOUS_ADJOINT");
     REQUIRE_FALSE(test.config->GetRestart());
     REQUIRE(test.config->GetRestart_Flow());
-    test.Load(flow + ",Turb_Kin_Energy,Omega", "1,0,0,3,0.125,12");
-    test.Check(TURB_SOL, 0, 0.125);
-    test.Check(TURB_SOL, 1, 12.0);
-    test.CheckFiniteEddyViscosity();
+    test.CheckCompleteSstRestart();
   }
 }
 
@@ -239,10 +246,7 @@ TEST_CASE("Discrete adjoint restart loads named SA and SST turbulence fields", "
     RestartCase test(zeroVelSst + "RESTART_SOL= NO\n", "DISCRETE_ADJOINT");
     REQUIRE_FALSE(test.config->GetRestart());
     REQUIRE(test.config->GetRestart_Flow());
-    test.Load(flow + ",Turb_Kin_Energy,Omega", "1,0,0,3,0.125,12");
-    test.Check(TURB_SOL, 0, 0.125);
-    test.Check(TURB_SOL, 1, 12.0);
-    test.CheckFiniteEddyViscosity();
+    test.CheckCompleteSstRestart();
   }
 }
 #endif

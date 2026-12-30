@@ -164,19 +164,22 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
   upperlimit[0] = 1.0e10;
   upperlimit[1] = 1.0e15;
 
-  /*--- Eddy viscosity, initialized without stress limiter at the infinity ---*/
-  muT_Inf = rhoInf*kine_Inf/omega_Inf;
+  /*--- The solver factory evaluates eddy viscosity and cross diffusion before loading a restart.
+        Use the SST lower limit for an unusable initial omega, keeping Solution_Inf for validation. ---*/
+  const bool validOmega = omega_Inf > 0.0 && std::isfinite(SU2_TYPE::GetValue(omega_Inf));
+  const su2double initialOmega = validOmega ? omega_Inf : lowerlimit[1];
+  muT_Inf = rhoInf*kine_Inf/initialOmega;
 
   /*--- Initialize the solution to the far-field state everywhere. ---*/
 
-  nodes = new CTurbSSTVariable(kine_Inf, omega_Inf, muT_Inf, nPoint, nDim, nVar, constants, config);
+  nodes = new CTurbSSTVariable(kine_Inf, initialOmega, muT_Inf, nPoint, nDim, nVar, constants, config);
   SetBaseClassPointerToNodes();
 
   /*--- Ghost states for boundary conditions, sized to the largest marker (see BoundaryFluxResidual). ---*/
   unsigned long maxMarkerVertices = 0;
   for (unsigned long iMarker = 0; iMarker < nMarker; iMarker++)
     maxMarkerVertices = max(maxMarkerVertices, nVertex[iMarker]);
-  ghostNodes = make_unique<CTurbSSTVariable>(kine_Inf, omega_Inf, muT_Inf, maxMarkerVertices, nDim, nVar, constants,
+  ghostNodes = make_unique<CTurbSSTVariable>(kine_Inf, initialOmega, muT_Inf, maxMarkerVertices, nDim, nVar, constants,
                                              config);
 
   /*--- MPI solution ---*/
