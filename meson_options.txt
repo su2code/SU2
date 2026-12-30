@@ -24,6 +24,7 @@ option('install-mpp', type : 'boolean', value : false, description: 'install Mut
 option('enable-coolprop',  type : 'boolean', value : false, description: 'enable CoolProp support')
 option('enable-cantera',  type : 'boolean', value : false, description: 'enable Cantera support')
 option('cantera-build-jobs', type : 'integer', min : 0, value : 4, description: 'number of parallel jobs used to build Cantera from source (0 uses all cores)')
+option('cantera-scons', type : 'string', value : '', description: 'SCons executable used to build Cantera, default scons on the PATH (the AD build of Cantera, for -Denable-autodiff=true, needs SCons running on Python 3.12 or newer)')
 option('cantera-boost-inc-dir', type : 'string', value : '', description: 'explicit Boost header directory for building Cantera from source (only needed if SCons cannot auto-detect Boost)')
 option('enable-mlpcpp', type : 'boolean', value : false, description: 'enable MLPCpp support')
 option('enable-gprof', type : 'boolean', value : false, description: 'enable profiling through gprof')

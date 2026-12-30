@@ -66,7 +66,7 @@ if get_option('enable-autodiff')
   swig_lib = shared_library(
       '_pysu2ad',
       cpp_source,
-      dependencies: [wrapper_deps, commonAD_dep, su2_deps, codi_dep],
+      dependencies: [wrapper_deps, commonAD_dep, su2_deps, codi_dep] + (get_option('enable-cantera') ? [cantera_ad_dep] : []),
       objects: [
         su2_cfd_lib_ad.extract_all_objects(),
         su2_def_lib_ad.extract_objects('drivers/CDiscAdjDeformationDriver.cpp')

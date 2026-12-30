@@ -36,8 +36,13 @@ if __name__ == "__main__":
         raise Exception("Script must be run using Python 3")
 
     # Preconfigure, Cantera is large and only downloaded when it is enabled
-    use_cantera = any(arg.lower() == "-denable-cantera=true" for arg in sys.argv[1:])
-    preconfigure.run(own_meson=True, own_cantera=use_cantera)
+    args = [arg.lower() for arg in sys.argv[1:]]
+    use_cantera = "-denable-cantera=true" in args
+    # The discrete adjoint needs the AD (CoDiPack) build of Cantera as well
+    use_cantera_ad = use_cantera and "-denable-autodiff=true" in args
+    preconfigure.run(
+        own_meson=True, own_cantera=use_cantera, own_cantera_ad=use_cantera_ad
+    )
 
     # Add paths for meson and ninja to environment
     os.environ["NINJA"] = sys.path[0] + os.path.sep + "ninja"
