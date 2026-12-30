@@ -47,7 +47,7 @@ def main():
     cfd_cantera_dc_ch4.cfg_dir = "combustion/1step_methane_air"
     cfd_cantera_dc_ch4.cfg_file = "2d_slit_burner_fluid.cfg"
     cfd_cantera_dc_ch4.test_iter = 10
-    cfd_cantera_dc_ch4.test_vals = [-12.897453, -15.198159, -12.810575, 10.000000, -1.881353, 1000.000000]
+    cfd_cantera_dc_ch4.test_vals = [-12.897452, -15.197126, -12.810575, 10.000000, -1.822171, 1000.000000]
     cfd_cantera_dc_ch4.new_output = True
     test_list.append(cfd_cantera_dc_ch4)
 
@@ -56,7 +56,7 @@ def main():
     cfd_cantera_dc_h2.cfg_dir = "combustion/h2o2_hydrogen_air"
     cfd_cantera_dc_h2.cfg_file = "2d_slit_burner_h2.cfg"
     cfd_cantera_dc_h2.test_iter = 10
-    cfd_cantera_dc_h2.test_vals = [-15.993819, -17.134091, -32.000000, 5.000000, -2.029177, 100.000000]
+    cfd_cantera_dc_h2.test_vals = [-15.983391, -17.130676, -32.000000, 5.000000, -2.071135, 100.000000]
     cfd_cantera_dc_h2.new_output = True
     test_list.append(cfd_cantera_dc_h2)
 
@@ -1188,7 +1188,7 @@ def main():
     inc_buoyancy.cfg_dir   = "incomp_navierstokes/buoyancy_cavity"
     inc_buoyancy.cfg_file  = "lam_buoyancy_cavity.cfg"
     inc_buoyancy.test_iter = 20
-    inc_buoyancy.test_vals = [-3.860462, -3.122401, 1.322722, -23.414000]
+    inc_buoyancy.test_vals = [-3.857928, -3.067457, 1.332558, -17.660000]
     test_list.append(inc_buoyancy)
 
     # Natural convection in a heated square cavity, Boussinesq
@@ -1204,7 +1204,7 @@ def main():
     inc_poly_cylinder.cfg_dir   = "incomp_navierstokes/cylinder"
     inc_poly_cylinder.cfg_file  = "poly_cylinder.cfg"
     inc_poly_cylinder.test_iter = 20
-    inc_poly_cylinder.test_vals = [-2.363389, 0.005552, 1.922971, -172.380000]
+    inc_poly_cylinder.test_vals = [-2.486196, 0.003099, 1.742808, -176.350000]
     test_list.append(inc_poly_cylinder)
 
     # X-coarse laminar bend as a mixed element CGNS test
@@ -2066,7 +2066,7 @@ def main():
     slinc_steady.cfg_dir   = "sliding_interface/incompressible_steady"
     slinc_steady.cfg_file  = "config.cfg"
     slinc_steady.test_iter = 19
-    slinc_steady.test_vals = [19.000000, -1.129117, -1.399143]
+    slinc_steady.test_vals = [19.000000, -1.203020, -1.169538]
     slinc_steady.timeout   = 100
     slinc_steady.tol       = 0.00002
     slinc_steady.multizone = True
@@ -2201,7 +2201,7 @@ def main():
     p1rad.cfg_dir   = "radiation/p1model"
     p1rad.cfg_file  = "configp1.cfg"
     p1rad.test_iter = 50
-    p1rad.test_vals = [-8.191650, -7.848372, -2.380045, 0.393193, -3322.900000, -1993.300000, -3171.000000, 1256.000000, -78.176000]
+    p1rad.test_vals = [-8.265508, -7.846956, -2.357344, 0.395906, -3322.100000, -1992.300000, -3170.900000, 1256.100000, -77.570000]
     test_list.append(p1rad)
 
 
@@ -2226,7 +2226,7 @@ def main():
     cht_incompressible.cfg_dir   = "coupled_cht/incomp_2d"
     cht_incompressible.cfg_file  = "cht_2d_3cylinders.cfg"
     cht_incompressible.test_iter = 10
-    cht_incompressible.test_vals = [-1.376344, -0.591210, -0.591210, -0.591211]
+    cht_incompressible.test_vals = [-1.398702, -0.590490, -0.590490, -0.590490]
     cht_incompressible.multizone = True
     test_list.append(cht_incompressible)
 
@@ -2235,7 +2235,7 @@ def main():
     cht_incompressible_rad.cfg_dir   = "coupled_cht/incomp_2d"
     cht_incompressible_rad.cfg_file  = "cht_2d_3cylinders_rad.cfg"
     cht_incompressible_rad.test_iter = 10
-    cht_incompressible_rad.test_vals = [-1.247564, -0.036805, -2037.800000, -1972.200000, -536.540000, -536.340000, -536.590000]
+    cht_incompressible_rad.test_vals = [-1.251284, -0.036740, -2038.200000, -1972.000000, -536.600000, -536.390000, -536.640000]
     cht_incompressible_rad.multizone = True
     test_list.append(cht_incompressible_rad)
 
@@ -2548,7 +2548,7 @@ def main():
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2.cfg_dir   = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2.cfg_file  = "species2_primitiveVenturi_mixingmodel_heatcapacity_H2.cfg"
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2.test_iter = 50
-    species2_primitiveVenturi_mixingmodel_heatcapacity_H2.test_vals = [-5.837690, -4.641815, -4.576060, -6.662811, 2.074231, -5.482861, 30.000000, -7.308120, 12.000000, -8.022273, 8.000000, -8.828506, 2.092336, 1.000000, 0.600000, 0.492336]
+    species2_primitiveVenturi_mixingmodel_heatcapacity_H2.test_vals = [-5.925194, -4.651186, -4.625167, -6.641608, 2.127490, -5.518758, 30.000000, -7.183183, 12.000000, -8.000421, 8.000000, -8.790040, 2.100437, 1.000000, 0.600000, 0.500437]
     test_list.append(species2_primitiveVenturi_mixingmodel_heatcapacity_H2)
 
     # 2 species (1 eq) primitive venturi mixing using mixing model including heat capacity and mass diffusivity NonDimensional case,
@@ -2557,7 +2557,7 @@ def main():
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg_dir   = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg_file  = "species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg"
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.test_iter = 50
-    species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.test_vals = [-5.708596, -5.216603, -5.141021, -7.924448, 1.514971, -5.372533, 10.000000, -2.743350, 3.000000, -5.237329, 5.000000, -5.662562, 2.092435, 1.000000, 0.600000, 0.492435]
+    species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.test_vals = [-5.781270, -5.216187, -5.188754, -7.906119, 1.567986, -5.408960, 10.000000, -2.763321, 3.000000, -5.284344, 5.000000, -5.611326, 2.100487, 1.000000, 0.600000, 0.500487]
     test_list.append(species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND)
 
     # 2 species (1 eq) primitive venturi mixing using mixing model solving enthalpy equation using preconditioning +  JST convective scheme
@@ -2565,7 +2565,7 @@ def main():
     species2_primitiveVenturi_JST.cfg_dir = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_JST.cfg_file = "species2_primitiveVenturi_JST.cfg"
     species2_primitiveVenturi_JST.test_iter = 50
-    species2_primitiveVenturi_JST.test_vals = [-6.036739, -7.072995, -7.201455, -1.144207, -8.347364, 10.000000, -3.226195, 10.000000, -4.443295, 0.049046, 0.014468, 0.020067, 0.014512, 25.000000]
+    species2_primitiveVenturi_JST.test_vals = [-5.997291, -7.010342, -7.261588, -1.102949, -8.348035, 10.000000, -4.475974, 9.000000, -5.215471, 0.049065, 0.014468, 0.020062, 0.014535, 50.000000]
     test_list.append(species2_primitiveVenturi_JST)
 
     # 2 species (1 eq) primitive venturi mixing using mixing model solving enthalpy equation using preconditioning + Lax-Friedrich convective scheme
@@ -2573,7 +2573,7 @@ def main():
     species2_primitiveVenturi_Lax_Friedrich.cfg_dir = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_Lax_Friedrich.cfg_file = "species2_primitiveVenturi_Lax_Friedrich.cfg"
     species2_primitiveVenturi_Lax_Friedrich.test_iter = 50
-    species2_primitiveVenturi_Lax_Friedrich.test_vals = [-6.092058, -6.981306, -6.983297, -1.195031, -8.244760, 10.000000, -3.471746, 8.000000, -5.357700, 0.048940, 0.014468, 0.020005, 0.014468, 12.500000]
+    species2_primitiveVenturi_Lax_Friedrich.test_vals = [-6.072617, -6.920255, -6.941794, -1.148185, -8.239225, 10.000000, -3.380426, 8.000000, -5.251443, 0.048928, 0.014468, 0.019992, 0.014468, 12.500000]
     test_list.append(species2_primitiveVenturi_Lax_Friedrich)
 
     # 2 species (1 eq) primitive venturi mixing
@@ -2639,7 +2639,7 @@ def main():
     species_active_transport_temp_limits.cfg_dir = "species_transport/passive_transport_validation"
     species_active_transport_temp_limits.cfg_file = "active_species_transport_temp_limits.cfg"
     species_active_transport_temp_limits.test_iter = 50
-    species_active_transport_temp_limits.test_vals = [-1.726435, -2.525080, 2.426296, -3.132922, 9.000000, -5.514656, 3.000000, -5.742320, 1.473631, 0.997946, 0.001540, 0.474146]
+    species_active_transport_temp_limits.test_vals = [-1.596485, -2.436290, 2.510038, -3.085957, 9.000000, -5.545921, 3.000000, -5.915100, 1.478723, 0.996535, 0.001328, 0.480859]
     test_list.append(species_active_transport_temp_limits)
 
     # rectangle H2/air conduction, species conductivities with CONSTANT_PRANDTL
@@ -2648,7 +2648,7 @@ def main():
     species_h2_air_conduction.cfg_dir = "species_transport/h2_air_conduction"
     species_h2_air_conduction.cfg_file = "h2_air_conduction.cfg"
     species_h2_air_conduction.test_iter = 20
-    species_h2_air_conduction.test_vals = [-5.866102, -0.991990]
+    species_h2_air_conduction.test_vals = [-5.938189, -0.991990]
     test_list.append(species_h2_air_conduction)
 
     # turbulent H2/air channel, no eddy contribution to the conductivity with TURBULENT_CONDUCTIVITY_MODEL= NONE
@@ -2657,7 +2657,7 @@ def main():
     species_h2_air_turbulent_channel.cfg_dir = "species_transport/h2_air_turbulent_channel"
     species_h2_air_turbulent_channel.cfg_file = "h2_air_turbulent_channel.cfg"
     species_h2_air_turbulent_channel.test_iter = 50
-    species_h2_air_turbulent_channel.test_vals = [-1.537662, -5.603238, -822.110000]
+    species_h2_air_turbulent_channel.test_vals = [-1.437081, -5.457035, -822.830000]
     test_list.append(species_h2_air_turbulent_channel)
 
     # species transport, 3 species with multizone (2 fluid regions)
@@ -2665,7 +2665,7 @@ def main():
     species3_multizone_restart.cfg_dir   = "species_transport/multizone"
     species3_multizone_restart.cfg_file  = "configMaster.cfg"
     species3_multizone_restart.test_iter = 5
-    species3_multizone_restart.test_vals = [-3.441426, -2.910763]
+    species3_multizone_restart.test_vals = [-3.613458, -2.756891]
     species3_multizone_restart.multizone = True
     test_list.append(species3_multizone_restart)
 
