@@ -115,9 +115,11 @@ void CTurbSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfig* 
     for (auto v = 0u; v < nVar; ++v) {
       if (columns[v] >= 0) continue;
       hasMissing = true;
-      if (config->GetDiscrete_Adjoint()) {
-        SU2_MPI::Error("Missing " + restartFieldNames[v] + " in " + restart_filename +
-                           ". The discrete adjoint requires all turbulence fields in the restart file.",
+      const bool discreteAdjoint = config->GetDiscrete_Adjoint();
+      if (discreteAdjoint || config->GetContinuous_Adjoint()) {
+        const string adjointKind = discreteAdjoint ? "discrete" : "continuous";
+        SU2_MPI::Error("Missing " + restartFieldNames[v] + " in " + restart_filename + ". The " + adjointKind +
+                           " adjoint requires all turbulence fields in the restart file.",
                        CURRENT_FUNCTION);
       }
     }

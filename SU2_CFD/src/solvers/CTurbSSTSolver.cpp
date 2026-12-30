@@ -140,7 +140,8 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
 
   /*--- The free-stream k and omega set the initial field, far-field states, inlet profile defaults, fixed values,
    DLL limits and the ambient values of the sustaining terms. ---*/
-  bool freeStreamUsed = !config->GetRestart() || sstParsedOptions.dll || sstParsedOptions.sust ||
+  const bool restart = config->GetRestart() || config->GetRestart_Flow();
+  bool freeStreamUsed = !restart || sstParsedOptions.dll || sstParsedOptions.sust ||
                         config->GetInlet_Profile_From_File() || config->GetTurb_Fixed_Values();
   for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); iMarker++)
     freeStreamUsed |= (config->GetMarker_All_KindBC(iMarker) == FAR_FIELD);

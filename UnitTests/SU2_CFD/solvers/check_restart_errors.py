@@ -6,47 +6,51 @@ import os
 import subprocess
 import tempfile
 
+SST_MISSING_EXPECTED = (
+    "is missing an SST field",
+    "SST: the free-stream k and omega must be positive and finite",
+)
+
 # Each hidden test tag, whether it needs an AD build, and the text its error message must contain.
 CASES = (
+    ("SstRestartMissingFieldZeroVelocity", False, SST_MISSING_EXPECTED),
+    ("SstRestartMissingOmegaZeroVelocity", False, SST_MISSING_EXPECTED),
+    ("SstRestartMissingTkeZeroVelocity", False, SST_MISSING_EXPECTED),
+    ("SstRestartMissingFieldNonFiniteOmega", False, SST_MISSING_EXPECTED),
     (
-        "SstRestartMissingFieldZeroVelocity",
+        "ContAdjSaRestartMissingField",
         False,
-        "SST: the free-stream k and omega must be positive and finite",
+        ("Missing Nu_Tilde in", "continuous adjoint"),
     ),
     (
-        "SstRestartMissingOmegaZeroVelocity",
+        "ContAdjFrozenViscRestartMissingField",
         False,
-        "SST: the free-stream k and omega must be positive and finite",
+        ("Missing Nu_Tilde in", "continuous adjoint"),
     ),
     (
-        "SstRestartMissingTkeZeroVelocity",
+        "ContAdjSstRestartMissingField",
         False,
-        "SST: the free-stream k and omega must be positive and finite",
-    ),
-    (
-        "SstRestartMissingFieldNonFiniteOmega",
-        False,
-        "SST: the free-stream k and omega must be positive and finite",
+        ("Missing Turb_Kin_Energy in", "continuous adjoint"),
     ),
     (
         "DiscAdjSaRestartMissingField",
         True,
-        "Missing Nu_Tilde in",
+        ("Missing Nu_Tilde in", "discrete adjoint"),
     ),
     (
         "DiscAdjSstRestartMissingField",
         True,
-        "Missing Turb_Kin_Energy in",
+        ("Missing Turb_Kin_Energy in", "discrete adjoint"),
     ),
     (
         "DiscAdjSstRestartMissingOmega",
         True,
-        "Missing Omega in",
+        ("Missing Omega in", "discrete adjoint"),
     ),
     (
         "DiscAdjFrozenViscRestartMissingField",
         True,
-        "Missing Nu_Tilde in",
+        ("Missing Nu_Tilde in", "discrete adjoint"),
     ),
 )
 
@@ -54,6 +58,11 @@ CASES = (
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("test_driver")
+    parser.add_argument(
+        "--require-ad",
+        action="store_true",
+        help="Fail instead of skipping if discrete adjoint tests report missing AD support",
+    )
     parser.add_argument(
         "--launcher",
         nargs=argparse.REMAINDER,
@@ -75,8 +84,14 @@ def main():
                 timeout=30,
                 check=False,
             )
-        if result.returncode == 0 or expected not in result.stdout:
-            if needs_ad and "requires AD support" in result.stdout:
+        missing = [text for text in expected if text not in result.stdout]
+        if result.returncode == 0 or missing:
+            if (
+                result.returncode != 0
+                and needs_ad
+                and not args.require_ad
+                and "requires AD support" in result.stdout
+            ):
                 print("SKIP: " + tag + " needs an AD build", flush=True)
                 continue
             raise RuntimeError(
@@ -85,14 +100,7 @@ def main():
                 + " did not stop with the expected error:\n"
                 + result.stdout
             )
-        if needs_ad and "discrete adjoint" not in result.stdout:
-            raise RuntimeError(
-                "Restart check "
-                + tag
-                + " did not mention discrete adjoint in its error:\n"
-                + result.stdout
-            )
-        print("PASS: " + tag + " stops with: " + expected, flush=True)
+        print("PASS: " + tag + " stops with: " + ", ".join(expected), flush=True)
 
 
 if __name__ == "__main__":

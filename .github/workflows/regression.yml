@@ -500,7 +500,7 @@ jobs:
           LD_LIBRARY_PATH: /github/workspace/install/lib
         with:
           entrypoint: python3
-          args: src/SU2/UnitTests/SU2_CFD/solvers/check_restart_errors.py /github/workspace/install/bin/${{matrix.testdriver}}
+          args: src/SU2/UnitTests/SU2_CFD/solvers/check_restart_errors.py /github/workspace/install/bin/${{matrix.testdriver}}${{ matrix.testdriver == 'test_driver_AD' && ' --require-ad' || '' }}
       - name: Post Cleanup
         uses: docker://ghcr.io/su2code/su2/test-su2:261011-1107
         with:

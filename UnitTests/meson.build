@@ -122,7 +122,7 @@ if get_option('enable-tests')
          args: files('Common/check_config_errors.py') + [test_driver_AD.full_path()],
          timeout: 300)
     test('Restart errors (AD)', python,
-         args: files('SU2_CFD/solvers/check_restart_errors.py') + [test_driver_AD.full_path()],
+         args: files('SU2_CFD/solvers/check_restart_errors.py') + ['--require-ad', test_driver_AD.full_path()],
          timeout: 300)
   endif
 
