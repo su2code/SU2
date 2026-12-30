@@ -27,6 +27,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "../code_config.hpp"
 #include "../parallelization/omp_structure.hpp"
 
@@ -695,8 +697,30 @@ FORCEINLINE void Push_TapePosition() {
 #endif
 }
 
+/*!
+ * \brief Keep only the first occurrence of each preaccumulation input.
+ * \note The same variable (or a copy that shares its identifier) can be registered more than once, for example when
+ * a boundary condition uses the values of one node for both sides of the face. CoDiPack then stores its derivative
+ * once per occurrence if the local Jacobian is computed in forward mode, i.e. the derivative is counted repeatedly.
+ */
+FORCEINLINE void RemoveRepeatedPreaccInputs() {
+  auto& identifiers = PreaccHelper.inputData;
+  auto& tapeData = PreaccHelper.inputTapeData;
+  size_t nUnique = 0;
+  for (size_t i = 0; i < identifiers.size(); ++i) {
+    const auto end = identifiers.begin() + nUnique;
+    if (std::find(identifiers.begin(), end, identifiers[i]) != end) continue;
+    identifiers[nUnique] = identifiers[i];
+    tapeData[nUnique] = tapeData[i];
+    ++nUnique;
+  }
+  identifiers.resize(nUnique);
+  tapeData.resize(nUnique);
+}
+
 FORCEINLINE void EndPreacc() {
   if (PreaccActive) {
+    RemoveRepeatedPreaccInputs();
     PreaccHelper.finish(false);
     PreaccActive = false;
   }

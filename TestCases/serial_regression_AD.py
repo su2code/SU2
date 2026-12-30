@@ -208,7 +208,7 @@ def main():
     discadj_axial_stage.cfg_dir   = "disc_adj_turbomachinery/axial_stage_2D"
     discadj_axial_stage.cfg_file  = "Axial_stage2D.cfg"
     discadj_axial_stage.test_iter = 79
-    discadj_axial_stage.test_vals = [79.000000, -6.499484, -6.634634]
+    discadj_axial_stage.test_vals = [79.000000, -6.499520, -6.634634]
     test_list.append(discadj_axial_stage)
 
     ###################################
@@ -310,6 +310,21 @@ def main():
     discadj_incomp_NACA0012_grad.enabled_with_asan = False
     pass_list.append(discadj_incomp_NACA0012_grad.run_filediff(args.tsan, args.asan, args.tapetests))
     test_list.append(discadj_incomp_NACA0012_grad)
+
+    # Shape gradient next to a supersonic outlet, where the variables of the node are used for
+    # both sides of the face, i.e. they are repeated inputs of the preaccumulation.
+    discadj_supersonic_outlet_grad                = TestCase('discadj_supersonic_outlet_grad')
+    discadj_supersonic_outlet_grad.cfg_dir        = "cont_adj_euler/wedge"
+    discadj_supersonic_outlet_grad.cfg_file       = "inv_wedge_supersonic_outlet_gradient.cfg"
+    discadj_supersonic_outlet_grad.test_iter      = 200
+    discadj_supersonic_outlet_grad.command        = TestCase.Command(exec = "discrete_adjoint.py", param = "-f")
+    discadj_supersonic_outlet_grad.timeout        = 1600
+    discadj_supersonic_outlet_grad.reference_file = "of_grad_cd_supersonic_outlet.csv.ref"
+    discadj_supersonic_outlet_grad.test_file      = "of_grad_cd.csv"
+    discadj_supersonic_outlet_grad.tol_file_percent = 0.1
+    discadj_supersonic_outlet_grad.enabled_with_asan = False
+    pass_list.append(discadj_supersonic_outlet_grad.run_filediff(args.tsan, args.asan, args.tapetests))
+    test_list.append(discadj_supersonic_outlet_grad)
 
     # Coupled CFD-RHT adjoint with the total heat flux, including radiation, as objective
     discadj_rht_heatflux                = TestCase('discadj_rht_heatflux')
