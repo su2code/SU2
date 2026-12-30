@@ -863,8 +863,7 @@ void CScalarSolver<VariableType>::SetResidual_DualTime(CGeometry* geometry, CSol
         LinSysRes(iPoint, iVar) += unsteady_term;
       }
 
-      /*--- Compute the Jacobian contribution due to the dual time source term. As for static grids, there
-       is no density factor, the linear system is written in increments of the conserved variable (e.g. rho*k). ---*/
+      /*--- Compute the Jacobian contribution due to the dual time source term. ---*/
       if (implicit) {
         if (first_order) Jacobian.AddVal2Diag(iPoint, Volume_nP1 / TimeStep);
         if (second_order) Jacobian.AddVal2Diag(iPoint, (Volume_nP1 * 3.0) / (2.0 * TimeStep));
