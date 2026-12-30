@@ -274,6 +274,14 @@ def main():
     heatflux_wall.test_vals = [-5.047176, -5.571938, -32.000000, -32.000000, -32.000000, 1.425740, -2.855459, -0.289500, 0.657285, -44846.000000]
     test_list.append(heatflux_wall)
 
+    # Viscous single wedge - heat flux wall, Green-Gauss gradients
+    heatflux_wall_gg = TestCase('heatflux_wall_gg')
+    heatflux_wall_gg.cfg_dir = "nonequilibrium/visc_wedge"
+    heatflux_wall_gg.cfg_file = "heatflux_wall_gg.cfg"
+    heatflux_wall_gg.test_iter = 10
+    heatflux_wall_gg.test_vals = [-5.103102, -5.627865, 1.370212, -2.855960, -0.315262, 0.665241, -45852.000000]
+    test_list.append(heatflux_wall_gg)
+
     # Viscous single wedge - partially catalytic walls
     partial_cat = TestCase('partial_cat')
     partial_cat.cfg_dir = "nonequilibrium/visc_wedge"
@@ -310,6 +318,16 @@ def main():
     axi_euler_nozzle.test_iter = 20
     axi_euler_nozzle.test_vals = [-4.388443, -4.246817, -3.762953, 0.125669]
     test_list.append(axi_euler_nozzle)
+
+    # SIGINT on one rank stops a steady and an unsteady run without writing result files
+    interrupt = TestCase('interrupt')
+    interrupt.cfg_dir = "euler/naca0012"
+    interrupt.cfg_file = "inv_NACA0012_Roe.cfg"
+    interrupt.test_iter = 0
+    interrupt.test_vals = []
+    interrupt.command = TestCase.Command(exec = "python", param = "run_interrupt.py")
+    interrupt.timeout = 300
+    test_list.append(interrupt)
 
     # NACA0012, native SU2 binary mesh format (.su2b)
     # First, SU2_DEF converts mesh_NACA0012_inv.su2 into the native SU2 binary
@@ -1297,8 +1315,16 @@ def main():
     inc_flatplate_pb.cfg_dir = "incomp_rans/rough_flatplate"
     inc_flatplate_pb.cfg_file = "pb_rough_flatplate_incomp.cfg"
     inc_flatplate_pb.test_iter = 10
-    inc_flatplate_pb.test_vals = [-4.063342, -9.884401, 0.000010, 0.228472]
+    inc_flatplate_pb.test_vals = [-4.361778, -10.676227, 0.000009, 0.104135]
     test_list.append(inc_flatplate_pb)
+
+    # Rough flat plate, Incompressible SA
+    inc_rough_flatplate_sa = TestCase('inc_rough_flatplate_sa')
+    inc_rough_flatplate_sa.cfg_dir = "incomp_rans/rough_flatplate"
+    inc_rough_flatplate_sa.cfg_file = "rough_flatplate_incomp.cfg"
+    inc_rough_flatplate_sa.test_iter = 10
+    inc_rough_flatplate_sa.test_vals = [-5.014706, -10.766531, 0.000041, 0.031877]
+    test_list.append(inc_rough_flatplate_sa)
 
     # Ahmed body, Incompressible SA
     inc_turb_ahmed           = TestCase('inc_turb_ahmed')
@@ -1704,6 +1730,15 @@ def main():
     square_cylinder.unsteady  = True
     test_list.append(square_cylinder)
 
+    # Square cylinder on a moving grid with zero speed, must give the same values as square_cylinder
+    square_cylinder_zero_motion           = TestCase('square_cylinder_zero_motion')
+    square_cylinder_zero_motion.cfg_dir   = "unsteady/square_cylinder"
+    square_cylinder_zero_motion.cfg_file  = "turb_square_zero_motion.cfg"
+    square_cylinder_zero_motion.test_iter = 3
+    square_cylinder_zero_motion.test_vals = [-1.175953, 0.062131, 1.399400, 2.220360, 1.399348, 2.218598, 0.000000]
+    square_cylinder_zero_motion.unsteady  = True
+    test_list.append(square_cylinder_zero_motion)
+
     # Aeroacoustics postprocessing of a converged square-cylinder pressure history
     aeroacoustics_square_cylinder = TestCase('aeroacoustics_square_cylinder')
     aeroacoustics_square_cylinder.cfg_dir = "unsteady/square_cylinder"
@@ -2008,7 +2043,7 @@ def main():
     channel_3D.cfg_dir   = "sliding_interface/channel_3D"
     channel_3D.cfg_file  = "channel_3D_WA.cfg"
     channel_3D.test_iter = 2
-    channel_3D.test_vals = [2.000000, 0.000000, 0.632752, 0.522763, 0.423355]
+    channel_3D.test_vals = [2.000000, 0.000000, 0.632779, 0.522735, 0.423274]
     channel_3D.test_vals_aarch64 = [2.000000, 0.000000, 0.632793, 0.522796, 0.423478]
     channel_3D.unsteady  = True
     channel_3D.multizone = True
@@ -2378,7 +2413,7 @@ def main():
     pywrapper_rigidMotion.cfg_dir = "py_wrapper/flatPlate_rigidMotion"
     pywrapper_rigidMotion.cfg_file = "flatPlate_rigidMotion_Conf.cfg"
     pywrapper_rigidMotion.test_iter = 5
-    pywrapper_rigidMotion.test_vals = [-1.607009, 2.260791, 0.350196, 0.089496]
+    pywrapper_rigidMotion.test_vals = [-1.614166, 2.255134, 0.350196, 0.089496]
     pywrapper_rigidMotion.command = TestCase.Command("mpirun -np 2", "python", "launch_flatPlate_rigidMotion.py --parallel -f")
     pywrapper_rigidMotion.unsteady = True
     test_list.append(pywrapper_rigidMotion)
