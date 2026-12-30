@@ -74,11 +74,13 @@ private:
 
   /*!
    * \brief Impose the velocity of a wall point as a strong (Dirichlet) boundary condition.
-   *        The velocity is fixed and the momentum residual and truncation error are set to zero.
+   *        The velocity is fixed, the internal energy is kept, and the momentum residual
+   *        and truncation error are set to zero.
+   * \param[in] config - Definition of the particular problem.
    * \param[in] iPoint - Index of the wall point.
    * \param[in] velocity - Velocity to impose (zero for no-slip, slip velocity otherwise).
    */
-  void SetWallVelocity_Strong(unsigned long iPoint, const su2double *velocity);
+  void SetWallVelocity_Strong(const CConfig* config, unsigned long iPoint, const su2double* velocity);
 
   /*!
    * \brief Compute the residual of the two energy equations that weakly imposes the wall temperatures.
