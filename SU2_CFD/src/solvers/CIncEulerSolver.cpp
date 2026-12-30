@@ -1714,10 +1714,9 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
     SU2_OMP_FOR_STAT(omp_chunk_size)
     for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++) {
 
-      /*--- Load the conservative variables ---*/
+      /*--- Load the primitive variables ---*/
 
-      numerics->SetConservative(nodes->GetSolution(iPoint),
-                                nodes->GetSolution(iPoint));
+      numerics->SetPrimitive(nodes->GetPrimitive(iPoint), nullptr);
 
       /*--- Set incompressible density  ---*/
 
@@ -1735,6 +1734,10 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
       /*--- Add the source residual to the total ---*/
 
       LinSysRes.AddBlock(iPoint, residual);
+
+      /*--- Add the implicit Jacobian contribution ---*/
+
+      if (implicit) Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
 
     }
     END_SU2_OMP_FOR
@@ -3812,7 +3815,7 @@ void CIncEulerSolver::ComputeEdgeMassFluxesRhieChow(CGeometry *geometry, CSolver
 
   unsigned short iDim;
   unsigned long iPoint, jPoint;
-  const su2double *Normal = nullptr, *Coord_i, *Coord_j, *GridVel_i,*GridVel_j;
+  const su2double *Normal = nullptr, *Coord_i, *Coord_j, *GridVel_i = nullptr, *GridVel_j = nullptr;
   su2double GradPressure_f[MAXNDIM], GradPressure_avg[MAXNDIM], Edge_Vector[MAXNDIM], dist_ij_2, Coeff_Mom;
 
   CSolver* poisson_solver = solver_container[POISSON_SOL];

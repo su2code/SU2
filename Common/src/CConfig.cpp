@@ -3161,6 +3161,9 @@ void CConfig::SetConfig_Options() {
   /* DESCRIPTION: ParMETIS load balancing weight for edges (equiv. to neighbors) */
   addLongOption("PARMETIS_EDGE_WEIGHT", ParMETIS_edgeWgt, 1);
 
+  /* DESCRIPTION: Weight ParMETIS graph edges by cell anisotropy and keep anisotropic lines on one rank */
+  addBoolOption("PARMETIS_ANISOTROPY_WEIGHT", ParMETIS_anisotropyWgt, false);
+
   /*--- options that are used in the Hybrid RANS/LES Simulations  ---*/
   /*!\par CONFIG_CATEGORY:Hybrid_RANSLES Options\ingroup Config*/
 
@@ -6322,6 +6325,10 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
         Kind_Solver = MAIN_SOLVER::DISC_ADJ_HEAT;
         break;
       default:
+        /*--- SOLVER= MULTIPHYSICS is the master config of a multizone run. ---*/
+        if (Kind_SU2 == SU2_COMPONENT::SU2_CFD && Kind_Solver != MAIN_SOLVER::MULTIPHYSICS) {
+          SU2_MPI::Error("The discrete adjoint is not available for this solver.", CURRENT_FUNCTION);
+        }
         break;
     }
   }

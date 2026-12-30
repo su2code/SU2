@@ -38,6 +38,7 @@ su2_cfd_tests = files(['Common/CConfig_tests.cpp',
                        'SU2_CFD/scalar_muscl.cpp',
                        'SU2_CFD/scalar_limiter_eps.cpp',
                        'SU2_CFD/solvers/CNEMOEulerSolver_tests.cpp',
+                       'SU2_CFD/solvers/boussinesq_source_tests.cpp',
                        'SU2_CFD/solvers/characteristic_pressure_outlet_tests.cpp',
                        'SU2_CFD/solvers/incompressible_restart_tests.cpp',
                        'SU2_CFD/solvers/pressure_outlet_backflow_tests.cpp',
@@ -46,7 +47,9 @@ su2_cfd_tests = files(['Common/CConfig_tests.cpp',
                        'SU2_CFD/solvers/moving_wall_tests.cpp',
                        'SU2_CFD/solvers/dual_time_restart_tests.cpp',
                        'SU2_CFD/solvers/sst_energy_tests.cpp',
+                       'SU2_CFD/solvers/restart_tests.cpp',
                        'SU2_CFD/solvers/supersonic_outlet_tests.cpp',
+                       'SU2_CFD/solvers/wall_function_tests.cpp',
                        'SU2_CFD/nemo_viscous_assembly.cpp',
                        'SU2_CFD/windowing.cpp',
                        'SU2_CFD/limiters.cpp',
@@ -55,8 +58,10 @@ su2_cfd_tests = files(['Common/CConfig_tests.cpp',
                        'Common/linear_algebra/edge_residual_blocks_tests.cpp'])
 
 # Reverse-mode (algorithmic differentiation) tests:
-su2_cfd_tests_ad = files(['Common/simple_ad_test.cpp',
+su2_cfd_tests_ad = files(['Common/CConfig_tests.cpp',
+                          'Common/simple_ad_test.cpp',
                           'SU2_CFD/solvers/pressure_outlet_ad_tests.cpp',
+                          'SU2_CFD/solvers/restart_tests.cpp',
                           'SU2_CFD/scalar_limiter_eps.cpp',
                           'SU2_CFD/solvers/under_relaxation_ad_tests.cpp',
                           'SU2_CFD/fluid/CFluidModel_tests_AD.cpp',
@@ -97,6 +102,9 @@ if get_option('enable-tests')
     test('CConfig option errors', python,
          args: files('Common/check_config_errors.py') + [test_driver.full_path()],
          timeout: 300)
+    test('Restart errors', python,
+         args: files('SU2_CFD/solvers/check_restart_errors.py') + [test_driver.full_path()],
+         timeout: 300)
   endif
 
   if get_option('enable-autodiff')
@@ -110,6 +118,12 @@ if get_option('enable-tests')
         cpp_args: ['-fPIC', default_warning_flags, su2_cpp_args, codi_rev_args]
     )
     test('Catch2 test driver (AD)', test_driver_AD)
+    test('CConfig option errors (AD)', python,
+         args: files('Common/check_config_errors.py') + [test_driver_AD.full_path()],
+         timeout: 300)
+    test('Restart errors (AD)', python,
+         args: files('SU2_CFD/solvers/check_restart_errors.py') + ['--require-ad', test_driver_AD.full_path()],
+         timeout: 300)
   endif
 
   if get_option('enable-directdiff')

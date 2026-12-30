@@ -40,6 +40,7 @@
 class CTurbSolver : public CScalarSolver<CTurbVariable> {
 protected:
 
+  vector<string> restartFieldNames;  /*!< \brief Restart fields in solution order for the active turbulence model. */
   vector<su2activematrix> Inlet_TurbVars;  /*!< \brief Turbulence variables at inlet profiles */
 
   /*!
@@ -65,6 +66,12 @@ protected:
    */
   su2double ShearLayerAdaptedLengthScale(const CGeometry* geometry, unsigned long iPoint, const su2double* vorticity,
                                          bool shielded, ShearLayerWorkspace& workspace) const;
+
+  /*!
+   * \brief Validate the state kept on nodes when a restart file lacks a turbulence field.
+   * \param[in] restart_filename - Name of the restart file being loaded.
+   */
+  virtual void ValidateMissingRestartFields(const string&) const {}
 
 public:
   /*!
