@@ -1305,3 +1305,40 @@ TEST_CASE("NEMO slip wall keeps coarse-grid wall momentum and energy after restr
           tolerance * std::max(su2double(1.0), std::fabs(internalBefore[iPoint])));
   });
 }
+
+TEST_CASE("NEMO viscous solver stores the gradients of the species densities with both gradient methods",
+          "[NEMO][viscous][gradients]") {
+  NEMOViscousAssemblyCase testCase;
+  auto* config = testCase.config.get();
+  auto* geometry = testCase.geometry.get();
+  auto* nodes = dynamic_cast<CNEMONSVariable*>(testCase.solver->GetNodes());
+  REQUIRE(nodes != nullptr);
+
+  /*--- Uniform mass fractions with a linear density, both methods are exact for it. ---*/
+  const auto rhoIndex = nodes->GetRhoIndex();
+  const su2double massFrac[] = {0.4, 0.3, 0.15, 0.1, 0.05};
+  const su2double slope[] = {0.02, -0.01, 0.005};
+  for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); ++iPoint) {
+    const auto* coord = geometry->nodes->GetCoord(iPoint);
+    const su2double density = 0.05 + slope[0] * coord[0] + slope[1] * coord[1] + slope[2] * coord[2];
+    nodes->SetPrimitive(iPoint, rhoIndex, density);
+    for (auto iSpecies = 0u; iSpecies < 5; ++iSpecies)
+      nodes->SetPrimitive(iPoint, iSpecies, massFrac[iSpecies] * density);
+  }
+
+  for (const bool greenGauss : {true, false}) {
+    CAPTURE(greenGauss);
+    if (greenGauss)
+      testCase.solver->SetPrimitive_Gradient_GG(geometry, config);
+    else
+      testCase.solver->SetPrimitive_Gradient_LS(geometry, config);
+
+    for (auto iPoint = 0ul; iPoint < geometry->GetnPointDomain(); ++iPoint) {
+      for (auto iDim = 0u; iDim < 3; ++iDim) {
+        CHECK(nodes->GetGradient_Primitive(iPoint, rhoIndex, iDim) == Approx(slope[iDim]));
+        for (auto iSpecies = 0u; iSpecies < 5; ++iSpecies)
+          CHECK(nodes->GetGradient_Primitive(iPoint, iSpecies, iDim) == Approx(massFrac[iSpecies] * slope[iDim]));
+      }
+    }
+  }
+}

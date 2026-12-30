@@ -274,6 +274,14 @@ def main():
     heatflux_wall.test_vals = [-5.237048, -5.761811, -32.000000, -32.000000, -32.000000, 1.274913, -2.882332, -0.138109, 0.440107, 1109.700000]
     test_list.append(heatflux_wall)
 
+    # Viscous single wedge - heat flux wall, Green-Gauss gradients
+    heatflux_wall_gg = TestCase('heatflux_wall_gg')
+    heatflux_wall_gg.cfg_dir = "nonequilibrium/visc_wedge"
+    heatflux_wall_gg.cfg_file = "heatflux_wall_gg.cfg"
+    heatflux_wall_gg.test_iter = 10
+    heatflux_wall_gg.test_vals = [-5.209380, -5.734143, 1.298473, -2.871504, -0.154363, 0.459011, 223.860000]
+    test_list.append(heatflux_wall_gg)
+
     # Viscous single wedge - partially catalytic walls
     partial_cat = TestCase('partial_cat')
     partial_cat.cfg_dir = "nonequilibrium/visc_wedge"
@@ -2155,6 +2163,24 @@ def main():
     fsi2d.multizone= True
     fsi2d.unsteady = True
     test_list.append(fsi2d)
+
+    # Airfoil with a rotating leading edge (mesh solver), moment independent of the partition
+    rotating_leading_edge           = TestCase('rotating_leading_edge')
+    rotating_leading_edge.cfg_dir   = "fea_fsi/Airfoil_RBF"
+    rotating_leading_edge.cfg_file  = "rotating_leading_edge.cfg"
+    rotating_leading_edge.test_iter = 2
+    rotating_leading_edge.test_vals = [-2.274572, 0.168149, 0.037163, 0.061351]
+    rotating_leading_edge.unsteady  = True
+    test_list.append(rotating_leading_edge)
+
+    # Same airfoil with a plunging, translating and rotating leading edge that moves its motion origin
+    plunging_leading_edge           = TestCase('plunging_leading_edge')
+    plunging_leading_edge.cfg_dir   = "fea_fsi/Airfoil_RBF"
+    plunging_leading_edge.cfg_file  = "plunging_leading_edge.cfg"
+    plunging_leading_edge.test_iter = 2
+    plunging_leading_edge.test_vals = [-2.253265, 0.153231, 0.038056, 0.061668]
+    plunging_leading_edge.unsteady  = True
+    test_list.append(plunging_leading_edge)
 
     # FSI, Dynamic, 2D, new mesh solver
     dyn_fsi           = TestCase('dyn_fsi')
