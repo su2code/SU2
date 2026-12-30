@@ -661,6 +661,7 @@ void CNEMONSSolver::BC_Smoluchowski_Maxwell(CGeometry *geometry,
 
 
   const bool ionization = config->GetIonization();
+  const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
 
   if (ionization) {
     SU2_MPI::Error("NEED TO TAKE A CLOSER LOOK AT THE JACOBIAN W/ IONIZATION", CURRENT_FUNCTION);
@@ -784,22 +785,78 @@ void CNEMONSSolver::BC_Smoluchowski_Maxwell(CGeometry *geometry,
     for (auto iDim = 0ul; iDim < nDim; iDim++)
       Vector[iDim] = Lambda/Viscosity*(2.0-TMAC)/TMAC*(TauTangent[iDim])-3.0/4.0*(Gamma-1.0)/Gamma*Prandtl_Lam/Pi*Vector_Tangent_HF[iDim];
 
+    /*--- Local 1D Robin slopes. Bound the relaxation so large Lambda/d cannot overshoot. ---*/
+    const su2double beta_V = ((2.0 - TMAC) / TMAC) * Lambda / dij;
+    const su2double beta_T = SlipCoeff / dij;
+    su2double beta_Tve = 0.0;
+    if (rhoCvve > EPS) beta_Tve = SlipCoeff * (kve * rhoCvtr) / (ktr * rhoCvve) / dij;
+
+    const su2double alpha_V_eff = min(alpha_V, 1.0 / (1.0 + beta_V));
+    const su2double alpha_T_eff = min(alpha_T, 1.0 / (1.0 + beta_T));
+    const su2double alpha_Tve_eff = min(alpha_T, 1.0 / (1.0 + beta_Tve));
+
     /*--- Apply under-relaxation ---*/
-    Tslip    = (1.0-alpha_T)*nodes->GetTemperature(iPoint)+(alpha_T)*Tslip;
-    Tslip_ve = (1.0-alpha_T)*nodes->GetTemperature_ve(iPoint)+(alpha_T)*Tslip_ve;
+    Tslip    = (1.0-alpha_T_eff)*Ti+(alpha_T_eff)*Tslip;
+    Tslip_ve = (1.0-alpha_Tve_eff)*nodes->GetTemperature_ve(iPoint)+(alpha_Tve_eff)*Tslip_ve;
 
     for (auto iDim = 0ul; iDim < nDim; iDim++){
-      Vector[iDim] = (1.0-alpha_V)*nodes->GetVelocity(iPoint,iDim)+(alpha_V)*Vector[iDim];
+      Vector[iDim] = (1.0-alpha_V_eff)*nodes->GetVelocity(iPoint,iDim)+(alpha_V_eff)*Vector[iDim];
     }
+
+    /*--- Keep the slip velocity tangent to the wall. ---*/
+    const su2double vDotN = GeometryToolbox::DotProduct(nDim, Vector, UnitNormal);
+    for (auto iDim = 0ul; iDim < nDim; iDim++) Vector[iDim] -= vDotN * UnitNormal[iDim];
+
+    /*--- Update wall kinetic energy and momentum in Solution_Old using its own density
+     * so internal energy stays invariant even across multi-stage RK re-entries. ---*/
+    su2double rho_old = 0.0;
+    for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++)
+      rho_old += nodes->GetSolution_Old(iPoint, iSpecies);
+    su2double mom_old2 = 0.0;
+    for (auto iDim = 0ul; iDim < nDim; iDim++) {
+      const su2double mom = nodes->GetSolution_Old(iPoint, nSpecies+iDim);
+      mom_old2 += mom * mom;
+    }
+    su2double ke_old = 0.0;
+    if (rho_old > EPS) ke_old = 0.5 * mom_old2 / rho_old;
+    const su2double ke_new = 0.5 * rho_old * GeometryToolbox::SquaredNorm(nDim, Vector);
+    nodes->SetSolution_Old(iPoint, nSpecies+nDim,
+                           nodes->GetSolution_Old(iPoint, nSpecies+nDim) + (ke_new - ke_old));
 
     /*--- Impose the slip velocity as a strong boundary condition ---*/
     SetWallVelocity_Strong(iPoint, Vector);
+    for (auto iDim = 0ul; iDim < nDim; iDim++)
+      nodes->SetSolution_Old(iPoint, nSpecies+iDim, Vector[iDim] * rho_old);
 
     /*--- Weak enforcement of the slip temperatures on both energy equations ---*/
     SetWallEnergyFlux_Weak(iPoint, jPoint, Tslip, Tslip_ve, C, Area, dij, Res_Visc);
 
     /*--- Apply to the linear system ---*/
     LinSysRes.SubtractBlock(iPoint, Res_Visc);
+
+    /*--- Keep u = Vector after the density update, in both implicit and explicit steps. ---*/
+    if (implicit) {
+      su2mixedfloat* Jacobian_ii = Jacobian.GetBlock(iPoint, iPoint);
+      /*--- PrepareImplicitIteration later adds Vol/dt to the diagonal, so scale the species
+       * couplings by that same factor. The solved row then keeps d(rho u) = u_slip * d(rho). ---*/
+      su2double diagScale = 1.0;
+      const su2double dt = nodes->GetDelta_Time(iPoint);
+      if (dt != 0.0) {
+        const su2double vol = geometry->nodes->GetVolume(iPoint) + geometry->nodes->GetPeriodicVolume(iPoint);
+        diagScale += vol / dt;
+      }
+      for (auto iDim = 0ul; iDim < nDim; iDim++) {
+        Jacobian.DeleteValsRowi(iPoint, nSpecies+iDim);
+        for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++)
+          Jacobian_ii[(nSpecies+iDim)*nVar + iSpecies] = SU2_TYPE::GetValue(-diagScale * Vector[iDim]);
+      }
+    } else {
+      su2double sumMassRes = 0.0;
+      for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++)
+        sumMassRes += LinSysRes(iPoint, iSpecies);
+      for (auto iDim = 0ul; iDim < nDim; iDim++)
+        LinSysRes(iPoint, nSpecies+iDim) = Vector[iDim] * sumMassRes;
+    }
   }
   END_SU2_OMP_FOR
 }

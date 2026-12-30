@@ -34,6 +34,7 @@
 #include <iterator>
 #include <memory>
 #include <sstream>
+#include <string>
 #include <vector>
 #include "../../Common/include/geometry/CMultiGridGeometry.hpp"
 #include "../../Common/include/geometry/CPhysicalGeometry.hpp"
@@ -76,11 +77,14 @@ struct NEMOViscousAssemblyCase {
   CNEMONSSolver* solver{nullptr};
 
   explicit NEMOViscousAssemblyCase(
-      const char* additionalOptions = "MARKER_FAR= (x_minus, x_plus, y_minus, y_plus, z_minus, z_plus)\n") {
+      const char* additionalOptions = "MARKER_FAR= (x_minus, x_plus, y_minus, y_plus, z_minus, z_plus)\n",
+      const char* baseOptions = nullptr) {
     auto origBuf = cout.rdbuf();
     cout.rdbuf(nullptr);
 
-    stringstream ss(configOptions + additionalOptions);
+    /*--- CConfig rejects duplicate keys, so a custom base config replaces the defaults. ---*/
+    const std::string options = (baseOptions != nullptr) ? std::string(baseOptions) : configOptions;
+    stringstream ss(options + additionalOptions);
     config = std::unique_ptr<CConfig>(new CConfig(ss, SU2_COMPONENT::SU2_CFD, false));
 
     {
@@ -123,6 +127,69 @@ struct NEMOViscousAssemblyCase {
 
   ~NEMOViscousAssemblyCase() { delete solver; }
 };
+
+/*!
+ * \brief Rarefied box used by the Smoluchowski-Maxwell slip wall tests.
+ * Low pressure and a millimetre box keep Lambda/d well above 19.
+ */
+std::string RarefiedSlipWallConfig(const char* timeScheme, const char* gasModel = "ARGON",
+                                   const char* composition = "(1.0)") {
+  return std::string(
+             "SOLVER= NEMO_NAVIER_STOKES\n"
+             "GAS_MODEL= ") +
+         gasModel +
+         "\n"
+         "GAS_COMPOSITION= " +
+         composition +
+         "\n"
+         "FLUID_MODEL= SU2_NONEQ\n"
+         "MESH_FORMAT= BOX\n"
+         "MESH_BOX_SIZE= 4,4,4\n"
+         "MESH_BOX_LENGTH= 0.001,0.001,0.001\n"
+         "MESH_BOX_OFFSET= 0,0,0\n"
+         "INIT_OPTION= TD_CONDITIONS\n"
+         "MACH_NUMBER= 0.3\n"
+         "FREESTREAM_PRESSURE= 0.05\n"
+         "FREESTREAM_TEMPERATURE= 300.0\n"
+         "FREESTREAM_TEMPERATURE_VE= 300.0\n"
+         "REYNOLDS_NUMBER= 1000\n"
+         "KIND_TURB_MODEL= NONE\n"
+         "NUM_METHOD_GRAD= GREEN_GAUSS\n"
+         "CONV_NUM_METHOD_FLOW= AUSM\n"
+         "MUSCL_FLOW= NO\n"
+         "TIME_DISCRE_FLOW= " +
+         timeScheme + "\n";
+}
+
+const char* SlipWallMarkers() {
+  return "MARKER_SMOLUCHOWSKI_MAXWELL= (y_minus, 500.0)\n"
+         "MARKER_FAR= (x_minus, x_plus, y_plus, z_minus, z_plus)\n";
+}
+
+void PreprocessNemo(CNEMONSSolver* solver, CGeometry* geometry, CConfig* config) {
+  CSolver* solver_container[MAX_SOLS] = {nullptr};
+  solver_container[FLOW_SOL] = solver;
+  auto origBuf = cout.rdbuf();
+  cout.rdbuf(nullptr);
+  solver->Preprocessing(geometry, solver_container, config, MESH_0, 0, RUNTIME_FLOW_SYS, false);
+  cout.rdbuf(origBuf);
+}
+
+void CopyOldSolution(CNEMONSVariable* nodes, unsigned long nPoint, unsigned short nVar) {
+  for (auto iPoint = 0ul; iPoint < nPoint; ++iPoint) {
+    for (unsigned short iVar = 0; iVar < nVar; ++iVar) {
+      nodes->SetSolution(iPoint, iVar, nodes->GetSolution_Old(iPoint, iVar));
+    }
+  }
+}
+
+su2double MixtureDensity(const CNEMONSVariable* nodes, unsigned long iPoint, unsigned short nSpecies) {
+  su2double density = 0.0;
+  for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
+    density += nodes->GetSolution(iPoint, iSpecies);
+  }
+  return density;
+}
 
 }  // namespace
 
@@ -428,4 +495,406 @@ TEST_CASE("NEMO wall heat flux components use the signed wall normal and catalyt
   }
   CHECK(left == 16);
   CHECK(right == 16);
+}
+
+TEST_CASE("NEMO Smoluchowski-Maxwell slip stays tangential and bounded for large Lambda/d", "[NEMO][slip][explicit]") {
+  const std::string rarefied = RarefiedSlipWallConfig("EULER_EXPLICIT");
+  NEMOViscousAssemblyCase testCase(SlipWallMarkers(), rarefied.c_str());
+  auto* config = testCase.config.get();
+  auto* geometry = testCase.geometry.get();
+  auto* solver = testCase.solver;
+  auto* nodes = dynamic_cast<CNEMONSVariable*>(solver->GetNodes());
+  REQUIRE(nodes != nullptr);
+
+  /*--- The boundary routine reads Kind_TimeIntScheme, which the driver copies from TIME_DISCRE_FLOW. ---*/
+  config->SetKind_TimeIntScheme(EULER_EXPLICIT);
+
+  const auto nDim = geometry->GetnDim();
+  const auto nVar = solver->GetnVar();
+  const auto nSpecies = config->GetnSpecies();
+  const auto nPoint = geometry->GetnPoint();
+  REQUIRE(nSpecies == 1);
+
+  const auto wall = config->GetMarker_All_TagBound("y_minus");
+  REQUIRE(wall >= 0);
+  REQUIRE(geometry->GetnVertex(wall) > 0);
+
+  /*--- Give every owned wall node a normal velocity so a missing projection would show up. ---*/
+  for (auto iVertex = 0ul; iVertex < geometry->GetnVertex(wall); ++iVertex) {
+    const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+    const su2double density = nodes->GetSolution(iPoint, 0);
+    nodes->SetSolution(iPoint, nSpecies + 1, density * 25.0);
+  }
+
+  PreprocessNemo(solver, geometry, config);
+
+  unsigned long checked = 0;
+  su2double firstNormalSpeed = 0.0;
+  for (auto iVertex = 0ul; iVertex < geometry->GetnVertex(wall); ++iVertex) {
+    const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+
+    /*--- Force a shear gradient so the Maxwell slip is not identically zero. ---*/
+    auto grad = nodes->GetGradient_Primitive(iPoint);
+    const auto velIndex = nodes->GetVelIndex();
+    grad[velIndex][1] = 80.0;
+    grad[velIndex + 1][0] = -40.0;
+
+    if (checked == 0) firstNormalSpeed = nodes->GetVelocity(iPoint, 1);
+    ++checked;
+  }
+
+  unsigned long globalChecked = 0;
+  SU2_MPI::Allreduce(&checked, &globalChecked, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
+  REQUIRE(globalChecked > 0);
+  if (checked > 0) REQUIRE(std::fabs(SU2_TYPE::GetValue(firstNormalSpeed)) > 1.0);
+
+  /*--- Confirm the setup is in the unstable Lambda/d >> 19 regime of the unfixed relaxation. ---*/
+  if (checked > 0) {
+    unsigned long samplePoint = 0;
+    unsigned long sampleNeighbor = 0;
+    for (auto iVertex = 0ul; iVertex < geometry->GetnVertex(wall); ++iVertex) {
+      const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+      if (!geometry->nodes->GetDomain(iPoint)) continue;
+      samplePoint = iPoint;
+      sampleNeighbor = geometry->vertex[wall][iVertex]->GetNormal_Neighbor();
+      break;
+    }
+    const su2double density = nodes->GetDensity(samplePoint);
+    const su2double viscosity = nodes->GetLaminarViscosity(samplePoint);
+    const su2double temperature = nodes->GetTemperature(samplePoint);
+    const auto& molarMass = solver->GetFluidModel()->GetSpeciesMolarMass();
+    su2double gasConstant = 0.0;
+    for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
+      gasConstant +=
+          nodes->GetDensity(samplePoint, iSpecies) / density * 1000.0 * UNIVERSAL_GAS_CONSTANT / molarMass[iSpecies];
+    }
+    const su2double lambda = viscosity / density * std::sqrt(PI_NUMBER / (2.0 * gasConstant * temperature));
+    su2double dij = 0.0;
+    const auto* coord_i = geometry->nodes->GetCoord(samplePoint);
+    const auto* coord_j = geometry->nodes->GetCoord(sampleNeighbor);
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
+      const su2double delta = coord_i[iDim] - coord_j[iDim];
+      dij += delta * delta;
+    }
+    dij = std::sqrt(dij);
+    REQUIRE(dij > 0.0);
+    REQUIRE(SU2_TYPE::GetValue(lambda / dij) > 19.0);
+  }
+
+  solver->Set_OldSolution();
+
+  std::vector<su2double> internalBefore(nPoint, 0.0);
+  std::vector<su2double> densityBefore(nPoint, 0.0);
+  for (auto iVertex = 0ul; iVertex < geometry->GetnVertex(wall); ++iVertex) {
+    const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+    densityBefore[iPoint] = nodes->GetDensity(iPoint);
+    const su2double rhoEBefore = nodes->GetSolution_Old(iPoint, nSpecies + nDim);
+    su2double speed2 = 0.0;
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
+      const su2double velocity = nodes->GetVelocity(iPoint, iDim);
+      speed2 += velocity * velocity;
+    }
+    internalBefore[iPoint] = rhoEBefore - 0.5 * densityBefore[iPoint] * speed2;
+  }
+
+  solver->LinSysRes.SetValZero();
+  const su2double massResidual = 2.5;
+  for (auto iVertex = 0ul; iVertex < geometry->GetnVertex(wall); ++iVertex) {
+    const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+    solver->LinSysRes(iPoint, 0) = massResidual;
+  }
+
+  CSolver& flow = *solver;
+  CSolver* solvers[MAX_SOLS] = {};
+  solvers[FLOW_SOL] = solver;
+  flow.BC_Smoluchowski_Maxwell(geometry, solvers, nullptr, nullptr, config, wall);
+
+  const su2double tolerance = 1.0e-10;
+  for (auto iVertex = 0ul; iVertex < geometry->GetnVertex(wall); ++iVertex) {
+    const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+
+    const auto* normal = geometry->vertex[wall][iVertex]->GetNormal();
+    su2double area = 0.0;
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim) area += normal[iDim] * normal[iDim];
+    area = std::sqrt(area);
+    REQUIRE(area > 0.0);
+
+    su2double slip[3] = {0.0};
+    su2double slipDotNormal = 0.0;
+    su2double slip2 = 0.0;
+    const su2double density = densityBefore[iPoint];
+    REQUIRE(density > 0.0);
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
+      slip[iDim] = nodes->GetSolution_Old(iPoint, nSpecies + iDim) / density;
+      slipDotNormal += slip[iDim] * (normal[iDim] / area);
+      slip2 += slip[iDim] * slip[iDim];
+    }
+
+    /*--- (a) The imposed slip velocity is purely tangential. ---*/
+    CHECK(std::fabs(SU2_TYPE::GetValue(slipDotNormal)) <= tolerance);
+    CHECK(SU2_TYPE::GetValue(slip2) > 0.0);
+
+    /*--- (b) Changing the wall speed must not change the internal energy. ---*/
+    const su2double rhoEAfter = nodes->GetSolution_Old(iPoint, nSpecies + nDim);
+    const su2double internalAfter = rhoEAfter - 0.5 * density * slip2;
+    CHECK(std::fabs(SU2_TYPE::GetValue(internalAfter - internalBefore[iPoint])) <=
+          tolerance * std::max(su2double(1.0), std::fabs(internalBefore[iPoint])));
+
+    /*--- (c) Explicit momentum residual follows the slip velocity and the species mass residual. ---*/
+    su2double sumMassRes = 0.0;
+    for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
+      sumMassRes += solver->LinSysRes(iPoint, iSpecies);
+    }
+    CHECK(SU2_TYPE::GetValue(sumMassRes) == Approx(SU2_TYPE::GetValue(massResidual)));
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
+      CHECK(SU2_TYPE::GetValue(solver->LinSysRes(iPoint, nSpecies + iDim)) ==
+            Approx(SU2_TYPE::GetValue(slip[iDim] * sumMassRes)).margin(tolerance));
+    }
+  }
+
+  /*--- (d) A second RK stage must keep Solution_Old energy and momentum consistent. ---*/
+  for (auto iVertex = 0ul; iVertex < geometry->GetnVertex(wall); ++iVertex) {
+    const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+
+    su2double rhoNow = 0.0;
+    su2double mom2 = 0.0;
+    for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
+      const su2double rhoSpecies = 1.2 * nodes->GetSolution(iPoint, iSpecies);
+      nodes->SetSolution(iPoint, iSpecies, rhoSpecies);
+      rhoNow += rhoSpecies;
+    }
+    REQUIRE(rhoNow > 0.0);
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
+      const su2double mom = nodes->GetSolution(iPoint, nSpecies + iDim);
+      mom2 += mom * mom;
+    }
+    const su2double rhoPrev = rhoNow / 1.2;
+    const su2double kePrev = 0.5 * mom2 / rhoPrev;
+    su2double velNew2 = 0.0;
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
+      const su2double velocity = nodes->GetSolution(iPoint, nSpecies + iDim) / rhoPrev + 5.0;
+      nodes->SetSolution(iPoint, nSpecies + iDim, rhoNow * velocity);
+      velNew2 += velocity * velocity;
+    }
+    const su2double rhoE = nodes->GetSolution(iPoint, nSpecies + nDim);
+    nodes->SetSolution(iPoint, nSpecies + nDim, 1.2 * (rhoE - kePrev) + 0.5 * rhoNow * velNew2);
+    if (nVar > nSpecies + nDim + 1) {
+      const auto iEve = nSpecies + nDim + 1;
+      nodes->SetSolution(iPoint, iEve, 1.2 * nodes->GetSolution(iPoint, iEve));
+    }
+  }
+
+  PreprocessNemo(solver, geometry, config);
+  for (auto iVertex = 0ul; iVertex < geometry->GetnVertex(wall); ++iVertex) {
+    const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+    auto grad = nodes->GetGradient_Primitive(iPoint);
+    const auto velIndex = nodes->GetVelIndex();
+    grad[velIndex][1] = 80.0;
+    grad[velIndex + 1][0] = -40.0;
+  }
+
+  solver->LinSysRes.SetValZero();
+  for (auto iVertex = 0ul; iVertex < geometry->GetnVertex(wall); ++iVertex) {
+    const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+    solver->LinSysRes(iPoint, 0) = massResidual;
+  }
+  flow.BC_Smoluchowski_Maxwell(geometry, solvers, nullptr, nullptr, config, wall);
+
+  for (auto iVertex = 0ul; iVertex < geometry->GetnVertex(wall); ++iVertex) {
+    const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+
+    su2double rhoOld = 0.0;
+    for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
+      rhoOld += nodes->GetSolution_Old(iPoint, iSpecies);
+    }
+    REQUIRE(rhoOld > 0.0);
+    CHECK(SU2_TYPE::GetValue(rhoOld) == Approx(SU2_TYPE::GetValue(densityBefore[iPoint])));
+
+    su2double sumMassRes = 0.0;
+    for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
+      sumMassRes += solver->LinSysRes(iPoint, iSpecies);
+    }
+    REQUIRE(std::fabs(SU2_TYPE::GetValue(sumMassRes)) > 0.0);
+
+    su2double slip[3] = {0.0};
+    su2double slip2 = 0.0;
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
+      slip[iDim] = solver->LinSysRes(iPoint, nSpecies + iDim) / sumMassRes;
+      slip2 += slip[iDim] * slip[iDim];
+      const su2double mom = nodes->GetSolution_Old(iPoint, nSpecies + iDim);
+      CHECK(SU2_TYPE::GetValue(mom) == Approx(SU2_TYPE::GetValue(rhoOld * slip[iDim])).margin(tolerance));
+    }
+
+    const su2double rhoEAfter = nodes->GetSolution_Old(iPoint, nSpecies + nDim);
+    const su2double internalAfter = rhoEAfter - 0.5 * rhoOld * slip2;
+    CHECK(std::fabs(SU2_TYPE::GetValue(internalAfter - internalBefore[iPoint])) <=
+          tolerance * std::max(su2double(1.0), std::fabs(internalBefore[iPoint])));
+  }
+
+  /*--- (e) Repeated explicit updates stay finite. The unfixed Lambda/d >> 19 step grows without bound. ---*/
+  CopyOldSolution(nodes, nPoint, nVar);
+  for (unsigned short iter = 0; iter < 15; ++iter) {
+    PreprocessNemo(solver, geometry, config);
+    solver->Set_OldSolution();
+    solver->LinSysRes.SetValZero();
+    flow.BC_Smoluchowski_Maxwell(geometry, solvers, nullptr, nullptr, config, wall);
+    CopyOldSolution(nodes, nPoint, nVar);
+
+    su2double maxSpeed = 0.0;
+    for (auto iPoint = 0ul; iPoint < nPoint; ++iPoint) {
+      const su2double density = MixtureDensity(nodes, iPoint, nSpecies);
+      REQUIRE(SU2_TYPE::GetValue(density) > 0.0);
+      su2double speed2 = 0.0;
+      for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
+        const su2double velocity = nodes->GetSolution(iPoint, nSpecies + iDim) / density;
+        REQUIRE(std::isfinite(SU2_TYPE::GetValue(velocity)));
+        speed2 += velocity * velocity;
+      }
+      for (unsigned short iVar = 0; iVar < nVar; ++iVar) {
+        REQUIRE(std::isfinite(SU2_TYPE::GetValue(nodes->GetSolution(iPoint, iVar))));
+      }
+      maxSpeed = std::max(maxSpeed, std::sqrt(speed2));
+    }
+    CHECK(SU2_TYPE::GetValue(maxSpeed) < 1.0e8);
+  }
+}
+
+TEST_CASE("NEMO Smoluchowski-Maxwell slip enforces the implicit momentum Jacobian rows", "[NEMO][slip][Jacobian]") {
+  const std::string rarefied = RarefiedSlipWallConfig("EULER_IMPLICIT", "AIR-5", "(0.77, 0.23, 0.0, 0.0, 0.0)");
+  NEMOViscousAssemblyCase testCase(SlipWallMarkers(), rarefied.c_str());
+  auto* config = testCase.config.get();
+  auto* geometry = testCase.geometry.get();
+  auto* solver = testCase.solver;
+  auto* nodes = dynamic_cast<CNEMONSVariable*>(solver->GetNodes());
+  REQUIRE(nodes != nullptr);
+
+  /*--- The boundary routine reads Kind_TimeIntScheme, which the driver copies from TIME_DISCRE_FLOW. ---*/
+  config->SetKind_TimeIntScheme(EULER_IMPLICIT);
+
+  const auto nDim = geometry->GetnDim();
+  const auto nVar = solver->GetnVar();
+  const auto nSpecies = config->GetnSpecies();
+  const auto nPoint = geometry->GetnPoint();
+  REQUIRE(nSpecies == 5);
+
+  const auto wall = config->GetMarker_All_TagBound("y_minus");
+  REQUIRE(wall >= 0);
+  REQUIRE(geometry->GetnVertex(wall) > 0);
+
+  PreprocessNemo(solver, geometry, config);
+
+  unsigned long checked = 0;
+  for (auto iVertex = 0ul; iVertex < geometry->GetnVertex(wall); ++iVertex) {
+    const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+    auto grad = nodes->GetGradient_Primitive(iPoint);
+    const auto velIndex = nodes->GetVelIndex();
+    grad[velIndex][1] = 80.0;
+    grad[velIndex + 1][0] = -40.0;
+    /*--- AIR-5 at 300 K has vibrational-electronic energy, so the Tve slip path is active. ---*/
+    REQUIRE(SU2_TYPE::GetValue(nodes->GetRhoCv_ve(iPoint)) > EPS);
+    ++checked;
+  }
+  unsigned long globalChecked = 0;
+  SU2_MPI::Allreduce(&checked, &globalChecked, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
+  REQUIRE(globalChecked > 0);
+
+  /*--- Fill every Jacobian block with a nonzero pattern so leftover couplings cannot hide. ---*/
+  solver->Jacobian.SetValZero();
+  for (auto iPoint = 0ul; iPoint < nPoint; ++iPoint) {
+    auto* block_ii = solver->Jacobian.GetBlock(iPoint, iPoint);
+    REQUIRE(block_ii != nullptr);
+    for (unsigned short iEntry = 0; iEntry < nVar * nVar; ++iEntry) block_ii[iEntry] = 3.0;
+  }
+  for (auto iEdge = 0ul; iEdge < geometry->GetnEdge(); ++iEdge) {
+    const auto iPoint = geometry->edges->GetNode(iEdge, 0);
+    const auto jPoint = geometry->edges->GetNode(iEdge, 1);
+    auto* block_ij = solver->Jacobian.GetBlock(iPoint, jPoint);
+    auto* block_ji = solver->Jacobian.GetBlock(jPoint, iPoint);
+    REQUIRE(block_ij != nullptr);
+    REQUIRE(block_ji != nullptr);
+    for (unsigned short iEntry = 0; iEntry < nVar * nVar; ++iEntry) {
+      block_ij[iEntry] = 5.0;
+      block_ji[iEntry] = 5.0;
+    }
+  }
+
+  solver->Set_OldSolution();
+  solver->LinSysRes.SetValZero();
+  for (auto iVertex = 0ul; iVertex < geometry->GetnVertex(wall); ++iVertex) {
+    const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim) solver->LinSysRes(iPoint, nSpecies + iDim) = 1.25;
+  }
+
+  CSolver& flow = *solver;
+  CSolver* solvers[MAX_SOLS] = {};
+  solvers[FLOW_SOL] = solver;
+  /*--- Match the driver order: time step, slip BC, then the implicit diagonal Vol/dt term. ---*/
+  for (auto iPoint = 0ul; iPoint < nPoint; ++iPoint) nodes->SetLocalCFL(iPoint, config->GetCFL(MESH_0));
+  flow.SetTime_Step(geometry, solvers, config, MESH_0, 0);
+  flow.BC_Smoluchowski_Maxwell(geometry, solvers, nullptr, nullptr, config, wall);
+  flow.PrepareImplicitIteration(geometry, solvers, config);
+
+  const su2double tolerance = 1.0e-12;
+  for (auto iVertex = 0ul; iVertex < geometry->GetnVertex(wall); ++iVertex) {
+    const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+
+    const auto* diagonal = solver->Jacobian.GetBlock(iPoint, iPoint);
+    REQUIRE(diagonal != nullptr);
+    REQUIRE(SU2_TYPE::GetValue(nodes->GetDelta_Time(iPoint)) != 0.0);
+
+    const su2double density = nodes->GetDensity(iPoint);
+    REQUIRE(density > 0.0);
+    su2double slip[3] = {0.0};
+    su2double slip2 = 0.0;
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
+      slip[iDim] = nodes->GetSolution_Old(iPoint, nSpecies + iDim) / density;
+      slip2 += slip[iDim] * slip[iDim];
+    }
+    CHECK(SU2_TYPE::GetValue(slip2) > 0.0);
+
+    for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
+      const auto iVar = nSpecies + iDim;
+      const su2double diag = diagonal[iVar * nVar + iVar];
+
+      /*--- (a) Implicit slip zeros the momentum residual. ---*/
+      CHECK(SU2_TYPE::GetValue(solver->LinSysRes(iPoint, iVar)) == 0.0);
+
+      /*--- (b) After Vol/dt is added, the diagonal is larger than 1. ---*/
+      CHECK(SU2_TYPE::GetValue(diag) > 1.0);
+
+      /*--- (c) Species columns keep d(rho u_i) = slip_i * d(rho) after the diagonal scaling. ---*/
+      for (unsigned short jVar = 0; jVar < nSpecies; ++jVar) {
+        const su2double ratio = diagonal[iVar * nVar + jVar] / diag;
+        CHECK(std::fabs(SU2_TYPE::GetValue(ratio + slip[iDim])) <= tolerance);
+      }
+
+      /*--- (d) Remaining diagonal-block columns of the slip row stay empty. ---*/
+      for (unsigned short jVar = nSpecies; jVar < nVar; ++jVar) {
+        if (jVar == iVar) continue;
+        CHECK(std::fabs(SU2_TYPE::GetValue(diagonal[iVar * nVar + jVar])) <= tolerance);
+      }
+
+      /*--- (e) Neighbor blocks carry no momentum coupling on the slip rows. ---*/
+      for (unsigned short iNeigh = 0; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh) {
+        const auto jPoint = geometry->nodes->GetPoint(iPoint, iNeigh);
+        const auto* neighbor = solver->Jacobian.GetBlock(iPoint, jPoint);
+        REQUIRE(neighbor != nullptr);
+        for (unsigned short jVar = 0; jVar < nVar; ++jVar) {
+          CHECK(std::fabs(SU2_TYPE::GetValue(neighbor[iVar * nVar + jVar])) <= tolerance);
+        }
+      }
+    }
+  }
 }
