@@ -107,6 +107,10 @@ constexpr passivedouble STD_REF_TEMP = 298.15;  /*!< \brief Standard reference t
  *       multigrid and adjoint are sized from it.
  */
 constexpr unsigned short MAX_TRANSPORTED_SPECIES = SU2_MAX_TRANSPORTED_SPECIES;
+/*! \brief Maximum number of primitive variables of the NEMO solver, which include its species. */
+constexpr unsigned short MAX_NEMO_VARS = 25;
+/*! \brief Maximum number of variables of any solver, set by NEMO or by the transported species. */
+constexpr unsigned short MAX_SOLVER_VARS = std::max(MAX_NEMO_VARS, MAX_TRANSPORTED_SPECIES);
 constexpr passivedouble EPS = 1.0E-16;        /*!< \brief Error scale. */
 constexpr passivedouble TURB_EPS = 1.0E-16;   /*!< \brief Turbulent Error scale. */
 

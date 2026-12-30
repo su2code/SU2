@@ -83,7 +83,7 @@ void computeLimiters_impl(CSolver* solver,
                           FieldType& limiter,
                           const su2double* refValue = nullptr)
 {
-  constexpr size_t MAXNVAR = std::max<size_t>(32, MAX_TRANSPORTED_SPECIES);
+  constexpr size_t MAXNVAR = MAX_SOLVER_VARS;
 
   /*--- Called by all threads of a parallel region: only the master may call MPI (MPI_THREAD_FUNNELED). ---*/
   if (varEnd > MAXNVAR) {

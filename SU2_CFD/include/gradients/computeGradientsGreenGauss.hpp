@@ -70,7 +70,7 @@ void computeGradientsGreenGauss(CSolver* solver, MPI_QUANTITIES kindMpiComm, PER
   const auto chunkSize = computeStaticChunkSize(nPointDomain, omp_get_max_threads(), OMP_MAX_CHUNK);
 #endif
 
-  static constexpr size_t MAXNVAR = std::max<size_t>(32, MAX_TRANSPORTED_SPECIES);
+  static constexpr size_t MAXNVAR = MAX_SOLVER_VARS;
 
   /*--- Called by all threads of a parallel region: only the master may call MPI (MPI_THREAD_FUNNELED). ---*/
   if (varEnd > MAXNVAR) {

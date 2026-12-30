@@ -333,7 +333,7 @@ private:
 
   /*--- Bounds the fixed-size stack buffers in the restriction and prolongation kernels,
    *    independently of the CSysMatrix limit of the same name. ---*/
-  static constexpr unsigned short MAXNVAR = std::max<unsigned short>(25, MAX_TRANSPORTED_SPECIES);
+  static constexpr unsigned short MAXNVAR = MAX_SOLVER_VARS;
   static constexpr unsigned short MAXNDIM = 3;
 
   /*--- Early-exit smoothing state (shared across OMP threads via master write + barrier). ---*/
