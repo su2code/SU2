@@ -154,6 +154,28 @@ TEST_CASE("Volume outputs over regions", "[Custom outputs]") {
   CHECK(test.Value("t_both") == Approx(1.5 * 316 + 0.0625 * (300 + 328)));
 }
 
+TEST_CASE("Volume outputs do not count points twice", "[Custom outputs]") {
+  VolumeOutputTestCase test(
+      "v_all : VolumeInt{1}[]; v_region : VolumeInt{1}[all]; t_region : VolumeInt{TEMPERATURE}[all]");
+
+  /*--- With all points in the region, any domain decomposition has points of the region in the halo layers. ---*/
+  std::string allPoints = "REGION_TAG= all\nREGION_POINTS= 60\n";
+  for (auto i = 0; i < 60; ++i) allPoints += std::to_string(i) + "\n";
+  test.SetRegions(allPoints);
+  test.Compute();
+
+  CHECK(test.Value("v_region") == Approx(12.0));
+  CHECK(test.Value("t_region") == Approx(12.0 * 314.0));
+
+  /*--- The volume on the other side of periodic boundaries is already counted by the matching points. ---*/
+  for (auto iPoint = 0ul; iPoint < test.geometry->GetnPoint(); ++iPoint) {
+    test.geometry->nodes->SetPeriodicVolume(iPoint, 0.25);
+  }
+  test.output->SetObjectiveFunctionValues(test.geometry.get(), test.solver, test.config.get());
+  CHECK(test.Value("v_all") == Approx(12.0));
+  CHECK(test.Value("v_region") == Approx(12.0));
+}
+
 /*--- Hidden tests that stop with an error, see check_volume_regions_errors.py. ---*/
 
 TEST_CASE("Volume regions without file", "[.VolumeRegionsNoFile]") {
@@ -202,4 +224,8 @@ TEST_CASE("Volume region on the axis of symmetry", "[.VolumeRegionsZeroVolume]")
   test.AddOption("AXISYMMETRIC= YES");
   test.SetRegions("REGION_TAG= axis\nREGION_POINTS= 2\n1 2\n");
   test.Compute();
+}
+
+TEST_CASE("Volume region with an index that is not an integer", "[.VolumeRegionsNotInteger]") {
+  CheckRegionError("REGION_TAG= core\nREGION_POINTS= 1\n1.5\n");
 }
