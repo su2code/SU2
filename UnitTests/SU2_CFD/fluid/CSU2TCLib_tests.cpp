@@ -259,14 +259,13 @@ TEST_CASE("CSU2TCLib temperatures for a vib.-el. energy out of range", "[CSU2TCL
   const su2double rhoE_noEve = rho * gas.ComputeMixtureEnergies()[0] - rhoEve;
   const su2double rhoEtr = gas.ComputerhoCvtr() * T;
 
-  /*--- A missing vib.-el. energy is taken from the TR energy. T below 50 K or Tve = 80000 K is rejected later.
-   T0 is the temperature before this correction. ---*/
+  /*--- T0 is the temperature before the missing vib.-el. energy is taken from the TR energy. ---*/
   const struct {
     const char* name;
     su2double rhoEve, T0, T, Tve;
   } cases[] = {{"in range", rhoEve, T, T, Tve},
                {"a quarter of the TR energy is missing", rhoEve_min - 0.25 * rhoEtr, T, 0.75 * T, 50.0},
-               {"more than the TR energy is missing", rhoEve_min - 1.25 * rhoEtr, T, -0.25 * T, 50.0},
+               {"more than the TR energy is missing", rhoEve_min - 1.25 * rhoEtr, T, 50.0, 50.0},
                {"84000 K before the correction", rhoEve_min - 20.0 * rhoEtr, 21.0 * T, T, 50.0},
                {"too large", 2.0 * rhoEve_max, T, T, 8.0E4}};
 
@@ -302,6 +301,17 @@ TEST_CASE("NEMO keeps a state with a small negative vib.-el. energy", "[CSU2TCLi
   /*--- The total energy is not enough either: the old solution comes back. ---*/
   nodes.SetSolution(0, iE, rhoE - 2.0 * rhoEtr);
   nodes.SetSolution(0, iEve, -2.0 * rhoEtr);
+  CHECK(nodes.SetPrimVar(0, &gas));
+  CHECK(nodes.GetSolution(0, iE) == rhoE);
+  CHECK(nodes.GetSolution(0, iEve) == rhoEve);
+
+  /*--- More vib.-el. energy than at 80000 K, with the same TR energy: the old solution comes back too. ---*/
+  std::vector<su2double> rhos(nSpecies);
+  for (unsigned short i = 0; i < nSpecies; ++i) rhos[i] = nodes.GetSolution(0, i);
+  gas.SetTDStateRhosTTv(rhos, 150.0, 8.0E4);
+  const su2double excess = 2.0 * nodes.GetDensity(0) * gas.ComputeMixtureEnergies()[1];
+  nodes.SetSolution(0, iE, rhoE + excess);
+  nodes.SetSolution(0, iEve, rhoEve + excess);
   CHECK(nodes.SetPrimVar(0, &gas));
   CHECK(nodes.GetSolution(0, iE) == rhoE);
   CHECK(nodes.GetSolution(0, iEve) == rhoEve);
@@ -536,7 +546,12 @@ TEST_CASE("CSU2TCLib relaxation matrix matches the vibrational relaxation source
     CHECK(jacobian[iRhoEve][iRhoE] + jacobian[iRhoEve][iRhoEve] ==
           Approx(dSource * dTvedU[iRhoEve]).epsilon(1e-4));
 
-    /*--- Species column at constant T and Tve: energy difference over relaxation time, zero for the atoms. ---*/
+    /*--- Species column at constant T and Tve: energy difference over relaxation time, zero for the atoms. It gives the
+     relaxation times for the check of the heat capacity at T. ---*/
+    const auto eves_eq = gas.ComputeSpeciesEve(c.T, true), eves = gas.ComputeSpeciesEve(c.Tve, true);
+    const auto eves_plus = gas.ComputeSpeciesEve(1.001 * c.T, true);
+    const auto eves_minus = gas.ComputeSpeciesEve(0.999 * c.T, true);
+    su2double dSourcedT = 0.0;
     for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
       CAPTURE(iSpecies);
       const auto& J = jacobian[iRhoEve];
@@ -546,7 +561,10 @@ TEST_CASE("CSU2TCLib relaxation matrix matches the vibrational relaxation source
         CHECK(atConstantT == Approx(0.0).margin(1e-6 * std::abs(J[0])));
       } else {
         CHECK(atConstantT > 0.0);
+        dSourcedT += c.rhos[iSpecies] * atConstantT / (eves_eq[iSpecies] - eves[iSpecies]) *
+                     (eves_plus[iSpecies] - eves_minus[iSpecies]) / (2e-3 * c.T);
       }
     }
+    CHECK(jacobian[iRhoEve][iRhoE] == Approx(dSourcedT * dTdU[iRhoE]).epsilon(1e-4));
   }
 }

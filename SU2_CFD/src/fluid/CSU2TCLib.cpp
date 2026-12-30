@@ -1209,7 +1209,7 @@ vector<su2double>& CSU2TCLib::GetSpeciesCvTraRot(){
   return Cvtrs;
 }
 
-vector<su2double>& CSU2TCLib::ComputeSpeciesCvVibEle(su2double val_T){
+vector<su2double>& CSU2TCLib::ComputeSpeciesCvVibEle(su2double val_T, bool vibe_only){
 
   su2double thoTve, exptv, num, num2, num3, denom, Cvvs, Cves;
   unsigned short iElectron = 0;
@@ -1255,7 +1255,7 @@ vector<su2double>& CSU2TCLib::ComputeSpeciesCvVibEle(su2double val_T){
       }
     }
 
-    Cvves[iSpecies] = Cvvs + Cves;
+    Cvves[iSpecies] = vibe_only ? Cvvs : Cvvs + Cves;
   }
 
   return Cvves;
@@ -1711,22 +1711,13 @@ void CSU2TCLib::GetEveSourceTermJacobian(const su2double *V, const su2double* /*
   const unsigned short nEv  = nSpecies+nDim+1;
   const unsigned short nVar = nSpecies+nDim+2;
 
-  /*--- The source term relaxes only the vibrational energy (see ComputeEveSourceTerm). The energies and heat
-   capacities here are therefore the vibrational ones too, not the vib.-el. ones: eve_eq and eve are set by
-   ComputeEveSourceTerm, and atoms do not contribute. The relaxation times are taken as constant. ---*/
-  auto ComputeCvVib = [&](su2double val_T) -> su2double {
-    if (CharVibTemp[iSpecies] == 0.0) return 0.0;
-    const su2double x = CharVibTemp[iSpecies] / val_T;
-    const su2double exp_x = exp(-x);
-    return Ru / MolarMass[iSpecies] * x * x * exp_x / pow(1.0 - exp_x, 2);
-  };
+  /*--- Vibrational part only, as in ComputeEveSourceTerm, which sets eve_eq, eve and the relaxation times. ---*/
+  const auto cvv_eq = ComputeSpeciesCvVibEle(T, true);
+  const auto cvv    = ComputeSpeciesCvVibEle(Tve, true);
 
   for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) {
-    const su2double cvv_eq = ComputeCvVib(T);
-    const su2double cvv = ComputeCvVib(Tve);
-
     for (unsigned short iVar = 0; iVar < nVar; iVar++) {
-      val_jacobian[nEv][iVar] += rhos[iSpecies]/taus[iSpecies]*(cvv_eq*dTdU[iVar]-cvv*dTvedU[iVar]);
+      val_jacobian[nEv][iVar] += rhos[iSpecies]/taus[iSpecies]*(cvv_eq[iSpecies]*dTdU[iVar]-cvv[iSpecies]*dTvedU[iVar]);
     }
     val_jacobian[nEv][iSpecies] += (eve_eq[iSpecies]-eve[iSpecies])/taus[iSpecies];
   }
@@ -2205,21 +2196,19 @@ vector<su2double>& CSU2TCLib::ComputeTemperatures(vector<su2double>& val_rhos, s
   // Otherwise, execute a bisection root-finding method
   Tve_o = Tvemin; Tve2 = Tvemax;
   if (!NRconvg) {
-    /*--- Too little vib.-el. energy for any Tve. In cold gas it is almost zero, and an implicit step can make it
-     negative. The TR energy covers the missing part, with Tve = Tvemin: T and Tve then match the total energy. The
-     caller rejects the state if T is out of range. ---*/
+    /*--- Too little vib.-el. energy for any Tve: hold Tve at its lower limit and take the missing part from T. ---*/
     const auto& eves_min = ComputeSpeciesEve(Tvemin);
     rhoEve_t = 0.0;
     for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) rhoEve_t += rhos[iSpecies] * eves_min[iSpecies];
     if (rhoEve < rhoEve_t - Btol) {
-      T = T_unlimited - (rhoEve_t - rhoEve) / rhoCvtr;
+      T = fmin(fmax(T_unlimited - (rhoEve_t - rhoEve) / rhoCvtr, Tmin), Tmax);
       Tve = Tvemin;
       temperatures[0] = T;
       temperatures[1] = Tve;
       return temperatures;
     }
 
-    /*--- For too much energy the bisection ends on Tvemax, which the caller rejects. ---*/
+    /*--- With too much vib.-el. energy this ends on Tvemax. ---*/
     for (unsigned short iIter = 0; iIter < maxBIter; iIter++) {
       Tve      = (Tve_o+Tve2)/2.0;
       const auto& val_eves = ComputeSpeciesEve(Tve);
