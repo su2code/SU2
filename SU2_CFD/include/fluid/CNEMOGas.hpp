@@ -217,6 +217,12 @@ public:
   void ComputedTvedU(const su2double *V, const vector<su2double>& val_eves, su2double *val_dTvedU);
 
   /*!
+   * \brief Change the derivatives for a state with Tve held at its lower limit.
+   */
+  void HoldTveInDerivatives(const su2double *V, const vector<su2double>& val_eves, su2double *val_dPdU,
+                            su2double *val_dTdU, su2double *val_dTvedU);
+
+  /*!
    * \brief Set the translational temperature.
    */
   inline void SetT(su2double val_temperature) { T = val_temperature; }

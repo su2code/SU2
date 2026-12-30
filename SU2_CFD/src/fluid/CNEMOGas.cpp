@@ -291,3 +291,25 @@ void CNEMOGas::ComputedTvedU(const su2double *V, const vector<su2double>& val_ev
   val_dTvedU[nSpecies + nDim + 1] = 1.0 / rhoCvve;
 
 }
+
+void CNEMOGas::HoldTveInDerivatives(const su2double *V, const vector<su2double>& val_eves, su2double *val_dPdU,
+                                    su2double *val_dTdU, su2double *val_dTvedU){
+
+  const unsigned long T_INDEX       = nSpecies;
+  const unsigned long TVE_INDEX     = nSpecies + 1;
+  const unsigned long RHOCVTR_INDEX = nSpecies + nDim + 6;
+  const unsigned short nEve         = nSpecies + nDim + 1;
+
+  const auto& Ms = GetSpeciesMolarMass();
+  const su2double dPdT = val_dPdU[nSpecies + nDim] * V[RHOCVTR_INDEX];
+
+  /*--- The vib.-el. energy at the lower limit moves with the species densities and is taken from the TR energy. ---*/
+  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) {
+    val_dTvedU[iSpecies] = 0.0;
+    val_dTdU[iSpecies] -= val_eves[iSpecies] / V[RHOCVTR_INDEX];
+    val_dPdU[iSpecies] = Ru / Ms[iSpecies] * V[iSpecies < nEl ? TVE_INDEX : T_INDEX] + dPdT * val_dTdU[iSpecies];
+  }
+
+  /*--- The stored vib.-el. energy has no effect. ---*/
+  val_dTvedU[nEve] = val_dTdU[nEve] = val_dPdU[nEve] = 0.0;
+}

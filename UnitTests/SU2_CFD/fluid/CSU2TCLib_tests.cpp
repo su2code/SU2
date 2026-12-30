@@ -43,7 +43,8 @@
 
 namespace {
 
-std::unique_ptr<CConfig> MakeNemoConfig(const std::string& gas_model, const std::string& composition) {
+std::unique_ptr<CConfig> MakeNemoConfig(const std::string& gas_model, const std::string& composition,
+                                        const std::string& timeScheme = "EULER_EXPLICIT") {
   std::stringstream ss;
   ss << "SOLVER= NEMO_EULER\n"
      << "FLUID_MODEL= SU2_NONEQ\n"
@@ -55,7 +56,7 @@ std::unique_ptr<CConfig> MakeNemoConfig(const std::string& gas_model, const std:
      << "FREESTREAM_TEMPERATURE= 250.0\n"
      << "FREESTREAM_TEMPERATURE_VE= 250.0\n"
      << "CONV_NUM_METHOD_FLOW= MSW\n"
-     << "TIME_DISCRE_FLOW= EULER_EXPLICIT\n";
+     << "TIME_DISCRE_FLOW= " << timeScheme << "\n";
   return std::make_unique<CConfig>(ss, SU2_COMPONENT::SU2_CFD, false);
 }
 
@@ -304,6 +305,59 @@ TEST_CASE("NEMO keeps a state with a small negative vib.-el. energy", "[CSU2TCLi
   CHECK(nodes.SetPrimVar(0, &gas));
   CHECK(nodes.GetSolution(0, iE) == rhoE);
   CHECK(nodes.GetSolution(0, iEve) == rhoEve);
+}
+
+TEST_CASE("NEMO derivatives match finite differences with too little vib.-el. energy", "[CSU2TCLib][NEMO]") {
+  const struct {
+    const char* model;
+    const char* composition;
+    std::vector<su2double> massFrac;
+  } gases[] = {
+      {"AIR-5", "0.70, 0.15, 0.03, 0.02, 0.10", {0.70, 0.15, 0.03, 0.02, 0.10}},
+      {"AIR-7", "1.0E-5, 0.70, 0.13999, 0.03, 0.02, 0.10, 0.01", {1.0E-5, 0.70, 0.13999, 0.03, 0.02, 0.10, 0.01}}};
+  const su2double mach[] = {3.0, 1.0}, T = 2000.0;
+
+  for (const auto& test : gases) {
+    auto config = MakeNemoConfig(test.model, test.composition, "EULER_IMPLICIT");
+    CSU2TCLib gas(config.get(), 2, false);
+    const unsigned short nSpecies = test.massFrac.size(), nDim = 2, nVar = nSpecies + nDim + 2, iEve = nVar - 1;
+    CNEMOEulerVariable nodes(1000.0, test.massFrac.data(), mach, T, 1500.0, 1, nDim, nVar, nVar + 6, nVar + 6,
+                             config.get(), &gas);
+    REQUIRE_FALSE(nodes.SetPrimVar(0, &gas));
+    const su2double rho = nodes.GetDensity(0), a = nodes.GetSoundSpeed(0), rhoEtr = nodes.GetRhoCv_tr(0) * T;
+
+    std::vector<su2double> U(nVar);
+    for (unsigned short i = 0; i < nVar; ++i) U[i] = nodes.GetSolution(0, i);
+    auto state = [&](unsigned short iVar, su2double step) {
+      for (unsigned short i = 0; i < nVar; ++i) nodes.SetSolution(0, i, U[i] + (i == iVar ? step : 0.0));
+      REQUIRE_FALSE(nodes.SetPrimVar(0, &gas));
+      return std::vector<su2double>{nodes.GetTemperature(0), nodes.GetTemperature_ve(0), nodes.GetPressure(0)};
+    };
+
+    /*--- First a normal state, then less vib.-el. energy than at 50 K. ---*/
+    for (const bool held : {false, true}) {
+      if (held) {
+        std::vector<su2double> rhos(U.begin(), U.begin() + nSpecies);
+        gas.SetTDStateRhosTTv(rhos, T, 50.0);
+        U[iEve] = rho * gas.ComputeMixtureEnergies()[1] - 0.05 * rhoEtr;
+      }
+      const auto ref = state(0, 0.0);
+      CHECK((ref[1] == 50.0) == held);
+      std::vector<su2double> jacobian[3];
+      jacobian[0].assign(nodes.GetdTdU(0), nodes.GetdTdU(0) + nVar);
+      jacobian[1].assign(nodes.GetdTvedU(0), nodes.GetdTvedU(0) + nVar);
+      jacobian[2].assign(nodes.GetdPdU(0), nodes.GetdPdU(0) + nVar);
+
+      for (unsigned short iVar = 0; iVar < nVar; ++iVar) {
+        const su2double step = 1e-4 * (iVar < nSpecies ? U[iVar] : iVar < nSpecies + nDim ? rho * a : rhoEtr);
+        const auto plus = state(iVar, step), minus = state(iVar, -step);
+        for (int k = 0; k < 3; ++k) {
+          CAPTURE(test.model, held, iVar, k);
+          CHECK(jacobian[k][iVar] * step == Approx((plus[k] - minus[k]) / 2).epsilon(1e-5).margin(1e-10 * ref[k]));
+        }
+      }
+    }
+  }
 }
 
 TEST_CASE("CNEMOGas AIR-7 partial derivatives match finite differences and face-state calls", "[CSU2TCLib][NEMO]") {

@@ -264,6 +264,12 @@ bool CNEMOEulerVariable::Cons2PrimVar(su2double *U, su2double *V,
     fluidmodel->ComputedPdU  (V, eves, val_dPdU  );
     fluidmodel->ComputedTdU  (V, val_dTdU );
     fluidmodel->ComputedTvedU(V, eves, val_dTvedU);
+
+    /*--- Too little vib.-el. energy for any Tve (see ComputeTemperatures). ---*/
+    su2double rhoEve_state = 0.0;
+    for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) rhoEve_state += rhos[iSpecies] * eves[iSpecies];
+    if (V[TVE_INDEX] == Tvemin && rhoEve < rhoEve_state)
+      fluidmodel->HoldTveInDerivatives(V, eves, val_dPdU, val_dTdU, val_dTvedU);
   }
 
   /*--- Sound speed ---*/
