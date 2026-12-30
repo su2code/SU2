@@ -862,14 +862,8 @@ def findiff(config, state=None):
     # local config
     konfig = copy.deepcopy(config)
 
-    # check deformation setup
+    # number of design variables
     n_dv = sum(Definition_DV["SIZE"])
-    deform_set = konfig["DV_KIND"] == Definition_DV["KIND"]
-    if not deform_set:
-        dvs_base = [0.0] * n_dv
-        konfig.unpack_dvs(dvs_base, dvs_base)
-    else:
-        dvs_base = konfig["DV_VALUE_NEW"]
 
     # initialize gradients
     func_keys = ["VARIABLE"] + opt_names + ["FINDIFF_STEP"]
@@ -928,13 +922,15 @@ def findiff(config, state=None):
                 this_step = step[i_dv]
                 temp_config_name = "config_FINDIFF_%i.cfg" % i_dv
 
-                this_dvs = copy.deepcopy(dvs_base)
+                # the mesh of the base design is already deformed (zero step above),
+                # so only the step of this design variable is applied to it
+                this_dvs = [0.0] * n_dv
+                this_dvs[i_dv] = this_step
                 this_konfig = copy.deepcopy(konfig)
-                this_dvs[i_dv] = this_dvs[i_dv] + this_step
 
                 this_state = su2io.State()
                 this_state.FILES = copy.deepcopy(state.FILES)
-                this_konfig.unpack_dvs(this_dvs, dvs_base)
+                this_konfig.unpack_dvs(this_dvs)
 
                 this_konfig.dump(temp_config_name)
 
