@@ -3216,8 +3216,8 @@ void CGeometry::ComputeSurfStraightness(const CConfig* config, bool print_on_scr
     Local_TagBound = config->GetMarker_All_TagBound(iMarker);
 
     /*--- Marker has to be Symmetry or Euler. Additionally marker can't be a
-          moving surface and Grid Movement Elasticity is forbidden as well. All
-          other GridMovements are rigid. ---*/
+          moving surface or listed in MARKER_DEFORM_MESH, because its shape can
+          change. Markers in MARKER_DEFORM_MESH_SYM_PLANE are checked. ---*/
     if ((config->GetMarker_All_KindBC(iMarker) == SYMMETRY_PLANE ||
          config->GetMarker_All_KindBC(iMarker) == EULER_WALL) &&
         !config->GetMarker_Moving_Bool(Local_TagBound) && !config->GetMarker_Deform_Mesh_Bool(Local_TagBound)) {
