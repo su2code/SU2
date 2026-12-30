@@ -2351,9 +2351,11 @@ void CIncEulerSolver::SetPreconditioner(const CConfig *config, unsigned long iPo
 
   unsigned short iDim, jDim, iVar, jVar;
 
-  su2double  BetaInc2, Density, Enthalpy;
+  su2double  BetaInc2, Density, dRhodh, Temperature, Cp, Enthalpy;
   su2double  Velocity[MAXNDIM] = {0.0};
 
+  bool variable_density = (config->GetVariable_Density_Model());
+  bool time_stepping    = (config->GetTime_Marching() == TIME_MARCHING::TIME_STEPPING);
   bool implicit         = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   bool energy           = config->GetEnergy_Equation();
 
@@ -2361,10 +2363,24 @@ void CIncEulerSolver::SetPreconditioner(const CConfig *config, unsigned long iPo
 
   Density     = nodes->GetDensity(iPoint);
   BetaInc2    = nodes->GetBetaInc2(iPoint);
-  Enthalpy    = nodes->GetEnthalpy(iPoint);
+  Cp          = nodes->GetSpecificHeatCp(iPoint);
+  Temperature = nodes->GetTemperature(iPoint);
+  Enthalpy = nodes->GetEnthalpy(iPoint);
 
   for (iDim = 0; iDim < nDim; iDim++)
     Velocity[iDim] = nodes->GetVelocity(iPoint,iDim);
+
+  /*--- We need the derivative of the equation of state to build the
+   preconditioning matrix. For now, the only option is the ideal gas
+   law, but in the future, dRhodh should be in the fluid model. ---*/
+
+  /*--- Only pressure stores mass in pseudo-time, physical time steps also need the density change. ---*/
+
+  if (variable_density && time_stepping) {
+    dRhodh = -Density / (Cp * Temperature);
+  } else {
+    dRhodh = 0.0;
+  }
 
   /*--- Calculating the inverse of the preconditioning matrix
    that multiplies the time derivative during time integration. ---*/
@@ -2393,10 +2409,11 @@ void CIncEulerSolver::SetPreconditioner(const CConfig *config, unsigned long iPo
       Preconditioner[nDim+1][jDim+1] = 0.0;
     }
 
-    for (iDim = 0; iDim <= nDim; iDim++) Preconditioner[iDim][nDim+1] = 0.0;
+    Preconditioner[0][nDim+1] = dRhodh;
+    for (iDim = 0; iDim < nDim; iDim++) Preconditioner[iDim+1][nDim+1] = Velocity[iDim] * dRhodh;
 
     if (energy) {
-      Preconditioner[nDim+1][nDim+1] = Density;
+      Preconditioner[nDim+1][nDim+1] = dRhodh * Enthalpy + Density;
     } else {
       Preconditioner[nDim+1][nDim+1] = 1.0;
     }
@@ -2412,7 +2429,7 @@ void CIncEulerSolver::SetPreconditioner(const CConfig *config, unsigned long iPo
      later in the R-K and Euler Explicit time integration schemes. ---*/
 
 
-    Preconditioner[0][0] = BetaInc2;
+    Preconditioner[0][0] = Enthalpy * BetaInc2 * dRhodh / Density + BetaInc2;
 
     for (iDim = 0; iDim < nDim; iDim++) Preconditioner[iDim + 1][0] = -1.0 * Velocity[iDim] / Density;
 
@@ -2433,7 +2450,8 @@ void CIncEulerSolver::SetPreconditioner(const CConfig *config, unsigned long iPo
       Preconditioner[nDim+1][jDim+1] = 0.0;
     }
 
-    for (iDim = 0; iDim <= nDim; iDim++) Preconditioner[iDim][nDim+1] = 0.0;
+    Preconditioner[0][nDim+1] = -1.0 * BetaInc2 * dRhodh / Density;
+    for (iDim = 0; iDim < nDim; iDim++) Preconditioner[iDim+1][nDim+1] = 0.0;
 
     if (energy) {
       Preconditioner[nDim+1][nDim+1] = 1 / Density;

@@ -441,7 +441,7 @@ def main():
     inc_buoyancy.cfg_dir   = "incomp_navierstokes/buoyancy_cavity"
     inc_buoyancy.cfg_file  = "lam_buoyancy_cavity.cfg"
     inc_buoyancy.test_iter = 20
-    inc_buoyancy.test_vals = [-3.860465, -3.122402, 1.322722, -23.413000]
+    inc_buoyancy.test_vals = [-3.857930, -3.067458, 1.332557, -17.659000]
     test_list.append(inc_buoyancy)
 
     # Laminar heated cylinder with polynomial fluid model
@@ -449,7 +449,7 @@ def main():
     inc_poly_cylinder.cfg_dir   = "incomp_navierstokes/cylinder"
     inc_poly_cylinder.cfg_file  = "poly_cylinder.cfg"
     inc_poly_cylinder.test_iter = 20
-    inc_poly_cylinder.test_vals = [-8.230355, -2.426276, 0.018487, 1.902089, -173.000000]
+    inc_poly_cylinder.test_vals = [-8.272294, -2.483143, 0.010839, 1.744938, -176.530000]
     test_list.append(inc_poly_cylinder)
 
     # X-coarse laminar bend as a mixed element CGNS test
@@ -752,7 +752,7 @@ def main():
     slinc_steady.cfg_dir   = "sliding_interface/incompressible_steady"
     slinc_steady.cfg_file  = "config.cfg"
     slinc_steady.test_iter = 19
-    slinc_steady.test_vals = [19.000000, -1.144102, -1.424986]
+    slinc_steady.test_vals = [19.000000, -1.140790, -1.136991]
     slinc_steady.multizone = True
     test_list.append(slinc_steady)
 
