@@ -246,7 +246,7 @@ void CSinglezoneDriver::Output(unsigned long TimeIter) {
                                                                TimeIter, StopCalc);
 
   /*--- Save iteration solution for libROM ---*/
-  if (config_container[MESH_0]->GetSave_libROM()) {
+  if (config_container[MESH_0]->GetSave_libROM() && !COutput::GetResultFilesSkipped()) {
     solver_container[ZONE_0][INST_0][MESH_0][FLOW_SOL]->SavelibROM(geometry_container[ZONE_0][INST_0][MESH_0],
                                                                    config_container[ZONE_0], StopCalc);
     wrote_files = true;
@@ -322,6 +322,7 @@ bool CSinglezoneDriver::Monitor(unsigned long TimeIter){
              << ", exiting before the convergence criteria were satisfied." << endl;
       else if (InnerConvergence) cout << "All convergence criteria satisfied." << endl;
       else cout << "\nMaximum number of iterations reached (ITER = " << nInnerIter << ") before convergence." << endl;
+      if (COutput::GetResultFilesSkipped()) cout << "Result files are not written (SIGINT)." << endl;
       output_container[ZONE_0]->PrintConvergenceSummary();
       cout << "-------------------------------------------------------------------------" << endl;
     }
@@ -350,6 +351,7 @@ bool CSinglezoneDriver::Monitor(unsigned long TimeIter){
       if (StopFileFound)
         cout << (COutput::GetStopFileFound() ? "\nStop file found" : "\nInterrupt signal received")
              << ", exiting after time iteration " << TimeIter << "." << endl;
+      if (COutput::GetResultFilesSkipped()) cout << "Result files are not written (SIGINT)." << endl;
       cout << "-------------------------------------------------------------------------" << endl;
     }
     StopCalc = FinalTimeReached || MaxIterationsReached || TimeConvergence || StopFileFound;

@@ -661,6 +661,7 @@ bool CMultizoneDriver::Monitor(unsigned long TimeIter) {
              << ", exiting before the convergence criteria were satisfied." << endl;
       else if (InnerConvergence) cout << "All convergence criteria satisfied." << endl;
       else cout << "\nMaximum number of iterations reached (OUTER_ITER = " << OuterIter+1 << ") before convergence." << endl;
+      if (COutput::GetResultFilesSkipped()) cout << "Result files are not written (SIGINT)." << endl;
       driver_output->PrintConvergenceSummary();
       cout << "-------------------------------------------------------------------------" << endl;
     }
@@ -694,6 +695,7 @@ bool CMultizoneDriver::Monitor(unsigned long TimeIter) {
     if (StopFileFound)
       cout << (COutput::GetStopFileFound() ? "\nStop file found" : "\nInterrupt signal received")
            << ", exiting after time iteration " << TimeIter << "." << endl;
+    if (COutput::GetResultFilesSkipped()) cout << "Result files are not written (SIGINT)." << endl;
     cout << "-------------------------------------------------------------------------" << endl;
   }
 
