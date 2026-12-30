@@ -320,6 +320,14 @@ def main():
     turb_flatplate.test_vals = [-5.286997, -6.483481, -0.187358, 0.003712, 10.000000, -2.181754]
     test_list.append(turb_flatplate)
 
+    # Flat plate, wall with a heat transfer coefficient of zero, the values must be those of turb_flatplate
+    turb_flatplate_heattransfer           = TestCase('turb_flatplate_heattransfer')
+    turb_flatplate_heattransfer.cfg_dir   = "rans/flatplate"
+    turb_flatplate_heattransfer.cfg_file  = "turb_SA_flatplate_heattransfer.cfg"
+    turb_flatplate_heattransfer.test_iter = 20
+    turb_flatplate_heattransfer.test_vals = turb_flatplate.test_vals
+    test_list.append(turb_flatplate_heattransfer)
+
     # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SST
     turb_wallfunction_flatplate_sst           = TestCase('turb_sst_wallfunction_flatplate')
     turb_wallfunction_flatplate_sst.cfg_dir   = "wallfunctions/flatplate/compressible_SST"
