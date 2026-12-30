@@ -267,8 +267,8 @@ bool CNEMOEulerVariable::Cons2PrimVar(su2double *U, su2double *V,
 
     /*--- Too little vib.-el. energy for any Tve (see ComputeTemperatures). ---*/
     su2double rhoEve_state = 0.0;
-    for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) rhoEve_state += rhos[iSpecies] * eves[iSpecies];
-    if (V[TVE_INDEX] == Tvemin && rhoEve < rhoEve_state)
+    for (auto jSpecies = 0ul; jSpecies < nSpecies; jSpecies++) rhoEve_state += rhos[jSpecies] * eves[jSpecies];
+    if (V[TVE_INDEX] <= Tvemin && rhoEve < rhoEve_state)
       fluidmodel->HoldTveInDerivatives(V, eves, val_dPdU, val_dTdU, val_dTvedU);
   }
 
