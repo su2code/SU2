@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <string_view>
 
 #include "../../include/gradients/computeGradientsGreenGauss.hpp"
 #include "../../include/gradients/computeGradientsLeastSquares.hpp"
@@ -3058,6 +3059,18 @@ void CSolver::SolveTypicalSectionWingModel(CGeometry *geometry, su2double Cl, su
 
 }
 
+vector<int> CSolver::GetRestartFieldIndices(const vector<string>& names) const {
+  vector<int> columns(names.size(), -1);
+  /*--- Only the header includes PointID. CSV fields may be quoted. Both binary readers quote them. ---*/
+  for (size_t i = 1; i < fields.size(); ++i) {
+    std::string_view field(fields[i]);
+    if (field.size() >= 2 && field.front() == '"' && field.back() == '"') field = field.substr(1, field.size() - 2);
+    const auto it = std::find(names.begin(), names.end(), field);
+    if (it != names.end()) columns[it - names.begin()] = static_cast<int>(i - 1);
+  }
+  return columns;
+}
+
 void CSolver::Read_SU2_Restart_ASCII(CGeometry *geometry, const CConfig *config, string val_filename) {
   SU2_ZONE_SCOPED
 
@@ -3476,12 +3489,7 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
   }
 }
 
-long CSolver::GetRestartGridVelIndex() const {
-  const auto field = find(fields.begin(), fields.end(), string("\"Grid_Velocity_x\""));
-
-  /*--- The first field is the point ID, which is not part of Restart_Data. ---*/
-  return field == fields.end() ? -1 : distance(fields.begin(), field) - 1;
-}
+long CSolver::GetRestartGridVelIndex() const { return GetRestartFieldIndices({"Grid_Velocity_x"})[0]; }
 
 void CSolver::ReadSU2BinaryPointData(CGeometry *geometry, const CConfig *config, const string& val_filename,
                                      vector<string>& fieldNames, su2passivematrix& data) {
