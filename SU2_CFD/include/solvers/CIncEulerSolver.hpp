@@ -40,6 +40,7 @@ class CIncEulerSolver : public CFVMFlowSolverBase<CIncEulerVariable, ENUM_REGIME
 protected:
   vector<CFluidModel*> FluidModel;   /*!< \brief fluid model used in the solver. */
   StreamwisePeriodicValues SPvals, SPvalsUpdated;
+  vector<unsigned long> nBackflowFaces; /*!< \brief Outlet faces with reversed normal velocity, per marker. */
 
   bool pressure_based;
   su2activevector alpha_p;
@@ -101,8 +102,9 @@ protected:
    *          state at time n (also after restart).
    * \param[in] solver_container - Container vector with all the solutions.
    * \param[in] config - Definition of the particular problem.
+   * \return Number of points (of this thread) where the state at a past time level could not be evaluated.
    */
-  void RecomputeDensity_time_n(CSolver **solver_container, const CConfig *config);
+  unsigned long RecomputeDensity_time_n(CSolver **solver_container, const CConfig *config);
 
   /*!
    * \brief Update the Beta parameter for the incompressible preconditioner.
@@ -194,6 +196,16 @@ public:
   inline CFluidModel* GetFluidModel(void) const final { return FluidModel[omp_get_thread_num()]; }
 
   /*!
+   * \brief Get the number of outlet faces of this rank with reversed normal velocity.
+   * \return Count summed over all outlet markers, finest grid only.
+   */
+  inline unsigned long GetnBackflowFaces() const final {
+    unsigned long total = 0;
+    for (const auto n : nBackflowFaces) total += n;
+    return total;
+  }
+
+  /*!
    * \brief Compute the time step for solving the Euler equations.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] solver_container - Container vector with all the solutions.
@@ -246,7 +258,7 @@ public:
    * \param[in] nDim - Number of physical dimensions.
    * \param[in] scalar - scalar variable.
    * \param[in,out] primitive - Primitive variables.
-   * \return Whether the evaluation of the fluid state failed.
+   * \return True if the extrapolated state is consistent, false if the evaluation of the fluid state failed.
    */
   static bool ComputeConsistentExtrapolation(CFluidModel* fluidModel, unsigned short nDim, const su2double* scalar,
                                              su2double* primitive);

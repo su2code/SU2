@@ -48,15 +48,6 @@ void CRadSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConfig *c
 
   /*--- Restart the solution from file information ---*/
 
-  unsigned short iVar;
-  unsigned long index;
-
-  bool rans = ((config->GetKind_Solver()== MAIN_SOLVER::INC_RANS) ||
-               (config->GetKind_Solver()== MAIN_SOLVER::DISC_ADJ_INC_RANS));
-
-  string UnstExt, text_line;
-  ifstream restart_file;
-
   string restart_filename = config->GetSolution_FileName();
   /*--- Read the restart data from either an ASCII or binary SU2 file. ---*/
 
@@ -69,51 +60,37 @@ void CRadSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConfig *c
   }
 
   int counter = 0;
-  long iPoint_Local = 0; unsigned long iPoint_Global = 0;
+  long iPoint_Local = 0;
+  unsigned long iPoint_Global = 0;
   unsigned long iPoint_Global_Local = 0;
 
-  /*--- Skip flow variables ---*/
-
-  unsigned short skipVars = 0;
-
-  if (nDim == 2) skipVars += 6;
-  if (nDim == 3) skipVars += 8;
-
-  bool incompressible       = (config->GetKind_Regime() == ENUM_REGIME::INCOMPRESSIBLE);
-  bool energy               = config->GetEnergy_Equation();
-  bool weakly_coupled_heat  = config->GetWeakly_Coupled_Heat();
-
-  if (incompressible && ((!energy) && (!weakly_coupled_heat))) skipVars--;
-
-  /*--- Skip turbulent variables ---*/
-
-  if (rans) skipVars += solver[MESH_0][TURB_SOL]->GetnVar();
+  /*--- Match the solution name written by CFlowIncOutput, independently of the other solvers. ---*/
+  const vector<string> names = {"Radiative_Energy(P1)"};
+  const auto columns = GetRestartFieldIndices(names);
+  for (auto i = 0u; i < nVar; ++i)
+    if (columns[i] < 0) SU2_MPI::Error("Missing " + names[i] + " in " + restart_filename, CURRENT_FUNCTION);
 
   /*--- Load data from the restart into correct containers. ---*/
 
   counter = 0;
-  for (iPoint_Global = 0; iPoint_Global < geometry[MESH_0]->GetGlobal_nPointDomain(); iPoint_Global++ ) {
-
-
+  for (iPoint_Global = 0; iPoint_Global < geometry[MESH_0]->GetGlobal_nPointDomain(); iPoint_Global++) {
     /*--- Retrieve local index. If this node from the restart file lives
      on the current processor, we will load and instantiate the vars. ---*/
 
     iPoint_Local = geometry[MESH_0]->GetGlobal_to_Local_Point(iPoint_Global);
 
     if (iPoint_Local > -1) {
-
       /*--- We need to store this point's data, so jump to the correct
        offset in the buffer of data from the restart file and load it. ---*/
 
-      index = counter*Restart_Vars[1] + skipVars;
-      for (iVar = 0; iVar < nVar; iVar++) Solution[iVar] = Restart_Data[index+iVar];
+      const auto index = counter * Restart_Vars[1];
+      for (auto iVar = 0u; iVar < nVar; ++iVar) Solution[iVar] = Restart_Data[index + columns[iVar]];
       nodes->SetSolution(iPoint_Local, Solution);
       iPoint_Global_Local++;
 
       /*--- Increment the overall counter for how many points have been loaded. ---*/
       counter++;
     }
-
   }
 
   /*--- Detect a wrong solution file ---*/

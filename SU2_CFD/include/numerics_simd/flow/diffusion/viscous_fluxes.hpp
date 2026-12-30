@@ -80,6 +80,7 @@ protected:
   const bool useSA_QCR;
   const bool wallFun;
   const bool uq;
+  const bool tkeInStress; /*!< \brief -2/3 rho k in the Boussinesq stress (standard SST versions without UQ). */
   const bool tkeInEnergy;
   const bool uq_permute;
   const size_t uq_eigval_comp;
@@ -91,9 +92,8 @@ protected:
   /*!
    * \brief Constructor, initialize constants and booleans.
    */
-  template<class... Ts>
   CCompressibleViscousFluxBase(const CConfig& config, int iMesh,
-                               const CVariable* turbVars_, Ts&...) :
+                               const CVariable* turbVars_) :
     gamma(config.GetGamma()),
     gasConst(config.GetGas_ConstantND()),
     prandtlTurb(config.GetPrandtl_Turb()),
@@ -101,6 +101,7 @@ protected:
     useSA_QCR(config.GetSAParsedOptions().qcr2000),
     wallFun(config.GetWall_Functions()),
     uq(config.GetSSTParsedOptions().uq),
+    tkeInStress(config.GetSSTParsedOptions().tkeInStress),
     tkeInEnergy(config.GetKind_Turb_Model() == TURB_MODEL::SST),
     uq_permute(config.GetUQ_Permute()),
     uq_eigval_comp(config.GetEig_Val_Comp()),
@@ -162,6 +163,14 @@ protected:
     }
 
     if(wallFun) addTauWall(iPoint, jPoint, solution.GetTau_Wall(), unitNormal, tau);
+    Double turb_ke = 0.0;
+    if(tkeInStress) {
+      /*--- -2/3 rho k part of the Boussinesq stress, after the wall-function scaling. ---*/
+      turb_ke = 0.5*(gatherVariables(iPoint, turbVars->GetSolution()) +
+                     gatherVariables(jPoint, turbVars->GetSolution()));
+      const Double kTerm = 2.0/3.0 * avgV.density() * turb_ke;
+      for (size_t iDim = 0; iDim < nDim; ++iDim) tau(iDim,iDim) -= kTerm;
+    }
 
     Double cond = derived->thermalConductivity(avgV);
     VectorDbl<nDim> heatFlux;
@@ -206,6 +215,18 @@ protected:
     for (size_t iDim = 0; iDim < nDim; ++iDim) {
       jac_i(nDim+1,iDim+1) -= halfOnRho * viscFlux(iDim+1);
       jac_j(nDim+1,iDim+1) -= halfOnRho * viscFlux(iDim+1);
+    }
+    /*--- Density part of the -2/3 rho k stress, with k held fixed. The stress uses the mean density, so i and j
+     get the same entries (the velocity part of the energy term is in the "non-symmetric" terms above). ---*/
+    if(tkeInStress) {
+      const Double dkTerm = area * turb_ke / 3.0;
+      for (size_t iDim = 0; iDim < nDim; ++iDim) {
+        jac_i(iDim+1,0) += dkTerm * unitNormal(iDim);
+        jac_j(iDim+1,0) += dkTerm * unitNormal(iDim);
+      }
+      const Double projVel = dot(avgV.velocity(), unitNormal);
+      jac_i(nDim+1,0) += dkTerm * projVel;
+      jac_j(nDim+1,0) += dkTerm * projVel;
     }
   }
 

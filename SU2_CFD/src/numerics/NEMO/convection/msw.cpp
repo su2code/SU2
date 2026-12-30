@@ -62,7 +62,6 @@ CUpwMSW_NEMO::CUpwMSW_NEMO(unsigned short val_nDim, unsigned short val_nVar,
   }
 
   Flux   = new su2double[nVar];
-  Flux   = new su2double[nVar];
   Jacobian_i = new su2double* [nVar];
   Jacobian_j = new su2double* [nVar];
   for (auto iVar = 0ul; iVar < nVar; iVar++) {
@@ -166,9 +165,9 @@ CNumerics::ResidualType<> CUpwMSW_NEMO::ComputeResidual(const CConfig *config) {
   const su2double ProjVelst_j = onemw*ProjVelocity_j + w*ProjVelocity_i;
 
   const auto& eves_st_i = fluidmodel->ComputeSpeciesEve(Vst_i[TVE_INDEX]);
-  const auto& eves_st_j = fluidmodel->ComputeSpeciesEve(Vst_j[TVE_INDEX]);
-
   fluidmodel->ComputedPdU(Vst_i, eves_st_i, dPdUst_i);
+
+  const auto& eves_st_j = fluidmodel->ComputeSpeciesEve(Vst_j[TVE_INDEX]);
   fluidmodel->ComputedPdU(Vst_j, eves_st_j, dPdUst_j);
 
   /*--- Flow eigenvalues at i (Lambda+) ---*/

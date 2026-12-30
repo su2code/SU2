@@ -114,6 +114,7 @@ CFluidFlamelet::~CFluidFlamelet() {
     delete iomap_TD;
     delete iomap_Sources;
     delete iomap_LookUp;
+    delete iomap_SourcesJacobian;
     delete lookup_mlp;
     if (preferential_diffusion) delete iomap_PD;
   }
@@ -244,6 +245,11 @@ void CFluidFlamelet::PreprocessLookUp(CConfig* config) {
       iomap_PD = new MLPToolbox::CIOMap(controlling_variable_names, varnames_PD);
       lookup_mlp->PairVariableswithMLPs(*iomap_PD);
     }
+    iomap_SourcesJacobian = new MLPToolbox::CIOMap(controlling_variable_names, varnames_Sources);
+    if (!noSource(varnames_Sources[I_PROGVAR]))
+      iomap_SourcesJacobian->AddQueryJacobian(varnames_Sources[I_PROGVAR], controlling_variable_names[I_PROGVAR],
+                                              &source_pv_jac);
+    lookup_mlp->PairVariableswithMLPs(*iomap_SourcesJacobian);
 #endif
   } else {
     for (auto iVar = 0u; iVar < varnames_TD.size(); iVar++) {
@@ -285,6 +291,8 @@ unsigned long CFluidFlamelet::EvaluateDataSet(const vector<su2double>& input_sca
   vector<su2double> val_vars;
   vector<su2double*> refs_vars;
   vector<unsigned long> LUT_idx;
+  const bool with_source_jacobian = (lookup_type == FLAMELET_LOOKUP_OPS::SOURCES_JACOBIAN);
+  if (with_source_jacobian) source_pv_jac = 0.0;
   switch (lookup_type) {
     case FLAMELET_LOOKUP_OPS::THERMO:
       LUT_idx = LUT_idx_TD;
@@ -302,6 +310,12 @@ unsigned long CFluidFlamelet::EvaluateDataSet(const vector<su2double>& input_sca
       LUT_idx = LUT_idx_Sources;
 #ifdef USE_MLPCPP
       iomap_Current = iomap_Sources;
+#endif
+      break;
+    case FLAMELET_LOOKUP_OPS::SOURCES_JACOBIAN:
+      LUT_idx = LUT_idx_Sources;
+#ifdef USE_MLPCPP
+      iomap_Current = iomap_SourcesJacobian;
 #endif
       break;
     case FLAMELET_LOOKUP_OPS::LOOKUP:
@@ -325,6 +339,21 @@ unsigned long CFluidFlamelet::EvaluateDataSet(const vector<su2double>& input_sca
       } else {
         inside = look_up_table->LookUp_XY(LUT_idx, output_refs, val_prog, val_enth);
       }
+      if (with_source_jacobian && inside) {
+        /*--- Forward difference, backward at the manifold edge. ---*/
+        const su2double delta = 1e-6;
+        const unsigned long idx = LUT_idx_Sources[I_PROGVAR];
+        auto lookup = [&](const su2double pv, su2double& source) {
+          if (include_mixture_fraction) return look_up_table->LookUp_XYZ(idx, &source, pv, val_enth, val_mixfrac);
+          return look_up_table->LookUp_XY(idx, &source, pv, val_enth);
+        };
+        su2double source_pert;
+        if (lookup(val_prog + delta, source_pert)) {
+          source_pv_jac = (source_pert - output_refs[I_PROGVAR]) / delta;
+        } else if (lookup(val_prog - delta, source_pert)) {
+          source_pv_jac = (output_refs[I_PROGVAR] - source_pert) / delta;
+        }
+      }
       break;
     case ENUM_DATADRIVEN_METHOD::MLP:
       refs_vars.resize(output_refs.size());
@@ -336,6 +365,7 @@ unsigned long CFluidFlamelet::EvaluateDataSet(const vector<su2double>& input_sca
     default:
       break;
   }
+  if (with_source_jacobian && (!inside || output_refs[I_PROGVAR] <= 0)) source_pv_jac = 0.0;
   if (inside) extrapolation = 0;
       else extrapolation = 1;
   for (auto iVar = 0u; iVar < output_refs.size(); iVar++) AD::SetPreaccOut(output_refs[iVar]);
