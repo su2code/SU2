@@ -48,6 +48,7 @@ def scaled_initial_guess(project, x0):
     project.n_dv = sum(dv_size)
     if not x0:
         x0 = [0.0] * project.n_dv
+    assert len(x0) == project.n_dv, "unexpected design vector length"
     x0_scales = [scl for scl, size in zip(dv_scales, dv_size) for _ in range(size)]
     return [x / scl for x, scl in zip(x0, x0_scales)]
 

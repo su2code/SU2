@@ -82,8 +82,13 @@ def geometry(config, step=1e-3):
         grad_filename = grad_filename + ".dat"
 
     # choose dv values
-    Definition_DV = konfig["DEFINITION_DV"]
-    n_DV = len(Definition_DV["KIND"])
+    dv_sizes = konfig["DEFINITION_DV"]["SIZE"]
+    if konfig.GEO_MODE == "GRADIENT" and any(size > 1 for size in dv_sizes):
+        raise ValueError(
+            "SU2_GEO writes only one gradient per design variable entry. "
+            "GEO_MODE=GRADIENT requires SIZE=1 for every entry."
+        )
+    n_DV = sum(dv_sizes)
     if isinstance(step, list):
         assert len(step) == n_DV, "unexpected step vector length"
     else:
