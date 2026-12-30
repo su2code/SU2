@@ -217,6 +217,12 @@ class CGeometry {
   unsigned long edgeColorGroupSize{1};     /*!< \brief Size of the edge groups within each color. */
   unsigned long elemColorGroupSize{1};     /*!< \brief Size of the element groups within each color. */
 
+  /*--- Cached least-squares gradient metric terms (see computeGradientsLeastSquares.hpp). ---*/
+
+  su2activematrix LSQMetricCache[2];            /*!< \brief Cached LSQ metrics S = inv(A), upper triangle stored
+                                                            row-wise, [0] unweighted, [1] inverse-distance weighted. */
+  bool LSQMetricCacheValid[2] = {false, false}; /*!< \brief Validity of the cached LSQ metrics per weighting. */
+
   ColMajorMatrix<uint8_t> CoarseGridColor_; /*!< \brief Coarse grid levels, colorized. */
 
  public:
@@ -1148,6 +1154,14 @@ class CGeometry {
   void ComputeSurfaceAreaCfgFile(const CConfig* config);
 
   /*!
+   * \brief Compute the surface area of all global markers on the finest grid and copy it to the coarse grids.
+   * \note The area is not computed on each grid because the coarse normals cancel out in part on curved walls.
+   * \param[in] geometry_container - Geometry of all multigrid levels.
+   * \param[in] config - Definition of the particular problem.
+   */
+  static void ComputeSurfaceAreaAllGrids(CGeometry** geometry_container, const CConfig* config);
+
+  /*!
    * \brief Get global Surface Area to a local marker.
    * \param[in] config - Definition of the particular problem.
    * \param[in] val_marker - Local surface marker.
@@ -1764,6 +1778,14 @@ class CGeometry {
   }
 
   /*!
+   * \brief Check if a marker has customized normal heat fluxes, i.e. if they were allocated by SetCustomBoundary.
+   * \param[in] val_marker - Marker value
+   */
+  inline bool HasCustomBoundaryHeatFlux(unsigned short val_marker) const {
+    return CustomBoundaryHeatFlux != nullptr && CustomBoundaryHeatFlux[val_marker] != nullptr;
+  }
+
+  /*!
    * \brief Get the value of the customized normal heat flux at a specified vertex on a specified marker.
    * \param[in] val_marker - Marker value
    * \param[in] val_vertex - Boundary vertex value
@@ -1917,6 +1939,11 @@ class CGeometry {
   const su2vector<su2uint>& GetUToLTransposeSparsePatternMap(ConnectivityType type);
 
   /*!
+   * \brief Whether the edge coloring was already built (by a solver or on first use).
+   */
+  bool HasEdgeColoring() const { return !edgeColoring.empty(); }
+
+  /*!
    * \brief Get the edge coloring.
    * \note This method computes the coloring if that has not been done yet.
    * \note Can be instructed to determine and use the maximum edge color group size between 1 and
@@ -1932,6 +1959,28 @@ class CGeometry {
    * \brief Force the natural (sequential) edge coloring.
    */
   void SetNaturalEdgeColoring();
+
+  /*!
+   * \brief Get the cached least-squares metric terms (S = inv(A), upper triangle row-wise).
+   * \param[in] weighted - False for unweighted, true for inverse-distance weighting.
+   */
+  inline su2activematrix& GetLSQMetricCache(bool weighted) { return LSQMetricCache[weighted]; }
+  inline const su2activematrix& GetLSQMetricCache(bool weighted) const { return LSQMetricCache[weighted]; }
+
+  /*!
+   * \brief Check whether the cached least-squares metric terms are valid for a weighting.
+   */
+  inline bool LSQMetricCacheIsValid(bool weighted) const { return LSQMetricCacheValid[weighted]; }
+
+  /*!
+   * \brief Declare the cached least-squares metric terms valid for a weighting.
+   */
+  inline void SetLSQMetricCacheValid(bool weighted) { LSQMetricCacheValid[weighted] = true; }
+
+  /*!
+   * \brief Invalidate the cached least-squares metric terms (e.g. if node coordinates change).
+   */
+  inline void InvalidateLSQMetricCache() { LSQMetricCacheValid[0] = LSQMetricCacheValid[1] = false; }
 
   /*!
    * \brief Get the group size used in edge coloring.
