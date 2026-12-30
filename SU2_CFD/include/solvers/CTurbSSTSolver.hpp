@@ -94,6 +94,25 @@ private:
 
 public:
   /*!
+   * \brief The constants that do not depend on SST_OPTIONS, the first 8 entries of the constants of the model:
+   *        sigma_k1, sigma_k2, sigma_om1, sigma_om2, beta_1, beta_2, betaStar, a1.
+   */
+  static constexpr passivedouble baseConstants[8] = {0.85, 1.0, 0.5, 0.856, 0.075, 0.0828, 0.09, 0.31};
+
+  /*!
+   * \brief Eddy viscosity of the SST model, rho a1 k / max(a1 omega, limiter F2).
+   * \param[in] rho - Density.
+   * \param[in] k, omega - SST variables.
+   * \param[in] limiter - Vorticity magnitude (V1994) or strain rate magnitude (V2003).
+   * \param[in] F2 - Blending function F2.
+   */
+  static inline su2double EddyViscosity(const su2double& rho, const su2double& k, const su2double& omega,
+                                        const su2double& limiter, const su2double& F2) {
+    const passivedouble a1 = baseConstants[7];
+    return max(0.0, rho * a1 * k / max(a1 * omega, limiter * F2));
+  }
+
+  /*!
    * \brief Constructor.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] config - Definition of the particular problem.

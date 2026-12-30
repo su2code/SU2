@@ -104,6 +104,17 @@ private:
                     unsigned short val_marker);
 
 public:
+  static constexpr passivedouble cv1_3 = 7.1 * 7.1 * 7.1; /*!< \brief SA constant cv1^3. */
+
+  /*!
+   * \brief Damping function fv1 = chi^3 / (chi^3 + cv1^3) of the eddy viscosity nu_t = nu_tilde fv1.
+   * \param[in] chi - nu_tilde / nu.
+   */
+  static inline su2double Fv1(const su2double& chi) {
+    const su2double chi3 = chi * chi * chi;
+    return chi3 / (chi3 + cv1_3);
+  }
+
   /*!
    * \brief Constructor.
    * \param[in] geometry - Geometrical definition of the problem.

@@ -141,12 +141,7 @@ CTurbSASolver::CTurbSASolver(CGeometry *geometry, CConfig *config, const CSolver
   nu_tilde_ActDisk[0] = Factor_nu_ActDisk*Viscosity_Inf/Density_Inf;
 
   /*--- Eddy viscosity at infinity ---*/
-  su2double Ji, Ji_3, fv1, cv1_3 = 7.1*7.1*7.1;
-  su2double muT_Inf;
-  Ji = nu_tilde_Inf/Viscosity_Inf*Density_Inf;
-  Ji_3 = Ji*Ji*Ji;
-  fv1 = Ji_3/(Ji_3+cv1_3);
-  muT_Inf = Density_Inf*fv1*nu_tilde_Inf;
+  const su2double muT_Inf = Density_Inf * Fv1(nu_tilde_Inf / Viscosity_Inf * Density_Inf) * nu_tilde_Inf;
 
   if (config->GetSAParsedOptions().version != SA_OPTIONS::NEG) {
     lowerlimit[0] = EPS;
@@ -265,7 +260,7 @@ void CTurbSASolver::Preprocessing(CGeometry *geometry, CSolver **solver_containe
 void CTurbSASolver::Postprocessing(CGeometry *geometry, CSolver **solver_container, CConfig *config, unsigned short iMesh) {
   SU2_ZONE_SCOPED
 
-  const su2double cv1_3 = 7.1*7.1*7.1, cR1 = 0.5, rough_const = 0.03;
+  const su2double cR1 = 0.5, rough_const = 0.03;
 
   const bool neg_spalart_allmaras = config->GetSAParsedOptions().version == SA_OPTIONS::NEG;
 
@@ -288,10 +283,7 @@ void CTurbSASolver::Postprocessing(CGeometry *geometry, CSolver **solver_contain
     if (roughness > 1.0e-10)
       Ji += cR1*roughness/(dist+EPS);
 
-    const su2double Ji_3 = Ji*Ji*Ji;
-    const su2double fv1  = Ji_3/(Ji_3+cv1_3);
-
-    su2double muT = rho*fv1*nu_hat;
+    su2double muT = rho*Fv1(Ji)*nu_hat;
 
     if (neg_spalart_allmaras && nu_hat < 0) muT = 0.0;
 
@@ -948,10 +940,6 @@ void CTurbSASolver::SetTurbVars_WF(CGeometry *geometry, CSolver **solver_contain
   const su2double tol = 1e-12;
 
 
-  /*--- Typical constants from boundary layer theory ---*/
-
-  const su2double cv1_3 = 7.1*7.1*7.1;
-
   CVariable* flow_nodes = solver_container[FLOW_SOL]->GetNodes();
 
   /*--- Loop over all of the vertices on this boundary marker ---*/
@@ -1029,7 +1017,7 @@ void CTurbSASolver::SetDES_LengthScale(CSolver **solver, CGeometry *geometry, CC
 
   const su2double constDES = config->GetConst_DES();
 
-  const su2double fw_star = 0.424, cv1_3 = pow(7.1, 3), k2 = pow(0.41, 2);
+  const su2double fw_star = 0.424, k2 = pow(0.41, 2);
   const su2double cb1   = 0.1355, ct3 = 1.2, ct4 = 0.5;
   const su2double sigma = 2./3., cb2 = 0.622;
 

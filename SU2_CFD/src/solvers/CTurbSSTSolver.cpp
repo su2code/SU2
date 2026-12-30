@@ -95,15 +95,8 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
 
   }
 
-  /*--- Initialize value for model constants ---*/
-  constants[0] = 0.85;   //sigma_k1
-  constants[1] = 1.0;    //sigma_k2
-  constants[2] = 0.5;    //sigma_om1
-  constants[3] = 0.856;  //sigma_om2
-  constants[4] = 0.075;  //beta_1
-  constants[5] = 0.0828; //beta_2
-  constants[6] = 0.09;   //betaStar
-  constants[7] = 0.31;   //a1
+  /*--- Initialize value for model constants, sigma_k1 to a1 do not depend on the version. ---*/
+  for (auto i = 0u; i < 8; ++i) constants[i] = baseConstants[i];
   if (sstParsedOptions.version == SST_OPTIONS::V1994){
     constants[8] = constants[4]/constants[6] - constants[2]*0.41*0.41/sqrt(constants[6]);  //alfa_1
     constants[9] = constants[5]/constants[6] - constants[3]*0.41*0.41/sqrt(constants[6]);  //alfa_2
@@ -287,8 +280,6 @@ void CTurbSSTSolver::Postprocessing(CGeometry *geometry, CSolver **solver_contai
                                     CConfig *config, unsigned short iMesh) {
   SU2_ZONE_SCOPED
 
-  const su2double a1 = constants[7];
-
   /*--- Compute turbulence gradients. ---*/
 
   if (config->GetKind_Gradient_Method() == GREEN_GAUSS) {
@@ -324,7 +315,7 @@ void CTurbSSTSolver::Postprocessing(CGeometry *geometry, CSolver **solver_contai
     const su2double omega = nodes->GetSolution(iPoint,1);
 
     const su2double eddy_visc_var = sstParsedOptions.version == SST_OPTIONS::V1994 ? VorticityMag : StrainMag;
-    const su2double muT = max(0.0, rho * a1 * kine / max(a1 * omega, eddy_visc_var * F2));
+    const su2double muT = EddyViscosity(rho, kine, omega, eddy_visc_var, F2);
 
     nodes->SetmuT(iPoint, muT);
 
