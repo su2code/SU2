@@ -198,6 +198,8 @@ if get_option('enable-singleprec')
   su2_cpp_args += '-DUSE_SINGLE_PRECISION'
 endif
 
+su2_cpp_args += '-DSU2_MAX_TRANSPORTED_SPECIES=' + get_option('max-species').to_string()
+
 # check if MPI dependencies are found and add them
 if mpi
 
