@@ -40,7 +40,6 @@ CNEMONSSolver::CNEMONSSolver(CGeometry *geometry, CConfig *config, unsigned shor
   SU2_ZONE_SCOPED
 
   Viscosity_Inf      = config->GetViscosity_FreeStreamND();
-  Prandtl_Lam        = config->GetPrandtl_Lam();
   Prandtl_Turb       = config->GetPrandtl_Turb();
 
   /*--- Only the fine-grid wall vertices need storage when a component is requested. ---*/

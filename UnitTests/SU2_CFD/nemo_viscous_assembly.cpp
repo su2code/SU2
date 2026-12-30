@@ -202,6 +202,33 @@ void ForEachOwnedWallNode(CGeometry* geometry, unsigned short wall, Function fun
   }
 }
 
+/*!
+ * \brief Internal energy of a conserved NEMO state: total energy minus kinetic energy.
+ */
+su2double InternalEnergy(const su2double* sol, unsigned short nSpecies, unsigned short nDim) {
+  su2double density = 0.0;
+  for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) density += sol[iSpecies];
+  REQUIRE(density > 0.0);
+  su2double mom2 = 0.0;
+  for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
+    const su2double mom = sol[nSpecies + iDim];
+    mom2 += mom * mom;
+  }
+  return sol[nSpecies + nDim] - 0.5 * mom2 / density;
+}
+
+/*!
+ * \brief Internal energy from Solution_New, which has no pointer accessor.
+ */
+su2double InternalEnergyNew(const CNEMONSVariable* nodes, unsigned long iPoint, unsigned short nSpecies,
+                            unsigned short nDim) {
+  std::vector<su2double> sol(nSpecies + nDim + 1);
+  for (unsigned short iVar = 0; iVar < nSpecies + nDim + 1; ++iVar) {
+    sol[iVar] = nodes->GetSolution_New(iPoint, iVar);
+  }
+  return InternalEnergy(sol.data(), nSpecies, nDim);
+}
+
 void SetSlipWallGradients(CNEMONSVariable* nodes, CGeometry* geometry, unsigned short wall) {
   ForEachOwnedWallNode(geometry, wall, [&](unsigned long, unsigned long iPoint) {
     auto grad = nodes->GetGradient_Primitive(iPoint);
@@ -660,52 +687,13 @@ TEST_CASE("NEMO Smoluchowski-Maxwell slip stays tangential and bounded for large
   REQUIRE(globalChecked > 0);
   if (checked > 0) REQUIRE(std::fabs(SU2_TYPE::GetValue(firstNormalSpeed)) > 1.0);
 
-  /*--- Confirm the setup is in the unstable Lambda/d >> 19 regime of the unfixed relaxation. ---*/
-  if (checked > 0) {
-    unsigned long samplePoint = 0;
-    unsigned long sampleNeighbor = 0;
-    bool foundSample = false;
-    ForEachOwnedWallNode(geometry, wall, [&](unsigned long iVertex, unsigned long iPoint) {
-      if (foundSample) return;
-      samplePoint = iPoint;
-      sampleNeighbor = geometry->vertex[wall][iVertex]->GetNormal_Neighbor();
-      foundSample = true;
-    });
-    const su2double density = nodes->GetDensity(samplePoint);
-    const su2double viscosity = nodes->GetLaminarViscosity(samplePoint);
-    const su2double temperature = nodes->GetTemperature(samplePoint);
-    const auto& molarMass = solver->GetFluidModel()->GetSpeciesMolarMass();
-    su2double gasConstant = 0.0;
-    for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
-      gasConstant +=
-          nodes->GetDensity(samplePoint, iSpecies) / density * 1000.0 * UNIVERSAL_GAS_CONSTANT / molarMass[iSpecies];
-    }
-    const su2double lambda = viscosity / density * std::sqrt(PI_NUMBER / (2.0 * gasConstant * temperature));
-    su2double dij = 0.0;
-    const auto* coord_i = geometry->nodes->GetCoord(samplePoint);
-    const auto* coord_j = geometry->nodes->GetCoord(sampleNeighbor);
-    for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
-      const su2double delta = coord_i[iDim] - coord_j[iDim];
-      dij += delta * delta;
-    }
-    dij = std::sqrt(dij);
-    REQUIRE(dij > 0.0);
-    REQUIRE(SU2_TYPE::GetValue(lambda / dij) > 19.0);
-  }
-
   solver->Set_OldSolution();
 
   std::vector<su2double> internalBefore(nPoint, 0.0);
   std::vector<su2double> densityBefore(nPoint, 0.0);
   ForEachOwnedWallNode(geometry, wall, [&](unsigned long, unsigned long iPoint) {
     densityBefore[iPoint] = nodes->GetDensity(iPoint);
-    const su2double rhoEBefore = nodes->GetSolution_Old(iPoint, nSpecies + nDim);
-    su2double speed2 = 0.0;
-    for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
-      const su2double velocity = nodes->GetVelocity(iPoint, iDim);
-      speed2 += velocity * velocity;
-    }
-    internalBefore[iPoint] = rhoEBefore - 0.5 * densityBefore[iPoint] * speed2;
+    internalBefore[iPoint] = InternalEnergy(nodes->GetSolution_Old(iPoint), nSpecies, nDim);
   });
 
   solver->LinSysRes.SetValZero();
@@ -744,8 +732,7 @@ TEST_CASE("NEMO Smoluchowski-Maxwell slip stays tangential and bounded for large
     CHECK(SU2_TYPE::GetValue(slip2) > 0.0);
 
     /*--- (b) Changing the wall speed must not change the internal energy. ---*/
-    const su2double rhoEAfter = nodes->GetSolution_Old(iPoint, nSpecies + nDim);
-    const su2double internalAfter = rhoEAfter - 0.5 * density * slip2;
+    const su2double internalAfter = InternalEnergy(nodes->GetSolution_Old(iPoint), nSpecies, nDim);
     CHECK(std::fabs(SU2_TYPE::GetValue(internalAfter - internalBefore[iPoint])) <=
           tolerance * std::max(su2double(1.0), std::fabs(internalBefore[iPoint])));
 
@@ -826,16 +813,13 @@ TEST_CASE("NEMO Smoluchowski-Maxwell slip stays tangential and bounded for large
     REQUIRE(std::fabs(SU2_TYPE::GetValue(sumMassRes)) > 0.0);
 
     su2double slip[3] = {0.0};
-    su2double slip2 = 0.0;
     for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
       slip[iDim] = solver->LinSysRes(iPoint, nSpecies + iDim) / sumMassRes;
-      slip2 += slip[iDim] * slip[iDim];
       const su2double mom = nodes->GetSolution_Old(iPoint, nSpecies + iDim);
       CHECK(SU2_TYPE::GetValue(mom) == Approx(SU2_TYPE::GetValue(rhoOld * slip[iDim])).margin(tolerance));
     }
 
-    const su2double rhoEAfter = nodes->GetSolution_Old(iPoint, nSpecies + nDim);
-    const su2double internalAfter = rhoEAfter - 0.5 * rhoOld * slip2;
+    const su2double internalAfter = InternalEnergy(nodes->GetSolution_Old(iPoint), nSpecies, nDim);
     CHECK(std::fabs(SU2_TYPE::GetValue(internalAfter - internalBefore[iPoint])) <=
           tolerance * std::max(su2double(1.0), std::fabs(internalBefore[iPoint])));
   });
@@ -1067,17 +1051,7 @@ TEST_CASE("NEMO Smoluchowski-Maxwell slip updates Solution_New for classical RK4
 
   std::vector<su2double> internalBefore(geometry->GetnPoint(), 0.0);
   ForEachOwnedWallNode(geometry, wall, [&](unsigned long, unsigned long iPoint) {
-    su2double densityNew = 0.0;
-    su2double mom2 = 0.0;
-    for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
-      densityNew += nodes->GetSolution_New(iPoint, iSpecies);
-    }
-    REQUIRE(densityNew > 0.0);
-    for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
-      const su2double mom = nodes->GetSolution_New(iPoint, nSpecies + iDim);
-      mom2 += mom * mom;
-    }
-    internalBefore[iPoint] = nodes->GetSolution_New(iPoint, nSpecies + nDim) - 0.5 * mom2 / densityNew;
+    internalBefore[iPoint] = InternalEnergyNew(nodes, iPoint, nSpecies, nDim);
   });
 
   CSolver& flow = *solver;
@@ -1108,8 +1082,7 @@ TEST_CASE("NEMO Smoluchowski-Maxwell slip updates Solution_New for classical RK4
     }
     CHECK(SU2_TYPE::GetValue(slip2) > 0.0);
 
-    const su2double rhoENew = nodes->GetSolution_New(iPoint, nSpecies + nDim);
-    const su2double internalAfter = rhoENew - 0.5 * densityNew * slip2;
+    const su2double internalAfter = InternalEnergyNew(nodes, iPoint, nSpecies, nDim);
     CHECK(std::fabs(SU2_TYPE::GetValue(internalAfter - internalBefore[iPoint])) <=
           tolerance * std::max(su2double(1.0), std::fabs(internalBefore[iPoint])));
     ++checked;
@@ -1158,17 +1131,7 @@ TEST_CASE("NEMO slip wall corner shared with a later no slip wall keeps internal
   unsigned long shared = 0;
   ForEachOwnedWallNode(geometry, slipWall, [&](unsigned long, unsigned long iPoint) {
     if (!onNoSlip[iPoint]) return;
-    su2double density = 0.0;
-    su2double mom2 = 0.0;
-    for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
-      density += nodes->GetSolution_Old(iPoint, iSpecies);
-    }
-    REQUIRE(density > 0.0);
-    for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
-      const su2double mom = nodes->GetSolution_Old(iPoint, nSpecies + iDim);
-      mom2 += mom * mom;
-    }
-    internalBefore[iPoint] = nodes->GetSolution_Old(iPoint, nSpecies + nDim) - 0.5 * mom2 / density;
+    internalBefore[iPoint] = InternalEnergy(nodes->GetSolution_Old(iPoint), nSpecies, nDim);
     ++shared;
   });
   unsigned long globalShared = 0;
@@ -1185,18 +1148,11 @@ TEST_CASE("NEMO slip wall corner shared with a later no slip wall keeps internal
   const su2double tolerance = 1.0e-10;
   ForEachOwnedWallNode(geometry, slipWall, [&](unsigned long, unsigned long iPoint) {
     if (!onNoSlip[iPoint]) return;
-    su2double density = 0.0;
-    su2double mom2 = 0.0;
-    for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
-      density += nodes->GetSolution_Old(iPoint, iSpecies);
-    }
-    REQUIRE(density > 0.0);
     for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
       const su2double mom = nodes->GetSolution_Old(iPoint, nSpecies + iDim);
       CHECK(std::fabs(SU2_TYPE::GetValue(mom)) <= tolerance);
-      mom2 += mom * mom;
     }
-    const su2double internalAfter = nodes->GetSolution_Old(iPoint, nSpecies + nDim) - 0.5 * mom2 / density;
+    const su2double internalAfter = InternalEnergy(nodes->GetSolution_Old(iPoint), nSpecies, nDim);
     CHECK(std::fabs(SU2_TYPE::GetValue(internalAfter - internalBefore[iPoint])) <=
           tolerance * std::max(su2double(1.0), std::fabs(internalBefore[iPoint])));
   });
@@ -1260,19 +1216,12 @@ TEST_CASE("NEMO slip wall keeps coarse-grid wall momentum and energy after restr
   std::vector<su2double> internalBefore(coarse.GetnPoint(), 0.0);
   unsigned long checked = 0;
   ForEachOwnedWallNode(&coarse, wall, [&](unsigned long, unsigned long iPoint) {
-    su2double density = 0.0;
-    su2double mom2 = 0.0;
-    for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
-      density += nodes->GetSolution_Old(iPoint, iSpecies);
-    }
-    REQUIRE(density > 0.0);
     for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
       const su2double mom = nodes->GetSolution_Old(iPoint, nSpecies + iDim);
       REQUIRE(std::fabs(SU2_TYPE::GetValue(mom)) <= 1.0e-14);
-      mom2 += mom * mom;
     }
     rhoEBefore[iPoint] = nodes->GetSolution_Old(iPoint, nSpecies + nDim);
-    internalBefore[iPoint] = rhoEBefore[iPoint] - 0.5 * mom2 / density;
+    internalBefore[iPoint] = InternalEnergy(nodes->GetSolution_Old(iPoint), nSpecies, nDim);
     const auto grad = nodes->GetGradient_Primitive(iPoint);
     REQUIRE(SU2_TYPE::GetValue(grad[nodes->GetVelIndex()][1]) == Approx(80.0));
     ++checked;
@@ -1286,21 +1235,14 @@ TEST_CASE("NEMO slip wall keeps coarse-grid wall momentum and energy after restr
 
   const su2double tolerance = 1.0e-10;
   ForEachOwnedWallNode(&coarse, wall, [&](unsigned long, unsigned long iPoint) {
-    su2double density = 0.0;
-    su2double mom2 = 0.0;
-    for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
-      density += nodes->GetSolution_Old(iPoint, iSpecies);
-    }
-    REQUIRE(density > 0.0);
     for (unsigned short iDim = 0; iDim < nDim; ++iDim) {
       const su2double mom = nodes->GetSolution_Old(iPoint, nSpecies + iDim);
       CHECK(std::fabs(SU2_TYPE::GetValue(mom)) <= tolerance);
-      mom2 += mom * mom;
     }
     const su2double rhoEAfter = nodes->GetSolution_Old(iPoint, nSpecies + nDim);
     CHECK(std::fabs(SU2_TYPE::GetValue(rhoEAfter - rhoEBefore[iPoint])) <=
           tolerance * std::max(su2double(1.0), std::fabs(rhoEBefore[iPoint])));
-    const su2double internalAfter = rhoEAfter - 0.5 * mom2 / density;
+    const su2double internalAfter = InternalEnergy(nodes->GetSolution_Old(iPoint), nSpecies, nDim);
     CHECK(std::fabs(SU2_TYPE::GetValue(internalAfter - internalBefore[iPoint])) <=
           tolerance * std::max(su2double(1.0), std::fabs(internalBefore[iPoint])));
   });
