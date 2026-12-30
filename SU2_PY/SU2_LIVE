@@ -550,16 +550,36 @@ def slope(xs, ys) -> float:
 
 
 def block_means(ys, blocks=50) -> list:
-    """Average ys over about `blocks` consecutive blocks of at most 10.
+    """Average ys over about `blocks` consecutive blocks of at most 7.
 
     Noise from one iteration to the next crosses any band set from the span,
     while a limit cycle survives the averaging, so the cycle checks use these.
-    Longer blocks would average out cycles of a few tens of iterations.
+    Longer blocks would average out cycles of a few tens of iterations; 7
+    divides none of the short periods (blocks of 10 flatten a period of 20).
     """
-    size = max(1, min(len(ys) // blocks, 10))
+    size = block_size(len(ys), blocks)
     return [
         sum(ys[i : i + size]) / len(ys[i : i + size]) for i in range(0, len(ys), size)
     ]
+
+
+def block_size(n, blocks=50) -> int:
+    return max(1, min(n // blocks, 7))
+
+
+def band_for(ys, span, blocks=50) -> float:
+    """Hysteresis band for counting crossings of the block means of ys.
+
+    A tenth of the span, but at least three times the noise left in a block
+    mean, so that noise on a slow trend is not counted as a swing. The noise
+    is estimated from the differences between successive samples, which a
+    trend or a cycle of tens of iterations hardly changes.
+    """
+    if len(ys) < 2:
+        return 0.1 * span
+    diffs = [b - a for a, b in zip(ys, ys[1:])]
+    noise = math.sqrt(sum(d * d for d in diffs) / len(diffs) / 2)
+    return max(0.1 * span, 3 * noise / math.sqrt(block_size(len(ys), blocks)))
 
 
 def crossings(ys, level, band) -> int:
@@ -631,7 +651,7 @@ def analyse(iters, values, target=None, window=None) -> Diagnosis:
     mean_level = sum(smooth) / len(smooth)
     s_span = max(smooth) - min(smooth)
     net = abs(slope(range(len(smooth)), smooth)) * len(smooth)
-    swings = crossings(smooth, mean_level, 0.1 * s_span)
+    swings = crossings(smooth, mean_level, band_for(ys, s_span))
     if s_span > 0.15 and (
         (swings >= 4 and net < s_span * 0.6) or (swings >= 2 and net < s_span * 0.3)
     ):
@@ -645,11 +665,12 @@ def analyse(iters, values, target=None, window=None) -> Diagnosis:
     # the start crosses twice, and noise on a long descent crosses too but
     # makes net progress, so ask for three crossings and a small net change.
     if n >= window * 2:
-        long_ys = block_means(values[-window * 3 :])
+        long_raw = values[-window * 3 :]
+        long_ys = block_means(long_raw)
         long_span = max(long_ys) - min(long_ys)
         long_net = abs(slope(range(len(long_ys)), long_ys)) * len(long_ys)
         level = sum(long_ys) / len(long_ys)
-        long_cross = crossings(long_ys, level, 0.1 * long_span)
+        long_cross = crossings(long_ys, level, band_for(long_raw, long_span))
         if long_span > 0.3 and long_net < long_span * 0.6 and long_cross >= 3:
             return Diagnosis(
                 CYCLING,

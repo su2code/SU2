@@ -83,6 +83,15 @@ class AnalysisTests(unittest.TestCase):
             ys = [-2 - 4 * i / 3000 + 0.2 * rng.gauss(0, 1) for i in STEADY]
             self.assertEqual(self.status(ys), LIVE.CONVERGING, f"seed {seed}")
 
+    def test_slow_noisy_descent_is_not_a_cycle(self):
+        # one decade in 6000 iterations under noise of 0.2: the trend over the
+        # window is smaller than the noise left in the block means
+        xs = list(range(6000))
+        for seed in range(30):
+            rng = random.Random(seed)
+            ys = [-3 - i / 6000 + 0.2 * rng.gauss(0, 1) for i in xs]
+            self.assertEqual(self.status(ys, xs), LIVE.CONVERGING, f"seed {seed}")
+
     def test_noisy_limit_cycle(self):
         # the averaging must not hide a cycle with the same noise on top
         for seed in range(20):
@@ -121,7 +130,7 @@ class AnalysisTests(unittest.TestCase):
         # periods of 40 to 100 iterations at any phase; with blocks as long as
         # the period, or the net change from the endpoints, many were missed
         xs = list(range(6000))
-        for period in range(40, 101, 4):
+        for period in [20, 30] + list(range(40, 101, 4)):
             for phase in (0.0, 1.0, 2.0, 3.0, 4.0, 5.0):
                 ys = [-9 + 0.5 * math.sin(2 * math.pi * i / period + phase) for i in xs]
                 self.assertEqual(self.status(ys, xs), LIVE.CYCLING, (period, phase))
