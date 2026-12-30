@@ -54,9 +54,9 @@ void CVanDerWaalsGas::SetTDState_rhoe(su2double rho, su2double e) {
 }
 
 void CVanDerWaalsGas::SetTDState_PT(su2double P, su2double T) {
-  su2double toll = 1e-5;
-  unsigned short nmax = 20, count = 0;
-  su2double A, B, Z, DZ = 1.0, F, F1;
+  const su2double toll = 1e-5;
+  const unsigned short nmax = 50;
+  su2double A, B, Z;
   A = a * P / (T * Gas_Constant) / (T * Gas_Constant);
   B = b * P / (T * Gas_Constant);
 
@@ -65,21 +65,39 @@ void CVanDerWaalsGas::SetTDState_PT(su2double P, su2double T) {
   else
     Z = 0.99;
 
-  do {
-    F = Z * Z * Z - Z * Z * (B + 1.0) + Z * A - A * B;
-    F1 = 3 * Z * Z - 2 * Z * (B + 1.0) + A;
-    DZ = F / F1;
-    Z -= 0.7 * DZ;
-    count++;
-  } while (abs(DZ) > toll && count < nmax);
+  auto slope = [&](const su2double& z) -> su2double { return 3 * z * z - 2 * z * (B + 1.0) + A; };
 
-  if (count == nmax) {
+  /*--- Newton iteration for the cubic equation of state for the compressibility factor. ---*/
+  auto newton = [&](su2double& z) {
+    su2double DZ = 1.0;
+    unsigned short count = 0;
+    do {
+      const su2double F = z * z * z - z * z * (B + 1.0) + z * A - A * B;
+      DZ = F / slope(z);
+      z -= DZ;
+      count++;
+    } while (abs(DZ) > toll && count < nmax);
+    return abs(DZ) <= toll;
+  };
+
+  bool converged = newton(Z);
+
+  /*--- A physical root is above B (the density is below 1/b), and not the middle one of three, which has a negative
+   * slope. Otherwise start again from the outer side of a root, where the convergence is monotone. All roots are
+   * between B and B + 1, the sign at the inflection point gives the side. ---*/
+  if (!converged || Z < 0.05 || Z <= B || slope(Z) < 0.0) {
+    const su2double z = (B + 1.0) / 3.0;
+    const bool below = z * z * z - z * z * (B + 1.0) + z * A - A * B > 0.0;
+    Z = below ? B : B + 1.0;
+    converged = newton(Z);
+  }
+
+  if (!converged) {
     cout << "Warning Newton-Raphson exceed number of max iteration in PT" << endl;
     cout << "Compressibility factor  " << Z << " would be substituted with " << Zed << endl;
   }
 
-  // check if the solution is physical otherwise uses previous point solution
-  if (Z <= 1.01 && Z >= 0.05 && count < nmax) Zed = Z;
+  if (converged) Zed = Z;
 
   Density = P / (Zed * Gas_Constant * T);
 
@@ -101,8 +119,9 @@ void CVanDerWaalsGas::SetTDState_hs(su2double h, su2double s) {
 
   T = 1.0 * h * Gamma_Minus_One / Gas_Constant / Gamma;
   v = exp(-1 / Gamma_Minus_One * log(T) + s / Gas_Constant);
-  x1 = 0.2 * v;
-  x2 = 0.35 * v;
+  // Bracket the free volume v - b so the entropy logarithm stays defined.
+  x1 = b + 0.2 * v;
+  x2 = b + 0.35 * v;
   fx1 = log(x1 - b) - s / Gas_Constant +
         log((h + 2 * a / x1) / Gas_Constant / (1 / Gamma_Minus_One + x1 / (x1 - b))) / Gamma_Minus_One;
   fx2 = log(x2 - b) - s / Gas_Constant +
@@ -112,7 +131,7 @@ void CVanDerWaalsGas::SetTDState_hs(su2double h, su2double s) {
   for (int j = 1; j <= NTRY; j++) {
     if (fx1 * fx2 > 0.0) {
       if (fabs(fx1) < fabs(fx2)) {
-        x1 += FACTOR * (x1 - x2);
+        x1 -= min(FACTOR * (x2 - x1), 0.5 * (x1 - b));
         fx1 = log(x1 - b) - s / Gas_Constant +
               log((h + 2 * a / x1) / Gas_Constant / (1 / Gamma_Minus_One + x1 / (x1 - b))) / Gamma_Minus_One;
       } else {
@@ -175,14 +194,9 @@ void CVanDerWaalsGas::SetTDState_Ps(su2double P, su2double s) {
   T = exp(Gamma_Minus_One / Gamma * (s / Gas_Constant + log(P) - log(Gas_Constant)));
   rho = P / (T * Gas_Constant);
 
-  if (Zed < 0.9999) {
-    x1 = rho;
-    x2 = rho / Zed;
-
-  } else {
-    x1 = rho;
-    x2 = rho / 0.5;
-  }
+  // Convert ideal density estimates to densities with positive free volume.
+  x1 = rho / (1.0 + b * rho);
+  x2 = rho / (0.5 + b * rho);
   T1 = (P + x1 * x1 * a) * ((1 - x1 * b) / (x1 * Gas_Constant));
   fx1 = Gas_Constant * (log(T1) / Gamma_Minus_One + log(1 / x1 - b)) - s;
   T2 = (P + x2 * x2 * a) * ((1 - x2 * b) / (x2 * Gas_Constant));
@@ -192,11 +206,11 @@ void CVanDerWaalsGas::SetTDState_Ps(su2double P, su2double s) {
   for (int j = 1; j <= NTRY; j++) {
     if (fx1 * fx2 > 0.0) {
       if (fabs(fx1) < fabs(fx2)) {
-        x1 += FACTOR * (x1 - x2);
+        x1 -= min(FACTOR * (x2 - x1), 0.5 * x1);
         T1 = (P + x1 * x1 * a) * ((1 - x1 * b) / (x1 * Gas_Constant));
         fx1 = Gas_Constant * (log(T1) / Gamma_Minus_One + log(1 / x1 - b)) - s;
       } else {
-        x2 += FACTOR * (x2 - x1);
+        x2 += min(FACTOR * (x2 - x1), 0.5 * (1.0 / b - x2));
         T2 = (P + x2 * x2 * a) * ((1 - x2 * b) / (x2 * Gas_Constant));
         fx2 = Gas_Constant * (log(T2) / Gamma_Minus_One + log(1 / x2 - b)) - s;
       }
