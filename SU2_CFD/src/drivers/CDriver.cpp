@@ -612,6 +612,26 @@ void CDriver::InitializeGeometry(CConfig* config, CGeometry **&geometry, bool du
     }
     else {
       InitializeGeometryFVM(config, geometry);
+
+      /*--- Check for shroud markers belonging to this rigidly moving zone. ---*/
+
+      if (config->GetFluidProblem() && config->GetKind_GridMovement() == RIGID_MOTION &&
+          config->GetnMarker_Shroud() > 0) {
+        int localShroud = 0, globalShroud = 0;
+
+        for (auto iShroud = 0u; iShroud < config->GetnMarker_Shroud(); ++iShroud) {
+          if (config->GetMarker_All_TagBound(config->GetMarker_Shroud(iShroud)) >= 0) {
+            localShroud = 1;
+            break;
+          }
+        }
+
+        SU2_MPI::Allreduce(&localShroud, &globalShroud, 1, MPI_INT, MPI_MAX, SU2_MPI::GetComm());
+
+        if (globalShroud)
+          SU2_MPI::Error("MARKER_SHROUD is not supported with GRID_MOVEMENT= RIGID_MOTION "
+                         "in the same zone.", CURRENT_FUNCTION);
+      }
     }
   } else {
     if (rank == MASTER_NODE)
