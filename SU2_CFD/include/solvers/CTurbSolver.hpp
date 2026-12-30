@@ -41,6 +41,8 @@ class CTurbSolver : public CScalarSolver<CTurbVariable> {
 protected:
 
   vector<string> restartFieldNames;  /*!< \brief Restart fields in solution order for the active turbulence model. */
+  vector<string> otherModelFieldNames; /*!< \brief Fields of the other model (SA <-> SST) that can be converted. */
+  vector<int> conversionColumns; /*!< \brief Columns of these fields in Restart_Data, empty without a conversion. */
   vector<su2activematrix> Inlet_TurbVars;  /*!< \brief Turbulence variables at inlet profiles */
 
   /*!
@@ -72,6 +74,34 @@ protected:
    * \param[in] restart_filename - Name of the restart file being loaded.
    */
   virtual void ValidateMissingRestartFields(const string&) const {}
+
+  /*!
+   * \brief Set conversionColumns for RESTART_TURB_CONVERSION= YES and print which conversion runs, or why none runs.
+   *        Empty if the option is off, if the file has a field of the model of this run (all SA_OPTIONS share Nu_Tilde,
+   *        all SST_OPTIONS share the other two), if it lacks a field of the other model, or in adjoint runs.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void SetConversionColumns(const CConfig* config);
+
+  /*!
+   * \brief Set the turbulence variables from a restart of the other model (SA <-> SST) with the same eddy viscosity,
+   *        from the primitives, strain rate and vorticity of the restarted flow and the wall distance. The compressible
+   *        total energy gets the k of this run instead of the k of the file, so p and T stay those of the file.
+   *        Called by all threads.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] solver - Container vector with all the solutions.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void ConvertOtherModelRestart(CGeometry* geometry, CSolver** solver, CConfig* config);
+
+  /*!
+   * \brief Set the turbulence variables of one point from the values of the other model.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] flowNodes - Flow variables, with the primitives, strain rate and vorticity of the restarted flow.
+   * \param[in] iPoint - Point index.
+   * \param[in] fileValues - Values of otherModelFieldNames in the restart file.
+   */
+  virtual void ConvertOtherModelPoint(const CGeometry*, const CVariable*, unsigned long, const su2double*) {}
 
 public:
   /*!

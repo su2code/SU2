@@ -769,6 +769,7 @@ private:
   Wrt_Restart_Overwrite,              /*!< \brief Overwrite restart files or append iteration number.*/
   Wrt_Restart_Averages,               /*!< \brief RESTART_AVERAGES is in OUTPUT_FILES. */
   Restart_Average,                    /*!< \brief Restore the running averages from the companion file on restart. */
+  Restart_Turb_Conversion,            /*!< \brief Convert an SA or SST restart for the other turbulence model. */
   Wrt_Surface_Overwrite,              /*!< \brief Overwrite surface output files or append iteration number.*/
   Wrt_Volume_Overwrite,               /*!< \brief Overwrite volume output files or append iteration number.*/
   Wrt_History_Overwrite,              /*!< \brief Overwrite the history file or append the restart iteration to its name.*/
@@ -5950,6 +5951,12 @@ public:
    * \brief Flag for restoring the running averages from the companion file on restart (unsteady only).
    */
   bool GetRestart_Average(void) const { return Restart_Average; }
+
+  /*!
+   * \brief Flag for converting the turbulence variables of an SA restart for an SST run, or of an SST restart for
+   *        an SA run, with the same eddy viscosity (RESTART_TURB_CONVERSION).
+   */
+  bool GetRestart_Turb_Conversion(void) const { return Restart_Turb_Conversion; }
 
   /*!
    * \brief Get the running-average method of the TIME_AVERAGE volume output fields.

@@ -1284,6 +1284,8 @@ void CConfig::SetConfig_Options() {
 
   /*!\brief RESTART_SOL \n DESCRIPTION: Restart solution from native solution file \n Options: NO, YES \ingroup Config */
   addBoolOption("RESTART_SOL", Restart, false);
+  /*!\brief RESTART_TURB_CONVERSION \n DESCRIPTION: Convert the turbulence variables of an SA restart for an SST run, or of an SST restart for an SA run, with the same eddy viscosity. SST to SA assumes an SST-2003 type file (strain rate in the eddy viscosity limiter), SA to SST assumes an SA file with smooth walls. Without it the turbulence variables start from the free stream. Restarts of the same model and adjoint runs are never converted. Not available with species transport, DEFORM_MESH= YES, or SA with WALL_ROUGHNESS. \n Options: NO, YES \ingroup Config */
+  addBoolOption("RESTART_TURB_CONVERSION", Restart_Turb_Conversion, false);
   /*!\brief WRT_RESTART_COMPACT \n DESCRIPTION: Minimize the size of restart files \n Options: NO, YES \ingroup Config */
   addBoolOption("WRT_RESTART_COMPACT", Wrt_Restart_Compact, true);
   /*!\brief VOLUME_OUTPUT_PRECISION \n DESCRIPTION: Floating-point type of the fields of the volume and surface files
@@ -6460,6 +6462,30 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
         "The use of MARKER_INLET_TURBULENT requires the number of entries when SA Model is used \n"
         "to be equal to 1 : ratio turbulent to laminar viscosity",
         CURRENT_FUNCTION);
+
+  /*--- RESTART_TURB_CONVERSION acts in turbulent runs that load a restart, adjoint runs never convert. Reject the
+        settings where the conversion would be wrong. ---*/
+  if (Restart_Turb_Conversion &&
+      (!Restart || Kind_Turb_Model == TURB_MODEL::NONE || ContinuousAdjoint || DiscreteAdjoint)) {
+    if (rank == MASTER_NODE)
+      cout << "WARNING: RESTART_TURB_CONVERSION has no effect in adjoint runs, with RESTART_SOL= NO, or without a "
+              "turbulence model." << endl;
+  } else if (Restart_Turb_Conversion) {
+    if (Kind_Species_Model != SPECIES_MODEL::NONE) {
+      SU2_MPI::Error("RESTART_TURB_CONVERSION is not available with species transport, the flow primitives do not "
+                     "include the species when the turbulence variables are loaded.", CURRENT_FUNCTION);
+    }
+    if (Deform_Mesh) {
+      SU2_MPI::Error("RESTART_TURB_CONVERSION is not available with DEFORM_MESH= YES, the mesh is restarted after "
+                     "the turbulence variables.", CURRENT_FUNCTION);
+    }
+    bool roughWall = false;
+    for (auto iMarker = 0u; iMarker < nRough_Wall; ++iMarker) roughWall |= Roughness_Height[iMarker] > 0.0;
+    if (Kind_Turb_Model == TURB_MODEL::SA && roughWall) {
+      SU2_MPI::Error("RESTART_TURB_CONVERSION is not available with SA and WALL_ROUGHNESS, the conversion assumes "
+                     "smooth walls.", CURRENT_FUNCTION);
+    }
+  }
 
   /*--- Backflow reservoirs complete static-pressure outlets of the compressible (ideal or real gas) solver. ---*/
   if (nMarker_Outlet_Backflow > 0 && (Kind_Regime == ENUM_REGIME::INCOMPRESSIBLE || GetNEMOProblem() || GetFEMSolver()))

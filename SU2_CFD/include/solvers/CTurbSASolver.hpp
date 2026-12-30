@@ -103,6 +103,17 @@ private:
   void BoundaryFlux(CGeometry* geometry, CSolver** solver_container, CConfig* config, const ScalarFluxOptions& opt,
                     unsigned short val_marker);
 
+  /*!
+   * \brief Set nu_tilde of one point from the k and omega of an SST restart. nu_t is that of SST-2003 (strain rate in
+   *        the limiter), see NuTildeFromEddyViscosity.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] flowNodes - Flow variables, with the primitives, strain rate and vorticity of the restarted flow.
+   * \param[in] iPoint - Point index.
+   * \param[in] fileValues - Turb_Kin_Energy and Omega.
+   */
+  void ConvertOtherModelPoint(const CGeometry* geometry, const CVariable* flowNodes, unsigned long iPoint,
+                              const su2double* fileValues) override;
+
 public:
   static constexpr passivedouble cv1_3 = 7.1 * 7.1 * 7.1; /*!< \brief SA constant cv1^3. */
 
@@ -114,6 +125,14 @@ public:
     const su2double chi3 = chi * chi * chi;
     return chi3 / (chi3 + cv1_3);
   }
+
+  /*!
+   * \brief nu_tilde with the given eddy viscosity on smooth walls, the inverse of nu_t = nu_tilde fv1.
+   * \param[in] nuT - Kinematic eddy viscosity.
+   * \param[in] nu - Kinematic laminar viscosity.
+   * \return nu_tilde >= 0 (0 if nuT <= 0).
+   */
+  static su2double NuTildeFromEddyViscosity(const su2double& nuT, const su2double& nu);
 
   /*!
    * \brief Constructor.

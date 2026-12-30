@@ -26,8 +26,10 @@
  */
 
 #include "../../include/solvers/CTurbSASolver.hpp"
+#include "../../include/solvers/CTurbSSTSolver.hpp"
 #include "../../include/solvers/CScalarSolver.inl"
 #include "../../include/variables/CTurbSAVariable.hpp"
+#include "../../include/variables/CTurbSSTVariable.hpp"
 #include "../../include/variables/CFlowVariable.hpp"
 #include "../../include/numerics/turbulent/turb_sa_edge_flux.hpp"
 #include "../../../Common/include/parallelization/omp_structure.hpp"
@@ -48,6 +50,7 @@ CTurbSASolver::CTurbSASolver(CGeometry *geometry, CConfig *config, const CSolver
 
   nVar = 1;
   restartFieldNames = {"Nu_Tilde"};
+  otherModelFieldNames = {"Turb_Kin_Energy", "Omega"};
   nPrimVar = 1;
   nPoint = geometry->GetnPoint();
   nPointDomain = geometry->GetnPointDomain();
@@ -255,6 +258,37 @@ void CTurbSASolver::Preprocessing(CGeometry *geometry, CSolver **solver_containe
 
   }
 
+}
+
+su2double CTurbSASolver::NuTildeFromEddyViscosity(const su2double& nuT, const su2double& nu) {
+  if (!(nuT > 0.0)) return 0.0;
+
+  /*--- chi = nu_tilde / nu is the positive root of chi^4 - r (chi^3 + cv1^3), r = nu_t / nu. Newton's method from
+        r + (2 r cv1^3)^(1/4), above the root, falls monotonically to it. The wall functions solve the same equation
+        with their own start, relaxation factor and maximum number of iterations, see SetTurbVars_WF. ---*/
+  const su2double r = nuT / nu;
+  su2double chi = r + pow(2.0 * r * cv1_3, 0.25);
+  for (int iter = 0; iter < 50; ++iter) {
+    const su2double chi2 = chi * chi;
+    const su2double step = (chi2 * chi2 - r * (chi2 * chi + cv1_3)) / (chi2 * (4.0 * chi - 3.0 * r));
+    chi -= step;
+    if (fabs(step) <= 1e-12 * chi) break;
+  }
+  return chi * nu;
+}
+
+void CTurbSASolver::ConvertOtherModelPoint(const CGeometry* geometry, const CVariable* flowNodes, unsigned long iPoint,
+                                           const su2double* fileValues) {
+  const su2double k = max(fileValues[0], 0.0), omega = fileValues[1];
+  const su2double rho = flowNodes->GetDensity(iPoint);
+  const su2double mu = flowNodes->GetLaminarViscosity(iPoint);
+  const su2double strainMag = max(flowNodes->GetStrainMag(iPoint), 1e-12);
+  const su2double dist = geometry->nodes->GetWall_Distance(iPoint);
+
+  const su2double F2 = CTurbSSTVariable::BlendingTerms(k, omega, mu, rho, dist, CTurbSSTSolver::baseConstants[6])[1];
+  const su2double nuT = CTurbSSTSolver::EddyViscosity(rho, k, omega, strainMag, F2) / rho;
+  const su2double nuTilde = NuTildeFromEddyViscosity(nuT, mu / rho);
+  nodes->SetSolution(iPoint, 0, min(max(nuTilde, lowerlimit[0]), upperlimit[0]));
 }
 
 void CTurbSASolver::Postprocessing(CGeometry *geometry, CSolver **solver_container, CConfig *config, unsigned short iMesh) {
