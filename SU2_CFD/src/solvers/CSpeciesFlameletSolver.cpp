@@ -445,11 +445,15 @@ void CSpeciesFlameletSolver::Source_Residual(CGeometry* geometry, CSolver** solv
      *   S_aux_i = source_prod_i + source_cons_i * Y_aux_i
      *   dS_aux_i/dY_aux_i = source_cons_i
      *   J_ii += -source_cons_i / rho * V
-     *   Progress variable: only the decreasing part of its source. ---*/
+     *   Progress variable: the full derivative in unsteady runs, bounded below by -0.5 V/dt;
+     *   only the decreasing part in steady runs. ---*/
     if (implicit) {
       const su2double density = solver_container[FLOW_SOL]->GetNodes()->GetDensity(i_point);
       const su2double dsource_dpv = nodes->GetChemicalSourceJacobian(i_point)[I_PROGVAR];
-      Jacobian.AddVal2Diag(i_point, I_PROGVAR, fmax(0.0, -dsource_dpv) / density * volume);
+      su2double jac_pv = fmax(0.0, -dsource_dpv) / density * volume;
+      if (config->GetTime_Domain())
+        jac_pv = fmax(-0.5 * volume / config->GetDelta_UnstTimeND(), -dsource_dpv / density * volume);
+      Jacobian.AddVal2Diag(i_point, I_PROGVAR, jac_pv);
       for (auto i_aux = 0u; i_aux < n_aux; i_aux++) {
         Jacobian.AddVal2Diag(i_point, n_CV + i_aux, -fn->GetAuxSourceCons(i_point, i_aux) / density * volume);
       }
