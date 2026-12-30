@@ -145,7 +145,8 @@ TEST_CASE("Heat transfer walls are rejected with weakly coupled heat", "[.HeatTr
 }
 
 TEST_CASE("Heat transfer walls are rejected by the pressure-based solver", "[.HeatTransferWallPressureBased]") {
-  BuildConfig(HeatTransferWallOptions() + "KIND_INCOMP_SYSTEM= PRESSURE_BASED\n");
+  /*--- AD builds solve the discrete adjoint by default, which this solver rejects first. ---*/
+  BuildConfig(HeatTransferWallOptions() + "MATH_PROBLEM= DIRECT\nKIND_INCOMP_SYSTEM= PRESSURE_BASED\n");
   SUCCEED("MARKER_HEATTRANSFER with KIND_INCOMP_SYSTEM= PRESSURE_BASED was not rejected");
 }
 
