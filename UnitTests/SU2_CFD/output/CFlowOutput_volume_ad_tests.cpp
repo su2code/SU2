@@ -47,31 +47,39 @@ TEST_CASE("Derivatives of volume outputs", "[Custom outputs]") {
   CFlowCompOutput output(test.config.get(), 3);
   output.PreprocessHistoryOutput(test.config.get(), false);
 
-  /*--- The interior point at the center of the 5 x 5 x 5 mesh and a corner. The domain has unit volume. ---*/
-  for (const auto iPoint : {62ul, 0ul}) {
-    const auto volume = SU2_TYPE::GetValue(geoNodes.GetVolume(iPoint));
+  const bool isMaster = SU2_MPI::GetRank() == MASTER_NODE;
+
+  /*--- The interior point at the center of the 5 x 5 x 5 mesh and a corner. The domain has unit volume. Only one rank
+   * owns the point, and only one rank sets the derivative of the result. ---*/
+  for (const auto& [iPointGlobal, volume] : {std::make_pair(62ul, 1.0 / 64), std::make_pair(0ul, 1.0 / 512)}) {
+    const auto iPoint = test.geometry->GetGlobal_to_Local_Point(iPointGlobal);
+    const bool isOwner = iPoint >= 0;
 
     for (const bool average : {false, true}) {
       for (auto jPoint = 0ul; jPoint < test.geometry->GetnPoint(); ++jPoint) nodes->SetPrimitive(jPoint, index, 3.0);
 
       AD::StartRecording();
       su2double temperature = 5.0;
-      AD::RegisterInput(temperature);
-      AD::RegisterInput(geoNodes.GetVolume(iPoint));
-      nodes->SetPrimitive(iPoint, index, temperature);
+      if (isOwner) {
+        AD::RegisterInput(temperature);
+        AD::RegisterInput(geoNodes.GetVolume(iPoint));
+        nodes->SetPrimitive(iPoint, index, temperature);
+      }
       output.SetObjectiveFunctionValues(test.geometry.get(), test.solver, test.config.get());
       su2double result = output.GetHistoryFieldValue(average ? "average" : "integral");
       AD::RegisterOutput(result);
       AD::StopRecording();
-      SU2_TYPE::SetDerivative(result, 1.0);
+      SU2_TYPE::SetDerivative(result, isMaster ? 1.0 : 0.0);
       AD::ComputeAdjoint();
 
       const auto value = SU2_TYPE::GetValue(result);
       CHECK(value == Approx(9 + volume * (25 - 9)));
-      CHECK(SU2_TYPE::GetDerivative(temperature) == Approx(volume * 2 * 5));
-      CHECK(SU2_TYPE::GetDerivative(geoNodes.GetVolume(iPoint)) == Approx(average ? 25 - value : 25));
+      if (isOwner) {
+        CHECK(SU2_TYPE::GetDerivative(temperature) == Approx(volume * 2 * 5));
+        CHECK(SU2_TYPE::GetDerivative(geoNodes.GetVolume(iPoint)) == Approx(average ? 25 - value : 25));
+      }
       AD::Reset();
-      geoNodes.SetVolume(iPoint, volume);
+      if (isOwner) geoNodes.SetVolume(iPoint, volume);
     }
   }
 }
