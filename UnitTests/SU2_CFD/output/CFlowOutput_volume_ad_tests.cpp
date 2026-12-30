@@ -25,7 +25,6 @@
  */
 
 #include "catch.hpp"
-#include "catch.hpp"
 
 #include "../../../SU2_CFD/include/output/CFlowCompOutput.hpp"
 #include "../../../SU2_CFD/include/variables/CPrimitiveIndices.hpp"

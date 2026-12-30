@@ -1072,7 +1072,7 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
       continue;
     }
 
-    /*--- Surface integral of the expression. ---*/
+    /*--- Surface or volume integral of the expression. ---*/
 
     std::array<su2double, 2> integral = {0.0, 0.0};
 
