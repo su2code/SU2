@@ -80,6 +80,18 @@ private:
                           CGeometry *geometry,
                           CConfig *config);
 
+  /*!
+   * \brief Verify that free-stream k and omega are positive and finite, stopping with an error otherwise.
+   * \param[in] context - Optional prefix describing why the free-stream values are required.
+   */
+  void CheckFreeStreamTurb(const string& context = "") const;
+
+  /*!
+   * \brief Ensure kept free-stream k and omega are positive and finite when an SST restart field is missing.
+   * \param[in] restart_filename - Name of the restart file being loaded.
+   */
+  void ValidateMissingRestartFields(const string& restart_filename) const override;
+
 public:
   /*!
    * \brief Constructor.

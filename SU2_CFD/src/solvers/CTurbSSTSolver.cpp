@@ -135,6 +135,9 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
     omega_Inf = config->GetOmega_FreeStreamND();
   }
 
+  Solution_Inf[0] = kine_Inf;
+  Solution_Inf[1] = omega_Inf;
+
   /*--- The free-stream k and omega set the initial field, far-field states, inlet profile defaults, fixed values,
    DLL limits and the ambient values of the sustaining terms. ---*/
   bool freeStreamUsed = !config->GetRestart() || sstParsedOptions.dll || sstParsedOptions.sust ||
@@ -142,17 +145,7 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
   for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); iMarker++)
     freeStreamUsed |= (config->GetMarker_All_KindBC(iMarker) == FAR_FIELD);
 
-  if (freeStreamUsed && !(kine_Inf > 0.0 && omega_Inf > 0.0 && std::isfinite(SU2_TYPE::GetValue(kine_Inf)) &&
-                          std::isfinite(SU2_TYPE::GetValue(omega_Inf)))) {
-    SU2_MPI::Error("SST: the free-stream k and omega must be positive and finite.\n"
-                   "Set FREESTREAM_TURBULENCEINTENSITY > 0 and FREESTREAM_TURB2LAMVISCRATIO > 0 with a nonzero\n"
-                   "free-stream velocity (also needed by SST_OPTIONS= TMR_FREESTREAM). With zero free-stream velocity\n"
-                   "(e.g. MACH_NUMBER= 0 with grid motion), use SST_OPTIONS= SUSTAINING with SST_SUST_TKE_AMB and\n"
-                   "SST_SUST_OMEGA_AMB.", CURRENT_FUNCTION);
-  }
-
-  Solution_Inf[0] = kine_Inf;
-  Solution_Inf[1] = omega_Inf;
+  if (freeStreamUsed) CheckFreeStreamTurb();
 
   /*--- Constants to use for lower limit of turbulence variable. ---*/
   su2double Ck = config->GetKFactor_LowerLimit();
@@ -227,6 +220,24 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
   /*--- Add the solver name. ---*/
   SolverName = "SST";
 
+}
+
+void CTurbSSTSolver::CheckFreeStreamTurb(const string& context) const {
+  if (!(Solution_Inf[0] > 0.0 && Solution_Inf[1] > 0.0 && std::isfinite(SU2_TYPE::GetValue(Solution_Inf[0])) &&
+        std::isfinite(SU2_TYPE::GetValue(Solution_Inf[1])))) {
+    SU2_MPI::Error(
+        context +
+            "SST: the free-stream k and omega must be positive and finite.\n"
+            "Set FREESTREAM_TURBULENCEINTENSITY > 0 and FREESTREAM_TURB2LAMVISCRATIO > 0 with a nonzero\n"
+            "free-stream velocity (also needed by SST_OPTIONS= TMR_FREESTREAM). With zero free-stream velocity\n"
+            "(e.g. MACH_NUMBER= 0 with grid motion), use SST_OPTIONS= SUSTAINING with SST_SUST_TKE_AMB and\n"
+            "SST_SUST_OMEGA_AMB.",
+        CURRENT_FUNCTION);
+  }
+}
+
+void CTurbSSTSolver::ValidateMissingRestartFields(const string& restart_filename) const {
+  CheckFreeStreamTurb("Restart file " + restart_filename + " is missing an SST field.\n");
 }
 
 void CTurbSSTSolver::Preprocessing(CGeometry *geometry, CSolver **solver_container, CConfig *config,

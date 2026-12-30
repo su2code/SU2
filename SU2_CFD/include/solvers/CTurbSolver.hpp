@@ -67,6 +67,12 @@ protected:
   su2double ShearLayerAdaptedLengthScale(const CGeometry* geometry, unsigned long iPoint, const su2double* vorticity,
                                          bool shielded, ShearLayerWorkspace& workspace) const;
 
+  /*!
+   * \brief Validate the state kept on nodes when a restart file lacks a turbulence field.
+   * \param[in] restart_filename - Name of the restart file being loaded.
+   */
+  virtual void ValidateMissingRestartFields(const string&) const {}
+
 public:
   /*!
    * \brief Destructor of the class.
