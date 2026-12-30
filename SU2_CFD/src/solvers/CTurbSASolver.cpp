@@ -596,13 +596,25 @@ void CTurbSASolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_conta
     su2double density = solver_container[FLOW_SOL]->GetNodes()->GetDensity(iPoint);
     su2double nu_lam = laminar_viscosity / density;
 
-    su2double denom = sigma * 0.03 * Roughness_Height;
-    su2double coeff = (nu_lam + nodes->GetSolution(iPoint,0)) / denom;
+    const su2double nu_tilde = nodes->GetSolution(iPoint,0);
 
-    su2double Res_Wall = Area * coeff * nodes->GetSolution(iPoint,0);
+    /*--- For negative SA, fn keeps the diffusion coefficient positive (see CScalarFlux_SA).
+     * The coefficient is then constant in the Jacobian. ---*/
+    const bool negative = config->GetSAParsedOptions().version == SA_OPTIONS::NEG && nu_tilde < 0.0;
+    su2double fn = 1.0;
+    if (negative) {
+      const su2double cn1 = 16.0;
+      const su2double Xi = nu_tilde / nu_lam;
+      fn = (cn1 + Xi*Xi*Xi) / (cn1 - Xi*Xi*Xi);
+    }
+
+    su2double denom = sigma * 0.03 * Roughness_Height;
+    su2double coeff = (nu_lam + fn * nu_tilde) / denom;
+
+    su2double Res_Wall = Area * coeff * nu_tilde;
     LinSysRes(iPoint, 0) += Res_Wall;
 
-    su2double Jac_Wall = Area * (coeff + nodes->GetSolution(iPoint,0) / denom);
+    su2double Jac_Wall = Area * (negative ? coeff : coeff + nu_tilde / denom);
     if (implicit) Jacobian.AddVal2Diag(iPoint, 0, Jac_Wall);
   }
   END_SU2_OMP_FOR

@@ -26,6 +26,7 @@
 
 #include "catch.hpp"
 #include <string>
+#include <utility>
 #include <vector>
 #include "../../UnitQuadTestCase.hpp"
 
@@ -37,7 +38,8 @@ TEST_CASE("Rough wall condition of the SA model", "[SARoughWall]") {
   const std::string comp = "SOLVER= RANS\nMACH_NUMBER= 0.2\nREYNOLDS_NUMBER= 1e4\nREF_DIMENSIONALIZATION= ";
   const std::string flow_options = GENERATE_COPY(inc + "DIMENSIONAL\n", inc + "INITIAL_VALUES\n",
                                                  comp + "DIMENSIONAL\n", comp + "FREESTREAM_PRESS_EQ_ONE\n");
-  CAPTURE(flow_options);
+  const bool negative_sa = GENERATE(false, true);
+  CAPTURE(flow_options, negative_sa);
 
   const su2double roughness = 0.5, distance = 0.03 * roughness, sigma = 2.0 / 3.0;
 
@@ -46,7 +48,8 @@ TEST_CASE("Rough wall condition of the SA model", "[SARoughWall]") {
                         "KIND_TURB_MODEL= SA\nMESH_FORMAT= RECTANGLE\nMESH_BOX_SIZE= (5,5,5)\n"
                         "VISCOSITY_MODEL= CONSTANT_VISCOSITY\nMU_CONSTANT= 1e-3\n"
                         "MARKER_HEATFLUX= (y_minus, 0.0)\nWALL_ROUGHNESS= (y_minus, 0.5)\n"
-                        "MARKER_CUSTOM= (x_minus, x_plus, y_plus)\nTIME_DISCRE_TURB= EULER_IMPLICIT\n";
+                        "MARKER_CUSTOM= (x_minus, x_plus, y_plus)\nTIME_DISCRE_TURB= EULER_IMPLICIT\n" +
+                        (negative_sa ? "SA_OPTIONS= NEGATIVE, WITHFT2\n" : "");
   test.InitConfig();
   test.InitGeometry(true);
   test.InitSolver();
@@ -113,6 +116,23 @@ TEST_CASE("Rough wall condition of the SA model", "[SARoughWall]") {
       CHECK(residual(iPoint, 0) / (flux * area) == Approx(1.0));
       const su2double derivative = (upper(iPoint, 0) - lower(iPoint, 0)) / (2.0 * step);
       CHECK(*turb->Jacobian.GetBlock(iPoint, iPoint) / derivative == Approx(1.0));
+    }
+  }
+
+  if (negative_sa) {
+    SECTION("Negative values") {
+      /*--- fn is 1/3 for nu_tilde = -2 nu and -0.6 for nu_tilde = -4 nu. The diffusion coefficient stays positive, and
+       * the residual is negative, which moves nu_tilde towards 0. ---*/
+      const std::vector<std::pair<su2double, su2double>> values = {{-2.0, 1.0 / 3.0}, {-4.0, 3.4}};
+      for (const auto& value : values) {
+        const su2double coefficient = value.second * nu / sigma / distance;
+        const auto residual = wall_residual(value.first * nu);
+
+        for (const auto iPoint : points) {
+          CHECK(residual(iPoint, 0) / (coefficient * nu * area) == Approx(SU2_TYPE::GetValue(value.first)));
+          CHECK(*turb->Jacobian.GetBlock(iPoint, iPoint) / (coefficient * area) == Approx(1.0));
+        }
+      }
     }
   }
 
