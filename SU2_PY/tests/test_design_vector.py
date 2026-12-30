@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -53,7 +54,7 @@ class DesignVectorTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "unexpected design vector length"):
             SU2.opt.scipy_tools.scaled_initial_guess(project, [1] * 7)
 
-    @patch("SU2.run.geometry.SU2_GEO")
+    @patch.object(import_module("SU2.run.geometry"), "SU2_GEO")
     def test_geometry(self, geo):
         self.config.GEO_PARAM = "AIRFOIL_AREA"
         self.config.VALUE_OBJFUNC_FILENAME = "of_func"
