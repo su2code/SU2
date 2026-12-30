@@ -319,6 +319,16 @@ def main():
     axi_euler_nozzle.test_vals = [-4.388443, -4.246817, -3.762953, 0.125669]
     test_list.append(axi_euler_nozzle)
 
+    # SIGINT on one rank stops a steady and an unsteady run without writing result files
+    interrupt = TestCase('interrupt')
+    interrupt.cfg_dir = "euler/naca0012"
+    interrupt.cfg_file = "inv_NACA0012_Roe.cfg"
+    interrupt.test_iter = 0
+    interrupt.test_vals = []
+    interrupt.command = TestCase.Command(exec = "python", param = "run_interrupt.py")
+    interrupt.timeout = 300
+    test_list.append(interrupt)
+
     # NACA0012, native SU2 binary mesh format (.su2b)
     # First, SU2_DEF converts mesh_NACA0012_inv.su2 into the native SU2 binary
     # mesh format. The regression case below then loads that freshly generated
