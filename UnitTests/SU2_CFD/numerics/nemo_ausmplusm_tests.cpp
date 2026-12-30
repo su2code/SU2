@@ -73,7 +73,7 @@ TEST_CASE("NEMO AUSM+M gives the physical flux for two equal states", "[NEMO][AU
 
     /*--- The velocity diffusion term is only active for sensors below 1, i.e. near shocks. ---*/
     for (const su2double sensor : {0.0, 0.5, 1.0}) {
-      for (const su2double normalVel : {-450.0, 0.0, 450.0}) {
+      for (const su2double normalVel : {-450.0, 45.0, 450.0}) {
         fixture.sensor = sensor;
         const NEMOFaceState state = {20000.0, 2500.0, 2300.0, fixture.Velocity(normalVel, 200.0)};
         const auto flux = ComputeFlux(fixture, ausm, state, state);
