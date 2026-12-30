@@ -1357,7 +1357,8 @@ void CMeshSolver::Surface_Plunging(CGeometry *geometry, CConfig *config, unsigne
           cout << ", " << Omega[2]*Omega_Ref << ") rad/s." << endl;
           cout << " Plunging amplitude: (" << Ampl[0]*Lref;
           cout << ", " << Ampl[1]*Lref << ", " << Ampl[2]*Lref;
-          cout << ") m."<< endl;
+          if (config->GetSystemMeasurements() == SI) cout << ") m." << endl;
+          else cout << ") ft." << endl;
         }
       }
 
