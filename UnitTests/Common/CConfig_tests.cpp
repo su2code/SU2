@@ -126,6 +126,56 @@ TEST_CASE("NEMO Navier Stokes discrete adjoint is rejected", "[.NemoNavierStokes
   SUCCEED("NEMO_NAVIER_STOKES with MATH_PROBLEM= DISCRETE_ADJOINT was not rejected");
 }
 
+/*--- RESTART_TURB_CONVERSION is rejected where the conversion would be wrong. Adjoint runs, the default of AD builds,
+      never convert. ---*/
+const std::string rans_conversion_options =
+    "SOLVER= RANS\n"
+    "MATH_PROBLEM= DIRECT\n"
+    "MESH_FORMAT= BOX\n"
+    "MESH_BOX_SIZE= 5,5,5\n"
+    "MESH_BOX_LENGTH= 1,1,1\n"
+    "MESH_BOX_OFFSET= 0,0,0\n"
+    "MARKER_HEATFLUX= (y_minus, 0.0, y_plus, 0.0)\n"
+    "MARKER_CUSTOM= (x_minus, x_plus, z_plus, z_minus)\n"
+    "REYNOLDS_NUMBER= 1e6\n"
+    "RESTART_TURB_CONVERSION= YES\n";
+const std::string deform_options = "KIND_TURB_MODEL= SST\nDEFORM_MESH= YES\nMARKER_DEFORM_MESH= (y_minus)\n";
+const std::string rough_options = "KIND_TURB_MODEL= SA\nWALL_ROUGHNESS= (y_minus, 1e-5)\n";
+
+TEST_CASE("RESTART_TURB_CONVERSION is rejected with species transport", "[.TurbConversionSpecies]") {
+  auto inc_rans_options = base_options;
+  inc_rans_options.replace(inc_rans_options.find("INC_NAVIER_STOKES"), 17, "INC_RANS");
+  BuildConfig(inc_rans_options + mixture_options +
+              "MATH_PROBLEM= DIRECT\nKIND_TURB_MODEL= SST\nRESTART_SOL= YES\nRESTART_TURB_CONVERSION= YES\n");
+  SUCCEED("RESTART_TURB_CONVERSION was not rejected");
+}
+
+TEST_CASE("RESTART_TURB_CONVERSION is rejected with mesh deformation", "[.TurbConversionDeform]") {
+  BuildConfig(rans_conversion_options + deform_options + "RESTART_SOL= YES\n");
+  SUCCEED("RESTART_TURB_CONVERSION was not rejected");
+}
+
+TEST_CASE("RESTART_TURB_CONVERSION is rejected with SA and rough walls", "[.TurbConversionRough]") {
+  BuildConfig(rans_conversion_options + rough_options + "RESTART_SOL= YES\n");
+  SUCCEED("RESTART_TURB_CONVERSION was not rejected");
+}
+
+TEST_CASE("RESTART_TURB_CONVERSION without a restart is not rejected", "[Config]") {
+  /*--- The option has no effect then, so the settings rejected above are accepted with a warning. ---*/
+  for (const auto& model : {rough_options, deform_options}) {
+    INFO(model);
+    std::stringstream ss(rans_conversion_options + model + "RESTART_SOL= NO\n");
+    std::ostringstream output;
+    auto* orig_buf = std::cout.rdbuf(output.rdbuf());
+    CConfig config(ss, SU2_COMPONENT::SU2_CFD, false);
+    std::cout.rdbuf(orig_buf);
+    CHECK(config.GetRestart_Turb_Conversion());
+    CHECK_FALSE(config.GetRestart());
+    if (SU2_MPI::GetRank() == MASTER_NODE)
+      CHECK(output.str().find("RESTART_TURB_CONVERSION has no effect") != std::string::npos);
+  }
+}
+
 TEST_CASE("INIT_OPTION_INC defaults", "[Config]") {
   /*--- Without the option each fluid model keeps the density it used before INIT_OPTION_INC existed. ---*/
 

@@ -33,6 +33,11 @@ CASES = (
         ("Missing Turb_Kin_Energy in", "continuous adjoint"),
     ),
     (
+        "ContAdjSaRestartConversion",
+        False,
+        ("Missing Nu_Tilde in", "continuous adjoint"),
+    ),
+    (
         "DiscAdjSaRestartMissingField",
         True,
         ("Missing Nu_Tilde in", "discrete adjoint"),
