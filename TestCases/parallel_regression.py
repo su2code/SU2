@@ -1147,6 +1147,14 @@ def main():
     inc_lam_cylinder_pb.test_vals = [-3.486601, -3.776871, 0.012481, 6.205488]
     test_list.append(inc_lam_cylinder_pb)
 
+    # Volume averages and integrals as custom outputs and objective function
+    inc_lam_channel_volume = TestCase('inc_lam_channel_volume')
+    inc_lam_channel_volume.cfg_dir = "user_defined_functions"
+    inc_lam_channel_volume.cfg_file = "lam_channel_volume.cfg"
+    inc_lam_channel_volume.test_iter = 150
+    inc_lam_channel_volume.test_vals = [4.000000, 320.750000, 307.000000, 322.800000, 5.740600, 0.653500, 330.960000]
+    test_list.append(inc_lam_channel_volume)
+
     # Laminar heated cylinder with polynomial fluid model, pressure-based, coupled energy
     # equation and variable density. Convergence is genuine but slow (needs ~40k iterations
     # for rms[h] to reach a low residual); this only checks a short trajectory guard, matching

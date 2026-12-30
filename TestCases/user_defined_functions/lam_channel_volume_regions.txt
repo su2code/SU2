@@ -1,0 +1,26 @@
+% Regions for volume averages and integrals (VOLUME_REGIONS_FILENAME).
+% Each region has a name, a number of points, and the indices of the points in
+% the mesh (starting at 0). There can be any number of indices per line. This
+% mesh has 21 x 11 points, index = i + 21 * j.
+%
+% 1.4 <= x <= 2.6 and 0.4 <= y <= 0.6
+REGION_TAG= core
+REGION_POINTS= 21
+91 92 93 94 95 96 97
+112 113 114 115 116 117 118
+133 134 135 136 137 138 139
+%
+% x >= 2.6, all y
+REGION_TAG= downstream
+REGION_POINTS= 88
+13 14 15 16 17 18 19 20
+34 35 36 37 38 39 40 41
+55 56 57 58 59 60 61 62
+76 77 78 79 80 81 82 83
+97 98 99 100 101 102 103 104
+118 119 120 121 122 123 124 125
+139 140 141 142 143 144 145 146
+160 161 162 163 164 165 166 167
+181 182 183 184 185 186 187 188
+202 203 204 205 206 207 208 209
+223 224 225 226 227 228 229 230
