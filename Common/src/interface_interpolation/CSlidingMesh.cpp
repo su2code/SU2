@@ -525,8 +525,11 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
         StartVisited = 0;
 
         Area_old = -1;
+        nToVisit = 1;
 
-        while (Area > Area_old) {
+        /*--- Expand while the overlap grows, and also while no overlap was found yet and the last layer added donors:
+         *    near walls the closest donor node can be several thin cells away from the overlapping ones. ---*/
+        while (Area > Area_old || (Area == 0.0 && nToVisit > 0)) {
           /*
            * - Starting from the closest donor_point, it expands the supermesh by a countour search pattern.
            * - The closest donor element becomes the core, at each iteration a new layer of elements around the core is
@@ -657,6 +660,13 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
         }
 
         delete[] alreadyVisitedDonor;
+
+        /*--- No donor element overlaps the target element: use the closest donor node. ---*/
+        if (Area == 0.0) {
+          nDonorPoints = 1;
+          Coeff_Vect[0] = 1.0;
+          Area = 1.0;
+        }
 
         /*--- Set the communication data structure and copy data from the auxiliary vectors ---*/
 
