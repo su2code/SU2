@@ -142,9 +142,9 @@ bool COutput::CheckStopFile(bool delayOneStep) {
   SU2_MPI::Allreduce(local, global, 3, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
   STOP_FILE_FOUND = global[0] > 0;
   if (global[1] > 0) STOP = 1;
-  STOP_RECEIVED = STOP != 0;
+  STOP_RECEIVED = global[1] > 0;
   SKIP_RESULT_FILES = global[2] > 0;
-  if (!STOP_FILE_FOUND && !STOP) return false;
+  if (!STOP_FILE_FOUND && !STOP_RECEIVED) return false;
 
   /*--- First detection with a delayed stop: write the restart of this step and stop after the next one.
    *    No delay when the result files are skipped. ---*/
