@@ -149,6 +149,35 @@ TEST_CASE("Van der Waals state from pressure and temperature after a dense state
   }
 }
 
+TEST_CASE("Van der Waals gas root after a dense CO2 state") {
+  CVanDerWaalsGas fluid_model(1.28, 188.9, 7377300.0, 304.13);
+  fluid_model.SetTDState_PT(6.0e6, 300.0);
+  fluid_model.SetTDState_PT(5.0e5, 250.0);
+
+  CHECK(fluid_model.GetPressure() == Approx(5.0e5));
+  CHECK(fluid_model.GetTemperature() == Approx(250.0));
+  CHECK(fluid_model.GetDensity() < 20.0);
+}
+
+TEST_CASE("Van der Waals entropy lookups at high pressure") {
+  CVanDerWaalsGas fluid_model(1.4, 296.8, 3395800.0, 126.192);
+  for (const auto pressure : {15.0e6, 30.0e6}) {
+    fluid_model.SetTDState_PT(pressure, 300.0);
+    const auto density = fluid_model.GetDensity();
+    const auto entropy = fluid_model.GetEntropy();
+    const auto enthalpy = fluid_model.GetStaticEnergy() + pressure / density;
+
+    fluid_model.SetTDState_hs(enthalpy, entropy);
+    CHECK(fluid_model.GetDensity() == Approx(density).epsilon(1e-4));
+    CHECK(fluid_model.GetTemperature() == Approx(300.0).epsilon(1e-4));
+
+    fluid_model.SetTDState_PT(pressure, 300.0);
+    fluid_model.SetTDState_Ps(pressure, entropy);
+    CHECK(fluid_model.GetDensity() == Approx(density));
+    CHECK(fluid_model.GetTemperature() == Approx(300.0));
+  }
+}
+
 TEST_CASE("Test case for data-driven fluid model") {
   std::stringstream config_options;
 
