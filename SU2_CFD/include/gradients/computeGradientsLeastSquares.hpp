@@ -585,7 +585,7 @@ void computeGradientsLeastSquaresCached(CSolver* solver,
                             ((omp_get_max_threads() == 1) || (coloring.getOuterSize() > 1));
 
   if (safeColoring) {
-    const size_t groupSize = geometry.GetEdgeColorGroupSize();
+    [[maybe_unused]] const size_t groupSize = geometry.GetEdgeColorGroupSize();
 
     for (auto iColor = 0ul; iColor < coloring.getOuterSize(); ++iColor) {
       const auto* edgeIndices = coloring.innerIdx(iColor);
