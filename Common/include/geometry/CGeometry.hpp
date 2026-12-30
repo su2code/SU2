@@ -1136,6 +1136,49 @@ class CGeometry {
   void SetWallVelocity(const CConfig* config, bool print = false);
 
   /*!
+   * \brief How the velocity of a no-slip wall is known, see GetWallMotion.
+   */
+  enum class WallVelocitySource {
+    AT_REST,                /*!< \brief The wall does not move. */
+    RIGID_RATES,            /*!< \brief Rigid motion given by rates: xDot + Omega x (x - Center). */
+    GRID_VELOCITY_OFF_WALL, /*!< \brief Rigid mesh motion, the grid velocity of any point is that of the wall motion. */
+    GRID_VELOCITY_AT_WALL,  /*!< \brief Only the grid velocity of the wall node is a wall velocity (shrouds, gusts,
+                                         deforming, aeroelastic or externally driven surfaces). */
+  };
+
+  /*!
+   * \brief Motion of a no-slip wall marker, evaluated once per marker.
+   */
+  struct WallMotion {
+    WallVelocitySource source = WallVelocitySource::AT_REST;
+    su2double xDot[MAXNDIM] = {0.0};   /*!< \brief Non-dimensional translation velocity (RIGID_RATES). */
+    su2double Omega[MAXNDIM] = {0.0};  /*!< \brief Non-dimensional angular velocity (RIGID_RATES). */
+    su2double Center[MAXNDIM] = {0.0}; /*!< \brief Center of rotation, in mesh units (RIGID_RATES). */
+    su2double LengthRef = 1.0;         /*!< \brief Reference length of the coordinates (RIGID_RATES). */
+  };
+
+  /*!
+   * \brief Describe the motion of a no-slip wall marker (config values non-dimensionalized as in
+   *        SetRotationalVelocity and SetWallVelocity).
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iMarker - Wall marker.
+   * \return Motion of the wall marker.
+   */
+  WallMotion GetWallMotion(const CConfig* config, unsigned short iMarker) const;
+
+  /*!
+   * \brief Velocity of the motion of a wall evaluated at a point off the wall, used by the wall functions to form the
+   *        velocity relative to the wall. For a rigid motion this is the rigid-body velocity of the wall at that point,
+   *        so that fluid moving rigidly with the wall has no velocity relative to it.
+   * \param[in] motion - Motion of the wall marker, from GetWallMotion.
+   * \param[in] iPoint - Wall node.
+   * \param[in] jPoint - Point off the wall.
+   * \param[out] WallVel - Velocity of the wall motion at jPoint.
+   */
+  void GetWallVelocityAtPoint(const WallMotion& motion, unsigned long iPoint, unsigned long jPoint,
+                              su2double* WallVel) const;
+
+  /*!
    * \brief Set the grid velocity via finite differencing at each node.
    * \param[in] config - Definition of the particular problem.
    */
@@ -1152,6 +1195,14 @@ class CGeometry {
    * \param[in] config - Definition of the particular problem.
    */
   void ComputeSurfaceAreaCfgFile(const CConfig* config);
+
+  /*!
+   * \brief Compute the surface area of all global markers on the finest grid and copy it to the coarse grids.
+   * \note The area is not computed on each grid because the coarse normals cancel out in part on curved walls.
+   * \param[in] geometry_container - Geometry of all multigrid levels.
+   * \param[in] config - Definition of the particular problem.
+   */
+  static void ComputeSurfaceAreaAllGrids(CGeometry** geometry_container, const CConfig* config);
 
   /*!
    * \brief Get global Surface Area to a local marker.
@@ -1767,6 +1818,14 @@ class CGeometry {
   inline void SetCustomBoundaryTemperature(unsigned short val_marker, unsigned long val_vertex,
                                            su2double val_customBoundaryTemperature) {
     CustomBoundaryTemperature[val_marker][val_vertex] = val_customBoundaryTemperature;
+  }
+
+  /*!
+   * \brief Check if a marker has customized normal heat fluxes, i.e. if they were allocated by SetCustomBoundary.
+   * \param[in] val_marker - Marker value
+   */
+  inline bool HasCustomBoundaryHeatFlux(unsigned short val_marker) const {
+    return CustomBoundaryHeatFlux != nullptr && CustomBoundaryHeatFlux[val_marker] != nullptr;
   }
 
   /*!

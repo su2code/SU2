@@ -839,6 +839,30 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
     if (config->GetWallFunction_Treatment(Marker_Tag) != WALL_FUNCTIONS::STANDARD_FUNCTION)
       continue;
 
+    /*--- Motion of the wall, for the velocity relative to the wall. ---*/
+
+    const auto wallMotion = geometry->GetWallMotion(config, iMarker);
+
+    /*--- Get the specified wall heat flux, temperature or heat transfer coefficient from config,
+     *    as in BC_HeatFlux_Wall_Generic. ---*/
+
+    const auto KindBC = config->GetMarker_All_KindBC(iMarker);
+    su2double Wall_HeatFlux = 0.0, Tinfinity = 0.0, Transfer_Coefficient = 0.0;
+
+    if (KindBC == HEAT_FLUX) {
+      Wall_HeatFlux = config->GetWall_HeatFlux(Marker_Tag) / config->GetHeat_Flux_Ref();
+      if (config->GetIntegrated_HeatFlux()) {
+        Wall_HeatFlux /= geometry->GetSurfaceArea(config, iMarker);
+      }
+    } else if (KindBC == HEAT_TRANSFER) {
+      Transfer_Coefficient = config->GetWall_HeatTransfer_Coefficient(Marker_Tag) * config->GetTemperature_Ref() /
+                             config->GetHeat_Flux_Ref();
+      Tinfinity = config->GetWall_HeatTransfer_Temperature(Marker_Tag) / config->GetTemperature_Ref();
+    }
+
+    /*--- The custom heat fluxes do not exist yet when this function is called to initialize the solvers. ---*/
+    const bool py_custom = geometry->HasCustomBoundaryHeatFlux(iMarker);
+
     /*--- Loop over all of the vertices on this boundary marker ---*/
 
     SU2_OMP_FOR_DYN(OMP_MIN_SIZE)
@@ -865,12 +889,16 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
       for (auto iDim = 0u; iDim < nDim; iDim++)
         UnitNormal[iDim] = -Normal[iDim]/Area;
 
-      /*--- Get the velocity, pressure, and temperature at the nearest
-       (normal) interior point. ---*/
+      /*--- Get the velocity, pressure, and temperature at the nearest (normal) interior point. On a moving wall
+       the velocity is taken relative to the wall (as in the law of the wall), i.e. minus the velocity of the wall
+       motion evaluated at that point. ---*/
+
+      su2double WallVel[MAXNDIM] = {0.0};
+      geometry->GetWallVelocityAtPoint(wallMotion, iPoint, Point_Normal, WallVel);
 
       su2double Vel[MAXNDIM] = {0.0};
       for (auto iDim = 0u; iDim < nDim; iDim++)
-        Vel[iDim] = nodes->GetVelocity(Point_Normal,iDim);
+        Vel[iDim] = nodes->GetVelocity(Point_Normal,iDim) - WallVel[iDim];
 
       /*--- Compute the wall-parallel velocity at first point off the wall ---*/
 
@@ -888,13 +916,16 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
       su2double T_Wall = nodes->GetTemperature(iPoint);
       const su2double Conductivity_Wall = nodes->GetThermalConductivity(iPoint);
 
-      /*--- If a wall temperature was given, we compute the local heat flux using k*dT/dn ---*/
-
-      su2double q_w = 0.0;
-
-      if (config->GetMarker_All_KindBC(iMarker) == HEAT_FLUX) {
-        q_w = config->GetWall_HeatFlux(Marker_Tag) / config->GetHeat_Flux_Ref();
+      if (py_custom) {
+        Wall_HeatFlux = geometry->GetCustomBoundaryHeatFlux(iMarker, iVertex) / config->GetHeat_Flux_Ref();
+      } else if (KindBC == HEAT_TRANSFER) {
+        Wall_HeatFlux = Transfer_Coefficient * (Tinfinity - T_Wall);
       }
+
+      /*--- Heat flux from the fluid to the wall, as defined by Nichols & Nelson (2004). Wall_HeatFlux is
+       *    positive when it heats the fluid, hence the minus sign. ---*/
+
+      const su2double q_w = -Wall_HeatFlux;
 
       /*--- Extrapolate the pressure from the interior & compute the
        wall density using the equation of state ---*/
@@ -959,20 +990,19 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
         const su2double Phi  = asin(-1.0*Beta/Q);
 
         /*--- Crocco-Busemann equation for wall temperature (eq. 11 of Nichols and Nelson) ---*/
-        /*--- update T_Wall due to aerodynamic heating, unless the wall is isothermal      ---*/
+        /*--- update T_Wall due to aerodynamic heating, unless the wall is isothermal. It is only an input of  ---*/
+        /*--- the wall model, the state of the wall node comes from the flow solution.                         ---*/
 
-        if (config->GetMarker_All_KindBC(iMarker) != ISOTHERMAL) {
+        if (KindBC != ISOTHERMAL) {
           const su2double denum = (1.0 + Beta*U_Plus - Gam*U_Plus*U_Plus);
           if (denum > EPS){
             T_Wall = T_Normal / denum;
-            nodes->SetTemperature(iPoint,T_Wall);
           }
           else {
-            SU2_OMP_CRITICAL
-            {
-              cout << "Warning: T_Wall < 0 " << endl;
-            }
-            END_SU2_OMP_CRITICAL
+            /*--- T_Wall would be negative. With a strong heat flux to the fluid, this happens when U_Tau is too low,
+             *    so try again with a larger one. ---*/
+            U_Tau *= 2.0;
+            if (++counter <= max_iter) continue;
           }
         }
 
