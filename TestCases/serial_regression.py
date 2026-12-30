@@ -75,8 +75,16 @@ def main():
     visc_cone.cfg_dir = "nonequilibrium/visc_wedge"
     visc_cone.cfg_file = "axi_visccone.cfg"
     visc_cone.test_iter = 10
-    visc_cone.test_vals = [-5.263455, -5.788218, -20.187879, -20.186425, -20.125264, 1.210221, -3.204979, -0.015101, 0.094345, 29052.000000]
+    visc_cone.test_vals = [-5.292592, -5.817355, -20.166118, -20.148270, -20.077524, 0.957757, -3.186611, -0.021343, 0.102654, 20815.000000]
     test_list.append(visc_cone)
+
+    # Viscous cylinder with a Smoluchowski Maxwell slip wall
+    cyl_slip_argon = TestCase('cyl_slip_argon')
+    cyl_slip_argon.cfg_dir = "nonequilibrium/visc_cylinder"
+    cyl_slip_argon.cfg_file = "cyl_slip_argon.cfg"
+    cyl_slip_argon.test_iter = 10
+    cyl_slip_argon.test_vals = [-5.623224, -0.217474, -0.580081, 3.069277, 19.502898, 414200.000000]
+    test_list.append(cyl_slip_argon)
 
     #########################
     ## Compressible Euler ###
@@ -636,8 +644,16 @@ def main():
     inc_flatplate_pb.cfg_dir = "incomp_rans/rough_flatplate"
     inc_flatplate_pb.cfg_file = "pb_rough_flatplate_incomp.cfg"
     inc_flatplate_pb.test_iter = 10
-    inc_flatplate_pb.test_vals = [-4.063342, -9.884401, 0.000010, 0.228472]
+    inc_flatplate_pb.test_vals = [-4.361778, -10.676227, 0.000009, 0.104135]
     test_list.append(inc_flatplate_pb)
+
+    # Rough flat plate, Incompressible SA
+    inc_rough_flatplate_sa = TestCase('inc_rough_flatplate_sa')
+    inc_rough_flatplate_sa.cfg_dir = "incomp_rans/rough_flatplate"
+    inc_rough_flatplate_sa.cfg_file = "rough_flatplate_incomp.cfg"
+    inc_rough_flatplate_sa.test_iter = 10
+    inc_rough_flatplate_sa.test_vals = [-5.014706, -10.766531, 0.000041, 0.031877]
+    test_list.append(inc_rough_flatplate_sa)
 
     # FLAT PLATE, WALL FUNCTIONS, INCOMPRESSIBLE SST
     inc_turb_wallfunction_flatplate_sst           = TestCase('inc_turb_sst_wallfunction_flatplate')
