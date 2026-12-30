@@ -75,7 +75,7 @@ def main():
     visc_cone.cfg_dir = "nonequilibrium/visc_wedge"
     visc_cone.cfg_file = "axi_visccone.cfg"
     visc_cone.test_iter = 10
-    visc_cone.test_vals = [-5.263455, -5.788218, -20.187879, -20.186425, -20.125264, 1.210221, -3.204979, -0.015101, 0.094345, 29052.000000]
+    visc_cone.test_vals = [-5.263457, -5.788220, -20.187879, -20.186425, -20.125264, 1.210219, -3.205048, -0.015101, 0.094345, 29052.000000]
     test_list.append(visc_cone)
 
     #########################

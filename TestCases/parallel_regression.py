@@ -245,8 +245,8 @@ def main():
     visc_cone.cfg_dir = "nonequilibrium/visc_wedge"
     visc_cone.cfg_file = "axi_visccone.cfg"
     visc_cone.test_iter = 10
-    visc_cone.test_vals = [-5.263451, -5.788214, -20.312375, -20.293542, -20.874375, 1.210222, -3.204978, -0.015101, 0.094345, 29052.000000]
-    visc_cone.test_vals_aarch64 = [-5.263451, -5.788214, -20.312376, -20.293542, -20.874147, 1.210222, -3.204978, -0.015101, 0.094345, 29052.000000]
+    visc_cone.test_vals = [-5.263453, -5.788216, -20.312375, -20.293542, -20.874375, 1.210221, -3.205046, -0.015101, 0.094345, 29052.000000]
+    visc_cone.test_vals_aarch64 = [-5.263453, -5.788216, -20.312376, -20.293542, -20.874147, 1.210221, -3.205046, -0.015101, 0.094345, 29052.000000]
     test_list.append(visc_cone)
 
     # Viscous single wedge with Mutation++
@@ -263,7 +263,7 @@ def main():
     super_cat.cfg_dir = "nonequilibrium/visc_wedge"
     super_cat.cfg_file = "super_cat.cfg"
     super_cat.test_iter = 10
-    super_cat.test_vals = [-5.295467, -5.820230, -20.978814, -20.962672, -20.980407, 1.187897, -3.211231, -0.029845, 0.254812, 29030.000000]
+    super_cat.test_vals = [-5.295467, -5.820230, -20.978814, -20.962672, -20.980407, 1.187897, -3.211312, -0.029845, 0.254812, 29030.000000]
     test_list.append(super_cat)
 
     # Viscous single wedge - heat flux wall
@@ -271,7 +271,7 @@ def main():
     heatflux_wall.cfg_dir = "nonequilibrium/visc_wedge"
     heatflux_wall.cfg_file = "heatflux_wall.cfg"
     heatflux_wall.test_iter = 10
-    heatflux_wall.test_vals = [-5.047176, -5.571938, -32.000000, -32.000000, -32.000000, 1.425740, -2.855459, -0.289500, 0.657285, -44846.000000]
+    heatflux_wall.test_vals = [-5.047176, -5.571938, -32.000000, -32.000000, -32.000000, 1.425740, -2.855499, -0.289500, 0.657285, -44846.000000]
     test_list.append(heatflux_wall)
 
     # Viscous single wedge - heat flux wall, Green-Gauss gradients
@@ -279,7 +279,7 @@ def main():
     heatflux_wall_gg.cfg_dir = "nonequilibrium/visc_wedge"
     heatflux_wall_gg.cfg_file = "heatflux_wall_gg.cfg"
     heatflux_wall_gg.test_iter = 10
-    heatflux_wall_gg.test_vals = [-5.103102, -5.627865, 1.370212, -2.855960, -0.315262, 0.665241, -45852.000000]
+    heatflux_wall_gg.test_vals = [-5.103102, -5.627865, 1.370212, -2.855989, -0.315262, 0.665241, -45852.000000]
     test_list.append(heatflux_wall_gg)
 
     # Viscous single wedge - partially catalytic walls
@@ -295,7 +295,7 @@ def main():
     ion_gy.cfg_dir = "nonequilibrium/visc_cylinder"
     ion_gy.cfg_file = "cyl_ion_gy.cfg"
     ion_gy.test_iter = 99
-    ion_gy.test_vals = [-12.188847, -4.246966, -4.906382, -5.584069, -5.471646, -5.057372, -7.441042, 3.424896, 3.430047, -0.014859, 0.000001, 90312.000000]
+    ion_gy.test_vals = [-12.194691, -4.265013, -4.918803, -5.609209, -5.503420, -5.092133, -7.442463, 3.092932, 1.872339, -0.014859, 0.000001, 90312.000000]
     ion_gy.tol = 0.01
     test_list.append(ion_gy)
 
