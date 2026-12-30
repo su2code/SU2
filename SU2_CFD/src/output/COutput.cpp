@@ -57,10 +57,17 @@
 
 namespace {
 volatile sig_atomic_t STOP;
+volatile sig_atomic_t SKIP_SAVE;
+bool SKIP_RESULT_FILES = false;  /*!< \brief SKIP_SAVE agreed on by all ranks. */
+bool STOP_RECEIVED = false;  /*!< \brief STOP agreed on by all ranks. */
 
 void signalHandler(int signum) {
-   std::cout << "Interrupt signal (" << signum << ") received, saving files and exiting.\n";
    STOP = 1;
+   /*--- A second SIGINT terminates immediately. ---*/
+   if (signum == SIGINT) {
+     SKIP_SAVE = 1;
+     signal(SIGINT, SIG_DFL);
+   }
 }
 
 /*--- Creating this file in the working directory stops the solver and saves the files. ---*/
@@ -128,16 +135,20 @@ void ReadHistoryFile(const string& filename, bool tecplot, char sep, vector<stri
 
 bool COutput::CheckStopFile(bool delayOneStep) {
   /*--- An interrupt signal received on any rank also stops the solver. ---*/
-  const unsigned short local[2] = {static_cast<unsigned short>(LocalStopFileCheck()),
-                                   static_cast<unsigned short>(STOP != 0)};
-  unsigned short global[2] = {0, 0};
-  SU2_MPI::Allreduce(local, global, 2, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
+  const unsigned short local[3] = {static_cast<unsigned short>(LocalStopFileCheck()),
+                                   static_cast<unsigned short>(STOP != 0),
+                                   static_cast<unsigned short>(SKIP_SAVE != 0)};
+  unsigned short global[3] = {0, 0, 0};
+  SU2_MPI::Allreduce(local, global, 3, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
   STOP_FILE_FOUND = global[0] > 0;
   if (global[1] > 0) STOP = 1;
-  if (!STOP_FILE_FOUND && !STOP) return false;
+  STOP_RECEIVED = global[1] > 0;
+  SKIP_RESULT_FILES = global[2] > 0;
+  if (!STOP_FILE_FOUND && !STOP_RECEIVED) return false;
 
-  /*--- First detection with a delayed stop: write the restart of this step and stop after the next one. ---*/
-  if (delayOneStep && !STOP_FILE_DELAYED) {
+  /*--- First detection with a delayed stop: write the restart of this step and stop after the next one.
+   *    No delay when the result files are skipped. ---*/
+  if (delayOneStep && !STOP_FILE_DELAYED && !SKIP_RESULT_FILES) {
     STOP_FILE_DELAYED = true;
     if (SU2_MPI::GetRank() == MASTER_NODE)
       std::cout << "Second order dual time stepping: the solver will exit after the next time iteration, "
@@ -269,6 +280,17 @@ COutput::COutput(const CConfig *config, unsigned short ndim, bool fem_output):
 
   RemoveOldStopFile();
 }
+
+void COutput::InstallInterruptHandler() {
+  /*--- Keep SIGINT ignored if the parent process requested it. ---*/
+  if (signal(SIGINT, SIG_IGN) != SIG_IGN) signal(SIGINT, signalHandler);
+  /*--- METIS leaves a SIGTERM handler that works only once, install it again. ---*/
+  signal(SIGTERM, signalHandler);
+}
+
+bool COutput::GetResultFilesSkipped() { return SKIP_RESULT_FILES; }
+
+bool COutput::GetInterruptReceived() { return STOP_RECEIVED; }
 
 COutput::~COutput() {
 
@@ -1056,6 +1078,8 @@ bool COutput::GetCauchyCorrectedTimeConvergence(const CConfig *config){
 bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** solver_container,
                               unsigned long iter, bool force_writing) {
 
+  if (SKIP_RESULT_FILES) return false;
+
   bool isFileWrite = false, dataIsLoaded = false;
   const auto nVolumeFiles = config->GetnVolumeOutputFiles();
   const auto* VolumeFiles = config->GetVolumeOutputFiles();
@@ -1234,14 +1258,14 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
 
   /*--- In steady problems the stop file and a SIGTERM signal interrupt the iterations. In time-domain
    *    problems both are checked by the drivers at the end of each time step, so that the current one
-   *    is completed with all its inner iterations. ---*/
+   *    is completed with all its inner iterations. SIGINT always interrupts the iterations. ---*/
 
   const bool checkStopFile = !config->GetTime_Domain();
 
-  /*--- If a SIGTERM signal is sent to one of the processes, we set convergence to true so the
-   *    solver stops and saves the solution, but remember that the exit was forced by the signal
-   *    rather than by the convergence criteria so the exit message stays truthful. ---*/
-  if (STOP && checkStopFile) {
+  /*--- If a signal is sent to one of the processes, we set convergence to true so the solver stops,
+   *    but remember that the exit was forced by the signal rather than by the convergence criteria so
+   *    the exit message stays truthful. SIGTERM saves the solution, SIGINT does not. ---*/
+  if (STOP && (checkStopFile || SKIP_SAVE)) {
     if (!convergence) convergenceInterrupted = true;
     convergence = true;
   }
@@ -1249,14 +1273,23 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
   /*--- Apply the same convergence criteria to all processors, and propagate an
    *    interrupt received on any rank. ---*/
 
-  unsigned short local[3] = {static_cast<unsigned short>(convergence),
+  unsigned short local[5] = {static_cast<unsigned short>(convergence),
                              static_cast<unsigned short>(convergenceInterrupted),
-                             static_cast<unsigned short>(checkStopFile && LocalStopFileCheck())};
-  unsigned short global[3] = {0, 0, 0};
+                             static_cast<unsigned short>(checkStopFile && LocalStopFileCheck()),
+                             static_cast<unsigned short>(SKIP_SAVE != 0),
+                             static_cast<unsigned short>(STOP != 0)};
+  unsigned short global[5] = {0, 0, 0, 0, 0};
 
-  SU2_MPI::Allreduce(local, global, 3, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(local, global, 5, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
   convergence = global[0] > 0;
   convergenceInterrupted = global[1] > 0;
+  SKIP_RESULT_FILES = global[3] > 0;
+  if (global[4] > 0 && !STOP_RECEIVED && rank == MASTER_NODE) {
+    cout << "\nInterrupt signal received, "
+         << (checkStopFile || SKIP_RESULT_FILES ? "stopping after this iteration."
+                                                : "completing the current time step first.") << endl;
+  }
+  STOP_RECEIVED = global[4] > 0;
 
   if (global[2] > 0) {
     STOP_FILE_FOUND = true;
