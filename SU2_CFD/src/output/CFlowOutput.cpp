@@ -31,6 +31,7 @@
 #include <iomanip>
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 #include "../../include/output/CFlowOutput.hpp"
 #include "../../include/output/filewriter/CFVMDataSorter.hpp"
@@ -908,7 +909,14 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
 
       /*--- Convert marker names to their index (if any) in this rank. Or probe locations to nearest points. ---*/
 
-      if (output.type != OperationType::PROBE) {
+      if (output.IsVolumeOperation()) {
+        if (!output.markers.empty()) {
+          SU2_MPI::Error("Volume output " + output.name + " can only be computed over the entire domain, use [].",
+                         CURRENT_FUNCTION);
+        }
+        output.pointIndices.resize(geometry->GetnPointDomain());
+        std::iota(output.pointIndices.begin(), output.pointIndices.end(), 0ul);
+      } else if (output.type != OperationType::PROBE) {
         output.markerIndices.clear();
         for (const auto& marker : output.markers) {
           for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); ++iMarker) {
@@ -983,6 +991,21 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
     SU2_OMP_PARALLEL {
       std::array<su2double, 2> local_integral = {0.0, 0.0};
 
+      if (output.IsVolumeOperation()) {
+        SU2_OMP_FOR_(schedule(static) SU2_NOWAIT)
+        for (auto i = 0ul; i < output.pointIndices.size(); ++i) {
+          const auto iPoint = output.pointIndices[i];
+
+          /*--- The contributions of periodic points add up, hence the periodic volume is not needed here. The nodal
+           * radius makes the total volume of axisymmetric meshes exact, points on the axis do not contribute. ---*/
+          su2double weight = geometry->nodes->GetVolume(iPoint);
+          if (axisymmetric) weight *= 2 * PI_NUMBER * geometry->nodes->GetCoord(iPoint, 1);
+          local_integral[1] += weight;
+          local_integral[0] += weight * output.Eval(MakeFunctor(output, iPoint));
+        }
+        END_SU2_OMP_FOR
+      }
+
       for (const auto iMarker : output.markerIndices) {
 
         SU2_OMP_FOR_(schedule(static) SU2_NOWAIT)
@@ -1012,7 +1035,8 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
 
     const auto local = integral;
     SU2_MPI::Allreduce(local.data(), integral.data(), 2, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
-    if (output.type == OperationType::AREA_AVG || output.type == OperationType::MASSFLOW_AVG) {
+    if (output.type == OperationType::AREA_AVG || output.type == OperationType::MASSFLOW_AVG ||
+        output.type == OperationType::VOLUME_AVG) {
       integral[0] /= integral[1];
     }
     SetHistoryOutputValue(output.name, integral[0]);
