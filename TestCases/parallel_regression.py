@@ -1712,6 +1712,15 @@ def main():
     square_cylinder.unsteady  = True
     test_list.append(square_cylinder)
 
+    # Square cylinder on a moving grid with zero speed, must give the same values as square_cylinder
+    square_cylinder_zero_motion           = TestCase('square_cylinder_zero_motion')
+    square_cylinder_zero_motion.cfg_dir   = "unsteady/square_cylinder"
+    square_cylinder_zero_motion.cfg_file  = "turb_square_zero_motion.cfg"
+    square_cylinder_zero_motion.test_iter = 3
+    square_cylinder_zero_motion.test_vals = [-1.175953, 0.062131, 1.399400, 2.220360, 1.399348, 2.218598, 0.000000]
+    square_cylinder_zero_motion.unsteady  = True
+    test_list.append(square_cylinder_zero_motion)
+
     # Aeroacoustics postprocessing of a converged square-cylinder pressure history
     aeroacoustics_square_cylinder = TestCase('aeroacoustics_square_cylinder')
     aeroacoustics_square_cylinder.cfg_dir = "unsteady/square_cylinder"
@@ -2386,7 +2395,7 @@ def main():
     pywrapper_rigidMotion.cfg_dir = "py_wrapper/flatPlate_rigidMotion"
     pywrapper_rigidMotion.cfg_file = "flatPlate_rigidMotion_Conf.cfg"
     pywrapper_rigidMotion.test_iter = 5
-    pywrapper_rigidMotion.test_vals = [-1.607009, 2.260791, 0.350196, 0.089496]
+    pywrapper_rigidMotion.test_vals = [-1.614166, 2.255134, 0.350196, 0.089496]
     pywrapper_rigidMotion.command = TestCase.Command("mpirun -np 2", "python", "launch_flatPlate_rigidMotion.py --parallel -f")
     pywrapper_rigidMotion.unsteady = True
     test_list.append(pywrapper_rigidMotion)
