@@ -311,6 +311,21 @@ def main():
     pass_list.append(discadj_incomp_NACA0012_grad.run_filediff(args.tsan, args.asan, args.tapetests))
     test_list.append(discadj_incomp_NACA0012_grad)
 
+    # Shape gradient in a rotating frame, the grid velocities depend on the mesh coordinates.
+    # The adjoint residuals do not check this.
+    discadj_rotating_naca0012_grad                = TestCase('discadj_rotating_naca0012_grad')
+    discadj_rotating_naca0012_grad.cfg_dir        = "optimization_euler/rotating_naca0012"
+    discadj_rotating_naca0012_grad.cfg_file       = "rotating_NACA0012_gradient.cfg"
+    discadj_rotating_naca0012_grad.test_iter      = 20
+    discadj_rotating_naca0012_grad.command        = TestCase.Command(exec = "discrete_adjoint.py", param = "-f")
+    discadj_rotating_naca0012_grad.timeout        = 1600
+    discadj_rotating_naca0012_grad.reference_file = "of_grad_cl_rotating.csv.ref"
+    discadj_rotating_naca0012_grad.test_file      = "of_grad_cl.csv"
+    discadj_rotating_naca0012_grad.tol_file_percent = 0.1
+    discadj_rotating_naca0012_grad.enabled_with_asan = False
+    pass_list.append(discadj_rotating_naca0012_grad.run_filediff(args.tsan, args.asan, args.tapetests))
+    test_list.append(discadj_rotating_naca0012_grad)
+
     # Shape gradient next to a supersonic outlet, where the variables of the node are used for
     # both sides of the face, i.e. they are repeated inputs of the preaccumulation.
     discadj_supersonic_outlet_grad                = TestCase('discadj_supersonic_outlet_grad')

@@ -478,6 +478,14 @@ void CDiscAdjFluidIteration::SetDependencies(CSolver***** solver, CGeometry**** 
     CGeometry::UpdateGeometry(geometry[iZone][iInst], config[iZone]);
     END_SU2_OMP_PARALLEL
 
+    /*--- In a rotating frame the grid velocities depend on the coordinates, recompute them to record it.
+     * This is only needed on the fine grid, the coarse grids do not change the converged solution. ---*/
+
+    if (config[iZone]->GetKind_GridMovement() == ROTATING_FRAME) {
+      geometry0->SetRotationalVelocity(config[iZone]);
+      geometry0->SetShroudVelocity(config[iZone]);
+    }
+
     solvers0[FLOW_SOL]->CommunicatePeriodicVolume(geometry0, config[iZone]);
 
     CGeometry::ComputeWallDistance(config, geometry, iZone);
