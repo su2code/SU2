@@ -1263,7 +1263,7 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
   /*--- If a signal is sent to one of the processes, we set convergence to true so the solver stops,
    *    but remember that the exit was forced by the signal rather than by the convergence criteria so
    *    the exit message stays truthful. SIGTERM saves the solution, SIGINT does not. ---*/
-  if (STOP && checkStopFile) {
+  if (STOP && (checkStopFile || SKIP_SAVE)) {
     if (!convergence) convergenceInterrupted = true;
     convergence = true;
   }
