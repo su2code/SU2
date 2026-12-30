@@ -839,6 +839,10 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
     if (config->GetWallFunction_Treatment(Marker_Tag) != WALL_FUNCTIONS::STANDARD_FUNCTION)
       continue;
 
+    /*--- Motion of the wall, for the velocity relative to the wall. ---*/
+
+    const auto wallMotion = geometry->GetWallMotion(config, iMarker);
+
     /*--- Get the specified wall heat flux, temperature or heat transfer coefficient from config,
      *    as in BC_HeatFlux_Wall_Generic. ---*/
 
@@ -885,12 +889,16 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
       for (auto iDim = 0u; iDim < nDim; iDim++)
         UnitNormal[iDim] = -Normal[iDim]/Area;
 
-      /*--- Get the velocity, pressure, and temperature at the nearest
-       (normal) interior point. ---*/
+      /*--- Get the velocity, pressure, and temperature at the nearest (normal) interior point. On a moving wall
+       the velocity is taken relative to the wall (as in the law of the wall), i.e. minus the velocity of the wall
+       motion evaluated at that point. ---*/
+
+      su2double WallVel[MAXNDIM] = {0.0};
+      geometry->GetWallVelocityAtPoint(wallMotion, iPoint, Point_Normal, WallVel);
 
       su2double Vel[MAXNDIM] = {0.0};
       for (auto iDim = 0u; iDim < nDim; iDim++)
-        Vel[iDim] = nodes->GetVelocity(Point_Normal,iDim);
+        Vel[iDim] = nodes->GetVelocity(Point_Normal,iDim) - WallVel[iDim];
 
       /*--- Compute the wall-parallel velocity at first point off the wall ---*/
 
