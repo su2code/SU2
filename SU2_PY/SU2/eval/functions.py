@@ -658,6 +658,8 @@ def multipoint(config, state=None, step=1e-2):
             ztate.FILES.MESH = ztate.FILES.MULTIPOINT_MESH_FILENAME[i + 1]
             konfig.MESH_FILENAME = ztate.FILES.MULTIPOINT_MESH_FILENAME[i + 1]
             konfig["DV_VALUE_OLD"] = dv_value_old
+            # The cached design belongs to the first mesh.
+            ztate.VARIABLES.pop("DV_VALUE_NEW", None)
 
         files = ztate.FILES
         link = []
