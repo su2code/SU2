@@ -442,3 +442,57 @@ TEST_CASE("CUpwMSW_NEMO AIR-7 flux preserves antisymmetry across distinct Tve st
     CHECK(std::abs(flux_ij[k] + flux_ji[k]) <= 1e-11 * scale);
   }
 }
+
+TEST_CASE("CSU2TCLib relaxation matrix matches the vibrational relaxation source term", "[CSU2TCLib][NEMO]") {
+  auto config = MakeNemoConfig("AIR-5", "0.767, 0.233, 0.0, 0.0, 0.0");
+  CSU2TCLib gas(config.get(), 2, false);
+  const unsigned short nSpecies = 5, nVar = 9, iRhoE = 7, iRhoEve = 8;
+
+  struct Case {
+    std::vector<su2double> rhos;
+    su2double T, Tve;
+  };
+  /*--- Hot mixture with many atoms, and cold gas with a trace of atomic oxygen: its electronic heat capacity is
+   much larger than the vibrational one of the molecules. ---*/
+  const std::vector<Case> cases = {{{0.50e-3, 0.05e-3, 0.05e-3, 0.20e-3, 0.20e-3}, 6500.0, 4200.0},
+                                   {{0.767e-3, 0.233e-3, 1e-12, 1e-12, 1e-9}, 400.0, 150.0}};
+
+  for (const auto& c : cases) {
+    CAPTURE(c.Tve);
+    const auto state = BuildState2D(gas, c.rhos, c.T, c.Tve, 100.0, 50.0);
+    std::vector<su2double> dTdU(nVar), dTvedU(nVar), cvve(nSpecies), jacobianData(nVar * nVar, 0.0);
+    std::vector<su2double*> jacobian(nVar);
+    for (unsigned short i = 0; i < nVar; ++i) jacobian[i] = &jacobianData[i * nVar];
+    gas.ComputedTdU(state.V.data(), dTdU.data());
+    gas.ComputedTvedU(state.V.data(), state.eves, dTvedU.data());
+    cvve = gas.ComputeSpeciesCvVibEle(c.Tve);
+
+    auto source = [&](const std::vector<su2double>& rhos, su2double Tve) {
+      auto r = rhos;
+      gas.SetTDStateRhosTTv(r, c.T, Tve);
+      return gas.ComputeEveSourceTerm();
+    };
+
+    /*--- The same change of rhoE and rhoEve keeps T, and with it the relaxation times. ---*/
+    const su2double dTve = 1e-3 * c.Tve;
+    const su2double dSource = (source(c.rhos, c.Tve + dTve) - source(c.rhos, c.Tve - dTve)) / (2 * dTve);
+    source(c.rhos, c.Tve);
+    gas.GetEveSourceTermJacobian(state.V.data(), state.eves.data(), cvve.data(), dTdU.data(), dTvedU.data(),
+                                 jacobian.data());
+    CHECK(jacobian[iRhoEve][iRhoE] + jacobian[iRhoEve][iRhoEve] ==
+          Approx(dSource * dTvedU[iRhoEve]).epsilon(1e-4));
+
+    /*--- Species column at constant T and Tve: energy difference over relaxation time, zero for the atoms. ---*/
+    for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
+      CAPTURE(iSpecies);
+      const auto& J = jacobian[iRhoEve];
+      const su2double atConstantT = J[iSpecies] - J[iRhoE] / dTdU[iRhoE] * dTdU[iSpecies] -
+                                    (J[iRhoE] + J[iRhoEve]) / dTvedU[iRhoEve] * dTvedU[iSpecies];
+      if (iSpecies > 2) {
+        CHECK(atConstantT == Approx(0.0).margin(1e-6 * std::abs(J[0])));
+      } else {
+        CHECK(atConstantT > 0.0);
+      }
+    }
+  }
+}

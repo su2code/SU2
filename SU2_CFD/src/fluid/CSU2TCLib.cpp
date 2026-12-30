@@ -1706,25 +1706,30 @@ su2double CSU2TCLib::ComputeEveSourceTerm(){
 
 }
 
-void CSU2TCLib::GetEveSourceTermJacobian(const su2double *V, const su2double *eve, const su2double *cvve, const su2double *dTdU, const su2double* dTvedU, su2double **val_jacobian){
+void CSU2TCLib::GetEveSourceTermJacobian(const su2double *V, const su2double* /*eve*/, const su2double* /*cvve*/, const su2double *dTdU, const su2double* dTvedU, su2double **val_jacobian){
 
-  unsigned short iVar;
-  unsigned short nEv  = nSpecies+nDim+1;
-  unsigned short nVar = nSpecies+nDim+2;
+  const unsigned short nEv  = nSpecies+nDim+1;
+  const unsigned short nVar = nSpecies+nDim+2;
 
-  /*--- Compute Cvvs ---*/
-  const auto& cvve_eq = ComputeSpeciesCvVibEle(T);
+  /*--- The source term relaxes only the vibrational energy (see ComputeEveSourceTerm). The energies and heat
+   capacities here are therefore the vibrational ones too, not the vib.-el. ones: eve_eq and eve are set by
+   ComputeEveSourceTerm, and atoms do not contribute. The relaxation times are taken as constant. ---*/
+  auto ComputeCvVib = [&](su2double val_T) -> su2double {
+    if (CharVibTemp[iSpecies] == 0.0) return 0.0;
+    const su2double x = CharVibTemp[iSpecies] / val_T;
+    const su2double exp_x = exp(-x);
+    return Ru / MolarMass[iSpecies] * x * x * exp_x / pow(1.0 - exp_x, 2);
+  };
 
-  /*--- Loop through species ---*/
-  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++){
+  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) {
+    const su2double cvv_eq = ComputeCvVib(T);
+    const su2double cvv = ComputeCvVib(Tve);
 
-    for (iVar = 0; iVar < nVar; iVar++) {
-        val_jacobian[nEv][iVar] += rhos[iSpecies]/taus[iSpecies]*(cvve_eq[iSpecies]*dTdU[iVar]-cvve[iSpecies]*dTvedU[iVar]);//TODO*Volume;
+    for (unsigned short iVar = 0; iVar < nVar; iVar++) {
+      val_jacobian[nEv][iVar] += rhos[iSpecies]/taus[iSpecies]*(cvv_eq*dTdU[iVar]-cvv*dTvedU[iVar]);
     }
+    val_jacobian[nEv][iSpecies] += (eve_eq[iSpecies]-eve[iSpecies])/taus[iSpecies];
   }
-
-  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++)
-      val_jacobian[nEv][iSpecies] += (eve_eq[iSpecies]-eve[iSpecies])/taus[iSpecies];//TODO *Volume;
 }
 
 vector<su2double>& CSU2TCLib::ComputeSpeciesEnthalpy(su2double val_T, su2double val_Tve, su2double *val_eves){
