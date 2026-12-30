@@ -898,7 +898,8 @@ void CFlowOutput::ReadVolumeRegions(const CGeometry *geometry, const CConfig *co
 
     for (auto i = 0ul; i < nPointRegion; ++i) {
       const auto iPoint = geometry->GetGlobal_to_Local_Point(NextInteger(nPointGlobal));
-      if (iPoint >= 0 && geometry->nodes->GetDomain(iPoint)) points.push_back(iPoint);
+      /*--- The map only has the points owned by this rank. ---*/
+      if (iPoint >= 0) points.push_back(iPoint);
     }
   }
 }
