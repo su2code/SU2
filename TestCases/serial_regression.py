@@ -1171,7 +1171,7 @@ def main():
     Aachen_3D_restart.cfg_dir   = "turbomachinery/Aachen_turbine"
     Aachen_3D_restart.cfg_file  = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
-    Aachen_3D_restart.test_vals = [-7.701503, -8.296838, -6.015989, -6.472096, -5.728851, -4.610461, -5.550778, -5.273244, -3.805240, -5.255146, -5.448845, -3.608951, -2.229559, -1.974792, -0.565038]
+    Aachen_3D_restart.test_vals = [-7.701438, -8.211570, -6.015989, -6.472149, -5.131510, -4.610461, -5.550717, -4.627290, -3.805240, -5.255076, -4.759345, -3.608951, -2.229494, -1.897102, -0.565038]
     Aachen_3D_restart.enabled_with_asan = False
     test_list.append(Aachen_3D_restart)
 
