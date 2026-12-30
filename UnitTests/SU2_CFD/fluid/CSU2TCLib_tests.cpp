@@ -543,8 +543,7 @@ TEST_CASE("CSU2TCLib relaxation matrix matches the vibrational relaxation source
     source(c.rhos, c.Tve);
     gas.GetEveSourceTermJacobian(state.V.data(), state.eves.data(), cvve.data(), dTdU.data(), dTvedU.data(),
                                  jacobian.data());
-    CHECK(jacobian[iRhoEve][iRhoE] + jacobian[iRhoEve][iRhoEve] ==
-          Approx(dSource * dTvedU[iRhoEve]).epsilon(1e-4));
+    CHECK(jacobian[iRhoEve][iRhoE] + jacobian[iRhoEve][iRhoEve] == Approx(dSource * dTvedU[iRhoEve]).epsilon(1e-4));
 
     /*--- Species column at constant T and Tve: energy difference over relaxation time, zero for the atoms. It gives the
      relaxation times for the check of the heat capacity at T. ---*/
