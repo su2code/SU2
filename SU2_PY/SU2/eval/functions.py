@@ -83,7 +83,7 @@ def function(func_name, config, state=None):
         func_name_string = func_name[0]
 
     # redundancy check
-    if not func_name_string in state["FUNCTIONS"]:
+    if func_name_string not in state["FUNCTIONS"]:
 
         # Aerodynamics
         if multi_objective or func_name == "ALL":
@@ -176,10 +176,10 @@ def aerodynamics(config, state=None):
     state = su2io.State(state)
 
     # Make sure to output aerodynamic coeff.
-    if not "AERO_COEFF" in config["HISTORY_OUTPUT"]:
+    if "AERO_COEFF" not in config["HISTORY_OUTPUT"]:
         config["HISTORY_OUTPUT"].append("AERO_COEFF")
 
-    if not "MESH" in state.FILES:
+    if "MESH" not in state.FILES:
         state.FILES.MESH = config["MESH_FILENAME"]
     special_cases = su2io.get_specialCases(config)
 
@@ -345,7 +345,7 @@ def stability(config, state=None, step=1e-2):
 
     # initialize
     state = su2io.State(state)
-    if not "MESH" in state.FILES:
+    if "MESH" not in state.FILES:
         state.FILES.MESH = config["MESH_FILENAME"]
     special_cases = su2io.get_specialCases(config)
 
@@ -517,7 +517,7 @@ def multipoint(config, state=None, step=1e-2):
 
     # initialize
     state = su2io.State(state)
-    if not "MESH" in state.FILES:
+    if "MESH" not in state.FILES:
         state.FILES.MESH = config["MESH_FILENAME"]
     special_cases = su2io.get_specialCases(config)
 
@@ -833,7 +833,7 @@ def geometry(func_name, config, state=None):
 
     # initialize
     state = su2io.State(state)
-    if not "MESH" in state.FILES:
+    if "MESH" not in state.FILES:
         state.FILES.MESH = config["MESH_FILENAME"]
     special_cases = su2io.get_specialCases(config)
 
@@ -868,9 +868,6 @@ def geometry(func_name, config, state=None):
         name = files["MESH"]
         name = su2io.expand_part(name, config)
         link.extend(name)
-
-        # update function name
-        ## TODO
 
         # output redirection
         with redirect_folder("GEOMETRY", pull, link) as push:
@@ -932,7 +929,7 @@ def update_mesh(config, state=None):
 
     # initialize
     state = su2io.State(state)
-    if not "MESH" in state.FILES:
+    if "MESH" not in state.FILES:
         state.FILES.MESH = config["MESH_FILENAME"]
     special_cases = su2io.get_specialCases(config)
 
