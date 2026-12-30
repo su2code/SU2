@@ -1120,6 +1120,9 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
 
     const auto local = integral;
     SU2_MPI::Allreduce(local.data(), integral.data(), 2, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
+    if (output.IsVolumeOperation() && !(integral[1] > 0)) {
+      SU2_MPI::Error("The volume of the regions used by " + output.name + " is zero.", CURRENT_FUNCTION);
+    }
     if (output.type == OperationType::AREA_AVG || output.type == OperationType::MASSFLOW_AVG ||
         output.type == OperationType::VOLUME_AVG) {
       integral[0] /= integral[1];

@@ -17,6 +17,7 @@ CASES = (
     ("NegativeIndex", "Expected an integer smaller than 60 but found '-1'"),
     ("MissingPoints", "Unexpected end of the volume regions file"),
     ("ExtraPoints", "Expected REGION_TAG but found '2'"),
+    ("ZeroVolume", "The volume of the regions used by a is zero"),
 )
 
 

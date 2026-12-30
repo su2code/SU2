@@ -194,3 +194,12 @@ TEST_CASE("Volume region with fewer points than specified", "[.VolumeRegionsMiss
 TEST_CASE("Volume region with more points than specified", "[.VolumeRegionsExtraPoints]") {
   CheckRegionError("REGION_TAG= core\nREGION_POINTS= 1\n1\n2\n");
 }
+
+TEST_CASE("Volume region on the axis of symmetry", "[.VolumeRegionsZeroVolume]") {
+  VolumeOutputTestCase test("a : VolumeAvg{TEMPERATURE}[axis]");
+  test.SetOption("MESH_FORMAT= RECTANGLE");
+  test.SetOption("MARKER_CUSTOM= ( x_minus, x_plus )");
+  test.AddOption("AXISYMMETRIC= YES");
+  test.SetRegions("REGION_TAG= axis\nREGION_POINTS= 2\n1 2\n");
+  test.Compute();
+}
