@@ -2153,6 +2153,7 @@ vector<su2double>& CSU2TCLib::ComputeTemperatures(vector<su2double>& val_rhos, s
 
   /* Determine if the temperature lies within the acceptable range */
   if (Tve_old < 1) Tve_old = T;                           //For first fluid iteration
+  const su2double T_unlimited = T;
   if (T < Tmin) T = Tmin;  else if (T > Tmax) T = Tmax;
   if (Tve_old<Tvemin) Tve_old = Tvemin; else if (Tve_old>Tvemax) Tve_old = Tvemax;
 
@@ -2167,7 +2168,6 @@ vector<su2double>& CSU2TCLib::ComputeTemperatures(vector<su2double>& val_rhos, s
   //Initialize solution
   Tve = Tve_old;
 
-  bool Bconvg = false;
   bool NRconvg = false;
   su2double rhoEve_t = 0.0, rhoCvve = 0.0;
 
@@ -2200,23 +2200,32 @@ vector<su2double>& CSU2TCLib::ComputeTemperatures(vector<su2double>& val_rhos, s
   // Otherwise, execute a bisection root-finding method
   Tve_o = Tvemin; Tve2 = Tvemax;
   if (!NRconvg) {
+    /*--- Too little vib.-el. energy for any Tve. In cold gas it is almost zero, and an implicit step can make it
+     negative. The TR energy covers the missing part, with Tve = Tvemin: T and Tve then match the total energy. The
+     caller rejects the state if T is out of range. ---*/
+    const auto& eves_min = ComputeSpeciesEve(Tvemin);
+    rhoEve_t = 0.0;
+    for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) rhoEve_t += rhos[iSpecies] * eves_min[iSpecies];
+    if (rhoEve < rhoEve_t - Btol) {
+      T = T_unlimited - (rhoEve_t - rhoEve) / rhoCvtr;
+      Tve = Tvemin;
+      temperatures[0] = T;
+      temperatures[1] = Tve;
+      return temperatures;
+    }
+
+    /*--- For too much energy the bisection ends on Tvemax, which the caller rejects. ---*/
     for (unsigned short iIter = 0; iIter < maxBIter; iIter++) {
       Tve      = (Tve_o+Tve2)/2.0;
       const auto& val_eves = ComputeSpeciesEve(Tve);
       rhoEve_t = 0.0;
       for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) rhoEve_t += rhos[iSpecies] * val_eves[iSpecies];
-      if (fabs(rhoEve_t - rhoEve) < Btol) {
-        Bconvg = true;
-        break;
-      }         if (rhoEve_t > rhoEve) Tve2 = Tve;
-        else                  Tve_o = Tve;
-     
+      if (fabs(rhoEve_t - rhoEve) < Btol) break;
+      if (rhoEve_t > rhoEve)
+        Tve2 = Tve;
+      else
+        Tve_o = Tve;
     }
-  }
-
-  // If absolutely no convergence, then assign to the TR temperature
-  if (!NRconvg && !Bconvg ) {
-    Tve = T;
   }
 
   temperatures[0] = T;

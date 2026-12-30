@@ -39,6 +39,7 @@
 #include "../../../Common/include/CConfig.hpp"
 #include "../../../SU2_CFD/include/fluid/CSU2TCLib.hpp"
 #include "../../../SU2_CFD/include/numerics/NEMO/convection/msw.hpp"
+#include "../../../SU2_CFD/include/variables/CNEMOEulerVariable.hpp"
 
 namespace {
 
@@ -241,6 +242,68 @@ TEST_CASE("CSU2TCLib AIR-7 ComputeMixtureEnergies round-trips with ComputeTemper
     h_mix += (rhos[s] / rho_tot) * hs[s];
   }
   CHECK(h_mix == Approx(energies[0] + P / rho_tot).epsilon(1e-12));
+}
+
+TEST_CASE("CSU2TCLib temperatures for a vib.-el. energy out of range", "[CSU2TCLib][NEMO]") {
+  auto config = MakeNemoConfig("AIR-5", "0.77, 0.23, 0.0, 0.0, 0.0");
+  CSU2TCLib gas(config.get(), 2, false);
+
+  std::vector<su2double> rhos = {0.07, 0.02, 0.005, 0.003, 0.002};
+  const su2double rho = 0.1, T = 4000.0, Tve = 2000.0;
+  auto rhoEveAt = [&](su2double temperature) {
+    gas.SetTDStateRhosTTv(rhos, T, temperature);
+    return su2double(rho * gas.ComputeMixtureEnergies()[1]);
+  };
+  const su2double rhoEve_min = rhoEveAt(50.0), rhoEve_max = rhoEveAt(8.0E4), rhoEve = rhoEveAt(Tve);
+  const su2double rhoE_noEve = rho * gas.ComputeMixtureEnergies()[0] - rhoEve;
+  const su2double rhoEtr = gas.ComputerhoCvtr() * T;
+
+  /*--- A missing vib.-el. energy is taken from the TR energy. T below 50 K or Tve = 80000 K is rejected later.
+   T0 is the temperature before this correction. ---*/
+  const struct {
+    const char* name;
+    su2double rhoEve, T0, T, Tve;
+  } cases[] = {{"in range", rhoEve, T, T, Tve},
+               {"a quarter of the TR energy is missing", rhoEve_min - 0.25 * rhoEtr, T, 0.75 * T, 50.0},
+               {"more than the TR energy is missing", rhoEve_min - 1.25 * rhoEtr, T, -0.25 * T, 50.0},
+               {"84000 K before the correction", rhoEve_min - 20.0 * rhoEtr, 21.0 * T, T, 50.0},
+               {"too large", 2.0 * rhoEve_max, T, T, 8.0E4}};
+
+  for (const auto& test : cases) {
+    CAPTURE(test.name);
+    const su2double rhoE = rhoE_noEve + (test.T0 / T - 1.0) * rhoEtr + test.rhoEve;
+    const auto T_out = gas.ComputeTemperatures(rhos, rhoE, test.rhoEve, 0.0, 1000.0);
+    CHECK(SU2_TYPE::GetValue(T_out[0]) == Approx(SU2_TYPE::GetValue(test.T)));
+    CHECK(SU2_TYPE::GetValue(T_out[1]) == Approx(SU2_TYPE::GetValue(test.Tve)));
+  }
+}
+
+TEST_CASE("NEMO keeps a state with a small negative vib.-el. energy", "[CSU2TCLib][NEMO]") {
+  auto config = MakeNemoConfig("AIR-5", "0.77, 0.23, 0.0, 0.0, 0.0");
+  CSU2TCLib gas(config.get(), 2, false);
+
+  const unsigned short nSpecies = 5, nDim = 2;
+  const su2double mach[] = {8.0, 0.0}, massFrac[] = {0.77, 0.23, 0.0, 0.0, 0.0};
+  CNEMOEulerVariable nodes(20.0, massFrac, mach, 150.0, 150.0, 1, nDim, nSpecies + nDim + 2, nSpecies + nDim + 8,
+                           nSpecies + nDim + 8, config.get(), &gas);
+  const unsigned short iE = nSpecies + nDim, iEve = iE + 1;
+  const su2double rhoE = nodes.GetSolution(0, iE), rhoEve = nodes.GetSolution(0, iEve);
+
+  REQUIRE_FALSE(nodes.SetPrimVar(0, &gas));
+  const su2double rhoEtr = nodes.GetRhoCv_tr(0) * nodes.GetTemperature(0);
+
+  nodes.SetSolution(0, iEve, -1e-4 * rhoEtr);
+  CHECK_FALSE(nodes.SetPrimVar(0, &gas));
+  CHECK(nodes.GetSolution(0, iEve) == -1e-4 * rhoEtr);
+  CHECK(nodes.GetTemperature(0) == Approx(150.0));
+  CHECK(nodes.GetTemperature_ve(0) == Approx(50.0));
+
+  /*--- The total energy is not enough either: the old solution comes back. ---*/
+  nodes.SetSolution(0, iE, rhoE - 2.0 * rhoEtr);
+  nodes.SetSolution(0, iEve, -2.0 * rhoEtr);
+  CHECK(nodes.SetPrimVar(0, &gas));
+  CHECK(nodes.GetSolution(0, iE) == rhoE);
+  CHECK(nodes.GetSolution(0, iEve) == rhoEve);
 }
 
 TEST_CASE("CNEMOGas AIR-7 partial derivatives match finite differences and face-state calls", "[CSU2TCLib][NEMO]") {

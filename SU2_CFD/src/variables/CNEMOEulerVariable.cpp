@@ -231,7 +231,7 @@ bool CNEMOEulerVariable::Cons2PrimVar(su2double *U, su2double *V,
   else if (V[T_INDEX] != V[T_INDEX]){ nonPhys = true; return nonPhys;}
 
   if (!monoatomic){
-    if (V[TVE_INDEX] <= Tvemin)      { nonPhys = true; return nonPhys;}
+    if (V[TVE_INDEX] < Tvemin)       { nonPhys = true; return nonPhys;}
     if (V[TVE_INDEX] >= Tvemax) { nonPhys = true; return nonPhys;}
     else if (V[TVE_INDEX] != V[TVE_INDEX]){ nonPhys = true; return nonPhys;}
   }
