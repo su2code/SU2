@@ -16,6 +16,12 @@ CASES = (
         "NemoNavierStokesDiscreteAdjoint",
         "The discrete adjoint is not available for this solver",
     ),
+    ("HeatTransferWallRadiation", "MARKER_HEATTRANSFER is not implemented for"),
+    ("HeatTransferWallWeaklyCoupledHeat", "MARKER_HEATTRANSFER is not implemented for"),
+    (
+        "HeatTransferWallPressureBased",
+        "PRESSURE_BASED does not support MARKER_HEATTRANSFER",
+    ),
 )
 
 
