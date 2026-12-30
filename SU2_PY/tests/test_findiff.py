@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
 
@@ -27,7 +28,7 @@ def direct(config):
     return info
 
 
-@patch("SU2.run.deform.SU2_DEF", deform)
+@patch.object(import_module("SU2.run.deform"), "SU2_DEF", deform)
 @patch("SU2.run.direct", direct)
 class TestFindiff(unittest.TestCase):
     def setUp(self):
