@@ -148,7 +148,7 @@ void CIntegration::Space_Integration(CGeometry *geometry,
   /*--- Strong boundary conditions (Navier-Stokes and Dirichlet type BCs) ---*/
 
   /*--- Only the flow depends on the heat transfer, for these solvers it is like any other no-slip wall.
-   *    Keep this outside of the loop, GCC 13.3 (-O3) generates wrong code for the other markers otherwise. ---*/
+   *    Evaluated outside of the loop because of GCC bug 109934 (wrong code at -O3, fixed in GCC 13.4). ---*/
   const bool scalar_solver = MainSolver == TURB_SOL || MainSolver == TRANS_SOL || MainSolver == SPECIES_SOL;
 
   for (iMarker = 0; iMarker < config->GetnMarker_All(); iMarker++)
