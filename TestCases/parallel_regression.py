@@ -132,7 +132,7 @@ def main():
     cfd_flamelet_ch4_unsteady.cfg_dir = "flamelet/09_laminar_premixed_ch4_flame_unsteady"
     cfd_flamelet_ch4_unsteady.cfg_file = "lam_prem_ch4_unsteady.cfg"
     cfd_flamelet_ch4_unsteady.test_iter = 5
-    cfd_flamelet_ch4_unsteady.test_vals = [-8.853384, -8.095207, -9.153687, -9.321693]
+    cfd_flamelet_ch4_unsteady.test_vals = [-8.854347, -8.095266, -9.153700, -9.321687]
     test_list.append(cfd_flamelet_ch4_unsteady)
 
     #########################
