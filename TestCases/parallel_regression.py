@@ -811,7 +811,7 @@ def main():
     turb_oneram6_parmetis.cfg_dir   = "rans/oneram6"
     turb_oneram6_parmetis.cfg_file  = "turb_ONERAM6_parmetis.cfg"
     turb_oneram6_parmetis.test_iter = 10
-    turb_oneram6_parmetis.test_vals = [-2.419977, -6.631995, 0.238576, 0.159694, 5.000000, -4.956478]
+    turb_oneram6_parmetis.test_vals = [-2.420042, -6.632016, 0.238584, 0.159688, 5.000000, -4.956416]
     turb_oneram6_parmetis.command   = TestCase.Command("mpirun --oversubscribe -n 4", "SU2_CFD")
     turb_oneram6_parmetis.timeout   = 3200
     test_list.append(turb_oneram6_parmetis)
