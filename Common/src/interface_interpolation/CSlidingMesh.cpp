@@ -525,11 +525,18 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
         StartVisited = 0;
 
         Area_old = -1;
-        nToVisit = 1;
 
-        /*--- Expand while the overlap grows, and also while no overlap was found yet and the last layer added donors:
-         *    near walls the closest donor node can be several thin cells away from the overlapping ones. ---*/
-        while (Area > Area_old || (Area == 0.0 && nToVisit > 0)) {
+        /*--- Radius of the target element: the largest distance from the node to a corner. A donor element can only
+         *    overlap it if the distance between the two nodes is at most the sum of the two radii. ---*/
+        su2double targetRadius = 0.0;
+        for (ii = 1; ii < nNode_target; ii++)
+          targetRadius = max(targetRadius, GeometryToolbox::Distance(nDim, target_element[0], target_element[ii]));
+        bool closeDonor = true;
+
+        /*--- Expand while the overlap grows, and also while no overlap was found yet and the last layer added donors
+         *    close enough to overlap: near walls the closest donor node can be several thin cells away from the
+         *    overlapping ones. ---*/
+        while (Area > Area_old || (Area == 0.0 && closeDonor)) {
           /*
            * - Starting from the closest donor_point, it expands the supermesh by a countour search pattern.
            * - The closest donor element becomes the core, at each iteration a new layer of elements around the core is
@@ -537,6 +544,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
            */
 
           Area_old = Area;
+          closeDonor = false;
 
           ToVisit = nullptr;
           nToVisit = 0;
@@ -593,6 +601,12 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
 
                 nNode_donor = Build_3D_surface_element(Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes,
                                                        DonorPoint_Coord, donor_iPoint, donor_element);
+
+                su2double donorRadius = 0.0;
+                for (jj = 1; jj < nNode_donor; jj++)
+                  donorRadius = max(donorRadius, GeometryToolbox::Distance(nDim, donor_element[0], donor_element[jj]));
+                if (GeometryToolbox::Distance(nDim, target_element[0], donor_element[0]) <= targetRadius + donorRadius)
+                  closeDonor = true;
 
                 tmp_Area = 0;
                 for (ii = 1; ii < nNode_target - 1; ii++)
