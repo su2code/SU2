@@ -6480,7 +6480,7 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
                      "the turbulence variables.", CURRENT_FUNCTION);
     }
     bool roughWall = false;
-    for (auto iMarker = 0u; iMarker < nRough_Wall; ++iMarker) roughWall |= Roughness_Height[iMarker] > 0.0;
+    for (auto iWall = 0u; iWall < nRough_Wall; ++iWall) roughWall |= Roughness_Height[iWall] > 0.0;
     if (Kind_Turb_Model == TURB_MODEL::SA && roughWall) {
       SU2_MPI::Error("RESTART_TURB_CONVERSION is not available with SA and WALL_ROUGHNESS, the conversion assumes "
                      "smooth walls.", CURRENT_FUNCTION);
