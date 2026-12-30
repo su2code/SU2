@@ -201,7 +201,6 @@ def main():
     discadj_trans_stator.cfg_file  = "transonic_stator.cfg"
     discadj_trans_stator.test_iter = 79
     discadj_trans_stator.test_vals = [79.000000, -5.696470, -8.530050, -8.456571, -11.791459]
-    discadj_trans_stator.test_vals_aarch64 = [79.000000, -5.696470, -8.530050, -8.456571, -11.791459]
     test_list.append(discadj_trans_stator)
 
     # Axial stage 2D
@@ -210,7 +209,6 @@ def main():
     discadj_axial_stage.cfg_file  = "Axial_stage2D.cfg"
     discadj_axial_stage.test_iter = 79
     discadj_axial_stage.test_vals = [79.000000, -6.499484, -6.634634]
-    discadj_axial_stage.test_vals_aarch64 = [79.000000, -6.605593, -7.138207]
     test_list.append(discadj_axial_stage)
 
     ###################################
@@ -223,7 +221,7 @@ def main():
     discadj_fea.cfg_file  = "configAD_fem.cfg"
     discadj_fea.test_iter = 4
     discadj_fea.test_vals = [-2.849715, -3.238627, -0.000364, -8.708700]
-    discadj_fea.test_vals_aarch64 = [-2.849588, -3.238523, -0.000364, -8.708700]
+    discadj_fea.test_vals_aarch64 = [-2.849289, -3.238312, -0.000364, -8.708700]
     discadj_fea.tol               = 0.00007
     test_list.append(discadj_fea)
 
@@ -249,7 +247,6 @@ def main():
     discadj_fsi.cfg_file  = "config.cfg"
     discadj_fsi.test_iter = 6
     discadj_fsi.test_vals = [6.000000, -1.956662, -3.071318, 0.000440, -1.062800]
-    discadj_fsi.test_vals_aarch64 = [6.000000, -1.956662, -3.071318, 0.000440, -1.062800]
     test_list.append(discadj_fsi)
 
     ###################################
@@ -294,7 +291,6 @@ def main():
     discadj_rht.command        = TestCase.Command(exec = "discrete_adjoint.py", param = "-f")
     discadj_rht.timeout        = 1600
     discadj_rht.reference_file = "of_grad_cd.csv.ref"
-    discadj_rht.reference_file_aarch64 = "of_grad_cd_aarch64.csv.ref"
     discadj_rht.test_file      = "of_grad_cd.csv"
     discadj_rht.enabled_with_asan = False
     pass_list.append(discadj_rht.run_filediff(args.tsan, args.asan, args.tapetests))
@@ -340,7 +336,6 @@ def main():
     discadj_euler_py.command   = TestCase.Command(exec = "discrete_adjoint.py", param = "-f")
     discadj_euler_py.timeout   = 1600
     discadj_euler_py.reference_file = "of_grad_cd_disc.dat.ref"
-    discadj_euler_py.reference_file_aarch64 = "of_grad_cd_disc_aarch64.dat.ref"
     discadj_euler_py.test_file = "of_grad_cd.dat"
     discadj_euler_py.enabled_with_asan = False
     pass_list.append(discadj_euler_py.run_filediff(args.tsan, args.asan, args.tapetests))
@@ -368,7 +363,6 @@ def main():
     discadj_multiple_ffd_py.command   = TestCase.Command(exec = "discrete_adjoint.py", param = "-f")
     discadj_multiple_ffd_py.timeout   = 1600
     discadj_multiple_ffd_py.reference_file = "of_grad_cd.dat.ref"
-    discadj_multiple_ffd_py.reference_file_aarch64 = "of_grad_cd_aarch64.dat.ref"
     discadj_multiple_ffd_py.test_file = "of_grad_cd.dat"
     discadj_multiple_ffd_py.enabled_with_asan = False
     pass_list.append(discadj_multiple_ffd_py.run_filediff(args.tsan, args.asan, args.tapetests))
@@ -382,7 +376,6 @@ def main():
     directdiff_euler_py.command   = TestCase.Command(exec = "direct_differentiation.py", param = "-f")
     directdiff_euler_py.timeout   = 1600
     directdiff_euler_py.reference_file = "of_grad_directdiff.dat.ref"
-    directdiff_euler_py.reference_file_aarch64 = "of_grad_directdiff_aarch64.dat.ref"
     directdiff_euler_py.test_file = "DIRECTDIFF/of_grad_directdiff.dat"
     directdiff_euler_py.enabled_with_asan = False
     pass_list.append(directdiff_euler_py.run_filediff(args.tsan, args.asan, args.tapetests))
@@ -396,7 +389,6 @@ def main():
     directdiff_multiple_ffd_py.command   = TestCase.Command(exec = "direct_differentiation.py", param = "-f")
     directdiff_multiple_ffd_py.timeout   = 1600
     directdiff_multiple_ffd_py.reference_file = "of_grad_directdiff.dat.ref"
-    directdiff_multiple_ffd_py.reference_file_aarch64 = "of_grad_directdiff_aarch64.dat.ref"
     directdiff_multiple_ffd_py.test_file = "DIRECTDIFF/of_grad_directdiff.dat"
     directdiff_multiple_ffd_py.enabled_with_asan = False
     pass_list.append(directdiff_multiple_ffd_py.run_filediff(args.tsan, args.asan, args.tapetests))

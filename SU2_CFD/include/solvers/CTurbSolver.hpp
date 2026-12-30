@@ -40,6 +40,7 @@
 class CTurbSolver : public CScalarSolver<CTurbVariable> {
 protected:
 
+  vector<string> restartFieldNames;  /*!< \brief Restart fields in solution order for the active turbulence model. */
   vector<su2activematrix> Inlet_TurbVars;  /*!< \brief Turbulence variables at inlet profiles */
 
   /*!

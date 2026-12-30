@@ -503,6 +503,11 @@ CNumerics::ResidualType<> CSourceBoussinesq::ComputeResidual(const CConfig* conf
   su2double T0        = config->GetTemperature_FreeStreamND();
   su2double Beta      = config->GetThermal_Expansion_CoeffND();
 
+  /*--- The solution holds the enthalpy, the temperature is a primitive variable. ---*/
+
+  const su2double Temperature = V_i[nDim + 1];
+  const su2double Cp = V_i[nDim + 8];
+
   /*--- Zero the continuity contribution ---*/
 
   residual[0] = 0.0;
@@ -511,8 +516,13 @@ CNumerics::ResidualType<> CSourceBoussinesq::ComputeResidual(const CConfig* conf
    subtracted the operating density * gravity, i.e., removed the
    hydrostatic pressure component (important for pressure BCs). ---*/
 
-  for (iDim = 0; iDim < nDim; iDim++)
-    residual[iDim+1] = Volume * DensityInc_i * ( Beta * (U_i[nDim+1] - T0)) * Gravity_Vector[iDim] / Force_Ref;
+  for (iDim = 0; iDim < nDim; iDim++) {
+    residual[iDim + 1] = Volume * DensityInc_i * (Beta * (Temperature - T0)) * Gravity_Vector[iDim] / Force_Ref;
+
+    /*--- Derivative with respect to the enthalpy, dT/dh = 1/Cp. ---*/
+
+    jacobian[iDim + 1][nDim + 1] = Volume * DensityInc_i * Beta * Gravity_Vector[iDim] / (Cp * Force_Ref);
+  }
 
   /*--- Zero the energy contribution ---*/
 
