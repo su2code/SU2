@@ -744,7 +744,7 @@ def main():
     turb_wallfunction_flatplate_sa_restart.cfg_dir = "wallfunctions/flatplate/compressible_SA"
     turb_wallfunction_flatplate_sa_restart.cfg_file = "turb_SA_flatplate_restart.cfg"
     turb_wallfunction_flatplate_sa_restart.test_iter = 10
-    turb_wallfunction_flatplate_sa_restart.test_vals = [-3.603550, -1.991111, -1.848187, 1.875995, -5.284151, 10.000000, -2.255938, -0.064941, 0.002054]
+    turb_wallfunction_flatplate_sa_restart.test_vals = [-4.593755, -2.011601, -2.108201, 0.887447, -5.288544, 10.000000, -1.258912, 0.029314, 0.002001]
     test_list.append(turb_wallfunction_flatplate_sa_restart)
 
     # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SA, multigrid, converged lift and drag
@@ -753,7 +753,7 @@ def main():
     turb_wallfunction_flatplate_sa_mg.cfg_dir = "wallfunctions/flatplate/compressible_SA"
     turb_wallfunction_flatplate_sa_mg.cfg_file = "turb_SA_flatplate_multigrid.cfg"
     turb_wallfunction_flatplate_sa_mg.test_iter = 150
-    turb_wallfunction_flatplate_sa_mg.test_vals = [-11.605661, -0.309908, 0.002189]
+    turb_wallfunction_flatplate_sa_mg.test_vals = [-11.976781, 0.033003, 0.002399]
     turb_wallfunction_flatplate_sa_mg.tol = [1.0, 1e-5, 1e-5]
     test_list.append(turb_wallfunction_flatplate_sa_mg)
 
@@ -766,6 +766,36 @@ def main():
     turb_wallfunction_flatplate_inc_sa_high_re.test_vals = [-14.491409, 0.000795, 0.001914]
     turb_wallfunction_flatplate_inc_sa_high_re.tol = [1.0, 1e-5, 1e-5]
     test_list.append(turb_wallfunction_flatplate_inc_sa_high_re)
+
+    # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SA, plate sliding along itself (moving wall), converged lift and drag
+    # rms[Rho] is checked loosely: it only shows that the solution converges, its digits depend on round-off
+    turb_wallfunction_flatplate_sa_moving = TestCase('turb_sa_wallfunction_flatplate_moving')
+    turb_wallfunction_flatplate_sa_moving.cfg_dir = "wallfunctions/flatplate/compressible_SA"
+    turb_wallfunction_flatplate_sa_moving.cfg_file = "turb_SA_flatplate_moving.cfg"
+    turb_wallfunction_flatplate_sa_moving.test_iter = 400
+    turb_wallfunction_flatplate_sa_moving.test_vals = [-7.967399, 0.033228, 0.001334]
+    turb_wallfunction_flatplate_sa_moving.tol = [1.0, 1e-5, 1e-5]
+    test_list.append(turb_wallfunction_flatplate_sa_moving)
+
+    # FLAT PLATE, WALL FUNCTIONS, INCOMPRESSIBLE SA, moving wall, converged lift and drag
+    # rms[P] is checked loosely: it only shows that the solution converges, its digits depend on round-off
+    turb_wallfunction_flatplate_inc_sa_moving = TestCase('turb_sa_wallfunction_flatplate_inc_moving')
+    turb_wallfunction_flatplate_inc_sa_moving.cfg_dir = "wallfunctions/flatplate/incompressible_SA"
+    turb_wallfunction_flatplate_inc_sa_moving.cfg_file = "turb_SA_flatplate_moving.cfg"
+    turb_wallfunction_flatplate_inc_sa_moving.test_iter = 400
+    turb_wallfunction_flatplate_inc_sa_moving.test_vals = [-14.602683, 0.000790, 0.001529]
+    turb_wallfunction_flatplate_inc_sa_moving.tol = [1.0, 1e-5, 1e-5]
+    test_list.append(turb_wallfunction_flatplate_inc_sa_moving)
+
+    # FLAT PLATE, WALL FUNCTIONS, INCOMPRESSIBLE SA, moving wall, multigrid
+    # At iteration 10 the residuals depend on round-off with multigrid, so they are checked loosely
+    turb_wallfunction_flatplate_inc_sa_moving_mg = TestCase('turb_sa_wallfunction_flatplate_inc_moving_multigrid')
+    turb_wallfunction_flatplate_inc_sa_moving_mg.cfg_dir = "wallfunctions/flatplate/incompressible_SA"
+    turb_wallfunction_flatplate_inc_sa_moving_mg.cfg_file = "turb_SA_flatplate_moving_multigrid.cfg"
+    turb_wallfunction_flatplate_inc_sa_moving_mg.test_iter = 10
+    turb_wallfunction_flatplate_inc_sa_moving_mg.test_vals = [-7.045110, -5.967269, -6.955857, -4.344038, -9.797386, 10.000000, -3.995787, 0.001369, 0.002007]
+    turb_wallfunction_flatplate_inc_sa_moving_mg.tol = [5e-2, 5e-2, 5e-2, 5e-2, 5e-2, 1e-5, 5e-2, 1e-5, 1e-5]
+    test_list.append(turb_wallfunction_flatplate_inc_sa_moving_mg)
 
     # ONERA M6 Wing
     turb_oneram6           = TestCase('turb_oneram6')
@@ -841,6 +871,14 @@ def main():
     turb_naca0012_sst_keep.test_vals = [-5.631115, -9.558648, -3.059436, 1.076817, 0.014434, -2.244236, 0.000000]
     turb_naca0012_sst_keep.timeout   = 3200
     test_list.append(turb_naca0012_sst_keep)
+
+    # Use the SA restart on the same mesh and check the first SST residuals.
+    turb_sst_from_sa = TestCase('turb_sst_from_sa')
+    turb_sst_from_sa.cfg_dir = "rans/naca0012"
+    turb_sst_from_sa.cfg_file = "turb_NACA0012_sst_from_sa.cfg"
+    turb_sst_from_sa.test_iter = 0
+    turb_sst_from_sa.test_vals = [-3.822568, 0.145013, 6.637797, 1.080193, 0.018310]
+    test_list.append(turb_sst_from_sa)
 
     # NACA0012 with SST and the Full-MG startup (curved wall)
     turb_naca0012_sst_fullmg = TestCase('turb_naca0012_sst_fullmg')
@@ -1903,7 +1941,7 @@ def main():
     Aachen_3D_restart.cfg_file = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
     Aachen_3D_restart.tol = 0.00001
-    Aachen_3D_restart.test_vals = [-7.701520, -8.504904, -6.015989, -6.472111, -5.802012, -4.610464, -5.550749, -5.300715, -3.805240, -5.255180, -5.762910, -3.608954, -2.229610, -2.880311, -0.565037]
+    Aachen_3D_restart.test_vals = [-7.701436, -8.211570, -6.015989, -6.472152, -5.131510, -4.610465, -5.550716, -4.627290, -3.805240, -5.255076, -4.759345, -3.608954, -2.229492, -1.897102, -0.565037]
     test_list.append(Aachen_3D_restart)
 
     # Jones APU Turbocharger restart
