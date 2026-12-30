@@ -906,6 +906,9 @@ void CFlowOutput::ReadVolumeRegions(const CGeometry *geometry, const CConfig *co
 
 void CFlowOutput::SetVolumeOutputPoints(const CGeometry *geometry, const CConfig *config, CustomOutput& output) {
 
+  /*--- Constant expressions have no variables, and are thus set up every time. ---*/
+  if (!output.pointIndices.empty()) return;
+
   if (output.markers.empty()) {
     output.pointIndices.resize(geometry->GetnPointDomain());
     std::iota(output.pointIndices.begin(), output.pointIndices.end(), 0ul);
@@ -914,7 +917,6 @@ void CFlowOutput::SetVolumeOutputPoints(const CGeometry *geometry, const CConfig
 
   if (volumeRegions.empty()) ReadVolumeRegions(geometry, config);
 
-  output.pointIndices.clear();
   for (const auto& name : output.markers) {
     const auto region = volumeRegions.find(name);
     if (region == volumeRegions.end()) {
