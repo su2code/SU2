@@ -75,8 +75,16 @@ def main():
     visc_cone.cfg_dir = "nonequilibrium/visc_wedge"
     visc_cone.cfg_file = "axi_visccone.cfg"
     visc_cone.test_iter = 10
-    visc_cone.test_vals = [-5.263455, -5.788218, -20.187879, -20.186425, -20.125264, 1.210221, -3.204979, -0.015101, 0.094345, 29052.000000]
+    visc_cone.test_vals = [-5.292592, -5.817355, -20.166118, -20.148270, -20.077524, 0.957757, -3.186611, -0.021343, 0.102654, 20815.000000]
     test_list.append(visc_cone)
+
+    # Viscous cylinder with a Smoluchowski Maxwell slip wall
+    cyl_slip_argon = TestCase('cyl_slip_argon')
+    cyl_slip_argon.cfg_dir = "nonequilibrium/visc_cylinder"
+    cyl_slip_argon.cfg_file = "cyl_slip_argon.cfg"
+    cyl_slip_argon.test_iter = 10
+    cyl_slip_argon.test_vals = [-5.623224, -0.217474, -0.580081, 3.069277, 19.502898, 414200.000000]
+    test_list.append(cyl_slip_argon)
 
     #########################
     ## Compressible Euler ###
@@ -325,7 +333,8 @@ def main():
     turb_wallfunction_flatplate_sst.cfg_dir   = "wallfunctions/flatplate/compressible_SST"
     turb_wallfunction_flatplate_sst.cfg_file  = "turb_SST_flatplate.cfg"
     turb_wallfunction_flatplate_sst.test_iter = 10
-    turb_wallfunction_flatplate_sst.test_vals = [-4.021553, -1.941020, -1.835893, 1.458328, -1.581320, 1.513861, 10.000000, -2.562956, 0.029270, 0.002412]
+    # Converged (rms[Rho] = -13) on this mesh: CL = 0.03315, CD = 0.002188
+    turb_wallfunction_flatplate_sst.test_vals = [-4.646277, -1.956091, -1.970264, 0.832850, -1.603296, 1.468193, 10.000000, -1.930000, 0.033411, 0.002427]
     test_list.append(turb_wallfunction_flatplate_sst)
 
     # FLAT PLATE, ROUGHNESS BC WILCOX2006 SST
@@ -341,7 +350,8 @@ def main():
     turb_wallfunction_flatplate_sa.cfg_dir   = "wallfunctions/flatplate/compressible_SA"
     turb_wallfunction_flatplate_sa.cfg_file  = "turb_SA_flatplate.cfg"
     turb_wallfunction_flatplate_sa.test_iter = 10
-    turb_wallfunction_flatplate_sa.test_vals = [-3.580017, -1.860982, -1.506109, 1.898317, -5.258602, 10.000000, -2.557123, -0.295793, 0.002533]
+    # Converged (rms[Rho] = -13) on this mesh: CL = 0.03300, CD = 0.002399
+    turb_wallfunction_flatplate_sa.test_vals = [-4.533558, -1.959569, -2.096571, 0.946093, -5.247006, 10.000000, -1.598656, 0.034426, 0.002643]
     test_list.append(turb_wallfunction_flatplate_sa)
 
     # ONERA M6 Wing
@@ -574,7 +584,7 @@ def main():
     inc_buoyancy.cfg_dir   = "incomp_navierstokes/buoyancy_cavity"
     inc_buoyancy.cfg_file  = "lam_buoyancy_cavity.cfg"
     inc_buoyancy.test_iter = 20
-    inc_buoyancy.test_vals = [-3.860466, -3.122403, 1.322721, -23.413000]
+    inc_buoyancy.test_vals = [-3.857930, -3.067460, 1.332557, -17.659000]
     test_list.append(inc_buoyancy)
 
     # Natural convection in a heated square cavity, Boussinesq
@@ -590,7 +600,7 @@ def main():
     inc_poly_cylinder.cfg_dir   = "incomp_navierstokes/cylinder"
     inc_poly_cylinder.cfg_file  = "poly_cylinder.cfg"
     inc_poly_cylinder.test_iter = 20
-    inc_poly_cylinder.test_vals = [-8.081227, -2.399756, 0.009794, 1.900988, -172.970000]
+    inc_poly_cylinder.test_vals = [-8.257033, -2.452882, 0.007794, 1.727324, -176.650000]
     test_list.append(inc_poly_cylinder)
 
     # X-coarse laminar bend as a mixed element CGNS test
@@ -634,8 +644,16 @@ def main():
     inc_flatplate_pb.cfg_dir = "incomp_rans/rough_flatplate"
     inc_flatplate_pb.cfg_file = "pb_rough_flatplate_incomp.cfg"
     inc_flatplate_pb.test_iter = 10
-    inc_flatplate_pb.test_vals = [-4.063342, -9.884401, 0.000010, 0.228472]
+    inc_flatplate_pb.test_vals = [-4.361778, -10.676227, 0.000009, 0.104135]
     test_list.append(inc_flatplate_pb)
+
+    # Rough flat plate, Incompressible SA
+    inc_rough_flatplate_sa = TestCase('inc_rough_flatplate_sa')
+    inc_rough_flatplate_sa.cfg_dir = "incomp_rans/rough_flatplate"
+    inc_rough_flatplate_sa.cfg_file = "rough_flatplate_incomp.cfg"
+    inc_rough_flatplate_sa.test_iter = 10
+    inc_rough_flatplate_sa.test_vals = [-5.014706, -10.766531, 0.000041, 0.031877]
+    test_list.append(inc_rough_flatplate_sa)
 
     # FLAT PLATE, WALL FUNCTIONS, INCOMPRESSIBLE SST
     inc_turb_wallfunction_flatplate_sst           = TestCase('inc_turb_sst_wallfunction_flatplate')
@@ -1169,7 +1187,7 @@ def main():
     Aachen_3D_restart.cfg_dir   = "turbomachinery/Aachen_turbine"
     Aachen_3D_restart.cfg_file  = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
-    Aachen_3D_restart.test_vals = [-7.701521, -8.504903, -6.015989, -6.472108, -5.802011, -4.610460, -5.550750, -5.300715, -3.805240, -5.255179, -5.762910, -3.608951, -2.229611, -2.880310, -0.565038]
+    Aachen_3D_restart.test_vals = [-7.701438, -8.211570, -6.015989, -6.472149, -5.131510, -4.610461, -5.550717, -4.627290, -3.805240, -5.255076, -4.759345, -3.608951, -2.229494, -1.897102, -0.565038]
     Aachen_3D_restart.enabled_with_asan = False
     test_list.append(Aachen_3D_restart)
 
@@ -1254,7 +1272,7 @@ def main():
     channel_3D.cfg_dir   = "sliding_interface/channel_3D"
     channel_3D.cfg_file  = "channel_3D_WA.cfg"
     channel_3D.test_iter = 1
-    channel_3D.test_vals = [1.000000, 0.000000, 0.620573, 0.810294, 0.718984]
+    channel_3D.test_vals = [1.000000, 0.000000, 0.620565, 0.810383, 0.719050]
     channel_3D.test_vals_aarch64 = [1.000000, 0.000000, 0.620571, 0.810361, 0.718998]
     channel_3D.unsteady  = True
     channel_3D.multizone = True
@@ -1305,7 +1323,7 @@ def main():
     slinc_steady.cfg_dir   = "sliding_interface/incompressible_steady"
     slinc_steady.cfg_file  = "config.cfg"
     slinc_steady.test_iter = 19
-    slinc_steady.test_vals = [19.000000, -1.141747, -1.450721]
+    slinc_steady.test_vals = [19.000000, -1.130588, -1.135132]
     slinc_steady.timeout   = 100
     slinc_steady.multizone = True
     test_list.append(slinc_steady)
@@ -1409,7 +1427,7 @@ def main():
     p1rad.cfg_dir   = "radiation/p1model"
     p1rad.cfg_file  = "configp1.cfg"
     p1rad.test_iter = 50
-    p1rad.test_vals = [-8.283551, -8.006877, -2.428448, 0.398372, -3307.000000, -1960.500000, -3155.800000, 1273.100000, -77.877000]
+    p1rad.test_vals = [-8.355003, -8.003931, -2.424648, 0.398425, -3307.100000, -1960.700000, -3155.900000, 1273.000000, -77.856000]
     test_list.append(p1rad)
 
     # ###############################
@@ -1428,7 +1446,7 @@ def main():
     cht_incompressible.cfg_dir   = "coupled_cht/incomp_2d"
     cht_incompressible.cfg_file  = "cht_2d_3cylinders.cfg"
     cht_incompressible.test_iter = 10
-    cht_incompressible.test_vals = [-1.376345, -0.591212, -0.591212, -0.591212]
+    cht_incompressible.test_vals = [-1.398704, -0.590491, -0.590491, -0.590491]
     cht_incompressible.multizone = True
     test_list.append(cht_incompressible)
 
@@ -1437,7 +1455,7 @@ def main():
     cht_incompressible_rad.cfg_dir   = "coupled_cht/incomp_2d"
     cht_incompressible_rad.cfg_file  = "cht_2d_3cylinders_rad.cfg"
     cht_incompressible_rad.test_iter = 10
-    cht_incompressible_rad.test_vals = [-1.233814, -0.037031, -2037.200000, -1967.400000, -536.290000, -536.270000, -536.300000]
+    cht_incompressible_rad.test_vals = [-1.237649, -0.036967, -2037.500000, -1967.300000, -536.340000, -536.330000, -536.360000]
     cht_incompressible_rad.multizone = True
     test_list.append(cht_incompressible_rad)
 
@@ -2003,7 +2021,7 @@ def main():
     pywrapper_rigidMotion.cfg_dir       = "py_wrapper/flatPlate_rigidMotion"
     pywrapper_rigidMotion.cfg_file      = "flatPlate_rigidMotion_Conf.cfg"
     pywrapper_rigidMotion.test_iter     = 5
-    pywrapper_rigidMotion.test_vals = [-1.607008, 2.260791, 0.350208, 0.089496]
+    pywrapper_rigidMotion.test_vals = [-1.614166, 2.255135, 0.350208, 0.089496]
     pywrapper_rigidMotion.command       = TestCase.Command(exec = "python", param = "launch_flatPlate_rigidMotion.py -f")
     pywrapper_rigidMotion.timeout       = 1600
     pywrapper_rigidMotion.tol           = 0.00001

@@ -251,6 +251,45 @@ TEST_CASE("Periodic slip-wall normal", "[Periodic]") {
   CHECK(error < 1e-12);
 }
 
+TEST_CASE("Surface areas on the coarse grids", "[Multigrid]") {
+  UnitQuadTestCase field;
+  field.SetOption("MESH_BOX_LENGTH= 2,1,1");
+  field.AddOption("MGLEVEL= 1\nMG_MIN_MESHSIZE= 1");
+  field.InitConfig();
+  field.InitGeometry(true);
+  const auto* config = field.config.get();
+  auto* fine = field.geometry.get();
+  CMultiGridGeometry coarse(fine, field.config.get(), 1);
+  REQUIRE(config->GetnMGLevels() == 1);
+  coarse.SetPoint_Connectivity(fine);
+  coarse.SetEdges();
+  coarse.SetVertex(fine, config);
+  coarse.SetControlVolume(fine, ALLOCATE);
+  coarse.SetBoundControlVolume(fine, config, ALLOCATE);
+  coarse.SetCoord(fine);
+  coarse.PreprocessP2PComms(&coarse, field.config.get());
+  CGeometry* grids[] = {fine, &coarse};
+
+  /*--- Areas of the box: length in x times 1 on the lower wall, 1 on the side. ---*/
+  auto checkAreas = [&](double length) {
+    for (const auto* grid : grids) {
+      for (auto iMarker = 0u; iMarker < grid->GetnMarker(); ++iMarker) {
+        const auto tag = config->GetMarker_All_TagBound(iMarker);
+        if (tag == "y_minus") CHECK(SU2_TYPE::GetValue(grid->GetSurfaceArea(config, iMarker)) == Approx(length));
+        if (tag == "x_minus") CHECK(SU2_TYPE::GetValue(grid->GetSurfaceArea(config, iMarker)) == Approx(1.0));
+      }
+    }
+  };
+  CGeometry::ComputeSurfaceAreaAllGrids(grids, config);
+  checkAreas(2.0);
+
+  /*--- Stretch the box in x. ---*/
+  for (auto iPoint = 0ul; iPoint < fine->GetnPoint(); ++iPoint)
+    fine->nodes->SetCoord(iPoint, 0, 1.5 * fine->nodes->GetCoord(iPoint, 0));
+  CGeometry::UpdateGeometry(grids, field.config.get());
+  checkAreas(3.0);
+}
+
 TEST_CASE("Periodic volume refresh after mesh deformation", "[Periodic]") {
   UnitQuadTestCase field;
   const auto start = field.config_options.find("MARKER_HEATFLUX=");

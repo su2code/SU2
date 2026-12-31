@@ -112,6 +112,20 @@ TEST_CASE("MARKER_OUTLET_BACKFLOW rejects a negative total temperature", "[.Outl
   SUCCEED("A negative MARKER_OUTLET_BACKFLOW total temperature was not rejected");
 }
 
+TEST_CASE("NEMO Navier Stokes discrete adjoint is rejected", "[.NemoNavierStokesDiscreteAdjoint]") {
+  BuildConfig(
+      "SOLVER= NEMO_NAVIER_STOKES\n"
+      "MATH_PROBLEM= DISCRETE_ADJOINT\n"
+      "GAS_MODEL= AIR-5\n"
+      "GAS_COMPOSITION= (0.77, 0.23, 0.0, 0.0, 0.0)\n"
+      "FLUID_MODEL= SU2_NONEQ\n"
+      "MESH_FORMAT= BOX\n"
+      "MESH_BOX_SIZE= 4,4,4\n"
+      "MESH_BOX_LENGTH= 1,1,1\n"
+      "MESH_BOX_OFFSET= 0,0,0\n");
+  SUCCEED("NEMO_NAVIER_STOKES with MATH_PROBLEM= DISCRETE_ADJOINT was not rejected");
+}
+
 TEST_CASE("INIT_OPTION_INC defaults", "[Config]") {
   /*--- Without the option each fluid model keeps the density it used before INIT_OPTION_INC existed. ---*/
 

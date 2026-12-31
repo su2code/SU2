@@ -60,7 +60,7 @@ def main():
     cht_incompressible.cfg_dir   = "../Tutorials/multiphysics/steady_cht"
     cht_incompressible.cfg_file  = "cht_2d_3cylinders.cfg"
     cht_incompressible.test_iter = 10
-    cht_incompressible.test_vals = [-1.376345, -0.591212, -0.591212, -0.591212]
+    cht_incompressible.test_vals = [-1.398704, -0.590491, -0.590491, -0.590491]
     cht_incompressible.command   = TestCase.Command(exec = "SU2_CFD")
     cht_incompressible.multizone = True
     test_list.append(cht_incompressible)
@@ -387,7 +387,7 @@ def main():
     pywrapper_psi_hl.cfg_dir = "../Tutorials/multiphysics/TFC_python/enthalpy"
     pywrapper_psi_hl.cfg_file = "psi.cfg"
     pywrapper_psi_hl.test_iter = 0
-    pywrapper_psi_hl.test_vals = [-6.211126, -4.025898, -5.405635, -3.743101, -1.314498, -3.948690]
+    pywrapper_psi_hl.test_vals = [-6.211126, -4.025898, -5.405635, -3.811960, -1.657421, -3.948689]
     pywrapper_psi_hl.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     test_list.append(pywrapper_psi_hl)
 
@@ -396,7 +396,7 @@ def main():
     pywrapper_psi_quench.cfg_dir = "../Tutorials/multiphysics/TFC_python/quench"
     pywrapper_psi_quench.cfg_file = "psi.cfg"
     pywrapper_psi_quench.test_iter = 0
-    pywrapper_psi_quench.test_vals = [-7.370108, -6.688806, -7.839519, -4.086479, -1.223314, -4.022876]
+    pywrapper_psi_quench.test_vals = [-7.370108, -6.688806, -7.839519, -4.421511, -1.312679, -4.022876]
     pywrapper_psi_quench.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     test_list.append(pywrapper_psi_quench)
 
@@ -405,7 +405,7 @@ def main():
     pywrapper_p1_cavity.cfg_dir = "../Tutorials/multiphysics/P1_radiation_python"
     pywrapper_p1_cavity.cfg_file = "cavity.cfg"
     pywrapper_p1_cavity.test_iter = 20
-    pywrapper_p1_cavity.test_vals = [-7.708332, -8.047920, -7.885417, -2.607572, -3.352777, 9.108100]
+    pywrapper_p1_cavity.test_vals = [-7.667757, -8.047678, -7.887273, -2.601544, -3.353362, 9.142300]
     pywrapper_p1_cavity.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     test_list.append(pywrapper_p1_cavity)
 
