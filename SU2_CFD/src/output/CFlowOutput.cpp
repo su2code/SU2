@@ -1090,7 +1090,7 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
 
           /*--- The contributions of periodic points add up, hence the periodic volume is not needed here. Axisymmetric
            * volumes use the radius of the point, not of the centroid of its dual volume. Points on the axis have no
-           * weight and the outermost points have too much, which cancels out over the entire domain. ---*/
+           * weight and the outermost points have too much, which almost cancels out over the entire domain. ---*/
           su2double weight = geometry->nodes->GetVolume(iPoint);
           if (axisymmetric) weight *= 2 * PI_NUMBER * geometry->nodes->GetCoord(iPoint, 1);
           local_integral[1] += weight;
