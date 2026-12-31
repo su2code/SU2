@@ -25,6 +25,9 @@
  */
 
 #include "catch.hpp"
+#include <iostream>
+#include <memory>
+#include "../../UnitQuadTestCase.hpp"
 #include "../../../SU2_CFD/include/solvers/CNEMOEulerSolver.hpp"
 
 TEST_CASE("NEMO under-relaxation limits species and total-energy updates", "[NEMO][Solver]") {
@@ -56,4 +59,46 @@ TEST_CASE("NEMO under-relaxation limits species and total-energy updates", "[NEM
         CNEMOEulerSolver::ComputeUnderRelaxationFactor(nSpecies, nVar, solution, test.update, allowableRatio);
     CHECK(factor == Approx(test.expected).margin(1e-12));
   }
+}
+
+TEST_CASE("CNEMOEulerSolver initializes omp_chunk_size to a positive static chunk size", "[NEMO][Solver]") {
+  struct TestNEMOEulerSolver : public CNEMOEulerSolver {
+    using CNEMOEulerSolver::CNEMOEulerSolver;
+    using CNEMOEulerSolver::omp_chunk_size;
+    using CNEMOEulerSolver::OMP_MAX_SIZE;
+  };
+
+  UnitQuadTestCase test;
+  test.SetOption("SOLVER= NEMO_EULER");
+  test.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
+  test.SetOption("MARKER_HEATFLUX= NONE");
+  test.SetOption("MARKER_CUSTOM= NONE");
+  test.AddOption("MARKER_FAR= (x_minus, x_plus, y_minus, y_plus, z_minus, z_plus)");
+  test.AddOption("GAS_MODEL= AIR-5");
+  test.AddOption("GAS_COMPOSITION= (0.77, 0.23, 0.0, 0.0, 0.0)");
+  test.AddOption("FLUID_MODEL= SU2_NONEQ");
+  test.AddOption("FREESTREAM_PRESSURE= 1000.0");
+  test.AddOption("FREESTREAM_TEMPERATURE= 300.0");
+  test.AddOption("FREESTREAM_TEMPERATURE_VE= 300.0");
+  test.AddOption("CONV_NUM_METHOD_FLOW= AUSM");
+  test.AddOption("MUSCL_FLOW= NO");
+  test.AddOption("TIME_DISCRE_FLOW= EULER_EXPLICIT");
+
+  std::unique_ptr<TestNEMOEulerSolver> solver;
+  {
+    struct RestoreCout {
+      std::streambuf* buffer = std::cout.rdbuf();
+      ~RestoreCout() { std::cout.rdbuf(buffer); }
+    } restoreCout;
+
+    test.InitConfig();
+    test.InitGeometry();
+    std::cout.rdbuf(nullptr);
+    solver = std::make_unique<TestNEMOEulerSolver>(test.geometry.get(), test.config.get(), MESH_0);
+  }
+
+  const auto expected =
+      computeStaticChunkSize(test.geometry->GetnPoint(), omp_get_max_threads(), TestNEMOEulerSolver::OMP_MAX_SIZE);
+  CHECK(solver->omp_chunk_size > 0);
+  CHECK(solver->omp_chunk_size == expected);
 }

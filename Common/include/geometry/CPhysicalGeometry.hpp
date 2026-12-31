@@ -337,6 +337,50 @@ class CPhysicalGeometry final : public CGeometry {
    */
   void PrepareAdjacency(const CConfig* config);
 
+#if defined(HAVE_MPI) && defined(HAVE_PARMETIS)
+  /*!
+   * \brief ParMETIS edge weights that make cutting across the short edges of anisotropic cells expensive.
+   * \param[in] maxWeight - Cap on the weight of any edge.
+   * \return One weight per entry of the adjacency array.
+   */
+  vector<idx_t> ComputeAnisotropyEdgeWeights(long maxWeight) const;
+
+  /*!
+   * \brief Reads, for any global points of the linear partition, the values each rank holds for its own points.
+   * \param[in] wanted - Global indices to read.
+   * \param[in] localValue - nComp values of every local point.
+   * \param[in] type - MPI type of T.
+   * \param[in] nComp - Values per point.
+   * \return The nComp values of each wanted point.
+   */
+  template <class T>
+  vector<T> FetchFromOwners(const vector<unsigned long>& wanted, const vector<T>& localValue, MPI_Datatype type,
+                            unsigned short nComp = 1) const;
+
+  /*!
+   * \brief Joins points into lines along edges that both points choose among their two strongest.
+   * Names each line by its lowest global index.
+   * \param[in] adjwgt - Anisotropy weight of every entry of the adjacency array.
+   * \param[out] lineEdge - Whether each entry of the adjacency array is a line edge.
+   * \return Global index of the root of the line of every local point, the point itself when it is on no line.
+   */
+  vector<unsigned long> LinkAnisotropicLines(const vector<idx_t>& adjwgt, vector<char>& lineEdge) const;
+
+  /*!
+   * \brief Moves each split line to the partition that holds most of its points and stays within the load tolerance.
+   * \param[in] root - Line roots from LinkAnisotropicLines.
+   * \param[in] vwgt - Vertex weight of every local point.
+   * \param[in] maxImbalance - Largest partition load over the mean load.
+   * \param[in,out] part - Partition of every local point.
+   * \param[out] longestLine - Number of points of the longest line.
+   * \param[out] nSplit - Number of lines left split.
+   * \return Number of points that changed partition, summed over all ranks.
+   */
+  unsigned long KeepLinesTogether(const vector<unsigned long>& root, const vector<idx_t>& vwgt,
+                                  passivedouble maxImbalance, vector<idx_t>& part, unsigned long& longestLine,
+                                  unsigned long& nSplit) const;
+#endif
+
   /*!
    * \brief Find repeated nodes between two elements to identify the common face.
    * \param[in] first_elem - Identification of the first element.
@@ -444,12 +488,6 @@ class CPhysicalGeometry final : public CGeometry {
    * \param[in] action - Allocate or not the new elements.
    */
   void SetBoundControlVolume(const CConfig* config, unsigned short action) override;
-
-  /*!
-   * \brief Set the maximum cell-center to cell-center distance for CVs.
-   * \param[in] config - Definition of the particular problem.
-   */
-  void SetMaxLength(CConfig* config) override;
 
   /*!
    * \brief Set the Tecplot file.

@@ -85,6 +85,7 @@ Gaurav Bansal
 Giacomo Baldan
 Giulio Gori
 Guillaume Bâty
+Haojia Zhao
 Harichand M V
 HL Kline
 HL Zhi
@@ -146,6 +147,7 @@ Thomas D. Economon
 Tim Albring
 TobiKattmann
 Trent Lukaczyk
+Vaibhav Hiwale
 Vikram Bharadwaj
 Vinzenz Götz
 VivaanKhatri
