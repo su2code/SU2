@@ -1,4 +1,4 @@
-﻿/*!
+/*!
  * \file CIncIdealGasNASA.hpp
  * \brief Defines the ideal gas with NASA 9-coefficient polynomial model.
  * \author E. L. Gevard
