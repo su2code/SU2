@@ -586,7 +586,6 @@ def main():
     inc_lam_channel_volume.test_vals = [4.000000, 320.750000, 307.000000, 322.800000, 5.740600, 0.653500, 330.960000]
     test_list.append(inc_lam_channel_volume)
 
-
     # Buoyancy-driven cavity
     inc_buoyancy          = TestCase('inc_buoyancy')
     inc_buoyancy.cfg_dir   = "incomp_navierstokes/buoyancy_cavity"
