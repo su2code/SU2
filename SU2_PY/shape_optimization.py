@@ -245,36 +245,12 @@ def shape_optimization(
         and config.get("RESTART_SOL", "NO") == "YES"
         and gradient != "CONTINUOUS_ADJOINT"
     ):
-        # needs to be handled...
-        filename = config["RESTART_FILENAME"].split(".")
-        # join everything except the last extension
-        if filename[-1] == ".dat":
-            restart_name = ".".join(filename[:-1])
-        else:
-            restart_name = config["RESTART_FILENAME"]
-
-        restart_filename = (
-            restart_name + "_" + str(int(config["RESTART_ITER"]) - 1).zfill(5) + ".dat"
-        )
-        if not os.path.isfile(
-            restart_filename
-        ):  # throw, if restart files does not exist
-            sys.exit("Error: Restart file <" + restart_filename + "> not found.")
-        state["FILES"]["RESTART_FILE_1"] = restart_filename
-
-        # use only, if time integration is second order
-        if config.get("TIME_MARCHING", "NO") == "DUAL_TIME_STEPPING-2ND_ORDER":
-            restart_filename = (
-                restart_name
-                + "_"
-                + str(int(config["RESTART_ITER"]) - 2).zfill(5)
-                + ".dat"
-            )
-            if not os.path.isfile(
-                restart_filename
-            ):  # throw, if restart files does not exist
+        restart_files = SU2.io.unsteady_restart_files(config)
+        for i, restart_filename in enumerate(restart_files, start=1):
+            if not os.path.isfile(restart_filename):
+                # throw, if restart file does not exist
                 sys.exit("Error: Restart file <" + restart_filename + "> not found.")
-            state["FILES"]["RESTART_FILE_2"] = restart_filename
+            state["FILES"]["RESTART_FILE_" + str(i)] = restart_filename
 
     # Project
 

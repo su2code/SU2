@@ -63,8 +63,7 @@ def main():
     flatplate_sst1994m.cfg_dir   = "vandv/rans/flatplate"
     flatplate_sst1994m.cfg_file  = "turb_flatplate_sst.cfg"
     flatplate_sst1994m.test_iter = 5
-    flatplate_sst1994m.test_vals = [-13.041030, -10.136996, -10.941711, -7.986212, -10.323862, -4.732531, 0.002801]
-    flatplate_sst1994m.test_vals_aarch64 = [-13.021715, -9.534786, -10.401912, -7.501836, -9.750800, -4.850665, 0.002807]
+    flatplate_sst1994m.test_vals = [-5.418449, -3.351150, -2.912790, 0.065870, -2.985271, 1.227315, 0.002802]
     test_list.append(flatplate_sst1994m)
 
     # bump in channel - sst-v1994m
@@ -72,8 +71,7 @@ def main():
     bump_sst1994m.cfg_dir   = "vandv/rans/bump_in_channel"
     bump_sst1994m.cfg_file  = "turb_bump_sst.cfg"
     bump_sst1994m.test_iter = 5
-    bump_sst1994m.test_vals = [-11.928276, -10.095787, -9.512963, -6.445637, -11.774253, -6.985525, 0.004931]
-    bump_sst1994m.test_vals_aarch64 = [-13.042689, -10.812982, -10.604523, -7.655547, -10.816257, -5.308083, 0.004911]
+    bump_sst1994m.test_vals = [-6.497322, -4.234388, -3.813607, -1.011693, -4.012643, 0.181789, 0.004933]
     test_list.append(bump_sst1994m)
 
     # SWBLI SA
@@ -81,8 +79,7 @@ def main():
     swbli_sa.cfg_dir   = "vandv/rans/swbli"
     swbli_sa.cfg_file  = "config_sa.cfg"
     swbli_sa.test_iter = 5
-    swbli_sa.test_vals = [-11.504424, -10.941741, -12.049925, -10.586263, -16.090385, 0.002242, -1.614365, 1.340100]
-    swbli_sa.test_vals_aarch64 = [-11.504424, -10.941741, -12.049925, -10.586263, -16.090385, 0.002242, -1.614365, 1.340100]
+    swbli_sa.test_vals         = [-8.692520, -8.335550, -8.419355, -7.670666, -12.947167, 0.002242, -1.240995, 1.340100]
     test_list.append(swbli_sa)
 
 
@@ -91,7 +88,7 @@ def main():
     swbli_sst.cfg_dir   = "vandv/rans/swbli"
     swbli_sst.cfg_file  = "config_sst.cfg"
     swbli_sst.test_iter = 5
-    swbli_sst.test_vals = [-11.569218, -10.909086, -11.607984, -10.431163, -11.407588, -2.637660, 0.001816, -1.305818, -3.514590, 13.399000]
+    swbli_sst.test_vals = [-6.629003, -5.974424, -6.441377, -5.452202, -7.662611, 0.071744, 0.001815, -1.199321, -3.785268, 13.399000]
     test_list.append(swbli_sst)
 
     # DSMA661 - SA
@@ -99,8 +96,8 @@ def main():
     dsma661_sa.cfg_dir    = "vandv/rans/dsma661"
     dsma661_sa.cfg_file   = "dsma661_sa_config.cfg"
     dsma661_sa.test_iter  = 5
-    dsma661_sa.test_vals = [-11.255401, -8.243277, -9.037333, -5.927120, -10.737675, 0.155687, 0.024232]
-    dsma661_sa.test_vals_aarch64 = [-11.293183, -8.241775, -9.083761, -6.011398, -10.737680, 0.155687, 0.024232]
+    dsma661_sa.test_vals  = [-11.260291, -8.243314, -9.025216, -5.935216, -10.737672, 0.155687, 0.024232]
+    dsma661_sa.test_vals_aarch64 = [-11.267722, -8.241111, -9.053290, -5.955097, -10.737670, 0.155687, 0.024232]
     test_list.append(dsma661_sa)
 
     # DSMA661 - SST-V2003m
@@ -108,8 +105,7 @@ def main():
     dsma661_sst.cfg_dir   = "vandv/rans/dsma661"
     dsma661_sst.cfg_file  = "dsma661_sst_config.cfg"
     dsma661_sst.test_iter = 5
-    dsma661_sst.test_vals = [-11.025513, -8.156985, -9.056477, -5.949486, -10.650930, -7.888614, 0.155882, 0.023344]
-    dsma661_sst.test_vals_aarch64 = [-10.977195, -8.403731, -8.747068, -5.808899, -10.522786, -7.369851, 0.155875, 0.023353]
+    dsma661_sst.test_vals = [-2.616671, 0.009492, -0.244740, 2.840296, -2.180395, 1.413352, 0.156029, 0.023339]
     test_list.append(dsma661_sst)
 
     ##########################
@@ -121,8 +117,7 @@ def main():
     sandiajet_sst.cfg_dir   = "vandv/species_transport/sandia_jet"
     sandiajet_sst.cfg_file  = "validation.cfg"
     sandiajet_sst.test_iter = 5
-    sandiajet_sst.test_vals = [-4.930056, -3.072757, -3.531918, -3.632221, 1.186029, -6.175344, 5.000000, -1.413277, 5.000000, -4.735602, 5.000000, -1.923999, 0.000256, 0.000000, 0.000000, 0.000256, 4126.200000, 4008.100000, 62.399000, 55.713000]
-    sandiajet_sst.test_vals_aarch64 = [-8.271400, -6.305945, -6.123143, -5.634565, -1.687556, -7.869775, 5.000000, -1.527449, 5.000000, -4.053788, 5.000000, -2.303502, 0.000257, 0.000000, 0.000000, 0.000257, 4020.500000, 3919.900000, 49.151000, 51.436000]
+    sandiajet_sst.test_vals = [-6.348780, -4.014391, -4.954726, -4.058270, 0.478184, -6.739116, 5.000000, -1.703246, 5.000000, -4.653594, 5.000000, -1.869184, 0.000257, 0.000000, 0.000000, 0.000257, 4052.700000, 3952.600000, 48.747000, 51.305000]
     test_list.append(sandiajet_sst)
 
     #################

@@ -69,6 +69,29 @@ private:
   void BoundaryFlux(CGeometry* geometry, CSolver** solver_container, CConfig* config, const ScalarFluxOptions& opt,
                     unsigned short val_marker);
 
+
+   /*!
+   * \brief A virtual member.
+   * \param[in] solver - Solver container
+   * \param[in] geometry - Geometrical definition.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void SetDES_LengthScale(CSolver** solver,
+                          CGeometry *geometry,
+                          CConfig *config);
+
+  /*!
+   * \brief Verify that free-stream k and omega are positive and finite, stopping with an error otherwise.
+   * \param[in] context - Optional prefix describing why the free-stream values are required.
+   */
+  void CheckFreeStreamTurb(const string& context = "") const;
+
+  /*!
+   * \brief Ensure kept free-stream k and omega are positive and finite when an SST restart field is missing.
+   * \param[in] restart_filename - Name of the restart file being loaded.
+   */
+  void ValidateMissingRestartFields(const string& restart_filename) const override;
+
 public:
   /*!
    * \brief Constructor.

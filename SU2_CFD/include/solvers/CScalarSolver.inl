@@ -412,6 +412,8 @@ void CScalarSolver<VariableType>::BC_Periodic(CGeometry* geometry, CSolver** sol
    accumulated corectly during the communications. For implicit calculations
    the Jacobians and linear system are also correctly adjusted here. ---*/
 
+  CouplePeriodicJacobian(geometry, config);
+
   for (unsigned short iPeriodic = 1; iPeriodic <= config->GetnMarker_Periodic() / 2; iPeriodic++) {
     InitiatePeriodicComms(geometry, config, iPeriodic, PERIODIC_RESIDUAL);
     CompletePeriodicComms(geometry, config, iPeriodic, PERIODIC_RESIDUAL);
@@ -863,17 +865,8 @@ void CScalarSolver<VariableType>::SetResidual_DualTime(CGeometry* geometry, CSol
 
       /*--- Compute the Jacobian contribution due to the dual time source term. ---*/
       if (implicit) {
-        su2double diag_factor = 1.0;
-        if (Conservative) {
-          if (bounded_scalar) {
-            if (first_order)  diag_factor = Density_n;
-            if (second_order) diag_factor = (4.0 * Density_n - Density_nM1) / 3.0;
-          } else {
-            diag_factor = Density_nP1;
-          }
-        }
-        if (first_order)  Jacobian.AddVal2Diag(iPoint, diag_factor * Volume_nP1 / TimeStep);
-        if (second_order) Jacobian.AddVal2Diag(iPoint, diag_factor * 3.0 * Volume_nP1 / (2.0 * TimeStep));
+        if (first_order) Jacobian.AddVal2Diag(iPoint, Volume_nP1 / TimeStep);
+        if (second_order) Jacobian.AddVal2Diag(iPoint, (Volume_nP1 * 3.0) / (2.0 * TimeStep));
       }
     }
     END_SU2_OMP_FOR

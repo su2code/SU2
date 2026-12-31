@@ -75,7 +75,6 @@ class CFVMFlowSolverBase : public CSolver {
   su2double* Velocity_Inf = nullptr; /*!< \brief Flow Velocity vector at the infinity. */
 
   su2double Viscosity_Inf; /*!< \brief Viscosity at the infinity. */
-  su2double Tke_Inf;       /*!< \brief Turbulent kinetic energy at the infinity. */
 
   su2double StrainMag_Max; /*!< \brief Maximum Strain Rate magnitude. */
   su2double Omega_Max;     /*!< \brief Maximum Omega. */
@@ -177,11 +176,13 @@ class CFVMFlowSolverBase : public CSolver {
   vector<su2double> MaxHF_Visc;          /*!< \brief Maximum heat flux (viscous contribution) for each boundary. */
   su2double AllBound_HF_Visc = 0.0;      /*!< \brief Heat load (viscous contribution) for all the boundaries. */
   su2double AllBound_MaxHF_Visc = 0.0;   /*!< \brief Maximum heat flux (viscous contribution) for all boundaries. */
+  const CRadP1Solver* RadSolver = nullptr;    /*!< \brief Radiation solver, whose wall heat flux is added to HeatFlux. */
 
   vector<vector<su2double> > Inlet_Ptotal;      /*!< \brief Value of the Total P. */
   vector<vector<su2double> > Inlet_Ttotal;      /*!< \brief Value of the Total T. */
   vector<su2activematrix> Inlet_FlowDir;        /*!< \brief Value of the Flow Direction. */
   vector<vector<su2double> > HeatFlux;          /*!< \brief Heat transfer coefficient for each boundary and vertex. */
+  vector<vector<WallHeatFluxComponents>> HeatFluxComponents;  /*!< \brief Optional NEMO wall fluxes by marker and vertex. */
   vector<vector<su2double> > HeatFluxTarget;    /*!< \brief Heat transfer coefficient for each boundary and vertex. */
   vector<su2activematrix> CharacPrimVar;        /*!< \brief Value of the characteristic variables at each boundary. */
   vector<su2activematrix> CSkinFriction;        /*!< \brief Skin friction coefficient for each boundary and vertex. */
@@ -239,7 +240,9 @@ class CFVMFlowSolverBase : public CSolver {
    * \brief Protected constructor, this class is not directly instantiable.
    */
   CFVMFlowSolverBase(const CGeometry& geometry, const CConfig& config)
-    : CSolver(), prim_idx(geometry.GetnDim(), config.GetnSpecies()) {}
+      : CSolver(),
+        prim_idx(geometry.GetnDim(), config.GetnSpecies()),
+        omp_chunk_size(computeStaticChunkSize(geometry.GetnPoint(), omp_get_max_threads(), OMP_MAX_SIZE)) {}
 
   /*!
    * \brief Set reference values for pressure, forces, etc., e.g. "AeroCoeffForceRef".
@@ -374,7 +377,9 @@ class CFVMFlowSolverBase : public CSolver {
       const su2double* const* visc;
       struct Row {
         const su2double *c, *v;
-        su2double operator[](unsigned long j) const { return c[j] - v[j]; }
+        /*--- Return the lazy expression (not a su2double) so that no statement is recorded on the tape,
+         * the matrix only stores passive values and the Jacobians come from preaccumulated regions. ---*/
+        auto operator[](unsigned long j) const { return c[j] - v[j]; }
       };
       Row operator[](unsigned long i) const { return {conv[i], visc[i]}; }
     };
@@ -392,8 +397,10 @@ class CFVMFlowSolverBase : public CSolver {
   /*!
    * \brief Compute a suitable under-relaxation parameter to limit the change in the solution variables over a nonlinear
    * iteration for stability.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] solver_container - Container vector with all the solutions.
    */
-  virtual void ComputeUnderRelaxationFactor(const CConfig* config) {
+  virtual void ComputeUnderRelaxationFactor(const CConfig* config, CSolver** solver_container) {
     SU2_MPI::Error("Not implemented for this solver.", CURRENT_FUNCTION);
   }
 
@@ -404,12 +411,11 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] config - Definition of the particular problem.
    * \param[in] iter - Current external iteration number.
    * \param[in] update_geo - Flag for updating coords and grid velocity.
-   * \param[in] RestartSolution - Optional buffer to load restart vars into,
-   *            this allows default values to be given when nVar > nVar_Restart.
-   * \param[in] nVar_Restart - Number of restart variables, if 0 defaults to nVar.
+   * \param[in] SolutionRestart - Optional buffer with defaults for fields absent from the flow solution.
+   * \param[in] nVar_Flow - Number of columns after the coordinates to copy into the flow solution. Defaults to nVar.
    */
   void LoadRestart_impl(CGeometry **geometry, CSolver ***solver, CConfig *config, int iter, bool update_geo,
-                        su2double* RestartSolution = nullptr, unsigned short nVar_Restart = 0);
+                        su2double* SolutionRestart = nullptr, unsigned short nVar_Flow = 0);
 
   /*!
    * \brief Compute the reference values and the non-dimensional free-stream values that are common
@@ -477,6 +483,9 @@ class CFVMFlowSolverBase : public CSolver {
       for (unsigned short iNeigh = 0; iNeigh < geometry->nodes->GetnPoint(iPoint); ++iNeigh)
       {
         auto jPoint = geometry->nodes->GetPoint(iPoint,iNeigh);
+
+        /*--- The edge to a periodic image is left out, the states of both points are tied. ---*/
+        if (implicit_periodic && IsPeriodicImage(geometry, config, iPoint, jPoint)) continue;
 
         auto iEdge = geometry->nodes->GetEdge(iPoint,iNeigh);
         auto Normal = geometry->edges->GetNormal(iEdge);
@@ -1085,7 +1094,7 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] config - Definition of the particular problem.
    * \param[in] reconstruction - indicator that the gradient being computed is for upwind reconstruction.
    */
-  void SetPrimitive_Gradient_GG(CGeometry* geometry, const CConfig* config, bool reconstruction = false) override;
+  void SetPrimitive_Gradient_GG(CGeometry* geometry, const CConfig* config, bool reconstruction = false) final;
 
   /*!
    * \brief Compute the gradient of the primitive variables using a Least-Squares method,
@@ -1095,6 +1104,16 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] reconstruction - indicator that the gradient being computed is for upwind reconstruction.
    */
   void SetPrimitive_Gradient_LS(CGeometry* geometry, const CConfig* config, bool reconstruction = false) final;
+
+  /*!
+   * \brief Compute the primitive gradient needed by centered schemes in inviscid runs
+   *        (LD2 extrapolation, Ducros sensor of KEEP), on the finest grid only.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iMesh - Multigrid level.
+   * \param[in] Output - Whether this is an output (post-processing) call, which skips the computation.
+   */
+  void SetCenteredScheme_Gradient(CGeometry* geometry, const CConfig* config, unsigned short iMesh, bool Output);
 
   /*!
    * \brief Compute the limiter of the primitive variables.
@@ -1295,12 +1314,6 @@ class CFVMFlowSolverBase : public CSolver {
    * \return Value of the viscosity at the infinity.
    */
   inline su2double GetViscosity_Inf(void) const final { return Viscosity_Inf; }
-
-  /*!
-   * \brief Get the turbulent kinetic energy at the infinity.
-   * \return Value of the turbulent kinetic energy at the infinity.
-   */
-  inline su2double GetTke_Inf(void) const final { return Tke_Inf; }
 
   /*!
    * \brief Get the max Omega.
@@ -2035,6 +2048,14 @@ class CFVMFlowSolverBase : public CSolver {
   inline su2double GetSurface_HF_Visc(unsigned short val_marker) const final { return Surface_HF_Visc[val_marker]; }
 
   /*!
+   * \brief Get the radiation solver whose wall heat flux is added to HeatFlux.
+   */
+  inline const CRadP1Solver* GetRadSolver() const final { return RadSolver; }
+
+  /*!\brief Set the radiation solver for the finest mesh. */
+  inline void SetRadSolver(const CRadP1Solver* solver) { RadSolver = solver; }
+
+  /*!
    * \brief Get the maximum (per surface) heat flux.
    * \param[in] val_marker - Surface marker where the heat flux is computed.
    * \return Value of the maximum heat flux (viscous contribution) on the surface <i>val_marker</i>.
@@ -2431,6 +2452,12 @@ class CFVMFlowSolverBase : public CSolver {
    */
   inline su2double GetHeatFlux(unsigned short val_marker, unsigned long val_vertex) const final {
     return HeatFlux[val_marker][val_vertex];
+  }
+
+  /*! \brief Access the optional contributions at the same marker and vertex as GetHeatFlux. */
+  const WallHeatFluxComponents* GetHeatFluxComponents(unsigned short iMarker, unsigned long iVertex) const final {
+    if (HeatFluxComponents.empty() || HeatFluxComponents[iMarker].empty()) return nullptr;
+    return &HeatFluxComponents[iMarker][iVertex];
   }
 
   /*!

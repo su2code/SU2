@@ -60,6 +60,51 @@ inline void PointPointReflect(Int nDim, const T* a, const T* b, T* d) {
   for (Int i = 0; i < nDim; i++) d[i] = 2 * b[i] - a[i];
 }
 
+/*!
+ * \brief Compute the mean rate of strain matrix.
+ * \details The parameter primvargrad can be e.g. PrimVar_Grad_i or Mean_GradPrimVar.
+ * \param[in] nDim - 2 or 3
+ * \param[out] rateofstrain - Rate of strain matrix
+ * \param[in] velgrad - A velocity gradient matrix.
+ * \tparam Mat1 - any type that supports the [][] interface
+ * \tparam Mat2 - any type that supports the [][] interface
+ */
+template <class Mat1, class Mat2>
+inline void ComputeMeanRateOfStrainMatrix(size_t nDim, Mat1& rateofstrain, const Mat2& velgrad) {
+  /* --- Calculate the rate of strain tensor, using mean velocity gradients --- */
+
+  if (nDim == 3) {
+    rateofstrain[0][0] = velgrad[0][0];
+    rateofstrain[1][1] = velgrad[1][1];
+    rateofstrain[2][2] = velgrad[2][2];
+    rateofstrain[0][1] = 0.5 * (velgrad[0][1] + velgrad[1][0]);
+    rateofstrain[0][2] = 0.5 * (velgrad[0][2] + velgrad[2][0]);
+    rateofstrain[1][2] = 0.5 * (velgrad[1][2] + velgrad[2][1]);
+    rateofstrain[1][0] = rateofstrain[0][1];
+    rateofstrain[2][1] = rateofstrain[1][2];
+    rateofstrain[2][0] = rateofstrain[0][2];
+  } else {  // nDim==2
+    rateofstrain[0][0] = velgrad[0][0];
+    rateofstrain[1][1] = velgrad[1][1];
+    rateofstrain[2][2] = 0.0;
+    rateofstrain[0][1] = 0.5 * (velgrad[0][1] + velgrad[1][0]);
+    rateofstrain[0][2] = 0.0;
+    rateofstrain[1][2] = 0.0;
+    rateofstrain[1][0] = rateofstrain[0][1];
+    rateofstrain[2][1] = rateofstrain[1][2];
+    rateofstrain[2][0] = rateofstrain[0][2];
+  }
+}
+
+/*! \brief Magnitude of an edge projected onto a unit wall normal. */
+template <class T, typename Int>
+inline T WallNormalEdgeLength(Int nDim, const T* a, const T* b, const T* normal) {
+  T projection(0);
+  for (Int i = 0; i < nDim; ++i) projection += (b[i] - a[i]) * normal[i];
+  using std::abs;
+  return abs(projection);
+}
+
 /*! \return a.b */
 template <class T, typename Int>
 inline T DotProduct(Int nDim, const T* a, const T* b) {
@@ -94,6 +139,25 @@ inline void CrossProduct(const T* a, const T* b, T* c) {
   c[0] = a[1] * b[2] - a[2] * b[1];
   c[1] = a[2] * b[0] - a[0] * b[2];
   c[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+/*!
+ * \brief Velocity of a point of a rigid body, xDot + Omega x (coord - center) / lRef.
+ * \param[in] nDim - Number of spatial dimensions.
+ * \param[in] xDot - Translation velocity.
+ * \param[in] omega - Angular velocity (3 components).
+ * \param[in] center - Center of rotation.
+ * \param[in] lRef - Reference length of the coordinates.
+ * \param[in] coord - Coordinates of the point.
+ * \param[out] vel - Velocity of the point (nDim components).
+ */
+template <class T, typename Int>
+inline void RigidBodyVelocity(Int nDim, const T* xDot, const T* omega, const T* center, const T& lRef, const T* coord,
+                              T* vel) {
+  T r[3] = {0.0, 0.0, 0.0}, omegaCrossR[3];
+  for (Int iDim = 0; iDim < nDim; iDim++) r[iDim] = (coord[iDim] - center[iDim]) / lRef;
+  CrossProduct(omega, r, omegaCrossR);
+  for (Int iDim = 0; iDim < nDim; iDim++) vel[iDim] = xDot[iDim] + omegaCrossR[iDim];
 }
 
 /*!
@@ -250,5 +314,6 @@ inline void TangentProjection(Int nDim, const Mat& tensor, const Scalar* vector,
 
   for (Int iDim = 0; iDim < nDim; iDim++) proj[iDim] -= normalProj * vector[iDim];
 }
+
 /// @}
 }  // namespace GeometryToolbox

@@ -39,6 +39,8 @@
 #include "../../include/output/COutput.hpp"
 #include "../../include/output/CTurboOutput.hpp"
 
+#include <array>
+
 CEulerSolver::CEulerSolver(CGeometry *geometry, CConfig *config,
                            unsigned short iMesh, const bool navier_stokes) :
   CFVMFlowSolverBase<CEulerVariable, ENUM_REGIME::COMPRESSIBLE>(*geometry, *config) {
@@ -65,6 +67,7 @@ CEulerSolver::CEulerSolver(CGeometry *geometry, CConfig *config,
                          (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND);
   const bool time_stepping = (config->GetTime_Marching() == TIME_MARCHING::TIME_STEPPING);
   const bool adjoint = config->GetContinuous_Adjoint() || config->GetDiscrete_Adjoint();
+  const bool tkeNeeded = (rans && config->GetKind_Turb_Model() == TURB_MODEL::SST);
 
   int Unst_RestartIter = 0;
   unsigned long iPoint, iMarker, counter_local = 0, counter_global = 0;
@@ -116,6 +119,7 @@ CEulerSolver::CEulerSolver(CGeometry *geometry, CConfig *config,
    ---*/
 
   nDim = geometry->GetnDim();
+  nSymMat = 3 * (nDim - 1);
 
   nVar = nDim + 2;
   nPrimVar = nDim + 9;
@@ -130,6 +134,31 @@ CEulerSolver::CEulerSolver(CGeometry *geometry, CConfig *config,
   nMarker      = config->GetnMarker_All();
   nPoint       = geometry->GetnPoint();
   nPointDomain = geometry->GetnPointDomain();
+
+  /*--- Static-pressure outlets use fallback states instead of errors in steady runs (harmonic balance counts as
+   * time-domain). The decision depends only on the configuration, so all ranks agree. The counters are indexed by
+   * the configuration-file marker list, which is the same on every rank. ---*/
+  outletFallbacks = !config->GetTime_Domain() && config->GetTime_Marching() != TIME_MARCHING::HARMONIC_BALANCE;
+  bool pressureOutlets = false, reservoirs = false, averagedReservoirs = false;
+  for (auto iMarkerCfg = 0u; iMarkerCfg < config->GetnMarker_CfgFile(); iMarkerCfg++) {
+    const auto tag = config->GetMarker_CfgFile_TagBound(iMarkerCfg);
+    const auto kind = config->GetMarker_CfgFile_KindBC(tag);
+    pressureOutlets |=
+        kind == OUTLET_FLOW || (kind == RIEMANN_BOUNDARY && (config->GetKind_Data_Riemann(tag) == STATIC_PRESSURE ||
+                                                             config->GetKind_Data_Riemann(tag) == RADIAL_EQUILIBRIUM));
+    const auto* spec = config->GetOutletBackflowSpec(tag);
+    if (spec != nullptr) {
+      reservoirs = true;
+      averagedReservoirs |= spec->totalTemperature == 0;
+    }
+  }
+  if (averagedReservoirs) OutletBackflowTotalTemperature.assign(config->GetnMarker_CfgFile(), 0.0);
+  if ((outletFallbacks && pressureOutlets) || reservoirs) {
+    OutletFallbackCount.assign(N_OUTLET_FALLBACKS * config->GetnMarker_CfgFile(), 0);
+    OutletFallbackCountGlobal = OutletFallbackCount;
+    OutletFallbackLastWarning.assign(OutletFallbackCount.size(), 0);
+    OutletFallbackLastActive.assign(OutletFallbackCount.size(), 0);
+  }
 
   /*--- Store the number of vertices on each marker for deallocation later ---*/
 
@@ -246,6 +275,7 @@ CEulerSolver::CEulerSolver(CGeometry *geometry, CConfig *config,
   Density_Inf = config->GetDensity_FreeStreamND();
   Energy_Inf = config->GetEnergy_FreeStreamND();
   Mach_Inf = config->GetMach();
+  const su2double TKE_Inf = config->GetTke_FreeStreamND();
 
   /*--- Initialize the secondary values for direct derivative approximations ---*/
 
@@ -315,6 +345,7 @@ CEulerSolver::CEulerSolver(CGeometry *geometry, CConfig *config,
       Velocity2 += pow(nodes->GetSolution(iPoint,iDim+1)/Density,2);
 
     StaticEnergy= nodes->GetEnergy(iPoint) - 0.5*Velocity2;
+    if (tkeNeeded) StaticEnergy -= TKE_Inf;
 
     GetFluidModel()->SetTDState_rhoe(Density, StaticEnergy);
     Pressure= GetFluidModel()->GetPressure();
@@ -1000,6 +1031,9 @@ void CEulerSolver::SetNondimensionalization(CConfig *config, unsigned short iMes
     /*--- Turbulence kinetic energy ---*/
 
     Tke_FreeStream  = 3.0/2.0*(ModVel_FreeStream*ModVel_FreeStream*config->GetTurbulenceIntensity_FreeStream()*config->GetTurbulenceIntensity_FreeStream());
+    if (config->GetSSTFreeStreamFromOptions())
+      Tke_FreeStream = config->GetSSTFreeStreamTurbVars(ModVel_FreeStream, Density_FreeStream, Viscosity_FreeStream,
+                                                        config->GetTurb2LamViscRatio_FreeStream(), false)[0];
 
   }
   else {
@@ -1554,7 +1588,11 @@ void CEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_con
   bool disc_adjoint     = config->GetDiscrete_Adjoint();
   bool implicit         = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   bool center           = (config->GetKind_ConvNumScheme_Flow() == SPACE_CENTERED);
-  bool center_jst       = (config->GetKind_Centered_Flow() == CENTERED::JST) && (iMesh == MESH_0);
+  /*--- LD2 and KEEP (when its dissipation is active) use the JST dissipation,
+   *    hence the same sensor and undivided Laplacian. ---*/
+  bool center_jst       = (config->GetKind_Centered_Flow() == CENTERED::JST ||
+                           config->GetKind_Centered_Flow() == CENTERED::LD2 ||
+                           config->GetKEEP_JST_Dissipation()) && (iMesh == MESH_0);
   bool center_jst_ke    = (config->GetKind_Centered_Flow() == CENTERED::JST_KE) && (iMesh == MESH_0);
   bool center_jst_mat   = (config->GetKind_Centered_Flow() == CENTERED::JST_MAT) && (iMesh == MESH_0);
   bool engine           = ((config->GetnMarker_EngineInflow() != 0) || (config->GetnMarker_EngineExhaust() != 0));
@@ -1600,6 +1638,9 @@ void CEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_con
       SetActDisk_BCThrust(geometry, solver_container, config, iMesh, Output);
     }
 
+    /*--- Backflow reservoirs that take the total temperature of the outgoing flow (MARKER_OUTLET_BACKFLOW). ---*/
+
+    SetOutletBackflowTotalTemperatures(geometry, solver_container, config);
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
 
@@ -1619,7 +1660,7 @@ void CEulerSolver::CommonPreprocessing(CGeometry *geometry, CSolver **solver_con
   /*--- Roe Low Dissipation Sensor ---*/
 
   if (roe_low_dissipation) {
-    SetRoe_Dissipation(geometry, config);
+    SetRoe_Dissipation(geometry, config, solver_container);
     if (kind_row_dissipation == FD_DUCROS || kind_row_dissipation == NTS_DUCROS){
       SetUpwind_Ducros_Sensor(geometry, config);
     }
@@ -1668,6 +1709,10 @@ void CEulerSolver::Preprocessing(CGeometry *geometry, CSolver **solver_container
 
     if (limiter && !van_albada) SetPrimitive_Limiter(geometry, config);
   }
+
+  /*--- Primitive gradient for LD2 and KEEP-Ducros (CNSSolver::Preprocessing computes it unconditionally). ---*/
+
+  SetCenteredScheme_Gradient(geometry, config, iMesh, Output);
 }
 
 unsigned long CEulerSolver::SetPrimitive_Variables(CSolver **solver_container, const CConfig *config) {
@@ -1786,6 +1831,9 @@ void CEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_contain
 
   const bool muscl            = (config->GetMUSCL_Flow() && (iMesh == MESH_0));
   const bool limiter          = (config->GetKind_SlopeLimit_Flow() != LIMITER::NONE);
+  /*--- SST: the total enthalpy of the cells contains k. ---*/
+  const bool tkeInEnergy      = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
+  const CVariable* turbNodes  = tkeInEnergy ? solver_container[TURB_SOL]->GetNodes() : nullptr;
   const bool van_albada       = (config->GetKind_SlopeLimit_Flow() == LIMITER::VAN_ALBADA_EDGE);
 
   const su2double kappa       = config->GetMUSCL_Kappa_Flow();
@@ -1825,6 +1873,13 @@ void CEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_contain
     auto jPoint = geometry->edges->GetNode(iEdge,1);
 
     numerics->SetNormal(geometry->edges->GetNormal(iEdge));
+
+    su2double tke_i = 0.0, tke_j = 0.0;
+    if (tkeInEnergy) {
+      tke_i = turbNodes->GetSolution(iPoint, 0);
+      tke_j = turbNodes->GetSolution(jPoint, 0);
+      numerics->SetTurbKineticEnergy(tke_i, tke_j);
+    }
 
     auto Coord_i = geometry->nodes->GetCoord(iPoint);
     auto Coord_j = geometry->nodes->GetCoord(jPoint);
@@ -1901,17 +1956,18 @@ void CEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_contain
 
       if (!neg_pres_or_rho_i && !neg_pres_or_rho_j) {
 
-        /*--- Recompute the reconstructed quantities in a thermodynamically consistent way. ---*/
+        /*--- Recompute the reconstructed quantities in a thermodynamically consistent way.
+         With SST the total enthalpy contains k, taken from the cells (as the vectorized reconstruction does). ---*/
 
-        if (!ideal_gas || low_mach_corr) {
-          ComputeConsistentExtrapolation(GetFluidModel(), nDim, Primitive_i, Secondary_i);
-          ComputeConsistentExtrapolation(GetFluidModel(), nDim, Primitive_j, Secondary_j);
+        if (!ideal_gas || low_mach_corr || tkeInEnergy) {
+          ComputeConsistentExtrapolation(GetFluidModel(), nDim, Primitive_i, Secondary_i, tke_i);
+          ComputeConsistentExtrapolation(GetFluidModel(), nDim, Primitive_j, Secondary_j, tke_j);
         }
 
         /*--- Low-Mach number correction. ---*/
 
         if (low_mach_corr) {
-          LowMachPrimitiveCorrection(GetFluidModel(), nDim, Primitive_i, Primitive_j);
+          LowMachPrimitiveCorrection(GetFluidModel(), nDim, Primitive_i, Primitive_j, tke_i, tke_j);
         }
 
         /*--- The correction changes the face states, check them again. ---*/
@@ -1931,7 +1987,15 @@ void CEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_contain
       }
       su2double RoeEnthalpy = (R * Primitive_j[prim_idx.Enthalpy()] + Primitive_i[prim_idx.Enthalpy()]) / (R+1);
 
-      const bool neg_sound_speed = ((Gamma-1)*(RoeEnthalpy-0.5*sq_vel) < 0.0);
+      /*--- Speed of sound of the Roe average and of each side (schemes such as HLLC use both).
+       With SST the total enthalpy contains k. ---*/
+      const su2double RoeTke = (R * tke_j + tke_i) / (R+1);
+      auto negSoundSpeed2 = [&](const su2double* prim, su2double tke) {
+        const su2double vel2 = GeometryToolbox::SquaredNorm(nDim, &prim[prim_idx.Velocity()]);
+        return (Gamma-1)*(prim[prim_idx.Enthalpy()] - 0.5*vel2 - tke) < 0.0;
+      };
+      const bool neg_sound_speed = ((Gamma-1)*(RoeEnthalpy-0.5*sq_vel-RoeTke) < 0.0) ||
+                                   negSoundSpeed2(Primitive_i, tke_i) || negSoundSpeed2(Primitive_j, tke_j);
       bool bad_recon = neg_sound_speed || neg_pres_or_rho_i || neg_pres_or_rho_j;
       bad_recon = nodes->UpdateNonPhysicalEdgeCounter(iEdge, bad_recon);
       counter_local += bad_recon;
@@ -1991,7 +2055,7 @@ void CEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_contain
 }
 
 void CEulerSolver::ComputeConsistentExtrapolation(CFluidModel *fluidModel, unsigned short nDim,
-                                                  su2double *primitive, su2double *secondary) {
+                                                  su2double *primitive, su2double *secondary, su2double tke) {
   SU2_ZONE_SCOPED
   const CEulerVariable::CIndices<unsigned short> prim_idx(nDim, 0);
   const su2double density = primitive[prim_idx.Density()];
@@ -2001,7 +2065,7 @@ void CEulerSolver::ComputeConsistentExtrapolation(CFluidModel *fluidModel, unsig
   fluidModel->SetTDState_Prho(pressure, density);
 
   primitive[prim_idx.Temperature()] = fluidModel->GetTemperature();
-  primitive[prim_idx.Enthalpy()] = fluidModel->GetStaticEnergy() + pressure / density + 0.5*velocity2;
+  primitive[prim_idx.Enthalpy()] = fluidModel->GetStaticEnergy() + pressure / density + 0.5*velocity2 + tke;
   primitive[prim_idx.SoundSpeed()] = fluidModel->GetSoundSpeed();
   secondary[0] = fluidModel->GetdPdrho_e();
   secondary[1] = fluidModel->GetdPde_rho();
@@ -2009,7 +2073,8 @@ void CEulerSolver::ComputeConsistentExtrapolation(CFluidModel *fluidModel, unsig
 }
 
 void CEulerSolver::LowMachPrimitiveCorrection(CFluidModel *fluidModel, unsigned short nDim,
-                                              su2double *primitive_i, su2double *primitive_j) {
+                                              su2double *primitive_i, su2double *primitive_j,
+                                              su2double tke_i, su2double tke_j) {
   SU2_ZONE_SCOPED
   unsigned short iDim;
 
@@ -2040,10 +2105,10 @@ void CEulerSolver::LowMachPrimitiveCorrection(CFluidModel *fluidModel, unsigned 
   }
 
   fluidModel->SetEnergy_Prho(primitive_i[nDim+1], primitive_i[nDim+2]);
-  primitive_i[nDim+3]= fluidModel->GetStaticEnergy() + primitive_i[nDim+1]/primitive_i[nDim+2] + 0.5*velocity2_i;
+  primitive_i[nDim+3]= fluidModel->GetStaticEnergy() + primitive_i[nDim+1]/primitive_i[nDim+2] + 0.5*velocity2_i + tke_i;
 
   fluidModel->SetEnergy_Prho(primitive_j[nDim+1], primitive_j[nDim+2]);
-  primitive_j[nDim+3]= fluidModel->GetStaticEnergy() + primitive_j[nDim+1]/primitive_j[nDim+2] + 0.5*velocity2_j;
+  primitive_j[nDim+3]= fluidModel->GetStaticEnergy() + primitive_j[nDim+1]/primitive_j[nDim+2] + 0.5*velocity2_j + tke_j;
 
 }
 
@@ -2061,7 +2126,6 @@ void CEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_contain
   const bool vorticity_confinement = config->GetVorticityConfinement();
   const bool ideal_gas        = (config->GetKind_FluidModel() == STANDARD_AIR) ||
                                 (config->GetKind_FluidModel() == IDEAL_GAS);
-  const bool rans             = (config->GetKind_Turb_Model() != TURB_MODEL::NONE);
 
   /*--- Pick one numerics object per thread. ---*/
   CNumerics* numerics = numerics_container[SOURCE_FIRST_TERM + omp_get_thread_num()*MAX_TERMS];
@@ -2160,7 +2224,7 @@ void CEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_contain
         numerics->SetAuxVarGrad(nodes->GetAuxVarGradient(iPoint), nullptr);
 
         /*--- Set turbulence kinetic energy ---*/
-        if (rans){
+        if (config->GetKind_Turb_Model() == TURB_MODEL::SST){
           CVariable* turbNodes = solver_container[TURB_SOL]->GetNodes();
           numerics->SetTurbKineticEnergy(turbNodes->GetSolution(iPoint,0), turbNodes->GetSolution(iPoint,0));
         }
@@ -2350,6 +2414,7 @@ void CEulerSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *co
     /*--- Initialize. ---*/
     for (unsigned short iVar = 0; iVar < nVar; iVar++)
       nodes->SetUnd_Lapl(iPoint, iVar, 0.0);
+    if (nodes->GetUndivided_Laplacian().cols() > nVar) nodes->SetUnd_Lapl(iPoint, nVar, 0.0);
 
     /*--- Loop over the neighbors of point i. ---*/
     for (auto jPoint : geometry->nodes->GetPoints(iPoint)) {
@@ -2366,6 +2431,8 @@ void CEulerSolver::SetUndivided_Laplacian(CGeometry *geometry, const CConfig *co
 
       su2double Pressure_j = nodes->GetPressure(jPoint);
       nodes->AddUnd_Lapl(iPoint, nVar-1, Pressure_j-Pressure_i);
+      if (nodes->GetUndivided_Laplacian().cols() > nVar)
+        nodes->AddUnd_Lapl(iPoint, nVar, nodes->GetRhoTke(jPoint) - nodes->GetRhoTke(iPoint));
     }
   }
   END_SU2_OMP_FOR
@@ -2492,7 +2559,7 @@ void CEulerSolver::PrepareImplicitIteration(CGeometry *geometry, CSolver**, CCon
   PrepareImplicitIteration_impl(precond, geometry, config);
 }
 
-void CEulerSolver::ComputeUnderRelaxationFactor(const CConfig* config) {
+void CEulerSolver::ComputeUnderRelaxationFactor(const CConfig* config, CSolver** solver_container) {
   SU2_ZONE_SCOPED
 
   /*--- Loop over the solution update given by relaxing the linear system for this
@@ -2513,6 +2580,12 @@ void CEulerSolver::ComputeUnderRelaxationFactor(const CConfig* config) {
     for (auto jVar = 1u; jVar <= nDim; jVar++) {
       e_old -= 0.5 * pow(nodes->GetSolution(iPoint, jVar), 2) / rho_old;
       e_new -= 0.5 * pow(nodes->GetSolution(iPoint, jVar) + LinSysSol(iPoint, jVar), 2) / rho_new;
+    }
+    /*--- SST: rho*E also contains rho*k, with k held fixed here. ---*/
+    if (config->GetKind_Turb_Model() == TURB_MODEL::SST) {
+      const su2double tke = GetNodeTke(solver_container, config, iPoint);
+      e_old -= rho_old * tke;
+      e_new -= rho_new * tke;
     }
     ratio = fmax(ratio, fabs(e_new - e_old) / max(e_old, EPS));
 
@@ -2682,21 +2755,25 @@ void CEulerSolver::SetPreconditioner(const CConfig *config, unsigned long iPoint
   soundspeed = nodes->GetSoundSpeed(iPoint);
   sq_vel = nodes->GetVelocity2(iPoint);
 
+  /*--- SST: the total energy contains k. ---*/
+  const su2double tke =
+      config->GetKind_Turb_Model() == TURB_MODEL::SST ? su2double(nodes->GetRhoTke(iPoint) / rho) : su2double(0.0);
+
   /*---Calculating the inverse of the preconditioning matrix that multiplies the time derivative  */
-  preconditioner[0][0] = 0.5*sq_vel;
+  preconditioner[0][0] = 0.5*sq_vel - tke;
   preconditioner[0][nVar-1] = 1.0;
   for (iDim = 0; iDim < nDim; iDim ++)
     preconditioner[0][1+iDim] = -1.0*U_i[iDim+1]/rho;
 
   for (iDim = 0; iDim < nDim; iDim ++) {
-    preconditioner[iDim+1][0] = 0.5*sq_vel*U_i[iDim+1]/rho;
+    preconditioner[iDim+1][0] = (0.5*sq_vel - tke)*U_i[iDim+1]/rho;
     preconditioner[iDim+1][nVar-1] = U_i[iDim+1]/rho;
     for (jDim = 0; jDim < nDim; jDim ++) {
       preconditioner[iDim+1][1+jDim] = -1.0*U_i[jDim+1]/rho*U_i[iDim+1]/rho;
     }
   }
 
-  preconditioner[nVar-1][0] = 0.5*sq_vel*enthalpy;
+  preconditioner[nVar-1][0] = (0.5*sq_vel - tke)*enthalpy;
   preconditioner[nVar-1][nVar-1] = enthalpy;
   for (iDim = 0; iDim < nDim; iDim ++)
     preconditioner[nVar-1][1+iDim] = -1.0*U_i[iDim+1]/rho*enthalpy;
@@ -5125,7 +5202,9 @@ void CEulerSolver::BC_Far_Field(CGeometry *geometry, CSolver **solver_container,
       }
       Pressure = Density*SoundSpeed*SoundSpeed/Gamma;
       Energy   = Pressure/(Gamma_Minus_One*Density) + 0.5*Velocity2;
-      if (tkeNeeded) Energy += GetTke_Inf();
+      /*--- SST: the boundary state uses the k of the node. ---*/
+      const su2double tke = GetNodeTke(solver_container, config, iPoint);
+      if (tkeNeeded) Energy += tke;
 
       /*--- Store new primitive state for computing the flux. ---*/
 
@@ -5141,6 +5220,7 @@ void CEulerSolver::BC_Far_Field(CGeometry *geometry, CSolver **solver_container,
       /*--- Set various quantities in the numerics class ---*/
 
       conv_numerics->SetPrimitive(V_domain, V_infty);
+      if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
 
       if (dynamic_grid) {
         conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint),
@@ -5185,9 +5265,7 @@ void CEulerSolver::BC_Far_Field(CGeometry *geometry, CSolver **solver_container,
 
         /*--- Turbulent kinetic energy ---*/
 
-        if (config->GetKind_Turb_Model() == TURB_MODEL::SST)
-          visc_numerics->SetTurbKineticEnergy(solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0),
-                                              solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0));
+        if (tkeNeeded) visc_numerics->SetTurbKineticEnergy(tke, tke);
 
         /*--- Compute and update viscous residual ---*/
 
@@ -5210,6 +5288,1056 @@ void CEulerSolver::BC_Far_Field(CGeometry *geometry, CSolver **solver_container,
 
 }
 
+namespace {
+/*--- Integration of the static-pressure outlet state along the isentrope of a general EOS, in log(p). ---*/
+namespace OutletIsentrope {
+constexpr unsigned long MAX_STEPS = 10000;      /*!< \brief Step limit of the adaptive integration. */
+constexpr double FIRST_STEP = 0.05;             /*!< \brief First step in log(p). */
+constexpr double STEP_TOL = 1e-10;              /*!< \brief Largest accepted step-doubling error (scaled). */
+constexpr double GROW_TOL = 1e-12;              /*!< \brief Step-doubling error below which the step is doubled. */
+constexpr double MIN_STEP = 1e-12;              /*!< \brief Smallest step in log(p) before the integration fails. */
+constexpr double FINISH_TOL = 1e-13;            /*!< \brief Remaining change of log(p) taken with one Euler step. */
+constexpr double DIRECT_STEP = 1e-2;            /*!< \brief Largest change of log(p) taken with one RK4 step. */
+constexpr double EOS_TOL = 1e-6;                /*!< \brief Largest relative change of density or energy by the EOS. */
+constexpr double PRESSURE_TOL = 1e-6;           /*!< \brief Largest relative pressure error at the end. */
+constexpr unsigned short SONIC_BISECTIONS = 40; /*!< \brief Bisections of the step that crosses the sonic point. */
+constexpr double SONIC_DELTA = 1e-5;            /*!< \brief Offset in log(p) of the finite-difference sonic slope. */
+constexpr double MIN_SONIC_SLOPE = 1e-12;       /*!< \brief Smallest usable slope of q-a along the isentrope. */
+}  // namespace OutletIsentrope
+
+using OutletStatus = CEulerSolver::PressureOutletStatus;
+using OutletState = std::array<su2double, 3>;  // Density, thermal energy, normal velocity relative to the grid.
+
+/*--- Pressure, temperature and sound speed of the current EOS state are positive and finite. ---*/
+bool IsOutletEOSStateValid(const CFluidModel& fluid) {
+  const auto p = SU2_TYPE::GetValue(fluid.GetPressure()), t = SU2_TYPE::GetValue(fluid.GetTemperature());
+  const auto a2 = SU2_TYPE::GetValue(fluid.GetSoundSpeed2());
+  return p > 0 && t > 0 && a2 > 0 && std::isfinite(p + t + a2);
+}
+
+/*--- Velocity, thermal energy (without the turbulent kinetic energy) and normal velocity relative to the grid of
+ * the interior state; leaves the EOS at the interior state. ---*/
+bool SetOutletInterior(CFluidModel& fluid, unsigned short nDim, const su2double* interior, const su2double* normal,
+                       su2double gridNormal, su2double turbulentK, su2double* velocity, su2double& energy,
+                       su2double& normalVelocity) {
+  for (auto iVar = 0u; iVar < nDim + 2u; ++iVar)
+    if (!std::isfinite(SU2_TYPE::GetValue(interior[iVar]))) return false;
+  const auto rho = interior[0];
+  if (!(rho > 0)) return false;
+  for (auto iDim = 0u; iDim < nDim; ++iDim) velocity[iDim] = interior[iDim + 1] / rho;
+  energy = interior[nDim + 1] / rho - 0.5 * GeometryToolbox::SquaredNorm(nDim, velocity) - turbulentK;
+  fluid.SetTDState_rhoe(rho, energy);
+  if (!IsOutletEOSStateValid(fluid)) return false;
+  normalVelocity = GeometryToolbox::DotProduct(nDim, velocity, normal) - gridNormal;
+  return true;
+}
+
+/*--- Ideal gas, closed form: q + 2a/(gamma-1) and the entropy are constant. The EOS is at the interior state. ---*/
+OutletStatus IdealGasOutletState(CFluidModel& fluid, su2double targetPressure, su2double gamma, OutletState& state) {
+  const auto rho = state[0], normalVelocity = state[2];
+  const auto pressure = fluid.GetPressure();
+  const su2double sound = sqrt(fluid.GetSoundSpeed2());
+  const su2double gm1 = gamma - 1;
+  /*--- Sound speed at the sonic limit and at the imposed pressure; expansion stops at the sonic state. ---*/
+  const su2double sonicSound = (gm1 * normalVelocity + 2 * sound) / (gamma + 1);
+  const su2double targetSound = sound * pow(targetPressure / pressure, gm1 / (2 * gamma));
+  const su2double boundarySound = fmax(targetSound, sonicSound);
+  const su2double density = rho * pow(boundarySound / sound, 2 / gm1);
+  const su2double q = normalVelocity + 2 * (sound - boundarySound) / gm1;
+  if (q <= -boundarySound) return OutletStatus::Backflow;
+  /*--- The pressure differs from the imposed one when the sonic limit is active. ---*/
+  const su2double p = pressure * pow(density / rho, gamma);
+  fluid.SetTDState_Prho(p, density);
+  if (!IsOutletEOSStateValid(fluid)) return OutletStatus::InvalidState;
+  state = {density, fluid.GetStaticEnergy(), q};
+  return OutletStatus::Valid;
+}
+
+/*--- Derivatives of density, thermal energy and normal velocity with respect to log(p) at constant entropy:
+ * d(rho)/dp = 1/a^2, de/dp = p/(rho^2 a^2), dq/dp = -1/(rho a). The EOS must not change the given state, e.g. by
+ * clamping it to a table range. ---*/
+bool EvaluateIsentrope(CFluidModel& fluid, su2double logPressure, const OutletState& y, OutletState& derivative,
+                       su2double referenceSound2) {
+  using namespace OutletIsentrope;
+  if (!(y[0] > 0) || !std::isfinite(SU2_TYPE::GetValue(y[0] + y[1] + y[2]))) return false;
+  const su2double p = exp(logPressure);
+  fluid.SetTDState_rhoe(y[0], y[1]);
+  if (!IsOutletEOSStateValid(fluid) || fabs(fluid.GetDensity() / y[0] - 1) > EOS_TOL ||
+      fabs(fluid.GetStaticEnergy() - y[1]) > EOS_TOL * (referenceSound2 + fabs(y[1])))
+    return false;
+  const auto a2 = fluid.GetSoundSpeed2();
+  derivative = {p / a2, p * p / (y[0] * y[0] * a2), -p / (y[0] * sqrt(a2))};
+  return true;
+}
+
+/*--- One classical RK4 step; leaves the EOS at the result. ---*/
+bool StepIsentrope(CFluidModel& fluid, su2double x, const OutletState& y, su2double h, OutletState& out,
+                   su2double referenceSound2) {
+  OutletState k1, k2, k3, k4, trial;
+  if (!EvaluateIsentrope(fluid, x, y, k1, referenceSound2)) return false;
+  for (auto k = 0u; k < 3; ++k) trial[k] = y[k] + .5 * h * k1[k];
+  if (!EvaluateIsentrope(fluid, x + .5 * h, trial, k2, referenceSound2)) return false;
+  for (auto k = 0u; k < 3; ++k) trial[k] = y[k] + .5 * h * k2[k];
+  if (!EvaluateIsentrope(fluid, x + .5 * h, trial, k3, referenceSound2)) return false;
+  for (auto k = 0u; k < 3; ++k) trial[k] = y[k] + h * k3[k];
+  if (!EvaluateIsentrope(fluid, x + h, trial, k4, referenceSound2)) return false;
+  for (auto k = 0u; k < 3; ++k) out[k] = y[k] + h * (k1[k] + 2 * k2[k] + 2 * k3[k] + k4[k]) / 6;
+  return EvaluateIsentrope(fluid, x + h, out, trial, referenceSound2);
+}
+
+/*--- Sonic point inside the step [x, x+h] by bisection, then one Newton correction so that the state and log(p)
+ * follow the movement of the sonic point with the inputs (for AD). ---*/
+bool FindSonicState(CFluidModel& fluid, su2double& x, OutletState& state, su2double h, su2double referenceSound2) {
+  using namespace OutletIsentrope;
+  OutletState half, fine;
+  su2double lower = 0, upper = 1, fraction = 1;
+  for (auto k = 0u; k < SONIC_BISECTIONS; ++k) {
+    fraction = .5 * (lower + upper);
+    if (!StepIsentrope(fluid, x, state, fraction * h * .5, half, referenceSound2) ||
+        !StepIsentrope(fluid, x + fraction * h * .5, half, fraction * h * .5, fine, referenceSound2))
+      return false;
+    if (fine[2] >= sqrt(fluid.GetSoundSpeed2()))
+      upper = fraction;
+    else
+      lower = fraction;
+  }
+  /*--- The state and log(p) of the last bisection step. ---*/
+  x += fraction * h;
+  state = fine;
+  OutletState derivative;
+  if (!EvaluateIsentrope(fluid, x, state, derivative, referenceSound2)) return false;
+  const su2double sonicResidual = state[2] - sqrt(fluid.GetSoundSpeed2());
+  /*--- Slope of q-a along the isentrope; only the residual is differentiated, the slope is passive. ---*/
+  OutletState shifted = state, unused;
+  for (auto k = 0u; k < 3; ++k) shifted[k] += SONIC_DELTA * derivative[k];
+  if (!EvaluateIsentrope(fluid, x + SONIC_DELTA, shifted, unused, referenceSound2)) return false;
+  const double soundPlus = SU2_TYPE::GetValue(fluid.GetSoundSpeed());
+  shifted = state;
+  for (auto k = 0u; k < 3; ++k) shifted[k] -= SONIC_DELTA * derivative[k];
+  if (!EvaluateIsentrope(fluid, x - SONIC_DELTA, shifted, unused, referenceSound2)) return false;
+  const double soundMinus = SU2_TYPE::GetValue(fluid.GetSoundSpeed());
+  const double slope = SU2_TYPE::GetValue(derivative[2]) - (soundPlus - soundMinus) / (2 * SONIC_DELTA);
+  if (!std::isfinite(slope) || fabs(slope) < MIN_SONIC_SLOPE) return false;
+  const su2double correction = -sonicResidual / slope;
+  for (auto k = 0u; k < 3; ++k) state[k] += correction * derivative[k];
+  x += correction;
+  return true;
+}
+
+/*--- General EOS: integrate from the interior pressure to the imposed one, or to the sonic point. Adaptive RK4 with
+ * step doubling. The EOS must be at the interior state. Without sonicStop the integration passes the sonic point and
+ * returns Valid for any normal velocity (used along the isentropes of backflow reservoirs). ---*/
+OutletStatus IntegrateIsentrope(CFluidModel& fluid, su2double targetPressure, OutletState& state,
+                                bool sonicStop = true) {
+  using namespace OutletIsentrope;
+  const auto rho = state[0], energy = state[1];
+  const auto pressure = fluid.GetPressure(), sound2 = fluid.GetSoundSpeed2();
+  const su2double sound = sqrt(sound2);
+  su2double x = log(pressure), end = log(targetPressure);
+  const auto direction = end >= x ? 1.0 : -1.0;
+  su2double h = direction * FIRST_STEP;
+  bool finished = false;
+  /*--- A small change (e.g. at a converged outlet) needs no step control: one RK4 step is accurate to round-off
+   * there. The adaptive integration below is used if this step fails or reaches the sonic point. ---*/
+  if (fabs(end - x) >= FINISH_TOL && fabs(end - x) < DIRECT_STEP) {
+    OutletState next;
+    if (StepIsentrope(fluid, x, state, end - x, next, sound2) &&
+        (!sonicStop || next[2] < sqrt(fluid.GetSoundSpeed2()))) {
+      x = end;
+      state = next;
+      finished = true;
+    }
+  }
+  for (auto iteration = 0ul; !finished && iteration < MAX_STEPS; ++iteration) {
+    if (fabs(end - x) < FINISH_TOL) {
+      /*--- One Euler step keeps the dependence on the inputs of the tiny remaining change. ---*/
+      OutletState derivative;
+      if (!EvaluateIsentrope(fluid, x, state, derivative, sound2)) return OutletStatus::InvalidState;
+      for (auto k = 0u; k < 3; ++k) state[k] += (end - x) * derivative[k];
+      x = end;
+      finished = true;
+      break;
+    }
+    if (fabs(h) > fabs(end - x)) h = end - x;
+    OutletState coarse, half, fine;
+    const bool valid = StepIsentrope(fluid, x, state, h, coarse, sound2) &&
+                       StepIsentrope(fluid, x, state, .5 * h, half, sound2) &&
+                       StepIsentrope(fluid, x + .5 * h, half, .5 * h, fine, sound2);
+    /*--- Error of density, energy and velocity, scaled by typical values. ---*/
+    su2double error = 1;
+    if (valid)
+      error = fmax(fabs(fine[0] - coarse[0]) / (rho + fabs(fine[0])),
+                   fmax(fabs(fine[1] - coarse[1]) / (fabs(energy) + sound2 + fabs(fine[1])),
+                        fabs(fine[2] - coarse[2]) / (sound + fabs(fine[2]))));
+    if (!valid || error > STEP_TOL) {
+      h *= .5;
+      if (fabs(h) < MIN_STEP) return OutletStatus::InvalidState;
+      continue;
+    }
+    if (sonicStop && fine[2] >= sqrt(fluid.GetSoundSpeed2())) {
+      if (!FindSonicState(fluid, x, state, h, sound2)) return OutletStatus::InvalidState;
+      finished = true;
+      break;
+    }
+    x += h;
+    state = fine;
+    if (error < GROW_TOL) h *= 2;
+  }
+  if (!finished) return OutletStatus::InvalidState;
+  fluid.SetTDState_rhoe(state[0], state[1]);
+  if (!IsOutletEOSStateValid(fluid)) return OutletStatus::InvalidState;
+  if (fabs(fluid.GetPressure() / exp(x) - 1) > PRESSURE_TOL) return OutletStatus::InvalidState;
+  if (sonicStop && state[2] <= -fluid.GetSoundSpeed()) return OutletStatus::Backflow;
+  return OutletStatus::Valid;
+}
+
+/*--- Backflow from a reservoir at rest into a static-pressure outlet (MARKER_OUTLET_BACKFLOW). ---*/
+namespace OutletReservoir {
+constexpr unsigned short ROOT_ITERATIONS = 200;  /*!< \brief Iteration limit of the inflow pressure search. */
+constexpr double ROOT_TOL = 1e-12;               /*!< \brief Converged speed residual (relative to sound). */
+constexpr double STEP_TOL = 1e-13;               /*!< \brief Converged Newton step in log(p). */
+constexpr double BRACKET_TOL = 1e-14;            /*!< \brief Converged bracket of the inflow pressure. */
+constexpr double SONIC_DELTA = 1e-6;             /*!< \brief Offset in log(p) of the sonic slope. */
+constexpr unsigned short DENSITY_STEPS = 4;      /*!< \brief Newton steps on the total density. */
+constexpr double DENSITY_DELTA = 1e-6;           /*!< \brief Relative density offset of dp/drho. */
+constexpr unsigned short SPEED_ITERATIONS = 50;  /*!< \brief Iteration limit of the pressure at a speed. */
+constexpr double SPEED_NOISE_TOL = 1e-8;         /*!< \brief Steps that stop shrinking below this converge. */
+constexpr double MAX_LOG_STEP = .5;              /*!< \brief Largest Newton step in log(p). */
+constexpr unsigned short SECANT_ITERATIONS = 50; /*!< \brief Iteration limit of the total pressure search. */
+constexpr double SECANT_STEP_TOL = 1e-12;        /*!< \brief Converged secant step in log(p). */
+constexpr double SECANT_TOL = 1e-11;             /*!< \brief Converged secant residual in log(p). */
+constexpr double SECANT_ACCEPT = 1e-8;           /*!< \brief Largest accepted secant residual. */
+constexpr double SECANT_DELTA = 1e-5;            /*!< \brief Offset in log(p) of the secant slope. */
+constexpr unsigned short BRACKET_STEPS = 60;     /*!< \brief Steps that bracket the sonic pressure. */
+constexpr double BRACKET_STEP = .5;              /*!< \brief Bracketing step in log(p). */
+constexpr unsigned short SONIC_ITERATIONS = 100; /*!< \brief Iteration limit of the sonic pressure search. */
+constexpr double SONIC_TOL = 1e-12;              /*!< \brief Converged sonic residual (relative) and bracket. */
+constexpr double NORMAL_TOL = 1e-12;             /*!< \brief Tolerance of a direction along the normal. */
+constexpr unsigned short TEMPERATURE_ITERATIONS = 50; /*!< \brief Iteration limit of the temperature at an enthalpy. */
+constexpr double TEMPERATURE_TOL = 1e-12;             /*!< \brief Converged relative temperature step. */
+constexpr double TEMPERATURE_DELTA = 1e-6;            /*!< \brief Relative temperature offset of dh/dT. */
+}  // namespace OutletReservoir
+
+/*--- Reservoir at rest and the interior data that the inflow state must meet. ---*/
+struct ReservoirInflow {
+  bool idealGas = false;
+  su2double gamma = 0;
+  su2double totalPressure = 0, totalEnthalpy = 0, totalEnergy = 0, totalDensity = 0;
+  su2double density = 0, energy = 0, normalVelocity = 0, pressure = 0, sound = 0;  // Interior, relative to the grid.
+  su2double directionNormal = 0, gridNormal = 0;  // Inflow direction and grid velocity along the outward normal.
+};
+
+/*--- Copy without dependencies for automatic differentiation: the searches use it, so that only the final correction
+ * with the active data is recorded (implicit function theorem). ---*/
+ReservoirInflow PassiveReservoir(const ReservoirInflow& data) {
+  ReservoirInflow passive = data;
+  for (auto* value : {&passive.gamma, &passive.totalPressure, &passive.totalEnthalpy, &passive.totalEnergy,
+                      &passive.totalDensity, &passive.density, &passive.energy, &passive.normalVelocity,
+                      &passive.pressure, &passive.sound, &passive.directionNormal, &passive.gridNormal})
+    *value = SU2_TYPE::GetValue(*value);
+  return passive;
+}
+
+/*--- Static state on the reservoir isentrope at a pressure: density, thermal energy, speed from the total enthalpy,
+ * and sound speed. ---*/
+bool EvaluateReservoirState(CFluidModel& fluid, const ReservoirInflow& data, su2double pressure, su2double& density,
+                            su2double& energy, su2double& speed, su2double& sound) {
+  if (!(pressure > 0) || !std::isfinite(SU2_TYPE::GetValue(pressure))) return false;
+  su2double enthalpy;
+  if (data.idealGas) {
+    /*--- h = h_t (p/p_t)^((gamma-1)/gamma), rho = rho_t (p/p_t)^(1/gamma). ---*/
+    const su2double gamma = data.gamma, ratio = pressure / data.totalPressure;
+    enthalpy = data.totalEnthalpy * pow(ratio, (gamma - 1) / gamma);
+    density = data.totalDensity * pow(ratio, 1 / gamma);
+    energy = enthalpy / gamma;
+    sound = sqrt((gamma - 1) * enthalpy);
+  } else {
+    /*--- The velocity component of the integration is not used. ---*/
+    OutletState state = {data.totalDensity, data.totalEnergy, 0};
+    fluid.SetTDState_rhoe(state[0], state[1]);
+    if (IntegrateIsentrope(fluid, pressure, state, false) != OutletStatus::Valid) return false;
+    density = state[0];
+    energy = state[1];
+    enthalpy = energy + fluid.GetPressure() / density;
+    sound = sqrt(fluid.GetSoundSpeed2());
+  }
+  const su2double speed2 = 2 * (data.totalEnthalpy - enthalpy);
+  speed = speed2 > 0 ? su2double(sqrt(speed2)) : su2double(0.0);
+  return density > 0 && std::isfinite(SU2_TYPE::GetValue(density + energy + sound));
+}
+
+/*--- Speed along the inflow direction whose normal component meets the interior outgoing invariant at a pressure,
+ * and its derivative with respect to log(p). ---*/
+bool EvaluateInteriorInvariantSpeed(CFluidModel& fluid, const ReservoirInflow& data, su2double pressure,
+                                    su2double& speed, su2double& slope) {
+  su2double density, sound, normalVelocity;
+  if (data.idealGas) {
+    /*--- q + 2a/(gamma-1) is constant along the interior isentrope. ---*/
+    const su2double gamma = data.gamma, ratio = pressure / data.pressure;
+    density = data.density * pow(ratio, 1 / gamma);
+    sound = data.sound * pow(ratio, (gamma - 1) / (2 * gamma));
+    normalVelocity = data.normalVelocity + 2 * (data.sound - sound) / (gamma - 1);
+  } else {
+    /*--- Without the sonic stop the invariant is a smooth, monotone function of the pressure. ---*/
+    OutletState state = {data.density, data.energy, data.normalVelocity};
+    fluid.SetTDState_rhoe(data.density, data.energy);
+    if (IntegrateIsentrope(fluid, pressure, state, false) != OutletStatus::Valid) return false;
+    density = state[0];
+    sound = sqrt(fluid.GetSoundSpeed2());
+    normalVelocity = state[2];
+  }
+  /*--- dq/d(log p) = -p/(rho a), divided by the (negative) normal component of the direction. ---*/
+  speed = (normalVelocity + data.gridNormal) / data.directionNormal;
+  slope = -pressure / (density * sound * data.directionNormal);
+  return true;
+}
+
+/*--- Squared speed minus the squared speed at which the normal inflow relative to the grid is sonic,
+ * speed * directionNormal - gridNormal = -sound (no sonic inflow exists if the grid outruns sound). ---*/
+su2double SonicInflowExcess(const ReservoirInflow& data, su2double speed, su2double sound) {
+  const su2double sonicSpeed = fmax(su2double(0.0), su2double(sound - data.gridNormal)) / -data.directionNormal;
+  return speed * speed - sonicSpeed * sonicSpeed;
+}
+
+/*--- Reservoir pressure at which the normal inflow relative to the grid is sonic; the total pressure if the grid
+ * moves outward faster than sound in the reservoir at rest. ---*/
+bool FindReservoirSonicPressure(CFluidModel& fluid, const ReservoirInflow& data, su2double& pressure) {
+  using namespace OutletReservoir;
+  if (data.idealGas) {
+    /*--- With V = (a - g) / (-n.d), V^2 = 2 (h_t - h) and a^2 = (gamma - 1) h, the sonic sound speed solves
+     * A a^2 + B a + C = 0 with A = 1/(n.d)^2 + 2/(gamma-1), B = -2 g/(n.d)^2, C = g^2/(n.d)^2 - 2 h_t. ---*/
+    const su2double gamma = data.gamma, inverse2 = 1 / (data.directionNormal * data.directionNormal);
+    if (data.gridNormal > 0 && data.gridNormal * data.gridNormal >= (gamma - 1) * data.totalEnthalpy) {
+      pressure = data.totalPressure;
+      return true;
+    }
+    const su2double A = inverse2 + 2 / (gamma - 1), B = -2 * data.gridNormal * inverse2;
+    const su2double C = data.gridNormal * data.gridNormal * inverse2 - 2 * data.totalEnthalpy;
+    const su2double sound = (-B + sqrt(B * B - 4 * A * C)) / (2 * A);
+    if (!(sound > data.gridNormal) || !(sound > 0)) return false;
+    pressure = data.totalPressure * pow(sound * sound / ((gamma - 1) * data.totalEnthalpy), gamma / (gamma - 1));
+    return true;
+  }
+  /*--- The excess falls from positive at low pressure to negative at the total pressure. Bracket it by steps in
+   * log(p), then use regula falsi with the Illinois modification. ---*/
+  su2double density, energy, speed, sound;
+  auto excess = [&](su2double x, su2double& value) {
+    if (!EvaluateReservoirState(fluid, data, exp(x), density, energy, speed, sound)) return false;
+    value = SonicInflowExcess(data, speed, sound);
+    return true;
+  };
+  su2double upper = log(data.totalPressure), lower = upper, valueUpper, valueLower = -1;
+  if (!excess(upper, valueUpper)) return false;
+  if (valueUpper >= 0) {
+    pressure = data.totalPressure;
+    return true;
+  }
+  if (!(valueUpper < 0)) return false;
+  for (auto step = 0u; step < BRACKET_STEPS && valueLower <= 0; ++step) {
+    if (step > 0) {
+      upper = lower;
+      valueUpper = valueLower;
+    }
+    lower -= BRACKET_STEP;
+    if (!excess(lower, valueLower)) return false;
+  }
+  if (valueLower <= 0) return false;
+  const su2double scale = fabs(valueUpper);
+  su2double x = lower;
+  int side = 0;
+  for (auto iteration = 0u; iteration < SONIC_ITERATIONS && upper - lower > SONIC_TOL; ++iteration) {
+    x = (lower * valueUpper - upper * valueLower) / (valueUpper - valueLower);
+    if (!(x > lower && x < upper)) x = .5 * (lower + upper);
+    su2double value;
+    if (!excess(x, value)) return false;
+    if (fabs(value) < SONIC_TOL * scale) break;
+    if (value > 0) {
+      lower = x;
+      valueLower = value;
+      if (side == -1) valueUpper *= .5;
+      side = -1;
+    } else {
+      upper = x;
+      valueUpper = value;
+      if (side == 1) valueLower *= .5;
+      side = 1;
+    }
+  }
+  pressure = exp(x);
+  return true;
+}
+
+/*--- Reservoir total state from its total pressure and temperature. Real-gas (p,T) inversions stop at a loose
+ * tolerance from a history-dependent guess, so the density is polished by Newton steps at fixed temperature from a
+ * passive guess: the state is reproducible and its derivatives come only from p(rho, T_t) = p_t. The slope dp/drho
+ * is a passive central difference, since not every EOS provides it at fixed temperature. ---*/
+bool SetReservoirTotalConditions(CFluidModel& fluid, su2double totalPressure, su2double totalTemperature,
+                                 ReservoirInflow& data) {
+  using namespace OutletReservoir;
+  fluid.SetTDState_PT(totalPressure, totalTemperature);
+  if (!IsOutletEOSStateValid(fluid)) return false;
+  su2double totalDensity = SU2_TYPE::GetValue(fluid.GetDensity());
+  const double temperature = SU2_TYPE::GetValue(totalTemperature);
+  for (auto iteration = 0u; iteration < DENSITY_STEPS; ++iteration) {
+    const double rho = SU2_TYPE::GetValue(totalDensity), step = DENSITY_DELTA * rho;
+    fluid.SetTDState_rhoT(rho + step, temperature);
+    const double pressurePlus = SU2_TYPE::GetValue(fluid.GetPressure());
+    fluid.SetTDState_rhoT(rho - step, temperature);
+    const double slope = (pressurePlus - SU2_TYPE::GetValue(fluid.GetPressure())) / (2 * step);
+    fluid.SetTDState_rhoT(totalDensity, totalTemperature);
+    if (!(slope > 0) || !IsOutletEOSStateValid(fluid)) return false;
+    totalDensity -= (fluid.GetPressure() - totalPressure) / slope;
+  }
+  fluid.SetTDState_rhoT(totalDensity, totalTemperature);
+  if (!IsOutletEOSStateValid(fluid)) return false;
+  data.totalPressure = fluid.GetPressure();
+  data.totalDensity = fluid.GetDensity();
+  data.totalEnergy = fluid.GetStaticEnergy();
+  data.totalEnthalpy = data.totalEnergy + data.totalPressure / data.totalDensity;
+  return true;
+}
+
+/*--- Pressure on the reservoir isentrope where the flow has a given speed. ---*/
+bool FindReservoirSpeedPressure(CFluidModel& fluid, const ReservoirInflow& data, su2double speed, su2double& pressure) {
+  using namespace OutletReservoir;
+  if (!(speed > 0)) {
+    pressure = data.totalPressure;
+    return true;
+  }
+  if (data.idealGas) {
+    const su2double gamma = data.gamma, enthalpy = data.totalEnthalpy - .5 * speed * speed;
+    if (!(enthalpy > 0)) return false;
+    pressure = data.totalPressure * pow(enthalpy / data.totalEnthalpy, gamma / (gamma - 1));
+    return true;
+  }
+  /*--- Newton in log(p) on V(p)^2 = speed^2, with d(V^2)/d(log p) = -2 p/rho, on passive values. ---*/
+  const auto passive = PassiveReservoir(data);
+  const su2double target = SU2_TYPE::GetValue(speed * speed);
+  su2double density, energy, velocity, sound;
+  su2double x = log(passive.totalPressure) - .5 * target * passive.totalDensity / passive.totalPressure;
+  bool converged = false;
+  su2double previousStep = 1;
+  for (auto iteration = 0u; iteration < SPEED_ITERATIONS && !converged; ++iteration) {
+    const su2double p = exp(x);
+    if (!EvaluateReservoirState(fluid, passive, p, density, energy, velocity, sound)) return false;
+    const su2double step = (velocity * velocity - target) * density / (2 * p);
+    x += fmax(su2double(-MAX_LOG_STEP), fmin(su2double(MAX_LOG_STEP), step));
+    /*--- Stop at round-off, or where the steps stop shrinking at the accuracy of the EOS integration. ---*/
+    converged = fabs(step) < STEP_TOL || (fabs(step) < SPEED_NOISE_TOL && fabs(step) > .5 * previousStep);
+    previousStep = fabs(step);
+  }
+  if (!converged) return false;
+  /*--- One Newton correction with the active data carries the derivatives of the root. ---*/
+  const su2double p = SU2_TYPE::GetValue(exp(x));
+  if (!EvaluateReservoirState(fluid, data, p, density, energy, velocity, sound)) return false;
+  const double slope = -2 * SU2_TYPE::GetValue(p / density);
+  pressure = p * exp(-(velocity * velocity - speed * speed) / slope);
+  return true;
+}
+
+/*--- Reservoir with a given total temperature whose pressure at a given speed is restPressure. ---*/
+bool FindReservoirTotalPressure(CFluidModel& fluid, su2double restPressure, su2double totalTemperature, su2double speed,
+                                ReservoirInflow& data) {
+  using namespace OutletReservoir;
+  if (!SetReservoirTotalConditions(fluid, restPressure, totalTemperature, data)) return false;
+  if (!(speed > 0)) return true;
+  if (data.idealGas) {
+    /*--- The total enthalpy of an ideal gas depends on the total temperature only. ---*/
+    const su2double gamma = data.gamma, ratio = 1 - .5 * speed * speed / data.totalEnthalpy;
+    if (!(ratio > 0)) return false;
+    return SetReservoirTotalConditions(fluid, restPressure * pow(ratio, -gamma / (gamma - 1)), totalTemperature, data);
+  }
+  /*--- Secant iterations in log(p_t) on log p(speed) - log(restPressure), with passive values. The residual is only
+   * as accurate as the isentrope integration. ---*/
+  const double target = log(SU2_TYPE::GetValue(restPressure));
+  const su2double passiveSpeed = SU2_TYPE::GetValue(speed), passiveTemperature = SU2_TYPE::GetValue(totalTemperature);
+  auto residual = [&](double y, double& value) {
+    ReservoirInflow trial = data;
+    su2double pressure;
+    if (!SetReservoirTotalConditions(fluid, exp(y), passiveTemperature, trial) ||
+        !FindReservoirSpeedPressure(fluid, PassiveReservoir(trial), passiveSpeed, pressure))
+      return false;
+    value = log(SU2_TYPE::GetValue(pressure)) - target;
+    return true;
+  };
+  double y0 = target, y1, r0, r1;
+  if (!residual(y0, r0)) return false;
+  y1 = y0 - r0;  // The residual grows about one-to-one with log(p_t).
+  if (!residual(y1, r1)) return false;
+  /*--- Stop before the secant step divides by a zero residual change. ---*/
+  for (auto iteration = 0u;
+       iteration < SECANT_ITERATIONS && fabs(y1 - y0) > SECANT_STEP_TOL && fabs(r1) > SECANT_TOL && fabs(r1 - r0) > 0;
+       ++iteration) {
+    const double y2 = y1 - r1 * (y1 - y0) / (r1 - r0);
+    y0 = y1;
+    r0 = r1;
+    y1 = y2;
+    if (!residual(y1, r1)) return false;
+  }
+  double rPlus;
+  if (fabs(r1) > SECANT_ACCEPT || !residual(y1 + SECANT_DELTA, rPlus)) return false;
+  const double slope = (rPlus - r1) / SECANT_DELTA;
+  if (!(slope > 0)) return false;
+  /*--- One Newton correction with the active data carries the derivatives of the root. ---*/
+  su2double pressure;
+  if (!SetReservoirTotalConditions(fluid, exp(y1), totalTemperature, data) ||
+      !FindReservoirSpeedPressure(fluid, data, speed, pressure))
+    return false;
+  const su2double y = y1 - (log(pressure) - log(restPressure)) / slope;
+  return SetReservoirTotalConditions(fluid, exp(y), totalTemperature, data);
+}
+
+/*--- Interior and reservoir data, inflow direction and tangential velocity of the reservoir inflow state. ---*/
+bool BuildReservoirInflow(CFluidModel& fluid, unsigned short nDim, const su2double* interior, const su2double* normal,
+                          su2double gridNormal, su2double targetPressure, su2double turbulentK, bool idealGas,
+                          su2double gamma, const CEulerSolver::PressureOutletReservoir& reservoir,
+                          ReservoirInflow& data, su2double* direction, su2double* tangential) {
+  const su2double totalPressure = reservoir.totalPressure, totalTemperature = reservoir.totalTemperature;
+  if (!(totalTemperature > 0) || !(totalPressure > 0 || (totalPressure == 0 && targetPressure > 0)) ||
+      !std::isfinite(SU2_TYPE::GetValue(totalPressure + totalTemperature + targetPressure)))
+    return false;
+  data.idealGas = idealGas;
+  data.gamma = gamma;
+
+  su2double velocity[3] = {0.0};
+  if (!SetOutletInterior(fluid, nDim, interior, normal, gridNormal, turbulentK, velocity, data.energy,
+                         data.normalVelocity))
+    return false;
+  data.density = interior[0];
+  data.pressure = fluid.GetPressure();
+  data.sound = sqrt(fluid.GetSoundSpeed2());
+
+  /*--- The interior tangential velocity (lab frame) is kept; the inflow itself is then normal. ---*/
+  if (reservoir.interiorTangential) {
+    if (GeometryToolbox::Norm(nDim, reservoir.direction) > 0) return false;
+    const su2double normalPart = GeometryToolbox::DotProduct(nDim, velocity, normal);
+    for (auto iDim = 0u; iDim < nDim; ++iDim) tangential[iDim] = velocity[iDim] - normalPart * normal[iDim];
+  }
+  /*--- Guard the square root at zero, where AD would give 0 * infinity. ---*/
+  const su2double tangentialSpeed2 = GeometryToolbox::SquaredNorm(nDim, tangential);
+  const su2double tangentialSpeed = tangentialSpeed2 > 0 ? su2double(sqrt(tangentialSpeed2)) : su2double(0.0);
+
+  /*--- A zero direction means the inward normal; a direction that does not enter cannot carry inflow. ---*/
+  for (auto iDim = 0u; iDim < nDim; ++iDim) direction[iDim] = reservoir.direction[iDim];
+  su2double length = GeometryToolbox::Norm(nDim, direction);
+  if (!(length > 0)) {
+    for (auto iDim = 0u; iDim < nDim; ++iDim) direction[iDim] = -normal[iDim];
+    length = 1;
+  }
+  for (auto iDim = 0u; iDim < nDim; ++iDim) direction[iDim] /= length;
+  data.gridNormal = gridNormal;
+  data.directionNormal = GeometryToolbox::DotProduct(nDim, direction, normal);
+  if (!(data.directionNormal < 0)) return false;
+
+  /*--- A zero total pressure means a reservoir with the imposed pressure where the inflow has no normal velocity,
+   * i.e. at the tangential speed (a plenum at rest without tangential velocity). ---*/
+  if (totalPressure > 0 && reservoir.totalStateSet) {
+    data.totalPressure = reservoir.statePressure;
+    data.totalDensity = reservoir.stateDensity;
+    data.totalEnergy = reservoir.stateEnergy;
+    data.totalEnthalpy = data.totalEnergy + data.totalPressure / data.totalDensity;
+  } else if (totalPressure > 0
+                 ? !SetReservoirTotalConditions(fluid, totalPressure, totalTemperature, data)
+                 : !FindReservoirTotalPressure(fluid, targetPressure, totalTemperature, tangentialSpeed, data)) {
+    return false;
+  }
+  if (tangentialSpeed > 0) {
+    /*--- The normal motion sees the reservoir expanded to the tangential speed: same entropy, total enthalpy reduced
+     * by the tangential kinetic energy, which the boundary state gets back at the end. ---*/
+    su2double pressure, density, energy, speed, sound;
+    if (!FindReservoirSpeedPressure(fluid, data, tangentialSpeed, pressure) ||
+        !EvaluateReservoirState(fluid, data, pressure, density, energy, speed, sound))
+      return false;
+    data.totalPressure = pressure;
+    data.totalDensity = density;
+    data.totalEnergy = energy;
+    data.totalEnthalpy = energy + pressure / density;
+  }
+  return true;
+}
+
+/*--- Subsonic inflow pressure between the sonic and the total pressure (bracket in log(p)). ---*/
+bool SolveReservoirInflowRoot(CFluidModel& fluid, const ReservoirInflow& data, const ReservoirInflow& passive,
+                              su2double lower, su2double upper, su2double residualLower, su2double residualUpper,
+                              su2double& density, su2double& energy, su2double& speed) {
+  using namespace OutletReservoir;
+  /*--- The interior invariant speed grows and the reservoir speed falls with the pressure, so the residual is
+   * monotone. Newton steps in log(p) are safeguarded by bisection when a step leaves the bracket or does not halve
+   * the previous one (rtsafe). ---*/
+  su2double x = lower - residualLower * (upper - lower) / (residualUpper - residualLower);
+  su2double step = upper - lower, previousStep = step, slope, sound;
+  bool converged = false;
+  for (auto iteration = 0u; iteration < ROOT_ITERATIONS && !converged; ++iteration) {
+    su2double invariantSpeed;
+    const su2double p = exp(x);
+    if (!EvaluateInteriorInvariantSpeed(fluid, passive, p, invariantSpeed, slope) ||
+        !EvaluateReservoirState(fluid, passive, p, density, energy, speed, sound))
+      return false;
+    const su2double residual = invariantSpeed - speed;
+    if (fabs(residual) < ROOT_TOL * passive.sound) {
+      converged = true;
+      break;
+    }
+    if (residual < 0)
+      lower = x;
+    else
+      upper = x;
+    const su2double derivative = speed > 0 ? su2double(slope + p / (density * speed)) : su2double(0.0);
+    const bool bisect = !(derivative > 0) ||
+                        ((x - upper) * derivative - residual) * ((x - lower) * derivative - residual) > 0 ||
+                        fabs(2 * residual) > fabs(previousStep * derivative);
+    previousStep = step;
+    step = bisect ? su2double(x - .5 * (lower + upper)) : su2double(residual / derivative);
+    x -= step;
+    converged = fabs(step) < STEP_TOL || upper - lower < BRACKET_TOL;
+  }
+  if (!converged) return false;
+
+  /*--- One Newton correction with the active data carries the derivatives of the root. ---*/
+  su2double invariantSpeed;
+  const su2double p = SU2_TYPE::GetValue(exp(x));
+  if (!EvaluateInteriorInvariantSpeed(fluid, data, p, invariantSpeed, slope) ||
+      !EvaluateReservoirState(fluid, data, p, density, energy, speed, sound) || !(speed > 0))
+    return false;
+  const double derivative = SU2_TYPE::GetValue(slope + p / (density * speed));
+  const su2double pressure = p * exp(-(invariantSpeed - speed) / derivative);
+  return EvaluateReservoirState(fluid, data, pressure, density, energy, speed, sound);
+}
+
+/*--- Reservoir state with sonic normal inflow relative to the grid; it depends on the reservoir only. ---*/
+bool ReservoirSonicState(CFluidModel& fluid, const ReservoirInflow& data, const ReservoirInflow& passive,
+                         su2double sonicPressure, su2double& density, su2double& energy, su2double& speed) {
+  using namespace OutletReservoir;
+  su2double sound;
+  if (data.idealGas) {
+    if (!FindReservoirSonicPressure(fluid, data, sonicPressure)) return false;
+  } else {
+    /*--- One Newton step in log(p) on the sonic excess with the active data, with a passive central slope. ---*/
+    su2double excess[2];
+    for (auto side = 0u; side < 2; ++side) {
+      if (!EvaluateReservoirState(fluid, passive, sonicPressure * exp(side ? SONIC_DELTA : -SONIC_DELTA), density,
+                                  energy, speed, sound))
+        return false;
+      excess[side] = SonicInflowExcess(passive, speed, sound);
+    }
+    const double slope = SU2_TYPE::GetValue((excess[1] - excess[0]) / (2 * SONIC_DELTA));
+    if (!EvaluateReservoirState(fluid, data, sonicPressure, density, energy, speed, sound) || !(slope < 0))
+      return false;
+    sonicPressure = sonicPressure * exp(-SonicInflowExcess(data, speed, sound) / slope);
+  }
+  return EvaluateReservoirState(fluid, data, sonicPressure, density, energy, speed, sound);
+}
+}  // namespace
+
+CEulerSolver::PressureOutletStatus CEulerSolver::ComputePressureOutletState(
+    CFluidModel* fluidModel, unsigned short nDim, const su2double* interior, const su2double* normal,
+    su2double gridNormal, su2double targetPressure, su2double turbulentK, bool idealGas, su2double gamma,
+    su2double* boundary) {
+  auto& fluid = *fluidModel;
+  if (!(targetPressure > 0) || !std::isfinite(SU2_TYPE::GetValue(targetPressure))) return OutletStatus::InvalidState;
+  su2double velocity[MAXNDIM] = {0.0}, energy, normalVelocity;
+  if (!SetOutletInterior(fluid, nDim, interior, normal, gridNormal, turbulentK, velocity, energy, normalVelocity))
+    return OutletStatus::InvalidState;
+  const su2double sound = sqrt(fluid.GetSoundSpeed2());
+
+  /*--- Wave directions: q-a, q, q+a with q relative to the grid. ---*/
+  if (normalVelocity <= -sound) return OutletStatus::Backflow;
+  if (normalVelocity >= sound) {
+    for (auto iVar = 0u; iVar < nDim + 2u; ++iVar) boundary[iVar] = interior[iVar];
+    return OutletStatus::Valid;
+  }
+
+  OutletState state = {interior[0], energy, normalVelocity};
+  const auto status = idealGas ? IdealGasOutletState(fluid, targetPressure, gamma, state)
+                               : IntegrateIsentrope(fluid, targetPressure, state);
+  if (status != OutletStatus::Valid) return status;
+
+  /*--- Lab-frame momentum with the interior tangential velocity; the total energy includes k again. ---*/
+  boundary[0] = state[0];
+  for (auto iDim = 0u; iDim < nDim; ++iDim) {
+    velocity[iDim] += (state[2] - normalVelocity) * normal[iDim];
+    boundary[iDim + 1] = state[0] * velocity[iDim];
+  }
+  boundary[nDim + 1] =
+      state[0] * (fluid.GetStaticEnergy() + 0.5 * GeometryToolbox::SquaredNorm(nDim, velocity) + turbulentK);
+  return OutletStatus::Valid;
+}
+
+CEulerSolver::PressureOutletStatus CEulerSolver::ComputeSonicBackflowState(
+    CFluidModel* fluidModel, unsigned short nDim, const su2double* interior, const su2double* normal,
+    su2double gridNormal, su2double targetPressure, su2double turbulentK, bool idealGas, su2double gamma,
+    su2double* boundary) {
+  auto& fluid = *fluidModel;
+  if (!(targetPressure > 0) || !std::isfinite(SU2_TYPE::GetValue(targetPressure))) return OutletStatus::InvalidState;
+  su2double velocity[MAXNDIM] = {0.0}, energy, normalVelocity;
+  if (!SetOutletInterior(fluid, nDim, interior, normal, gridNormal, turbulentK, velocity, energy, normalVelocity))
+    return OutletStatus::InvalidState;
+  const su2double rho = interior[0], interiorPressure = fluid.GetPressure();
+
+  /*--- Interior outgoing invariant up to the imposed pressure, as for subsonic reverse flow. ---*/
+  OutletState state = {rho, energy, normalVelocity};
+  const auto status = idealGas ? IdealGasOutletState(fluid, targetPressure, gamma, state)
+                               : IntegrateIsentrope(fluid, targetPressure, state);
+  if (status == OutletStatus::InvalidState) return status;
+  if (status == OutletStatus::Backflow) {
+    /*--- Supersonic inflow: imposed pressure on the interior isentrope, sonic inflow relative to the grid. ---*/
+    if (idealGas)
+      fluid.SetTDState_Prho(targetPressure, rho * pow(targetPressure / interiorPressure, 1 / gamma));
+    else
+      fluid.SetTDState_rhoe(state[0], state[1]);
+    if (!IsOutletEOSStateValid(fluid) || fabs(fluid.GetPressure() / targetPressure - 1) > OutletIsentrope::PRESSURE_TOL)
+      return OutletStatus::InvalidState;
+    state = {fluid.GetDensity(), fluid.GetStaticEnergy(), su2double(-sqrt(fluid.GetSoundSpeed2()))};
+  }
+  boundary[0] = state[0];
+  for (auto iDim = 0u; iDim < nDim; ++iDim) {
+    velocity[iDim] += (state[2] - normalVelocity) * normal[iDim];
+    boundary[iDim + 1] = state[0] * velocity[iDim];
+  }
+  boundary[nDim + 1] = state[0] * (state[1] + 0.5 * GeometryToolbox::SquaredNorm(nDim, velocity) + turbulentK);
+  return OutletStatus::Valid;
+}
+
+void CEulerSolver::OutgoingWaveProjection(unsigned short nVar, const su2double* const* P, const su2double* const* invP,
+                                          const su2double* lambda, su2double** projection) {
+  for (auto iVar = 0u; iVar < nVar; iVar++) {
+    for (auto jVar = 0u; jVar < nVar; jVar++) {
+      projection[iVar][jVar] = iVar == jVar ? 1.0 : 0.0;
+      for (auto kVar = 0u; kVar < nVar; kVar++)
+        if (lambda[kVar] < 0) projection[iVar][jVar] -= P[iVar][kVar] * invP[kVar][jVar];
+    }
+  }
+}
+
+bool CEulerSolver::SetReservoirTotalState(CFluidModel* fluidModel, bool idealGas, su2double gamma,
+                                          PressureOutletReservoir& reservoir) {
+  reservoir.totalStateSet = false;
+  ReservoirInflow data;
+  data.idealGas = idealGas;
+  data.gamma = gamma;
+  if (!(reservoir.totalPressure > 0) ||
+      !SetReservoirTotalConditions(*fluidModel, reservoir.totalPressure, reservoir.totalTemperature, data))
+    return false;
+  reservoir.statePressure = data.totalPressure;
+  reservoir.stateDensity = data.totalDensity;
+  reservoir.stateEnergy = data.totalEnergy;
+  /*--- The sonic pressure of normal inflow on a fixed grid is the same at every vertex. ---*/
+  data.directionNormal = -1;
+  data.gridNormal = 0;
+  su2double sonicPressure;
+  reservoir.sonicPressure =
+      FindReservoirSonicPressure(*fluidModel, PassiveReservoir(data), sonicPressure) ? sonicPressure : su2double(0.0);
+  reservoir.totalStateSet = true;
+  return true;
+}
+
+CEulerSolver::PressureOutletStatus CEulerSolver::ComputeReservoirInflowState(
+    CFluidModel* fluidModel, unsigned short nDim, const su2double* interior, const su2double* normal,
+    su2double gridNormal, su2double targetPressure, su2double turbulentK, bool idealGas, su2double gamma,
+    const PressureOutletReservoir& reservoir, su2double* boundary) {
+  using namespace OutletReservoir;
+  auto& fluid = *fluidModel;
+  ReservoirInflow data;
+  su2double direction[MAXNDIM] = {0.0}, tangential[MAXNDIM] = {0.0};
+  if (!BuildReservoirInflow(fluid, nDim, interior, normal, gridNormal, targetPressure, turbulentK, idealGas, gamma,
+                            reservoir, data, direction, tangential))
+    return OutletStatus::InvalidState;
+
+  /*--- The searches use passive values. The precomputed sonic pressure applies to normal inflow without tangential
+   * velocity on a fixed grid. ---*/
+  const auto passive = PassiveReservoir(data);
+  const bool uniformSonic = reservoir.totalStateSet && reservoir.sonicPressure > 0 && reservoir.totalPressure > 0 &&
+                            !reservoir.interiorTangential && passive.gridNormal == 0 &&
+                            fabs(passive.directionNormal + 1) < NORMAL_TOL;
+  su2double sonicPressure = uniformSonic ? su2double(SU2_TYPE::GetValue(reservoir.sonicPressure)) : su2double(0.0);
+  if (!uniformSonic && !FindReservoirSonicPressure(fluid, passive, sonicPressure)) return OutletStatus::InvalidState;
+
+  /*--- Subsonic inflow (root between the sonic and the total pressure), sonic inflow, or the reservoir at rest. ---*/
+  enum class Inflow { Subsonic, Sonic, Rest } kind = Inflow::Subsonic;
+  su2double residualLower = 0, residualUpper = 0, slope, density, energy, speed, sound;
+  if (!(sonicPressure < passive.totalPressure)) {
+    /*--- The grid outruns sound in the reservoir: even the reservoir at rest enters faster than sound. ---*/
+    kind = Inflow::Rest;
+  } else if (passive.normalVelocity <= -passive.sound) {
+    /*--- The outgoing invariant also enters the domain: no interior information remains. ---*/
+    kind = Inflow::Sonic;
+  } else {
+    if (!EvaluateInteriorInvariantSpeed(fluid, passive, passive.totalPressure, residualUpper, slope))
+      return OutletStatus::InvalidState;
+    if (residualUpper <= 0) {
+      /*--- The interior wave cannot draw flow in even at the total pressure. ---*/
+      kind = Inflow::Rest;
+    } else {
+      if (!EvaluateInteriorInvariantSpeed(fluid, passive, sonicPressure, residualLower, slope) ||
+          !EvaluateReservoirState(fluid, passive, sonicPressure, density, energy, speed, sound))
+        return OutletStatus::InvalidState;
+      residualLower -= speed;
+      if (residualLower >= 0) kind = Inflow::Sonic;
+    }
+  }
+
+  bool valid = true;
+  if (kind == Inflow::Subsonic) {
+    valid = SolveReservoirInflowRoot(fluid, data, passive, log(sonicPressure), log(passive.totalPressure),
+                                     residualLower, residualUpper, density, energy, speed);
+  } else if (kind == Inflow::Sonic) {
+    valid = ReservoirSonicState(fluid, data, passive, sonicPressure, density, energy, speed);
+  } else {
+    density = data.totalDensity;
+    energy = data.totalEnergy;
+    speed = 0;
+  }
+  if (!valid) return OutletStatus::InvalidState;
+
+  fluid.SetTDState_rhoe(density, energy);
+  if (!IsOutletEOSStateValid(fluid)) return OutletStatus::InvalidState;
+  boundary[0] = density;
+  for (auto iDim = 0u; iDim < nDim; ++iDim) boundary[iDim + 1] = density * (speed * direction[iDim] + tangential[iDim]);
+  boundary[nDim + 1] =
+      density * (energy + .5 * (speed * speed + GeometryToolbox::SquaredNorm(nDim, tangential)) + turbulentK);
+  return OutletStatus::Valid;
+}
+
+bool CEulerSolver::ReservoirTotalTemperature(CFluidModel* fluidModel, bool idealGas, su2double cp,
+                                             su2double totalEnthalpy, su2double pressure, su2double& temperature) {
+  using namespace OutletReservoir;
+  if (idealGas) {
+    temperature = totalEnthalpy / cp;
+    return temperature > 0;
+  }
+  /*--- Newton steps in log(T) at fixed pressure on passive values, with a passive central slope dh/dT. ---*/
+  ReservoirInflow data;
+  auto enthalpy = [&](su2double p, su2double T, su2double& h) {
+    if (!(T > 0) || !SetReservoirTotalConditions(*fluidModel, p, T, data)) return false;
+    h = data.totalEnthalpy;
+    return true;
+  };
+  const su2double passivePressure = SU2_TYPE::GetValue(pressure), target = SU2_TYPE::GetValue(totalEnthalpy);
+  su2double T = SU2_TYPE::GetValue(temperature), h, hPlus, hMinus;
+  double slope = 0, previousStep = 1;
+  bool converged = false;
+  for (auto iteration = 0u; iteration < TEMPERATURE_ITERATIONS && !converged; ++iteration) {
+    const su2double delta = TEMPERATURE_DELTA * T;
+    if (!enthalpy(passivePressure, T + delta, hPlus) || !enthalpy(passivePressure, T - delta, hMinus) ||
+        !enthalpy(passivePressure, T, h))
+      return false;
+    slope = SU2_TYPE::GetValue((hPlus - hMinus) / (2 * delta));
+    if (!(slope > 0)) return false;
+    const double step = SU2_TYPE::GetValue((h - target) / (slope * T));
+    T *= exp(-fmax(-MAX_LOG_STEP, fmin(MAX_LOG_STEP, step)));
+    /*--- Stop at round-off, or where the steps stop shrinking at the accuracy of the EOS. ---*/
+    converged = fabs(step) < TEMPERATURE_TOL || (fabs(step) < SPEED_NOISE_TOL && fabs(step) > .5 * previousStep);
+    previousStep = fabs(step);
+  }
+  /*--- One Newton correction with the active data carries the derivatives of the root. ---*/
+  if (!converged || !enthalpy(pressure, T, h)) return false;
+  temperature = T - (h - totalEnthalpy) / slope;
+  return temperature > 0;
+}
+
+void CEulerSolver::SetOutletBackflowTotalTemperatures(CGeometry* geometry, CSolver** solver_container,
+                                                      const CConfig* config) {
+  if (OutletBackflowTotalTemperature.empty()) return;
+  const bool tkeNeeded = config->GetKind_Turb_Model() == TURB_MODEL::SST;
+  /*--- The flow preprocessing also runs while the turbulence solver is created (CSolverFactory), without its k. ---*/
+  const bool nodeTke = tkeNeeded && solver_container[TURB_SOL] != nullptr;
+  const bool idealGas = config->GetKind_FluidModel() == STANDARD_AIR || config->GetKind_FluidModel() == IDEAL_GAS;
+  const auto nMarkerCfg = config->GetnMarker_CfgFile();
+
+  /*--- Sums per configuration-file marker of the outgoing mass flow and its integrals of total enthalpy (absolute
+   * frame, without k), pressure and temperature. ---*/
+  constexpr unsigned short nSums = 4;
+  vector<su2double> localSums(nSums * nMarkerCfg, 0.0), sums(localSums.size(), 0.0);
+  for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
+    const auto tag = config->GetMarker_All_TagBound(iMarker);
+    const auto* spec = config->GetOutletBackflowSpec(tag);
+    if (spec == nullptr || spec->totalTemperature != 0) continue;
+    auto* local = &localSums[nSums * config->GetMarker_CfgFile_TagBound(tag)];
+    for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; iVertex++) {
+      const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
+      if (!geometry->nodes->GetDomain(iPoint)) continue;
+      /*--- Mass flux relative to the grid through the vertex normal, which points into the domain. ---*/
+      const auto* normal = geometry->vertex[iMarker][iVertex]->GetNormal();
+      su2double massFlux = 0.0;
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        const su2double gridVelocity = dynamic_grid ? geometry->nodes->GetGridVel(iPoint)[iDim] : su2double(0.0);
+        massFlux -= nodes->GetDensity(iPoint) * (nodes->GetVelocity(iPoint, iDim) - gridVelocity) * normal[iDim];
+      }
+      /*--- Only the flow that leaves counts, so that the backflow does not feed its own reservoir. ---*/
+      if (!(massFlux > 0)) continue;
+      su2double totalEnthalpy = nodes->GetEnthalpy(iPoint);
+      if (nodeTke) totalEnthalpy -= GetNodeTke(solver_container, config, iPoint);
+      local[0] += massFlux;
+      local[1] += massFlux * totalEnthalpy;
+      local[2] += massFlux * nodes->GetPressure(iPoint);
+      local[3] += massFlux * nodes->GetTemperature(iPoint);
+    }
+  }
+  SU2_MPI::Allreduce(localSums.data(), sums.data(), localSums.size(), MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
+
+  const su2double cp = Gamma * config->GetGas_ConstantND() / Gamma_Minus_One;
+  for (auto iMarkerCfg = 0u; iMarkerCfg < nMarkerCfg; iMarkerCfg++) {
+    const auto* spec = config->GetOutletBackflowSpec(config->GetMarker_CfgFile_TagBound(iMarkerCfg));
+    if (spec == nullptr || spec->totalTemperature != 0) continue;
+    const auto* sum = &sums[nSums * iMarkerCfg];
+    su2double totalEnthalpy, pressure, temperature;
+    if (sum[0] > 0) {
+      totalEnthalpy = sum[1] / sum[0];
+      pressure = sum[2] / sum[0];
+      temperature = sum[3] / sum[0];
+    } else {
+      /*--- Without outgoing flow, the free-stream total enthalpy. ---*/
+      totalEnthalpy = Energy_Inf + Pressure_Inf / Density_Inf;
+      if (tkeNeeded) totalEnthalpy -= config->GetTke_FreeStreamND();
+      pressure = Pressure_Inf;
+      temperature = Temperature_Inf;
+    }
+    /*--- A non-ideal gas is evaluated at the reservoir total pressure; for a zero total pressure (the imposed outlet
+     * pressure) at the average pressure of the outgoing flow. A failure gives zero: the backflow vertices then work
+     * as without a reservoir (BuildPressureOutletState). ---*/
+    if (spec->totalPressure > 0) pressure = spec->totalPressure / config->GetPressure_Ref();
+    if (!ReservoirTotalTemperature(GetFluidModel(), idealGas, cp, totalEnthalpy, pressure, temperature))
+      temperature = 0.0;
+    OutletBackflowTotalTemperature[iMarkerCfg] = temperature;
+  }
+}
+
+bool CEulerSolver::GetPressureOutletReservoir(const CConfig* config, unsigned short val_marker, bool idealGas,
+                                              PressureOutletReservoir& reservoir) const {
+  const auto tag = config->GetMarker_All_TagBound(val_marker);
+  const auto* spec = config->GetOutletBackflowSpec(tag);
+  if (spec == nullptr) return false;
+  reservoir.totalPressure = spec->totalPressure / config->GetPressure_Ref();
+  /*--- A zero total temperature follows the outgoing flow (SetOutletBackflowTotalTemperatures). ---*/
+  reservoir.totalTemperature = spec->totalTemperature > 0
+                                   ? su2double(spec->totalTemperature / config->GetTemperature_Ref())
+                                   : OutletBackflowTotalTemperature[config->GetMarker_CfgFile_TagBound(tag)];
+  for (auto iDim = 0u; iDim < nDim; iDim++) reservoir.direction[iDim] = spec->direction[iDim];
+  reservoir.interiorTangential = spec->type == OUTLET_BACKFLOW_TYPE::INTERIOR_TANGENTIAL;
+  /*--- A positive total pressure gives the same total state at every vertex (without gravity). If it cannot be built
+   * here, the vertices with backflow try again, and MonitorPressureOutletFallbacks warns if they fail. ---*/
+  if (reservoir.totalPressure > 0 && reservoir.totalTemperature > 0)
+    SetReservoirTotalState(GetFluidModel(), idealGas, Gamma, reservoir);
+  return true;
+}
+
+void CEulerSolver::BuildPressureOutletState(const CConfig* config, unsigned short val_marker, const su2double* interior,
+                                            const su2double* unitNormal, su2double gridNormal, su2double pressure,
+                                            su2double tke, bool idealGas, const PressureOutletReservoir* reservoir,
+                                            su2double* boundary) {
+  auto* fluid = GetFluidModel();
+  auto status = ComputePressureOutletState(fluid, nDim, interior, unitNormal, gridNormal, pressure, tke, idealGas,
+                                           Gamma, boundary);
+
+  auto countFallback = [&](OUTLET_FALLBACK kind) {
+    if (MGLevel != MESH_0 || OutletFallbackCount.empty()) return;
+    const auto marker = config->GetMarker_CfgFile_TagBound(config->GetMarker_All_TagBound(val_marker));
+    SU2_OMP_ATOMIC
+    OutletFallbackCount[N_OUTLET_FALLBACKS * marker + kind]++;
+  };
+
+  /*--- With a reservoir, flow that enters relative to the grid takes the reservoir inflow state. If that state cannot
+   * be built, the outlet works as without a reservoir. ---*/
+  if (reservoir != nullptr &&
+      (status == PressureOutletStatus::Backflow ||
+       (status == PressureOutletStatus::Valid &&
+        GeometryToolbox::DotProduct(nDim, boundary + 1, unitNormal) < gridNormal * boundary[0]))) {
+    if (ComputeReservoirInflowState(fluid, nDim, interior, unitNormal, gridNormal, pressure, tke, idealGas, Gamma,
+                                    *reservoir, boundary) == PressureOutletStatus::Valid)
+      return;
+    countFallback(OUTLET_UNUSED_RESERVOIR);
+  }
+  if (status == PressureOutletStatus::Valid) return;
+
+  if (outletFallbacks) {
+    /*--- Steady runs: limit full backflow to sonic inflow, or keep the interior state if the outlet state cannot be
+     * built. Fallbacks are counted on the finest grid; the run stops at the end if one is still in use. ---*/
+    auto kind = OUTLET_INTERIOR_STATE;
+    if (status == PressureOutletStatus::Backflow) {
+      status = ComputeSonicBackflowState(fluid, nDim, interior, unitNormal, gridNormal, pressure, tke, idealGas, Gamma,
+                                         boundary);
+      if (status == PressureOutletStatus::Valid) kind = OUTLET_SONIC_BACKFLOW;
+    }
+    if (status != PressureOutletStatus::Valid)
+      for (auto iVar = 0u; iVar < nVar; iVar++) boundary[iVar] = interior[iVar];
+    countFallback(kind);
+    return;
+  }
+
+  /*--- Unsteady runs stop, since a fallback state would change the time-accurate solution without notice.
+   * MPI error reporting uses shared state; only one OpenMP thread may enter it. ---*/
+  const auto& markerTag = config->GetMarker_All_TagBound(val_marker);
+  SU2_OMP_CRITICAL {
+    if (status == PressureOutletStatus::Backflow)
+      SU2_MPI::Error(
+          "Static-pressure outflow requires an inflow state for backflow with all characteristics "
+          "incoming on marker " +
+              markerTag + " (unsteady run). Set MARKER_OUTLET_BACKFLOW for this marker, or check its values.",
+          CURRENT_FUNCTION);
+    else
+      SU2_MPI::Error("Unable to construct an admissible static-pressure outflow state on marker " + markerTag +
+                         " (unsteady run). Check the prescribed pressure and the EOS validity range.",
+                     CURRENT_FUNCTION);
+  }
+  END_SU2_OMP_CRITICAL
+}
+
+void CEulerSolver::MonitorPressureOutletFallbacks(const CConfig* config) {
+  if (OutletFallbackCount.empty()) return;
+  /*--- Sum the fallbacks of the residual evaluations since the last call over ranks. Warn when they start (at most
+   * once every 100 inner iterations per marker and kind), and once when they have been absent for 10 iterations.
+   * Unsteady runs only count unused reservoirs. ---*/
+  const auto nEntries = OutletFallbackCount.size();
+  vector<unsigned long> global(nEntries, 0);
+  SU2_MPI::Allreduce(OutletFallbackCount.data(), global.data(), nEntries, MPI_UNSIGNED_LONG, MPI_SUM,
+                     SU2_MPI::GetComm());
+  const unsigned long iter = config->GetInnerIter() + 1;  // Zero in the "last" vectors means "never".
+  for (auto entry = 0u; entry < nEntries; entry++) {
+    const auto tag = config->GetMarker_CfgFile_TagBound(entry / N_OUTLET_FALLBACKS);
+    const auto kind = entry % N_OUTLET_FALLBACKS;
+    auto& lastWarning = OutletFallbackLastWarning[entry];
+    auto& lastActive = OutletFallbackLastActive[entry];
+    if (global[entry] > 0) {
+      if (OutletFallbackCountGlobal[entry] == 0 && (lastWarning == 0 || iter >= lastWarning + 100)) {
+        lastWarning = iter;
+        if (rank == MASTER_NODE) {
+          cout << "\nWarning: static-pressure outlet " << tag << ", inner iteration " << iter - 1 << ": ";
+          if (kind == OUTLET_SONIC_BACKFLOW)
+            cout << "backflow enters through every characteristic at " << global[entry] << " vertex evaluations.\n"
+                 << "It is limited to sonic inflow there (MARKER_OUTLET_BACKFLOW sets the inflow state).";
+          else if (kind == OUTLET_UNUSED_RESERVOIR)
+            cout << "the MARKER_OUTLET_BACKFLOW state could not be built at " << global[entry]
+                 << " vertex evaluations.\nThe outlet works as without this option there (check the total conditions, "
+                 << "the flow direction and the EOS range).";
+          else
+            cout << "the outlet state could not be built at " << global[entry] << " vertex evaluations (check the "
+                 << "pressure and the EOS range).\nThe interior state is used there.";
+          if (kind != OUTLET_UNUSED_RESERVOIR)
+            cout << " The run stops with an error if this is still active at the end.";
+          cout << "\n" << endl;
+        }
+      }
+      lastActive = iter;
+    } else if (outletFallbacks && lastActive > 0 && iter == lastActive + 10 && rank == MASTER_NODE) {
+      cout << "\nStatic-pressure outlet " << tag << ": no "
+           << (kind == OUTLET_SONIC_BACKFLOW     ? "sonic backflow limit"
+               : kind == OUTLET_UNUSED_RESERVOIR ? "failed MARKER_OUTLET_BACKFLOW state"
+                                                 : "interior-state fallback")
+           << " in the last 10 inner iterations (iteration " << iter - 1 << ").\n"
+           << endl;
+    }
+  }
+  OutletFallbackCountGlobal = std::move(global);
+  std::fill(OutletFallbackCount.begin(), OutletFallbackCount.end(), 0ul);
+}
+
+unsigned long CEulerSolver::GetPressureOutletFallbacks() const {
+  unsigned long total = 0;
+  for (auto entry = 0u; entry < OutletFallbackCountGlobal.size(); entry++)
+    if (entry % N_OUTLET_FALLBACKS != OUTLET_UNUSED_RESERVOIR) total += OutletFallbackCountGlobal[entry];
+  return total;
+}
+
 void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
                               CNumerics *conv_numerics, CNumerics *visc_numerics,
                               CConfig *config, unsigned short val_marker) {
@@ -5229,6 +6357,10 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
     P_Tensor[iVar] = new su2double[nVar];
     invP_Tensor[iVar] = new su2double[nVar];
   }
+
+  /*--- Backflow reservoir of a static-pressure outlet (MARKER_OUTLET_BACKFLOW), if any. ---*/
+  PressureOutletReservoir reservoir;
+  const bool hasReservoir = GetPressureOutletReservoir(config, val_marker, ideal_gas, reservoir);
 
   /*--- Loop over all the vertices on this boundary marker ---*/
 
@@ -5267,7 +6399,11 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
       const auto Density_i = nodes->GetDensity(iPoint);
 
       const auto Energy_i = nodes->GetEnergy(iPoint);
-      const su2double StaticEnergy_i = Energy_i - 0.5*Velocity2_i;
+      const bool pressureOutflow = config->GetKind_Data_Riemann(Marker_Tag) == STATIC_PRESSURE;
+      /*--- SST: the total energy contains k. The boundary state uses the k of the node, held fixed. ---*/
+      const su2double tke = GetNodeTke(solver_container, config, iPoint);
+      su2double StaticEnergy_i = Energy_i - 0.5*Velocity2_i;
+      if (tkeNeeded) StaticEnergy_i -= tke;
 
       GetFluidModel()->SetTDState_rhoe(Density_i, StaticEnergy_i);
 
@@ -5291,7 +6427,7 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
       case TOTAL_CONDITIONS_PT:
 
         /*--- Retrieve the specified total conditions for this boundary. ---*/
-        if (gravity) P_Total = config->GetRiemann_Var1(Marker_Tag) - geometry->nodes->GetCoord(iPoint, nDim-1)*STANDARD_GRAVITY;/// check in which case is true (only freesurface?)
+        if (gravity) P_Total = config->GetRiemann_Var1(Marker_Tag) * HydrostaticFactor(config, geometry, iPoint);
         else P_Total  = config->GetRiemann_Var1(Marker_Tag);
         T_Total  = config->GetRiemann_Var2(Marker_Tag);
         Flow_Dir = config->GetRiemann_FlowDir(Marker_Tag);
@@ -5321,13 +6457,12 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
         Density_e = GetFluidModel()->GetDensity();
         StaticEnergy_e = GetFluidModel()->GetStaticEnergy();
         Energy_e = StaticEnergy_e + 0.5 * Velocity2_e;
-        if (tkeNeeded) Energy_e += GetTke_Inf();
         break;
 
       case STATIC_SUPERSONIC_INFLOW_PT:
 
         /*--- Retrieve the specified total conditions for this boundary. ---*/
-        if (gravity) P_static = config->GetRiemann_Var1(Marker_Tag) - geometry->nodes->GetCoord(iPoint, nDim-1)*STANDARD_GRAVITY;/// check in which case is true (only freesurface?)
+        if (gravity) P_static = config->GetRiemann_Var1(Marker_Tag) * HydrostaticFactor(config, geometry, iPoint);
         else P_static  = config->GetRiemann_Var1(Marker_Tag);
         T_static  = config->GetRiemann_Var2(Marker_Tag);
         Mach = config->GetRiemann_FlowDir(Marker_Tag);
@@ -5347,16 +6482,21 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
         Density_e = GetFluidModel()->GetDensity();
         StaticEnergy_e = GetFluidModel()->GetStaticEnergy();
         Energy_e = StaticEnergy_e + 0.5 * Velocity2_e;
-        if (tkeNeeded) Energy_e += GetTke_Inf();
         break;
 
       case STATIC_SUPERSONIC_INFLOW_PD:
 
         /*--- Retrieve the specified total conditions for this boundary. ---*/
 
-        if (gravity) P_static = config->GetRiemann_Var1(Marker_Tag) - geometry->nodes->GetCoord(iPoint, nDim-1)*STANDARD_GRAVITY;/// check in which case is true (only freesurface?)
-        else P_static  = config->GetRiemann_Var1(Marker_Tag);
+        P_static  = config->GetRiemann_Var1(Marker_Tag);
         Density_static  = config->GetRiemann_Var2(Marker_Tag);
+
+        /*--- Scale p and rho together so that the temperature stays constant (isothermal column). ---*/
+        if (gravity) {
+          const su2double factor = HydrostaticFactor(config, geometry, iPoint);
+          P_static *= factor;
+          Density_static *= factor;
+        }
         Mach = config->GetRiemann_FlowDir(Marker_Tag);
 
         /*--- Non-dim. the inputs if necessary. ---*/
@@ -5374,7 +6514,6 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
         Density_e = GetFluidModel()->GetDensity();
         StaticEnergy_e = GetFluidModel()->GetStaticEnergy();
         Energy_e = StaticEnergy_e + 0.5 * Velocity2_e;
-        if (tkeNeeded) Energy_e += GetTke_Inf();
         break;
 
       case DENSITY_VELOCITY:
@@ -5390,23 +6529,16 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
 
         for (auto iDim = 0u; iDim < nDim; iDim++)
           Velocity_e[iDim] = VelMag_e*Flow_Dir[iDim];
+        /*--- k is added below to every case. ---*/
         Energy_e = Energy_i;
+        if (tkeNeeded) Energy_e -= tke;
         break;
 
       case STATIC_PRESSURE:
 
-        /*--- Retrieve the static pressure for this boundary. ---*/
-        Pressure_e = config->GetRiemann_Var1(Marker_Tag);
-        Pressure_e /= config->GetPressure_Ref();
-        Density_e = Density_i;
-
-        /* --- Compute the boundary state u_e --- */
-        GetFluidModel()->SetTDState_Prho(Pressure_e, Density_e);
-        for (auto iDim = 0u; iDim < nDim; iDim++)
-          Velocity_e[iDim] = Velocity_i[iDim];
-
-        Velocity2_e = GeometryToolbox::SquaredNorm(nDim, Velocity_e);
-        Energy_e = GetFluidModel()->GetStaticEnergy() + 0.5*Velocity2_e;
+        /*--- Only the pressure is prescribed; BuildPressureOutletState gives the boundary state. ---*/
+        Pressure_e = config->GetRiemann_Var1(Marker_Tag) / config->GetPressure_Ref();
+        if (gravity) Pressure_e *= HydrostaticFactor(config, geometry, iPoint);
         break;
 
       default:
@@ -5414,11 +6546,19 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
         break;
       }
 
-      /*--- Compute P (matrix of right eigenvectors) ---*/
-      conv_numerics->GetPMatrix(&Density_i, Velocity_i, &SoundSpeed_i, &Enthalpy_i, &Chi_i, &Kappa_i, UnitNormal, P_Tensor);
+      if (tkeNeeded) Energy_e += tke;
 
-      /*--- Compute inverse P (matrix of left eigenvectors)---*/
-      conv_numerics->GetPMatrix_inv(invP_Tensor, &Density_i, Velocity_i, &SoundSpeed_i, &Chi_i, &Kappa_i, UnitNormal);
+      /*--- The eigenvectors give the characteristic jump and the implicit matrix. ---*/
+      if (!pressureOutflow || implicit) {
+        /*--- Compute P (matrix of right eigenvectors) ---*/
+        conv_numerics->GetPMatrix(&Density_i, Velocity_i, &SoundSpeed_i, &Enthalpy_i, &Chi_i, &Kappa_i, UnitNormal,
+                                  P_Tensor, tke);
+
+        /*--- Compute inverse P (matrix of left eigenvectors)---*/
+        conv_numerics->GetPMatrix_inv(invP_Tensor, &Density_i, Velocity_i, &SoundSpeed_i, &Chi_i, &Kappa_i, UnitNormal,
+                                      tke);
+
+      }
 
       /*--- eigenvalues contribution due to grid motion ---*/
       su2double ProjVelocity_i = GeometryToolbox::DotProduct(nDim, Velocity_i, UnitNormal);
@@ -5443,19 +6583,30 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
       u_e[nVar-1] = Energy_e*Density_e;
       u_i[nVar-1] = Energy_i*Density_i;
 
-      /*--- Compute the characteristic jumps ---*/
-      for (auto iVar = 0u; iVar < nVar; iVar++){
-        dw[iVar] = 0;
-        for (auto jVar = 0u; jVar < nVar; jVar++)
-          dw[iVar] += invP_Tensor[iVar][jVar] * (u_e[jVar] - u_i[jVar]);
-      }
+      if (pressureOutflow) {
+        const su2double gridNormal =
+            dynamic_grid ? GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), UnitNormal)
+                         : su2double(0.0);
+        const auto vertexReservoir =
+            gravity && hasReservoir ? reservoir.AtHeight(HydrostaticFactor(config, geometry, iPoint)) : reservoir;
+        /*--- As for the other Riemann kinds, the SST k of the node is held fixed and kept out of the EOS energy. ---*/
+        BuildPressureOutletState(config, val_marker, u_i, UnitNormal, gridNormal, Pressure_e, tke, ideal_gas,
+                                 hasReservoir ? &vertexReservoir : nullptr, u_b);
+      } else {
+        /*--- Compute the characteristic jumps ---*/
+        for (auto iVar = 0u; iVar < nVar; iVar++){
+          dw[iVar] = 0;
+          for (auto jVar = 0u; jVar < nVar; jVar++)
+            dw[iVar] += invP_Tensor[iVar][jVar] * (u_e[jVar] - u_i[jVar]);
+        }
 
-      /*--- Compute the boundary state u_b using characteristics ---*/
-      for (auto iVar = 0u; iVar < nVar; iVar++) {
-        u_b[iVar] = u_i[iVar];
-        for (auto jVar = 0u; jVar < nVar; jVar++) {
-          if (Lambda_i[jVar] < 0)
-            u_b[iVar] += P_Tensor[iVar][jVar]*dw[jVar];
+        /*--- Compute the boundary state u_b using characteristics ---*/
+        for (auto iVar = 0u; iVar < nVar; iVar++) {
+          u_b[iVar] = u_i[iVar];
+          for (auto jVar = 0u; jVar < nVar; jVar++) {
+            if (Lambda_i[jVar] < 0)
+              u_b[iVar] += P_Tensor[iVar][jVar]*dw[jVar];
+          }
         }
       }
 
@@ -5467,7 +6618,8 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
       const auto Velocity2_b = GeometryToolbox::SquaredNorm(nDim, Velocity_b);
 
       const su2double Energy_b = u_b[nVar-1]/Density_b;
-      const su2double StaticEnergy_b = Energy_b - 0.5*Velocity2_b;
+      su2double StaticEnergy_b = Energy_b - 0.5*Velocity2_b;
+      if (tkeNeeded) StaticEnergy_b -= tke;
       GetFluidModel()->SetTDState_rhoe(Density_b, StaticEnergy_b);
 
       /*--- Store number of Newton iterations at BC ---*/
@@ -5479,6 +6631,15 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
       const su2double Enthalpy_b = Energy_b + Pressure_b/Density_b;
       const su2double Kappa_b = GetFluidModel()->GetdPde_rho() / Density_b;
       const su2double Chi_b = GetFluidModel()->GetdPdrho_e() - Kappa_b * StaticEnergy_b;
+
+      /*--- Scalar boundary solvers also need the reconstructed primitive state in Euler runs. ---*/
+      auto* V_boundary = GetCharacPrimVar(val_marker, iVertex);
+      V_boundary[prim_idx.Temperature()] = Temperature_b;
+      for (auto d = 0u; d < nDim; ++d) V_boundary[prim_idx.Velocity() + d] = Velocity_b[d];
+      V_boundary[prim_idx.Pressure()] = Pressure_b;
+      V_boundary[prim_idx.Density()] = Density_b;
+      V_boundary[prim_idx.Enthalpy()] = Enthalpy_b;
+      V_boundary[prim_idx.SoundSpeed()] = GetFluidModel()->GetSoundSpeed();
 
       /*--- Compute the residuals ---*/
       su2double Residual[MAXNVAR] = {0};
@@ -5502,26 +6663,14 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
         for (auto iVar = 0u; iVar < nVar; iVar++){
           Jacobian_b[iVar] = new su2double[nVar];
           Jacobian_i[iVar] = new su2double[nVar];
-          /*--- Initialize DubDu to unit matrix---*/
           DubDu[iVar] = new su2double[nVar];
-          for (auto jVar=0u; jVar < nVar; jVar++)
-            DubDu[iVar][jVar] = 0;
-
-          DubDu[iVar][iVar]=1;
         }
 
-        /*--- Compute DubDu -= RNL---*/
-        for (auto iVar=0u; iVar<nVar; iVar++){
-          for (auto jVar=0u; jVar<nVar; jVar++){
-            for (auto kVar=0u; kVar<nVar; kVar++){
-              if (Lambda_i[kVar]<0)
-                DubDu[iVar][jVar] -= P_Tensor[iVar][kVar] * invP_Tensor[kVar][jVar];
-            }
-          }
-        }
+        /*--- Only the outgoing waves change the boundary state; the eigenvectors are those of the interior. ---*/
+        OutgoingWaveProjection(nVar, P_Tensor, invP_Tensor, Lambda_i, DubDu);
 
         /*--- Compute flux Jacobian in state b ---*/
-        conv_numerics->GetInviscidProjJac(Velocity_b, &Enthalpy_b, &Chi_b, &Kappa_b, Normal, 1.0, Jacobian_b);
+        conv_numerics->GetInviscidProjJac(Velocity_b, &Enthalpy_b, &Chi_b, &Kappa_b, Normal, 1.0, Jacobian_b, tke);
 
         /*--- Jacobian contribution due to grid motion ---*/
         if (dynamic_grid){
@@ -5557,15 +6706,6 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
       /*--- Viscous contribution ---*/
 
       if (viscous) {
-
-        /*--- Primitive variables, using the derived quantities ---*/
-        auto V_boundary= GetCharacPrimVar(val_marker, iVertex);
-        V_boundary[prim_idx.Temperature()] = Temperature_b;
-        for (auto iDim = 0u; iDim < nDim; iDim++)
-          V_boundary[prim_idx.Velocity() + iDim] = Velocity_b[iDim];
-        V_boundary[prim_idx.Pressure()] = Pressure_b;
-        V_boundary[prim_idx.Density()] = Density_b;
-        V_boundary[prim_idx.Enthalpy()] = Enthalpy_b;
 
         /*--- Set laminar and eddy viscosity at the infinity ---*/
 
@@ -5611,9 +6751,7 @@ void CEulerSolver::BC_Riemann(CGeometry *geometry, CSolver **solver_container,
 
         /*--- Turbulent kinetic energy ---*/
 
-        if (config->GetKind_Turb_Model() == TURB_MODEL::SST)
-          visc_numerics->SetTurbKineticEnergy(solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0),
-                                              solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0));
+        if (tkeNeeded) visc_numerics->SetTurbKineticEnergy(tke, tke);
 
         /*--- Compute and update residual ---*/
         auto residual = visc_numerics->ComputeResidual(config);
@@ -5651,7 +6789,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
   const su2double *Flow_Dir;
   su2double P_Total, T_Total;
   su2double *Velocity_b, Velocity2_b, Enthalpy_b, Energy_b, StaticEnergy_b, Density_b, Kappa_b, Chi_b, Pressure_b, Temperature_b;
-  su2double *Velocity_e, Velocity2_e, Enthalpy_e, Entropy_e, Energy_e = 0.0, StaticEnthalpy_e, StaticEnergy_e, Density_e = 0.0, Pressure_e;
+  su2double *Velocity_e, Velocity2_e, Enthalpy_e, Entropy_e, Energy_e = 0.0, StaticEnthalpy_e, StaticEnergy_e, Density_e = 0.0, Pressure_e = 0.0;
   su2double *Velocity_i, Velocity2_i, Enthalpy_i, Energy_i, StaticEnergy_i, Density_i, Kappa_i, Chi_i, Pressure_i, SoundSpeed_i;
   su2double ProjVelocity_i;
   su2double **P_Tensor, **invP_Tensor, *Lambda_i, **Jacobian_b, **Jacobian_i, **DubDu, *dw, *u_e, *u_i, *u_b;
@@ -5665,8 +6803,14 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
   bool viscous = config->GetViscous();
   bool gravity = (config->GetGravityForce());
   bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
+  /*--- TurboRiemann markers take their data from MARKER_RIEMANN. ---*/
+  const auto dataKind = config->GetKind_Data_Riemann(Marker_Tag);
+  const bool pressureOutflow = dataKind == STATIC_PRESSURE || dataKind == RADIAL_EQUILIBRIUM;
   const bool ideal_gas = config->GetKind_FluidModel() == STANDARD_AIR ||
                          config->GetKind_FluidModel() == IDEAL_GAS;
+  /*--- Backflow reservoir of a static-pressure outlet (MARKER_OUTLET_BACKFLOW), if any. ---*/
+  PressureOutletReservoir reservoir;
+  const bool hasReservoir = GetPressureOutletReservoir(config, val_marker, ideal_gas, reservoir);
 
   su2double *Normal, *turboNormal, *UnitNormal, *FlowDirMix, FlowDirMixMag, *turboVelocity;
   Normal = new su2double[nDim];
@@ -5739,7 +6883,10 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
         Density_i = nodes->GetDensity(iPoint);
 
         Energy_i = nodes->GetEnergy(iPoint);
+        /*--- SST: the total energy contains k. The boundary state uses the k of the node, held fixed. ---*/
+        const su2double tke = GetNodeTke(solver_container, config, iPoint);
         StaticEnergy_i = Energy_i - 0.5*Velocity2_i;
+        if (tkeNeeded) StaticEnergy_i -= tke;
 
         GetFluidModel()->SetTDState_rhoe(Density_i, StaticEnergy_i);
 
@@ -5755,23 +6902,26 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
         for (iDim = 0; iDim < nDim; iDim++)
           ProjVelocity_i += Velocity_i[iDim]*UnitNormal[iDim];
 
-        su2double donorAverages[5] = {0.0};
-        switch (config->GetKind_Data_Riemann(Marker_Tag)){
-          case MIXING_IN: case MIXING_IN_1D: case MIXING_OUT: case MIXING_OUT_1D:
-            for (auto mixVar = 0u; mixVar < 5; mixVar++) donorAverages[mixVar] = GetMixingState(val_marker, iSpan, mixVar);
-            break;
-          default:
-            break;
+        // Static and radial-equilibrium pressure outlets need no donor mixing state.
+        if (!pressureOutflow) {
+          su2double donorAverages[5] = {0.0};
+          switch (dataKind){
+            case MIXING_IN: case MIXING_IN_1D: case MIXING_OUT: case MIXING_OUT_1D:
+              for (auto mixVar = 0u; mixVar < 5; mixVar++) donorAverages[mixVar] = GetMixingState(val_marker, iSpan, mixVar);
+              break;
+            default:
+              break;
+          }
+          ExtAverageDensity = donorAverages[0];
+          ExtAveragePressure = donorAverages[1];
+          ExtAverageTurboVelocity[0] = donorAverages[2];
+          ExtAverageTurboVelocity[1] = donorAverages[3];
+          if (nDim == 3) ExtAverageTurboVelocity[2] = donorAverages[4];
         }
-        ExtAverageDensity = donorAverages[0];
-        ExtAveragePressure = donorAverages[1];
-        ExtAverageTurboVelocity[0] = donorAverages[2];
-        ExtAverageTurboVelocity[1] = donorAverages[3];
-        if (nDim == 3) ExtAverageTurboVelocity[2] = donorAverages[4];
 
         /*--- Build the external state u_e from boundary data and internal node ---*/
 
-        switch(config->GetKind_Data_Riemann(Marker_Tag))
+        switch(dataKind)
         {
           //TODO(turbo), generalize for 3D case
           //TODO(turbo), generalize for Inlet and Outlet in for backflow treatment
@@ -5779,7 +6929,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
           case TOTAL_CONDITIONS_PT:
 
             /*--- Retrieve the specified total conditions for this boundary. ---*/
-            if (gravity) P_Total = config->GetRiemann_Var1(Marker_Tag) - geometry->nodes->GetCoord(iPoint, nDim-1)*STANDARD_GRAVITY;/// check in which case is true (only freesurface?)
+            if (gravity) P_Total = config->GetRiemann_Var1(Marker_Tag) * HydrostaticFactor(config, geometry, iPoint);
             else P_Total  = config->GetRiemann_Var1(Marker_Tag);
             T_Total  = config->GetRiemann_Var2(Marker_Tag);
             Flow_Dir = config->GetRiemann_FlowDir(Marker_Tag);
@@ -5803,7 +6953,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
             Density_e = GetFluidModel()->GetDensity();
             StaticEnergy_e = GetFluidModel()->GetStaticEnergy();
             Energy_e = StaticEnergy_e + 0.5 * Velocity2_e;
-            if (tkeNeeded) Energy_e += GetTke_Inf();
+            if (tkeNeeded) Energy_e += tke;
             break;
 
           case MIXING_IN:
@@ -5838,7 +6988,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
             Density_e = GetFluidModel()->GetDensity();
             StaticEnergy_e = GetFluidModel()->GetStaticEnergy();
             Energy_e = StaticEnergy_e + 0.5 * Velocity2_e;
-            // if (tkeNeeded) Energy_e += GetTke_Inf();
+            if (tkeNeeded) Energy_e += tke;
             break;
 
 
@@ -5856,40 +7006,17 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
               Velocity2_e += Velocity_e[iDim]*Velocity_e[iDim];
             }
             Energy_e = GetFluidModel()->GetStaticEnergy() + 0.5*Velocity2_e;
+            if (tkeNeeded) Energy_e += tke;
             break;
 
-          case STATIC_PRESSURE:
+          case STATIC_PRESSURE: case RADIAL_EQUILIBRIUM:
 
-            /*--- Retrieve the static pressure for this boundary. ---*/
-            Pressure_e = config->GetRiemann_Var1(Marker_Tag);
-            Pressure_e /= config->GetPressure_Ref();
-            Density_e = Density_i;
-
-            /* --- Compute the boundary state u_e --- */
-            GetFluidModel()->SetTDState_Prho(Pressure_e, Density_e);
-            Velocity2_e = 0.0;
-            for (iDim = 0; iDim < nDim; iDim++) {
-              Velocity_e[iDim] = Velocity_i[iDim];
-              Velocity2_e += Velocity_e[iDim]*Velocity_e[iDim];
-            }
-            Energy_e = GetFluidModel()->GetStaticEnergy() + 0.5*Velocity2_e;
-            break;
-
-
-          case RADIAL_EQUILIBRIUM:
-
-            /*--- Retrieve the static pressure for this boundary. ---*/
-            Pressure_e = RadialEquilibriumPressure[val_marker][iSpan];
-            Density_e = Density_i;
-
-            /* --- Compute the boundary state u_e --- */
-            GetFluidModel()->SetTDState_Prho(Pressure_e, Density_e);
-            Velocity2_e = 0.0;
-            for (iDim = 0; iDim < nDim; iDim++) {
-              Velocity_e[iDim] = Velocity_i[iDim];
-              Velocity2_e += Velocity_e[iDim]*Velocity_e[iDim];
-            }
-            Energy_e = GetFluidModel()->GetStaticEnergy() + 0.5*Velocity2_e;
+            /*--- Only the pressure is prescribed (the radial profile is already nondimensional);
+             * BuildPressureOutletState gives the boundary state. ---*/
+            Pressure_e = dataKind == RADIAL_EQUILIBRIUM
+                             ? RadialEquilibriumPressure[val_marker][iSpan]
+                             : config->GetRiemann_Var1(Marker_Tag) / config->GetPressure_Ref();
+            if (gravity && dataKind == STATIC_PRESSURE) Pressure_e *= HydrostaticFactor(config, geometry, iPoint);
             break;
 
           default:
@@ -5897,11 +7024,15 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
             break;
         }
 
-        /*--- Compute P (matrix of right eigenvectors) ---*/
-        conv_numerics->GetPMatrix(&Density_i, Velocity_i, &SoundSpeed_i, &Enthalpy_i, &Chi_i, &Kappa_i, UnitNormal, P_Tensor);
+        if (!pressureOutflow || implicit) {
+          /*--- Compute P (matrix of right eigenvectors) ---*/
+          conv_numerics->GetPMatrix(&Density_i, Velocity_i, &SoundSpeed_i, &Enthalpy_i, &Chi_i, &Kappa_i, UnitNormal,
+                                    P_Tensor, tke);
 
-        /*--- Compute inverse P (matrix of left eigenvectors)---*/
-        conv_numerics->GetPMatrix_inv(invP_Tensor, &Density_i, Velocity_i, &SoundSpeed_i, &Chi_i, &Kappa_i, UnitNormal);
+          /*--- Compute inverse P (matrix of left eigenvectors)---*/
+          conv_numerics->GetPMatrix_inv(invP_Tensor, &Density_i, Velocity_i, &SoundSpeed_i, &Chi_i, &Kappa_i, UnitNormal,
+                                        tke);
+        }
 
         /*--- eigenvalues contribution due to grid motion ---*/
         if (dynamic_grid){
@@ -5919,42 +7050,44 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
         Lambda_i[nVar-2] = ProjVelocity_i + SoundSpeed_i;
         Lambda_i[nVar-1] = ProjVelocity_i - SoundSpeed_i;
 
-        /* --- Compute the boundary state u_e --- */
-        u_e[0] = Density_e;
-        for (iDim = 0; iDim < nDim; iDim++)
-          u_e[iDim+1] = Velocity_e[iDim]*Density_e;
-        u_e[nVar-1] = Energy_e*Density_e;
-
         /* --- Compute the boundary state u_i --- */
         u_i[0] = Density_i;
         for (iDim = 0; iDim < nDim; iDim++)
           u_i[iDim+1] = Velocity_i[iDim]*Density_i;
         u_i[nVar-1] = Energy_i*Density_i;
 
-        /*--- Compute the characteristic jumps ---*/
-        for (iVar = 0; iVar < nVar; iVar++)
-        {
-          dw[iVar] = 0;
-          for (jVar = 0; jVar < nVar; jVar++)
-            dw[iVar] += invP_Tensor[iVar][jVar] * (u_e[jVar] - u_i[jVar]);
+        if (pressureOutflow) {
+          /*--- Each vertex uses the pressure of its span. ---*/
+          const su2double gridNormal = dynamic_grid ? GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), UnitNormal) : su2double(0.0);
+          /*--- The radial-equilibrium pressure does not vary with height, so its reservoir does not either. ---*/
+          const auto vertexReservoir = gravity && hasReservoir && dataKind == STATIC_PRESSURE
+                                           ? reservoir.AtHeight(HydrostaticFactor(config, geometry, iPoint))
+                                           : reservoir;
+          /*--- As for the other Riemann kinds, the SST k of the node is held fixed and kept out of the EOS energy. ---*/
+          BuildPressureOutletState(config, val_marker, u_i, UnitNormal, gridNormal, Pressure_e, tke, ideal_gas,
+                                   hasReservoir ? &vertexReservoir : nullptr, u_b);
+        } else {
+          /* --- Compute the boundary state u_e --- */
+          u_e[0] = Density_e;
+          for (iDim = 0; iDim < nDim; iDim++)
+            u_e[iDim+1] = Velocity_e[iDim]*Density_e;
+          u_e[nVar-1] = Energy_e*Density_e;
 
-        }
+          /*--- Compute the characteristic jumps ---*/
+          for (iVar = 0; iVar < nVar; iVar++) {
+            dw[iVar] = 0;
+            for (jVar = 0; jVar < nVar; jVar++)
+              dw[iVar] += invP_Tensor[iVar][jVar] * (u_e[jVar] - u_i[jVar]);
+          }
 
-        /*--- Compute the boundary state u_b using characteristics ---*/
-        for (iVar = 0; iVar < nVar; iVar++)
-        {
-          u_b[iVar] = u_i[iVar];
-
-          for (jVar = 0; jVar < nVar; jVar++)
-          {
-            if (Lambda_i[jVar] < 0)
-            {
-              u_b[iVar] += P_Tensor[iVar][jVar]*dw[jVar];
-
+          /*--- Compute the boundary state u_b using characteristics ---*/
+          for (iVar = 0; iVar < nVar; iVar++) {
+            u_b[iVar] = u_i[iVar];
+            for (jVar = 0; jVar < nVar; jVar++) {
+              if (Lambda_i[jVar] < 0) u_b[iVar] += P_Tensor[iVar][jVar]*dw[jVar];
             }
           }
         }
-
 
         /*--- Compute the thermodynamic state in u_b ---*/
         Density_b = u_b[0];
@@ -5966,12 +7099,21 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
         }
         Energy_b = u_b[nVar-1]/Density_b;
         StaticEnergy_b = Energy_b - 0.5*Velocity2_b;
+        if (tkeNeeded) StaticEnergy_b -= tke;
         GetFluidModel()->SetTDState_rhoe(Density_b, StaticEnergy_b);
         Pressure_b = GetFluidModel()->GetPressure();
         Temperature_b = GetFluidModel()->GetTemperature();
         Enthalpy_b = Energy_b + Pressure_b/Density_b;
         Kappa_b = GetFluidModel()->GetdPde_rho() / Density_b;
         Chi_b = GetFluidModel()->GetdPdrho_e() - Kappa_b * StaticEnergy_b;
+
+        // Turbulence and other scalar boundary solvers read this state even when viscous fluxes are disabled.
+        V_boundary[prim_idx.Temperature()] = Temperature_b;
+        for (auto d = 0u; d < nDim; ++d) V_boundary[prim_idx.Velocity() + d] = Velocity_b[d];
+        V_boundary[prim_idx.Pressure()] = Pressure_b;
+        V_boundary[prim_idx.Density()] = Density_b;
+        V_boundary[prim_idx.Enthalpy()] = Enthalpy_b;
+        V_boundary[prim_idx.SoundSpeed()] = GetFluidModel()->GetSoundSpeed();
 
         /*--- Compute the residuals ---*/
         conv_numerics->GetInviscidProjFlux(&Density_b, Velocity_b, &Pressure_b, &Enthalpy_b, Normal, Residual);
@@ -5997,31 +7139,11 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
             DubDu[iVar] = new su2double[nVar];
           }
 
-          /*--- Initialize DubDu to unit matrix---*/
-
-          for (iVar = 0; iVar < nVar; iVar++)
-          {
-            for (jVar = 0; jVar < nVar; jVar++)
-              DubDu[iVar][jVar]= 0;
-
-            DubDu[iVar][iVar]= 1;
-          }
-
-          /*--- Compute DubDu -= RNL---*/
-          for (iVar=0; iVar<nVar; iVar++)
-          {
-            for (jVar=0; jVar<nVar; jVar++)
-            {
-              for (kVar=0; kVar<nVar; kVar++)
-              {
-                if (Lambda_i[kVar]<0)
-                  DubDu[iVar][jVar] -= P_Tensor[iVar][kVar] * invP_Tensor[kVar][jVar];
-              }
-            }
-          }
+          /*--- Only the outgoing waves change the boundary state; the eigenvectors are those of the interior. ---*/
+          OutgoingWaveProjection(nVar, P_Tensor, invP_Tensor, Lambda_i, DubDu);
 
           /*--- Compute flux Jacobian in state b ---*/
-          conv_numerics->GetInviscidProjJac(Velocity_b, &Enthalpy_b, &Chi_b, &Kappa_b, Normal, 1.0, Jacobian_b);
+          conv_numerics->GetInviscidProjJac(Velocity_b, &Enthalpy_b, &Chi_b, &Kappa_b, Normal, 1.0, Jacobian_b, tke);
 
           /*--- Jacobian contribution due to grid motion ---*/
           if (dynamic_grid)
@@ -6031,7 +7153,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
             for (iDim = 0; iDim < nDim; iDim++)
               projVelocity +=  gridVel[iDim]*Normal[iDim];
             for (iVar = 0; iVar < nVar; iVar++){
-              Residual[iVar] -= projVelocity *(u_b[iVar]);
+              /*--- d/dU of -(v_grid.N) U ---*/
               Jacobian_b[iVar][iVar] -= projVelocity;
             }
 
@@ -6070,21 +7192,12 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
 
         if (viscous) {
 
-          /*--- Primitive variables, using the derived quantities ---*/
-
-          V_boundary[0] = Temperature_b;
-          for (iDim = 0; iDim < nDim; iDim++)
-            V_boundary[iDim+1] = Velocity_b[iDim];
-          V_boundary[nDim+1] = Pressure_b;
-          V_boundary[nDim+2] = Density_b;
-          V_boundary[nDim+3] = Enthalpy_b;
-
           /*--- Set laminar and eddy viscosity at the infinity ---*/
 
-          V_boundary[nDim+5] = GetFluidModel()->GetLaminarViscosity();
-          V_boundary[nDim+6] = nodes->GetEddyViscosity(iPoint);
-          V_boundary[nDim+7] = GetFluidModel()->GetThermalConductivity();
-          V_boundary[nDim+8] = GetFluidModel()->GetCp();
+          V_boundary[prim_idx.LaminarViscosity()] = GetFluidModel()->GetLaminarViscosity();
+          V_boundary[prim_idx.EddyViscosity()] = nodes->GetEddyViscosity(iPoint);
+          V_boundary[prim_idx.ThermalConductivity()] = GetFluidModel()->GetThermalConductivity();
+          V_boundary[prim_idx.CpTotal()] = GetFluidModel()->GetCp();
 
           /*--- Set the normal vector and the coordinates ---*/
 
@@ -6123,9 +7236,7 @@ void CEulerSolver::BC_TurboRiemann(CGeometry *geometry, CSolver **solver_contain
 
           /*--- Turbulent kinetic energy ---*/
 
-          if (config->GetKind_Turb_Model() == TURB_MODEL::SST)
-            visc_numerics->SetTurbKineticEnergy(solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0),
-                                                solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0));
+          if (tkeNeeded) visc_numerics->SetTurbKineticEnergy(tke, tke);
 
           /*--- Compute and update residual ---*/
 
@@ -6358,6 +7469,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
   bool viscous              = config->GetViscous();
   const bool ideal_gas = config->GetKind_FluidModel() == STANDARD_AIR ||
                          config->GetKind_FluidModel() == IDEAL_GAS;
+  const bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
   unsigned short nSpanWiseSections = geometry->GetnSpanWiseSections(config->GetMarker_All_TurbomachineryFlag(val_marker));
   su2double relfacAvgCfg       = config->GetGiles_RelaxFactorAverage(Marker_Tag);
   su2double relfacFouCfg       = config->GetGiles_RelaxFactorFourier(Marker_Tag);
@@ -6722,7 +7834,10 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
       Density_i = nodes->GetDensity(iPoint);
 
       Energy_i = nodes->GetEnergy(iPoint);
+      /*--- SST: the total energy contains k. The boundary state uses the k of the node. ---*/
+      const su2double tke = GetNodeTke(solver_container, config, iPoint);
       StaticEnergy_i = Energy_i - 0.5*Velocity2_i;
+      if (tkeNeeded) StaticEnergy_i -= tke;
 
       GetFluidModel()->SetTDState_rhoe(Density_i, StaticEnergy_i);
 
@@ -6979,6 +8094,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
       Energy_b = GetFluidModel()->GetStaticEnergy() + 0.5*Velocity2_b;
       Temperature_b= GetFluidModel()->GetTemperature();
       Enthalpy_b = Energy_b + Pressure_b/Density_b;
+      if (tkeNeeded) Enthalpy_b += tke;
 
       /*--- Primitive variables, using the derived quantities ---*/
       V_boundary[0] = Temperature_b;
@@ -6996,6 +8112,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
       /*--- Set various quantities in the solver class ---*/
 
       conv_numerics->SetPrimitive(V_domain, V_boundary);
+      if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
       conv_numerics->SetSecondary(S_domain, S_boundary);
 
 
@@ -7058,9 +8175,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
 
         /*--- Turbulent kinetic energy ---*/
 
-        if (config->GetKind_Turb_Model() == TURB_MODEL::SST)
-          visc_numerics->SetTurbKineticEnergy(solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0),
-                                              solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0));
+        if (tkeNeeded) visc_numerics->SetTurbKineticEnergy(tke, tke);
 
         /*--- Compute and update residual ---*/
 
@@ -7129,6 +8244,7 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
   const auto Kind_Inlet_Cfg = config->GetKind_Inlet();
   const auto Marker_Tag = config->GetMarker_All_TagBound(val_marker);
   const bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
+  const bool gravity = config->GetGravityForce() && !config->GetInlet_Profile_From_File();
 
   /*--- Loop over all the vertices on this boundary marker ---*/
 
@@ -7159,6 +8275,10 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
 
     V_domain = nodes->GetPrimitive(iPoint);
 
+    /*--- SST: the total enthalpy contains k. The inlet state uses the k of the node. ---*/
+
+    const su2double tke = GetNodeTke(solver_container, config, iPoint);
+
     /*--- On intersections with viscous walls we set the total conditions equal to
         the static conditions of the wall point. This avoids a jump in pressure,
         energy, etc. at this location. ---*/
@@ -7185,6 +8305,7 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
 
         P_Total = Inlet_Ptotal[val_marker][iVertex];
         T_Total = Inlet_Ttotal[val_marker][iVertex];
+        if (gravity) P_Total *= HydrostaticFactor(config, geometry, iPoint);
         const su2double* dir = Inlet_FlowDir[val_marker][iVertex];
         const su2double mag = GeometryToolbox::Norm(nDim, dir);
 
@@ -7219,6 +8340,8 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
           Velocity2 += Velocity[iDim]*Velocity[iDim];
         }
         Energy      = V_domain[nDim+3] - V_domain[nDim+1]/V_domain[nDim+2];
+        /*--- The imposed total enthalpy does not contain k. ---*/
+        if (tkeNeeded) Energy -= tke;
         Pressure    = V_domain[nDim+1];
         H_Total     = (Gamma*Gas_Constant/Gamma_Minus_One)*T_Total;
         SoundSpeed2 = Gamma*Pressure/Density;
@@ -7289,7 +8412,6 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
         /*--- Using pressure, density, & velocity, compute the energy ---*/
 
         Energy = Pressure/(Density*Gamma_Minus_One) + 0.5*Velocity2;
-        if (tkeNeeded) Energy += GetTke_Inf();
 
         /*--- Primitive variables, using the derived quantities ---*/
 
@@ -7299,6 +8421,7 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
         V_inlet[nDim+1] = Pressure;
         V_inlet[nDim+2] = Density;
         V_inlet[nDim+3] = Energy + Pressure/Density;
+        if (tkeNeeded) V_inlet[nDim+3] += tke;
 
         break;
       }
@@ -7361,7 +8484,6 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
         /*--- Energy for the fictitious inlet state ---*/
 
         Energy = Pressure/(Density*Gamma_Minus_One) + 0.5*Vel_Mag*Vel_Mag;
-        if (tkeNeeded) Energy += GetTke_Inf();
 
         /*--- Primitive variables, using the derived quantities ---*/
         Temperature = Pressure / ( Gas_Constant * Density);
@@ -7371,6 +8493,7 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
         V_inlet[nDim+1] = Pressure;
         V_inlet[nDim+2] = Density;
         V_inlet[nDim+3] = Energy + Pressure/Density;
+        if (tkeNeeded) V_inlet[nDim+3] += tke;
 
         break;
       }
@@ -7382,6 +8505,7 @@ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
     /*--- Set various quantities in the solver class ---*/
 
     conv_numerics->SetPrimitive(V_domain, V_inlet);
+    if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
 
     if (dynamic_grid)
       conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint), geometry->nodes->GetGridVel(iPoint));
@@ -7407,185 +8531,77 @@ void CEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container,
                              CNumerics *conv_numerics, CNumerics *visc_numerics,
                              CConfig *config, unsigned short val_marker) {
   SU2_ZONE_SCOPED
-  unsigned short iVar, iDim;
-  unsigned long iVertex, iPoint;
-  su2double Pressure, P_Exit, Velocity[3],
-  Velocity2, Entropy, Density, Energy, Riemann, Vn, SoundSpeed, Mach_Exit, Vn_Exit,
-  Area, UnitNormal[3];
-  su2double *V_outlet, *V_domain;
-
-  bool implicit           = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
-  su2double Gas_Constant     = config->GetGas_ConstantND();
-  string Marker_Tag       = config->GetMarker_All_TagBound(val_marker);
-  bool gravity = (config->GetGravityForce());
-  bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
-
-  auto *Normal = new su2double[nDim];
-
-  /*--- Loop over all the vertices on this boundary marker ---*/
+  const bool implicit = config->GetKind_TimeIntScheme() == EULER_IMPLICIT;
+  const bool tkeNeeded = config->GetKind_Turb_Model() == TURB_MODEL::SST;
+  const string Marker_Tag = config->GetMarker_All_TagBound(val_marker);
+  /*--- Backflow reservoir (MARKER_OUTLET_BACKFLOW), if any. ---*/
+  PressureOutletReservoir reservoir;
+  const bool hasReservoir = GetPressureOutletReservoir(config, val_marker, true, reservoir);
 
   SU2_OMP_FOR_DYN(OMP_MIN_SIZE)
-  for (iVertex = 0; iVertex < geometry->nVertex[val_marker]; iVertex++) {
+  for (auto iVertex = 0u; iVertex < geometry->nVertex[val_marker]; ++iVertex) {
+    const auto iPoint = geometry->vertex[val_marker][iVertex]->GetNode();
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
 
-    /*--- Allocate the value at the outlet ---*/
-    V_outlet = GetCharacPrimVar(val_marker, iVertex);
+    su2double Normal[MAXNDIM] = {}, UnitNormal[MAXNDIM] = {};
+    // Reconstruction uses an outward unit normal; the numerical flux uses the outward area normal.
+    geometry->vertex[val_marker][iVertex]->GetNormal(Normal);
+    for (auto d = 0u; d < nDim; ++d) Normal[d] = -Normal[d];
+    const su2double Area = GeometryToolbox::Norm(nDim, Normal);
+    for (auto d = 0u; d < nDim; ++d) UnitNormal[d] = Normal[d] / Area;
+    conv_numerics->SetNormal(Normal);
 
-    iPoint = geometry->vertex[val_marker][iVertex]->GetNode();
-
-    /*--- Check if the node belongs to the domain (i.e., not a halo node) ---*/
-    if (geometry->nodes->GetDomain(iPoint)) {
-
-      /*--- Normal vector for this vertex (negate for outward convention) ---*/
-      geometry->vertex[val_marker][iVertex]->GetNormal(Normal);
-      for (iDim = 0; iDim < nDim; iDim++) Normal[iDim] = -Normal[iDim];
-      conv_numerics->SetNormal(Normal);
-
-      Area = GeometryToolbox::Norm(nDim, Normal);
-      for (iDim = 0; iDim < nDim; iDim++)
-        UnitNormal[iDim] = Normal[iDim]/Area;
-
-      /*--- Current solution at this boundary node ---*/
-      V_domain = nodes->GetPrimitive(iPoint);
-
-      /*--- Build the fictitious inlet state based on characteristics ---*/
-
-      /*--- Retrieve the specified back pressure for this outlet. ---*/
-      if (gravity) P_Exit = config->GetOutlet_Pressure(Marker_Tag) - geometry->nodes->GetCoord(iPoint, nDim-1)*STANDARD_GRAVITY;
-      else P_Exit = config->GetOutlet_Pressure(Marker_Tag);
-
-      /*--- Non-dim. the inputs if necessary. ---*/
-      P_Exit = P_Exit/config->GetPressure_Ref();
-
-      /*--- Check whether the flow is supersonic at the exit. The type
-         of boundary update depends on this. ---*/
-      Density = V_domain[nDim+2];
-      Velocity2 = 0.0; Vn = 0.0;
-      for (iDim = 0; iDim < nDim; iDim++) {
-        Velocity[iDim] = V_domain[iDim+1];
-        Velocity2 += Velocity[iDim]*Velocity[iDim];
-        Vn += Velocity[iDim]*UnitNormal[iDim];
-      }
-      Pressure   = V_domain[nDim+1];
-      SoundSpeed = sqrt(Gamma*Pressure/Density);
-      Mach_Exit  = sqrt(Velocity2)/SoundSpeed;
-
-      if (Mach_Exit >= 1.0) {
-
-        /*--- Supersonic exit flow: there are no incoming characteristics,
-           so no boundary condition is necessary. Set outlet state to current
-           state so that upwinding handles the direction of propagation. ---*/
-        for (iVar = 0; iVar < nPrimVar; iVar++) V_outlet[iVar] = V_domain[iVar];
-
-      } else {
-
-        /*--- Subsonic exit flow: there is one incoming characteristic,
-           therefore one variable can be specified (back pressure) and is used
-           to update the conservative variables. Compute the entropy and the
-           acoustic Riemann variable. These invariants, as well as the
-           tangential velocity components, are extrapolated. Adapted from an
-           original implementation in the Stanford University multi-block
-           (SUmb) solver in the routine bcSubsonicOutflow.f90 by Edwin van
-           der Weide, last modified 09-10-2007. ---*/
-
-        Entropy = Pressure*pow(1.0/Density, Gamma);
-        Riemann = Vn + 2.0*SoundSpeed/Gamma_Minus_One;
-
-        /*--- Compute the new fictious state at the outlet ---*/
-        Density    = pow(P_Exit/Entropy,1.0/Gamma);
-        Pressure   = P_Exit;
-        SoundSpeed = sqrt(Gamma*P_Exit/Density);
-        Vn_Exit    = Riemann - 2.0*SoundSpeed/Gamma_Minus_One;
-        Velocity2  = 0.0;
-        for (iDim = 0; iDim < nDim; iDim++) {
-          Velocity[iDim] = Velocity[iDim] + (Vn_Exit-Vn)*UnitNormal[iDim];
-          Velocity2 += Velocity[iDim]*Velocity[iDim];
-        }
-        Energy = P_Exit/(Density*Gamma_Minus_One) + 0.5*Velocity2;
-        if (tkeNeeded) Energy += GetTke_Inf();
-
-        /*--- Conservative variables, using the derived quantities ---*/
-        V_outlet[0] = Pressure / ( Gas_Constant * Density);
-        for (iDim = 0; iDim < nDim; iDim++)
-          V_outlet[iDim+1] = Velocity[iDim];
-        V_outlet[nDim+1] = Pressure;
-        V_outlet[nDim+2] = Density;
-        V_outlet[nDim+3] = Energy + Pressure/Density;
-
-      }
-
-      /*--- Set various quantities in the solver class ---*/
-      conv_numerics->SetPrimitive(V_domain, V_outlet);
-
-      if (dynamic_grid)
-        conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint), geometry->nodes->GetGridVel(iPoint));
-
-      /*--- Compute the residual using an upwind scheme ---*/
-
-      auto residual = conv_numerics->ComputeResidual(config);
-
-      /*--- Add Residuals and Jacobians ---*/
-
-      LinSysRes.AddBlock(iPoint, residual);
-      if (implicit)
-        Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
-
-//      /*--- Viscous contribution, commented out because serious convergence problems  ---*/
-//
-//      if (viscous) {
-//
-//        /*--- Set laminar and eddy viscosity at the infinity ---*/
-//
-//        V_outlet[nDim+5] = nodes->GetLaminarViscosity(iPoint);
-//        V_outlet[nDim+6] = nodes->GetEddyViscosity(iPoint);
-//
-//        /*--- Set the normal vector and the coordinates ---*/
-//
-//        visc_numerics->SetNormal(Normal);
-//        su2double Coord_Reflected[MAXNDIM];
-//        GeometryToolbox::PointPointReflect(nDim, geometry->nodes->GetCoord(Point_Normal),
-//                                                 geometry->nodes->GetCoord(iPoint), Coord_Reflected);
-//        visc_numerics->SetCoord(geometry->nodes->GetCoord(iPoint), Coord_Reflected);
-//
-//        /*--- Primitive variables, and gradient ---*/
-//
-//        visc_numerics->SetPrimitive(V_domain, V_outlet);
-//        visc_numerics->SetPrimVarGradient(nodes->GetGradient_Primitive(iPoint), nodes->GetGradient_Primitive(iPoint));
-//
-//        /*--- Turbulent kinetic energy ---*/
-//
-//        if (config->GetKind_Turb_Model() == TURB_MODEL::SST)
-//          visc_numerics->SetTurbKineticEnergy(solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0),
-//                                              solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0));
-//
-//        /*--- Compute and update residual ---*/
-//
-//        auto residual = visc_numerics->ComputeResidual(config);
-//        LinSysRes.SubtractBlock(iPoint, residual);
-//
-//        /*--- Jacobian contribution for implicit integration ---*/
-//
-//        if (implicit)
-//         Jacobian.SubtractBlock2Diag(iPoint, residual.acobian_i);
-//
-//      }
-
+    su2double pressure = config->GetOutlet_Pressure(Marker_Tag);
+    auto vertexReservoir = reservoir;
+    if (config->GetGravityForce()) {
+      const su2double factor = HydrostaticFactor(config, geometry, iPoint);
+      pressure *= factor;
+      vertexReservoir = reservoir.AtHeight(factor);
     }
+    pressure /= config->GetPressure_Ref();
+    /*--- The wave directions are relative to the grid. ---*/
+    const su2double gridNormal = dynamic_grid ? GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), UnitNormal) : su2double(0.0);
+    const su2double tke = GetNodeTke(solver_container, config, iPoint);
+    const auto* interior = nodes->GetSolution(iPoint);
+    su2double boundary[MAXNVAR] = {};
+    /*--- MARKER_OUTLET is limited to ideal gases (see CConfig); real gases use MARKER_RIEMANN. ---*/
+    BuildPressureOutletState(config, val_marker, interior, UnitNormal, gridNormal, pressure, tke, true,
+                             hasReservoir ? &vertexReservoir : nullptr, boundary);
+
+    const su2double density = boundary[0], energy = boundary[nVar - 1] / density;
+    const auto* V_domain = nodes->GetPrimitive(iPoint);
+    auto* V_outlet = GetCharacPrimVar(val_marker, iVertex);
+    // Preserve primitive fields outside the reconstructed thermodynamic and velocity entries.
+    for (auto variable = 0u; variable < nPrimVar; ++variable) V_outlet[variable] = V_domain[variable];
+    for (auto d = 0u; d < nDim; ++d) V_outlet[prim_idx.Velocity() + d] = boundary[d + 1] / density;
+    // Recover the primitive thermodynamic fields from the reconstructed conservative state.
+    GetFluidModel()->SetTDState_rhoe(density, energy - .5 * GeometryToolbox::SquaredNorm(nDim, V_outlet + prim_idx.Velocity()) - tke);
+    V_outlet[prim_idx.Temperature()] = GetFluidModel()->GetTemperature();
+    V_outlet[prim_idx.Pressure()] = GetFluidModel()->GetPressure();
+    V_outlet[prim_idx.Density()] = density;
+    V_outlet[prim_idx.Enthalpy()] = energy + V_outlet[prim_idx.Pressure()] / density;
+    V_outlet[prim_idx.SoundSpeed()] = GetFluidModel()->GetSoundSpeed();
+    conv_numerics->SetPrimitive(V_domain, V_outlet);
+    if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
+    if (dynamic_grid)
+      conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint), geometry->nodes->GetGridVel(iPoint));
+
+    auto residual = conv_numerics->ComputeResidual(config);
+    LinSysRes.AddBlock(iPoint, residual);
+    /*--- The implicit matrix treats the boundary state as fixed. ---*/
+    if (implicit) Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
   }
   END_SU2_OMP_FOR
-
-  /*--- Free locally allocated memory ---*/
-  delete [] Normal;
-
 }
 
 void CEulerSolver::BC_Supersonic_Inlet(CGeometry *geometry, CSolver **solver_container,
                                        CNumerics *conv_numerics, CNumerics *visc_numerics,
                                        CConfig *config, unsigned short val_marker) {
   SU2_ZONE_SCOPED
-  const su2double Gas_Constant = config->GetGas_ConstantND();
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   const auto Marker_Tag = config->GetMarker_All_TagBound(val_marker);
   const bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
+  const bool ideal_gas = (config->GetKind_FluidModel() == STANDARD_AIR) || (config->GetKind_FluidModel() == IDEAL_GAS);
 
   /*--- Supersonic inlet flow: there are no outgoing characteristics,
    so all flow variables can be imposed at the inlet. ---*/
@@ -7605,20 +8621,22 @@ void CEulerSolver::BC_Supersonic_Inlet(CGeometry *geometry, CSolver **solver_con
       Velocity[iDim] = Inlet_FlowDir[val_marker][iVertex][iDim] / config->GetVelocity_Ref();
     }
 
-    /*--- Density at the inlet from the gas law. ---*/
+    /*--- Density and energy at the inlet from the fluid model, so that non-ideal gases are handled. ---*/
 
-    const su2double Density = Pressure / (Gas_Constant * Temperature);
-
-    /*--- Compute the energy from the specified state. ---*/
+    auto* fluidModel = GetFluidModel();
+    fluidModel->SetTDState_PT(Pressure, Temperature);
+    const su2double Density = fluidModel->GetDensity();
 
     const su2double Velocity2 = GeometryToolbox::SquaredNorm(int(MAXNDIM), Velocity);
-    su2double Energy = Pressure / (Density * Gamma_Minus_One) + 0.5 * Velocity2;
-    if (tkeNeeded) {
-      const su2double* Turb_Properties = config->GetInlet_TurbVal(Marker_Tag);
-      const su2double Intensity = Turb_Properties[0];
-      const su2double Tke = 3.0 / 2.0 * (Velocity2 * pow(Intensity, 2));
-      Energy += Tke;
-    }
+    const su2double Energy = fluidModel->GetStaticEnergy() + 0.5 * Velocity2;
+
+    /*--- Derivatives of the inlet state, needed by the schemes for non-ideal gases. ---*/
+
+    const su2double S_inlet[2] = {fluidModel->GetdPdrho_e(), fluidModel->GetdPde_rho()};
+
+    /*--- SST: the total enthalpy contains k. The inlet state uses the k of the node. ---*/
+
+    const su2double tke = GetNodeTke(solver_container, config, iPoint);
 
     /*--- Primitive variables, using the derived quantities. ---*/
 
@@ -7627,6 +8645,7 @@ void CEulerSolver::BC_Supersonic_Inlet(CGeometry *geometry, CSolver **solver_con
     V_inlet[prim_idx.Pressure()] = Pressure;
     V_inlet[prim_idx.Density()] = Density;
     V_inlet[prim_idx.Enthalpy()] = Energy + Pressure / Density;
+    if (tkeNeeded) V_inlet[prim_idx.Enthalpy()] += tke;
     for (unsigned short iDim = 0; iDim < nDim; iDim++)
       V_inlet[iDim+prim_idx.Velocity()] = Velocity[iDim];
 
@@ -7644,6 +8663,8 @@ void CEulerSolver::BC_Supersonic_Inlet(CGeometry *geometry, CSolver **solver_con
 
     conv_numerics->SetNormal(Normal);
     conv_numerics->SetPrimitive(V_domain, V_inlet);
+    if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
+    if (!ideal_gas) conv_numerics->SetSecondary(nodes->GetSecondary(iPoint), S_inlet);
 
     if (dynamic_grid)
       conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint),
@@ -7677,6 +8698,7 @@ void CEulerSolver::BC_Supersonic_Outlet(CGeometry *geometry, CSolver **solver_co
 
   bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   bool viscous = config->GetViscous();
+  const bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
   string Marker_Tag = config->GetMarker_All_TagBound(val_marker);
 
   auto *Normal = new su2double[nDim];
@@ -7725,6 +8747,8 @@ void CEulerSolver::BC_Supersonic_Outlet(CGeometry *geometry, CSolver **solver_co
 
       conv_numerics->SetNormal(Normal);
       conv_numerics->SetPrimitive(V_domain, V_outlet);
+      const su2double tke = GetNodeTke(solver_container, config, iPoint);
+      if (tkeNeeded) conv_numerics->SetTurbKineticEnergy(tke, tke);
       if (config->GetKind_FluidModel() != STANDARD_AIR && config->GetKind_FluidModel() != IDEAL_GAS)
         conv_numerics->SetSecondary(nodes->GetSecondary(iPoint), nodes->GetSecondary(iPoint));
 
@@ -7770,9 +8794,7 @@ void CEulerSolver::BC_Supersonic_Outlet(CGeometry *geometry, CSolver **solver_co
 
        /*--- Turbulent kinetic energy ---*/
 
-       if (config->GetKind_Turb_Model() == TURB_MODEL::SST)
-         visc_numerics->SetTurbKineticEnergy(solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0),
-                                             solver_container[TURB_SOL]->GetNodes()->GetSolution(iPoint,0));
+       if (tkeNeeded) visc_numerics->SetTurbKineticEnergy(tke, tke);
 
        /*--- Compute and update residual ---*/
 
@@ -7809,7 +8831,6 @@ void CEulerSolver::BC_Engine_Inflow(CGeometry *geometry, CSolver **solver_contai
   unsigned short Kind_Engine_Inflow = config->GetKind_Engine_Inflow();
   su2double Gas_Constant = config->GetGas_ConstantND();
   string Marker_Tag = config->GetMarker_All_TagBound(val_marker);
-  bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
   su2double Baseline_Press = 0.75 * config->GetPressure_FreeStreamND();
   bool Engine_HalfModel = config->GetEngine_HalfModel();
 
@@ -7945,7 +8966,6 @@ void CEulerSolver::BC_Engine_Inflow(CGeometry *geometry, CSolver **solver_contai
       }
 
       Energy = Inflow_Pressure/(Density*Gamma_Minus_One) + 0.5*Velocity2;
-      if (tkeNeeded) Energy += GetTke_Inf();
 
       /*--- Conservative variables, using the derived quantities ---*/
 
@@ -8037,7 +9057,6 @@ void CEulerSolver::BC_Engine_Exhaust(CGeometry *geometry, CSolver **solver_conta
   su2double Gas_Constant = config->GetGas_ConstantND();
   bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   string Marker_Tag = config->GetMarker_All_TagBound(val_marker);
-  bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
   su2double DampingFactor = config->GetDamp_Engine_Exhaust();
   su2double Baseline_Press = 0.75 * config->GetPressure_FreeStreamND();
 
@@ -8182,7 +9201,6 @@ void CEulerSolver::BC_Engine_Exhaust(CGeometry *geometry, CSolver **solver_conta
         /*--- Using pressure, density, & velocity, compute the energy ---*/
 
         Energy = Pressure/(Density*Gamma_Minus_One) + 0.5*Velocity2;
-        if (tkeNeeded) Energy += GetTke_Inf();
 
         /*--- Primitive variables, using the derived quantities ---*/
 
@@ -8330,7 +9348,6 @@ void CEulerSolver::BC_ActDisk(CGeometry *geometry, CSolver **solver_container, C
 
   bool implicit           = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   su2double Gas_Constant  = config->GetGas_ConstantND();
-  bool tkeNeeded          = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
   bool ratio              = (config->GetActDisk_Jump() == RATIO);
   su2double SecondaryFlow = config->GetSecondaryFlow_ActDisk();
 
@@ -8474,7 +9491,6 @@ void CEulerSolver::BC_ActDisk(CGeometry *geometry, CSolver **solver_container, C
           Velocity2 += Velocity[iDim]*Velocity[iDim];
         }
         Energy = Pressure/(Density*Gamma_Minus_One) + 0.5*Velocity2;
-        if (tkeNeeded) Energy += GetTke_Inf();
 
         /*--- Conservative variables, using the derived quantities ---*/
 
@@ -8629,7 +9645,6 @@ void CEulerSolver::BC_ActDisk(CGeometry *geometry, CSolver **solver_container, C
         /*--- Using pressure, density, & velocity, compute the energy ---*/
 
         Energy = Pressure/(Density*Gamma_Minus_One) + 0.5*Velocity2;
-        if (tkeNeeded) Energy += GetTke_Inf();
 
         /*--- Primitive variables, using the derived quantities ---*/
 
@@ -8757,7 +9772,6 @@ void CEulerSolver::BC_ActDisk_VariableLoad(CGeometry *geometry, CSolver **solver
 
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   const auto Gas_Constant = config->GetGas_ConstantND();
-  const bool tkeNeeded = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
 
   unsigned short Kind_ActDisk = config->GetKind_ActDisk();
 
@@ -8877,7 +9891,6 @@ void CEulerSolver::BC_ActDisk_VariableLoad(CGeometry *geometry, CSolver **solver
           Velocity2 += Velocity[iDim]*Velocity[iDim];
         }
         Energy = Pressure/(Density*Gamma_Minus_One) + 0.5*Velocity2;
-        if (tkeNeeded) Energy += GetTke_Inf();
 
         /*--- Conservative variables, using the derived quantities ---*/
 
@@ -8925,7 +9938,6 @@ void CEulerSolver::BC_ActDisk_VariableLoad(CGeometry *geometry, CSolver **solver
         /*--- Computation of the enthalpy, total energy, temperature and speed of sound. ---*/
         H_out = H_in/Density_in + Fa/Density_out;
         Energy = H_out - Pressure_out/Density_out;
-        if (tkeNeeded) Energy += GetTke_Inf();
         Temperature_out = (Energy-0.5*Velocity2/(pow(Density_out,2)))*(Gamma_Minus_One/Gas_Constant);
 
         SoS_out = sqrt(Gamma*Gas_Constant*Temperature_out);
@@ -9251,7 +10263,9 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
       /*--- Retrieve local quantities ---*/
       const auto Pressure = nodes->GetPressure(iPoint);
       const auto Density  = nodes->GetDensity(iPoint);
-      const auto Enthalpy = nodes->GetEnthalpy(iPoint);
+      /*--- SST: the energy flux of the mixed-out balance excludes k, which is averaged separately. ---*/
+      su2double Enthalpy = nodes->GetEnthalpy(iPoint);
+      if (config->GetKind_Turb_Model() == TURB_MODEL::SST) Enthalpy -= GetNodeTke(solver, config, iPoint);
 
       su2double Velocity[MAXNDIM] = {0}, UnitNormal[MAXNDIM] = {0}, TurboNormal[MAXNDIM] = {0}, TurboVelocity[MAXNDIM] = {0}, TurboGridVelocity[MAXNDIM] = {0};
       geometry->turbovertex[iMarker][iSpan][iVertex]->GetNormal(UnitNormal);
@@ -9498,7 +10512,7 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
                 for (auto iDim = 2; iDim < nDim +1;iDim++)
                   avgVelocity[iDim-1]  = AverageFlux[iMarker][iSpan][iDim] / AverageFlux[iMarker][iSpan][0];
 
-                if (std::isnan(avgDensity) || std::isnan(avgPressure) || avgPressure < 0.0 || avgDensity < 0.0 ){
+                if (std::isnan(SU2_TYPE::GetValue(avgDensity)) || std::isnan(SU2_TYPE::GetValue(avgPressure)) || avgPressure < 0.0 || avgDensity < 0.0 ){
                   val_init_pressure = TotalAreaPressure / TotalArea;
                   MixedOut_Average (config, val_init_pressure, AverageFlux[iMarker][iSpan], AverageTurboNormal, avgPressure, avgDensity);
                   avgVelocity[0]          = ( AverageFlux[iMarker][iSpan][1] - avgPressure) / AverageFlux[iMarker][iSpan][0];
@@ -9538,7 +10552,7 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
             AverageRelTangVelocity[iMarker][iSpan] = avgRelTangVel;
 
             /* --- check if averaged quantities are correct otherwise reset the old quantities ---*/
-            const bool nanSolution = (std::isnan(AverageDensity[iMarker][iSpan]) || std::isnan(AveragePressure[iMarker][iSpan]));
+            const bool nanSolution = (std::isnan(SU2_TYPE::GetValue(AverageDensity[iMarker][iSpan])) || std::isnan(SU2_TYPE::GetValue(AveragePressure[iMarker][iSpan])));
             const bool negSolution = (AverageDensity[iMarker][iSpan] < 0.0 || AveragePressure[iMarker][iSpan] < 0.0);
             if (nanSolution || negSolution){
               if (nanSolution)

@@ -44,12 +44,13 @@ class CFluidScalar final : public CFluidModel {
   const su2double GasConstant_Ref;        /*!< \brief Gas constant reference needed for Nondimensional problems. */
   const su2double Std_Ref_Temp_ND;        /*!< \brief Nondimensional standard reference temperature for enthalpy. */
   const su2double Prandtl_Turb_Number;    /*!< \brief Prandlt turbulent number.*/
+  const bool turbulent_conductivity;      /*!< \brief Add the eddy conductivity (CONSTANT_PRANDTL_TURB). */
   const su2double Schmidt_Turb_Number;    /*!< \brief Schmidt turbulent number.*/
 
   const bool wilke;
   const bool davidson;
 
-  static constexpr int ARRAYSIZE = 16;
+  static constexpr int ARRAYSIZE = MAX_TRANSPORTED_SPECIES + 1; /*!< \brief Transported species plus the last one. */
 
   std::array<su2double, ARRAYSIZE> massFractions;              /*!< \brief Mass fractions of all species. */
   std::array<su2double, ARRAYSIZE> moleFractions;              /*!< \brief Mole fractions of all species. */
@@ -136,7 +137,9 @@ class CFluidScalar final : public CFluidModel {
   /*!
    * \brief Get fluid thermal conductivity.
    */
-  inline su2double GetThermalConductivity() override { return Kt + Mu_Turb * Cp / Prandtl_Turb_Number; }
+  inline su2double GetThermalConductivity() override {
+    return turbulent_conductivity ? Kt + Mu_Turb * Cp / Prandtl_Turb_Number : Kt;
+  }
 
   /*!
    * \brief Get fluid mass diffusivity.

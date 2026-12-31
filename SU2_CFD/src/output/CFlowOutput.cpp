@@ -29,8 +29,12 @@
 #include <string>
 #include <sstream>
 #include <iomanip>
+#include <algorithm>
+#include <cmath>
 
 #include "../../include/output/CFlowOutput.hpp"
+#include "../../include/output/filewriter/CFVMDataSorter.hpp"
+#include "../../include/output/filewriter/CSU2BinaryFileWriter.hpp"
 
 #include "../../../Common/include/geometry/CGeometry.hpp"
 #include "../../../Common/include/adt/CADTPointsOnlyClass.hpp"
@@ -160,6 +164,11 @@ void CFlowOutput::SetAnalyzeSurface(const CSolver* const*solver, const CGeometry
   const auto flow_nodes = solver[FLOW_SOL]->GetNodes();
   const CVariable* species_nodes = species ? solver[SPECIES_SOL]->GetNodes() : nullptr;
 
+  /*--- The fluid model is used to compute the thermodynamic state of compressible flows, so that
+   *    non-ideal gases are handled correctly. NEMO uses its own gas model and keeps the ideal relations. ---*/
+  const bool useFluidModel = compressible && !config->GetNEMOProblem();
+  CFluidModel* fluidModel = useFluidModel ? solver[FLOW_SOL]->GetFluidModel() : nullptr;
+
   vector<su2double> Surface_MassFlow          (nMarker,0.0);
   vector<su2double> Surface_Mach              (nMarker,0.0);
   vector<su2double> Surface_Temperature       (nMarker,0.0);
@@ -247,10 +256,25 @@ void CFlowOutput::SetAnalyzeSurface(const CSolver* const*solver, const CGeometry
           }
           else{
             Mach              = sqrt(Velocity2)/SoundSpeed;
-            Temperature       = Pressure / (Gas_Constant * Density);
+            /*--- With SST the enthalpy of the node includes the turbulent kinetic energy. ---*/
             Enthalpy          = flow_nodes->GetEnthalpy(iPoint);
-            TotalTemperature  = Temperature * (1.0 + Mach * Mach * 0.5 * (Gamma - 1.0));
-            TotalPressure     = Pressure * pow( 1.0 + Mach * Mach * 0.5 * (Gamma - 1.0), Gamma / (Gamma - 1.0));
+            if (useFluidModel) {
+              /*--- Total state from the total enthalpy and the static entropy (isentropic stagnation).
+               The total enthalpy is computed without the turbulent kinetic energy, as in the boundary
+               conditions and the turbomachinery output. ---*/
+              Temperature     = flow_nodes->GetTemperature(iPoint);
+              fluidModel->SetTDState_Prho(Pressure, Density);
+              const su2double Entropy = fluidModel->GetEntropy();
+              const su2double TotalEnthalpy = fluidModel->GetStaticEnergy() + Pressure / Density + 0.5 * Velocity2;
+              fluidModel->SetTDState_hs(TotalEnthalpy, Entropy);
+              TotalTemperature = fluidModel->GetTemperature();
+              TotalPressure    = fluidModel->GetPressure();
+            }
+            else {
+              Temperature       = Pressure / (Gas_Constant * Density);
+              TotalTemperature  = Temperature * (1.0 + Mach * Mach * 0.5 * (Gamma - 1.0));
+              TotalPressure     = Pressure * pow( 1.0 + Mach * Mach * 0.5 * (Gamma - 1.0), Gamma / (Gamma - 1.0));
+            }
           }
 
           /*--- Compute the mass Surface_MassFlow ---*/
@@ -462,7 +486,7 @@ void CFlowOutput::SetAnalyzeSurface(const CSolver* const*solver, const CGeometry
     Tot_Surface_Density += Density;
     config->SetSurface_Density(iMarker_Analyze, Density);
 
-    su2double Enthalpy = Surface_Enthalpy_Total[iMarker_Analyze];
+    su2double Enthalpy = Surface_Enthalpy_Total[iMarker_Analyze] * config->GetEnergy_Ref();
     SetHistoryOutputPerSurfaceValue("AVG_ENTHALPY", Enthalpy, iMarker_Analyze);
     Tot_Surface_Enthalpy += Enthalpy;
     config->SetSurface_Enthalpy(iMarker_Analyze, Enthalpy);
@@ -1614,7 +1638,8 @@ void CFlowOutput::SetVolumeOutputFieldsScalarMisc(const CConfig* config) {
   if (config->GetKind_HybridRANSLES() != NO_HYBRIDRANSLES) {
     AddVolumeOutput("DES_LENGTHSCALE", "DES_LengthScale", "DDES", "DES length scale value");
     AddVolumeOutput("WALL_DISTANCE", "Wall_Distance", "DDES", "Wall distance value");
-    AddVolumeOutput("LES_SENSOR","LES_Sensor","DDES","LES sensor value");
+    AddVolumeOutput("LESIQ", "LESIQ", "DDES", "Viscosity-based LES quality index");
+    AddVolumeOutput("LES_SENSOR", "LES_Sensor", "DDES", "LES length-scale weight: 0 RANS, 1 LES, between 0 and 1 blended");
     if (config->GetSBSParam().StochasticBackscatter) {
       AddVolumeOutput("STOCHSOURCE_X", "StochSource_x", "BACKSCATTER", "x-component of the stochastic source vector");
       AddVolumeOutput("STOCHSOURCE_Y", "StochSource_y", "BACKSCATTER", "y-component of the stochastic source vector");
@@ -1657,6 +1682,7 @@ void CFlowOutput::LoadVolumeDataScalar(const CConfig* config, const CSolver* con
   SetVolumeOutputValue("CFL", iPoint, Node_Flow->GetLocalCFL(iPoint));
 
   if (config->GetViscous()) {
+    const auto VelGrad = Node_Flow->GetVelocityGradient(iPoint);
     if (nDim == 3){
       SetVolumeOutputValue("VORTICITY_X", iPoint, Node_Flow->GetVorticity(iPoint)[0]);
       SetVolumeOutputValue("VORTICITY_Y", iPoint, Node_Flow->GetVorticity(iPoint)[1]);
@@ -1664,7 +1690,7 @@ void CFlowOutput::LoadVolumeDataScalar(const CConfig* config, const CSolver* con
     } else {
       SetVolumeOutputValue("VORTICITY", iPoint, Node_Flow->GetVorticity(iPoint)[2]);
     }
-    SetVolumeOutputValue("Q_CRITERION", iPoint, GetQCriterion(Node_Flow->GetVelocityGradient(iPoint)));
+    SetVolumeOutputValue("Q_CRITERION", iPoint, GetQCriterion(VelGrad));
   }
 
   const bool limiter = ((config->GetKind_SlopeLimit_Turb() != LIMITER::NONE && config->GetKind_SlopeLimit_Turb() != LIMITER::VAN_ALBADA_EDGE));
@@ -1720,6 +1746,9 @@ void CFlowOutput::LoadVolumeDataScalar(const CConfig* config, const CSolver* con
   if (config->GetKind_HybridRANSLES() != NO_HYBRIDRANSLES) {
     SetVolumeOutputValue("DES_LENGTHSCALE", iPoint, Node_Flow->GetDES_LengthScale(iPoint));
     SetVolumeOutputValue("WALL_DISTANCE", iPoint, Node_Geo->GetWall_Distance(iPoint));
+    const su2double mu = max(Node_Flow->GetLaminarViscosity(iPoint), 1e-20);
+    const su2double mut = Node_Flow->GetEddyViscosity(iPoint);
+    SetVolumeOutputValue("LESIQ", iPoint, 1.0 / (1.0 + 0.05 * pow((mut + mu) / mu, 0.53)));
     SetVolumeOutputValue("LES_SENSOR", iPoint, Node_Flow->GetLES_Mode(iPoint));
     if (config->GetSBSParam().StochasticBackscatter) {
       if (config->GetSBSParam().SBS_Ctau > 0.0) {
@@ -1940,9 +1969,9 @@ void CFlowOutput::AddHeatCoefficients(const CConfig* config) {
 
   /// BEGIN_GROUP: HEAT, DESCRIPTION: Heat coefficients on all surfaces set with MARKER_MONITORING.
   /// DESCRIPTION: Total heatflux
-  AddHistoryOutput("TOTAL_HEATFLUX", "HF", ScreenOutputFormat::SCIENTIFIC, "HEAT", "Total heatflux on all surfaces set with MARKER_MONITORING.", HistoryFieldType::COEFFICIENT);
+  AddHistoryOutput("TOTAL_HEATFLUX", "HF", ScreenOutputFormat::SCIENTIFIC, "HEAT", "Total heatflux on all surfaces set with MARKER_MONITORING, including radiation if a RADIATION_MODEL is used.", HistoryFieldType::COEFFICIENT);
   /// DESCRIPTION: Maximal heatflux
-  AddHistoryOutput("MAXIMUM_HEATFLUX", "maxHF", ScreenOutputFormat::SCIENTIFIC, "HEAT", "Maximum heatflux across all surfaces set with MARKER_MONITORING.", HistoryFieldType::COEFFICIENT);
+  AddHistoryOutput("MAXIMUM_HEATFLUX", "maxHF", ScreenOutputFormat::SCIENTIFIC, "HEAT", "Maximum heatflux across all surfaces set with MARKER_MONITORING, including radiation if a RADIATION_MODEL is used.", HistoryFieldType::COEFFICIENT);
 
   vector<string> Marker_Monitoring;
   Marker_Monitoring.reserve(config->GetnMarker_Monitoring());
@@ -2541,6 +2570,126 @@ void CFlowOutput::WriteAdditionalFiles(CConfig *config, CGeometry *geometry, CSo
     WriteForcesBreakdown(config, solver_container[FLOW_SOL]);
   }
 
+}
+
+namespace {
+/*--- Column of the averages file with the number of samples of the averages. ---*/
+const string AVG_SAMPLES_FIELD = "Avg_Samples";
+}
+
+vector<string> CFlowOutput::GetActiveAvgFieldNames(bool withCoordinates) const {
+
+  /*--- Active (valid offset) fields of the TIME_AVERAGE group, and of the COORDINATES group if requested. ---*/
+  vector<string> fieldNames;
+  for (const auto& name : volumeOutput_List) {
+    const auto& field = volumeOutput_Map.at(name);
+    if (field.offset == -1) continue;
+    if (field.outputGroup == "TIME_AVERAGE" || (withCoordinates && field.outputGroup == "COORDINATES"))
+      fieldNames.push_back(name);
+  }
+  return fieldNames;
+}
+
+void CFlowOutput::WriteAveragedFields(CConfig *config, CGeometry *geometry) {
+
+  if (!config->GetWrt_Restart_Averages()) return;
+
+  /*--- Coordinates first, as in the restart files, so that the file can be interpolated to another mesh. ---*/
+  const vector<string> keys = GetActiveAvgFieldNames(true);
+  vector<string> fieldNames;
+  vector<unsigned short> offsets;
+  for (const auto& key : keys) {
+    fieldNames.push_back(volumeOutput_Map.at(key).fieldName);
+    offsets.push_back(volumeOutput_Map.at(key).offset);
+  }
+
+  /*--- Last column: the number of samples, the same at every point. ---*/
+  fieldNames.push_back(AVG_SAMPLES_FIELD);
+  const auto nAvgFields = static_cast<unsigned short>(offsets.size());
+  const auto iSamples = nAvgFields;
+  const auto nSamples = static_cast<passivedouble>(curAbsTimeIter + priorAvgSamples + 1);
+
+  /*--- As for the compact restarts, a sorter that holds only the fields of the file. ---*/
+  if (volumeDataSorterAvg == nullptr) {
+    volumeDataSorterAvg = new CFVMDataSorter(config, geometry, fieldNames);
+    volumeDataSorterAvg->SetRequiredFieldNames(fieldNames);
+  }
+  for (unsigned long iPoint = 0; iPoint < geometry->GetnPointDomain(); iPoint++) {
+    for (unsigned short iVar = 0; iVar < nAvgFields; iVar++) {
+      volumeDataSorterAvg->SetUnsortedData(iPoint, iVar, volumeDataSorter->GetUnsortedData(iPoint, offsets[iVar]));
+    }
+    volumeDataSorterAvg->SetUnsortedData(iPoint, iSamples, nSamples);
+  }
+  volumeDataSorterAvg->SortOutputData();
+
+  /*--- The writer appends the .dat extension. ---*/
+  const string filename = config->GetFilename(config->GetRestart_FileName() + "_average", "", curTimeIter);
+
+  if (rank == MASTER_NODE) {
+    /*--- Truncate to the column width, to keep the table aligned. ---*/
+    const auto width = static_cast<size_t>(fileWritingTable->GetColumnWidth(1));
+    const string logName = filename + CSU2BinaryFileWriter::fileExt;
+    (*fileWritingTable) << "SU2 binary average restart" << (logName.size() > width ? logName.substr(0, width) : logName);
+  }
+
+  CSU2BinaryFileWriter fileWriter(volumeDataSorterAvg);
+  fileWriter.WriteData(filename);
+}
+
+void CFlowOutput::RestoreAveragedFields(CConfig *config, CGeometry *geometry, CSolver **solver_container) {
+
+  /*--- Same iteration as the solution read on restart, RESTART_ITER-1. ---*/
+  const auto restartIter = config->GetRestart_Iter();
+  const string filename = config->GetFilename(config->GetSolution_FileName() + "_average", "",
+                                              restartIter > 0 ? restartIter - 1 : 0);
+  const string dataFilename = filename + CSU2BinaryFileWriter::fileExt;
+
+  if (!ifstream(dataFilename).good()) {
+    SU2_MPI::Error("RESTART_AVERAGE= YES but the time-averaged fields file " + dataFilename +
+                   " was not found.\nCheck RESTART_ITER and SOLUTION_FILENAME, or set RESTART_AVERAGE= NO.",
+                   CURRENT_FUNCTION);
+  }
+
+  /*--- Parallel read of the owned points, interpolated if the mesh differs. ---*/
+  vector<string> fileFieldNames;
+  su2passivematrix fileData;
+  solver_container[FLOW_SOL]->ReadSU2BinaryPointData(geometry, config, dataFilename, fileFieldNames, fileData);
+
+  /*--- Number of samples, the same at every point: take the largest over the ranks, as one may own no points. ---*/
+  const auto itSamples = std::find(fileFieldNames.begin(), fileFieldNames.end(), AVG_SAMPLES_FIELD);
+  if (itSamples == fileFieldNames.end()) {
+    SU2_MPI::Error("The time-averaged fields file " + dataFilename + " has no " + AVG_SAMPLES_FIELD + " field.",
+                   CURRENT_FUNCTION);
+  }
+  const auto iSamples = static_cast<unsigned long>(itSamples - fileFieldNames.begin());
+  passivedouble localSamples = 0.0, globalSamples = 0.0;
+  if (geometry->GetnPointDomain() > 0) localSamples = fileData(0, iSamples);
+  SU2_MPI::Allreduce(&localSamples, &globalSamples, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+  const auto nSamples = static_cast<unsigned long>(std::lround(globalSamples));
+
+  /*--- A missing field would restart from zero with the file's sample count, i.e. a wrong average. ---*/
+  string missingFields;
+  for (const auto& key : GetActiveAvgFieldNames()) {
+    const auto& field = volumeOutput_Map.at(key);
+    const auto it = std::find(fileFieldNames.begin(), fileFieldNames.end(), field.fieldName);
+    if (it == fileFieldNames.end()) {
+      missingFields += " " + key;
+      continue;
+    }
+    const auto iVar = static_cast<unsigned long>(it - fileFieldNames.begin());
+    for (unsigned long iPoint = 0; iPoint < geometry->GetnPointDomain(); iPoint++) {
+      volumeDataSorter->SetUnsortedData(iPoint, field.offset, fileData(iPoint, iVar));
+    }
+  }
+  if (!missingFields.empty()) {
+    SU2_MPI::Error("The time-averaged fields file " + dataFilename + " lacks fields requested in VOLUME_OUTPUT:" +
+                   missingFields + ".\nRemove them from VOLUME_OUTPUT or set RESTART_AVERAGE= NO.", CURRENT_FUNCTION);
+  }
+
+  priorAvgSamples = nSamples;
+  if (rank == MASTER_NODE) {
+    cout << "Restored time-averaged fields from " << dataFilename << " (" << nSamples << " prior samples)." << endl;
+  }
 }
 
 void CFlowOutput::WriteMetaData(const CConfig *config){
@@ -3365,18 +3514,23 @@ void CFlowOutput::WriteForcesBreakdown(const CConfig* config, const CSolver* flo
 
         case VISCOSITYMODEL::POLYNOMIAL:
           file << "Viscosity Model: POLYNOMIAL_VISCOSITY  \n";
-          file << "Mu(T) polynomial coefficients: \n  (";
-          for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
-            file << config->GetMu_PolyCoeff(iVar);
-            if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+          for (unsigned short iSpecies = 0; iSpecies < config->GetnMu_PolyCoeffSets(); iSpecies++) {
+            /*--- With one set of coefficients per species (FLUID_MIXTURE) the species is named. ---*/
+            const string species =
+                (config->GetnMu_PolyCoeffSets() == 1) ? "" : " (species " + std::to_string(iSpecies) + ")";
+            file << "Mu(T) polynomial coefficients" << species << ": \n  (";
+            for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+              file << config->GetMu_PolyCoeff(iVar, iSpecies);
+              if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+            }
+            file << ").\n";
+            file << "Mu(T) polynomial coefficients (non-dim.)" << species << ": \n  (";
+            for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+              file << config->GetMu_PolyCoeffND(iVar, iSpecies);
+              if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+            }
+            file << ").\n";
           }
-          file << ").\n";
-          file << "Mu(T) polynomial coefficients (non-dim.): \n  (";
-          for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
-            file << config->GetMu_PolyCoeffND(iVar);
-            if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
-          }
-          file << ").\n";
           break;
       }
 
@@ -3410,18 +3564,23 @@ void CFlowOutput::WriteForcesBreakdown(const CConfig* config, const CSolver* flo
 
           case CONDUCTIVITYMODEL::POLYNOMIAL:
             file << "Viscosity Model: POLYNOMIAL \n";
-            file << "Kt(T) polynomial coefficients: \n  (";
-            for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
-              file << config->GetKt_PolyCoeff(iVar);
-              if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+            for (unsigned short iSpecies = 0; iSpecies < config->GetnKt_PolyCoeffSets(); iSpecies++) {
+              /*--- With one set of coefficients per species (FLUID_MIXTURE) the species is named. ---*/
+              const string species =
+                  (config->GetnKt_PolyCoeffSets() == 1) ? "" : " (species " + std::to_string(iSpecies) + ")";
+              file << "Kt(T) polynomial coefficients" << species << ": \n  (";
+              for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+                file << config->GetKt_PolyCoeff(iVar, iSpecies);
+                if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+              }
+              file << ").\n";
+              file << "Kt(T) polynomial coefficients (non-dim.)" << species << ": \n  (";
+              for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
+                file << config->GetKt_PolyCoeffND(iVar, iSpecies);
+                if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
+              }
+              file << ").\n";
             }
-            file << ").\n";
-            file << "Kt(T) polynomial coefficients (non-dim.): \n  (";
-            for (unsigned short iVar = 0; iVar < config->GetnPolyCoeffs(); iVar++) {
-              file << config->GetKt_PolyCoeffND(iVar);
-              if (iVar < config->GetnPolyCoeffs() - 1) file << ", ";
-            }
-            file << ").\n";
             break;
         }
 
@@ -4112,33 +4271,8 @@ void CFlowOutput::WriteForcesBreakdown(const CConfig* config, const CSolver* flo
 
 bool CFlowOutput::WriteVolumeOutput(CConfig *config, unsigned long Iter, bool force_writing, unsigned short iFile){
 
-  bool writeRestart = false;
-  auto FileFormat = config->GetVolumeOutputFiles();
-
-  if (config->GetTime_Domain()){
-    if (((config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_1ST) || (config->GetTime_Marching() == TIME_MARCHING::TIME_STEPPING)) &&
-        ((Iter == 0) || (Iter % config->GetVolumeOutputFrequency(iFile) == 0))){
-      return true;
-    }
-
-    /* check if we want to write a restart file*/
-    if (FileFormat[iFile] == OUTPUT_TYPE::RESTART_ASCII || FileFormat[iFile] == OUTPUT_TYPE::RESTART_BINARY || FileFormat[iFile] == OUTPUT_TYPE::CSV) {
-      writeRestart = true;
-    }
-
-    /* only write 'double' files for the restart files */
-    if ((config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND) &&
-      ((Iter == 0) || (Iter % config->GetVolumeOutputFrequency(iFile) == 0) ||
-      (((Iter+1) % config->GetVolumeOutputFrequency(iFile) == 0) && writeRestart) || // Restarts need 2 old solutions.
-      (((Iter+2) == config->GetnTime_Iter()) && writeRestart))){      // The last timestep is written anyway but one needs the step before for restarts.
-      return true;
-    }
-  } else {
-    if (config->GetFixed_CL_Mode() && config->GetFinite_Difference_Mode()) return false;
-    return ((Iter > 0) && Iter % config->GetVolumeOutputFrequency(iFile) == 0) || force_writing;
-  }
-
-  return force_writing;
+  if (!config->GetTime_Domain() && config->GetFixed_CL_Mode() && config->GetFinite_Difference_Mode()) return false;
+  return COutput::WriteVolumeOutput(config, Iter, force_writing, iFile);
 }
 
 void CFlowOutput::SetTimeAveragedFields(const CConfig *config) {
@@ -4186,6 +4320,37 @@ void CFlowOutput::SetTimeAveragedFields(const CConfig *config) {
       AddVolumeOutput("STOCHASTIC_REYNOLDS_STRESS_XZ", "StochasticReynoldsStress_XZ", "TIME_AVERAGE", "Stochastic Reynolds stress xz-component");
       AddVolumeOutput("STOCHASTIC_REYNOLDS_STRESS_YZ", "StochasticReynoldsStress_YZ", "TIME_AVERAGE", "Stochastic Reynolds stress yz-component");
     }
+  }
+}
+
+void CFlowOutput::CheckTimeAveragedFields() const {
+  /*--- Fluctuations and the averages they are computed from in LoadTimeAveragedData. ---*/
+  const vector<pair<string, vector<string>>> dependencies = {
+    {"UUPRIME", {"MEAN_VELOCITY-X", "RMS_U"}},
+    {"VVPRIME", {"MEAN_VELOCITY-Y", "RMS_V"}},
+    {"UVPRIME", {"MEAN_VELOCITY-X", "MEAN_VELOCITY-Y", "RMS_UV"}},
+    {"PPRIME",  {"MEAN_PRESSURE", "RMS_P"}},
+    {"WWPRIME", {"MEAN_VELOCITY-Z", "RMS_W"}},
+    {"UWPRIME", {"MEAN_VELOCITY-X", "MEAN_VELOCITY-Z", "RMS_UW"}},
+    {"VWPRIME", {"MEAN_VELOCITY-Y", "MEAN_VELOCITY-Z", "RMS_VW"}}};
+
+  const auto isActive = [this](const string& name) {
+    const auto it = volumeOutput_Map.find(name);
+    return it != volumeOutput_Map.end() && it->second.offset != -1;
+  };
+
+  string message;
+  for (const auto& dep : dependencies) {
+    if (!isActive(dep.first)) continue;
+    string missing;
+    for (const auto& name : dep.second) {
+      if (!isActive(name)) missing += (missing.empty() ? "" : ", ") + name;
+    }
+    if (!missing.empty()) message += "  " + dep.first + " needs " + missing + "\n";
+  }
+  if (!message.empty()) {
+    SU2_MPI::Error("VOLUME_OUTPUT: fluctuation fields need the averages they are computed from:\n" + message +
+                   "Add them to VOLUME_OUTPUT, or use the TIME_AVERAGE group.", CURRENT_FUNCTION);
   }
 }
 
@@ -4351,4 +4516,140 @@ void CFlowOutput::AddTurboOutput(unsigned short nZone){
   AddHistoryOutput("PressureRatioTT", "PRTT", ScreenOutputFormat::SCIENTIFIC, "TURBO_PERF", "Machine total-to-toal pressure ratio", HistoryFieldType::DEFAULT);
   AddHistoryOutput("KineticEnergyLoss_Stage", "KELC_all", ScreenOutputFormat::SCIENTIFIC, "TURBO_PERF", "Machine Kinetic Energy Loss Coefficient", HistoryFieldType::DEFAULT);
   AddHistoryOutput("TotPressureLoss_Stage", "TPLC_all", ScreenOutputFormat::SCIENTIFIC, "TURBO_PERF", "Machine Pressure Loss Coefficient", HistoryFieldType::DEFAULT);
+}
+
+void CFlowOutput::AddMeshAdaptationOutputs(const CConfig* config) {
+
+  auto ToTitleCase = [](const std::string& str) -> std::string {
+    if (str.empty()) return str;
+    std::string result = str;
+    for (auto& c : result) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    result[0] = static_cast<char>(toupper(static_cast<unsigned char>(result[0])));
+    return result;
+  };
+
+  // Adaptive metric tensor, sensor gradients/Hessians, and dual-cell volume
+  const auto& adapt = config->GetAdaptiveMetricParsedOptions();
+  if (adapt.compute) {
+    // Sensor values (primitive and custom)
+    for (auto iSensor = 0u; iSensor < adapt.n_sensors; iSensor++){
+      string sens_str = adapt.sensor_names[iSensor];
+      string sens_title = ToTitleCase(sens_str);
+      AddVolumeOutput("SENSOR_" + sens_str, "Sensor_" + sens_title, "SENSOR_VALUE", "Value of sensor " + sens_title);
+    }
+
+    // Gradients
+    for (auto iSensor = 0u; iSensor < adapt.n_sensors; iSensor++){
+      string sens_str = adapt.sensor_names[iSensor];
+      string sens_title = ToTitleCase(sens_str);
+      // Common gradient vector components for both 2D and 3D
+      AddVolumeOutput("GRADIENT_" + sens_str + "_X", "Gradient_" + sens_title + "_x", "SENSOR_GRADIENT", "x-component of the " + sens_title + " gradient");
+      AddVolumeOutput("GRADIENT_" + sens_str + "_Y", "Gradient_" + sens_title + "_y", "SENSOR_GRADIENT", "y-component of the " + sens_title + " gradient");
+      // Additional component for 3D
+      if (nDim == 3) {
+        AddVolumeOutput("GRADIENT_" + sens_str + "_Z", "Gradient_" + sens_title + "_z", "SENSOR_GRADIENT", "z-component of the " + sens_title + " gradient");
+      }
+    }
+
+    // Hessians
+    for (auto iSensor = 0u; iSensor < adapt.n_sensors; iSensor++){
+      string sens_str = adapt.sensor_names[iSensor];
+      string sens_title = ToTitleCase(sens_str);
+      // Common Hessian tensor components for both 2D and 3D
+      AddVolumeOutput("HESSIAN_" + sens_str + "_XX", "Hessian_" + sens_title + "_xx", "SENSOR_HESSIAN", "x-x-component of the " + sens_title + " Hessian");
+      AddVolumeOutput("HESSIAN_" + sens_str + "_XY", "Hessian_" + sens_title + "_xy", "SENSOR_HESSIAN", "x-y-component of the " + sens_title + " Hessian");
+      AddVolumeOutput("HESSIAN_" + sens_str + "_YY", "Hessian_" + sens_title + "_yy", "SENSOR_HESSIAN", "y-y-component of the " + sens_title + " Hessian");
+      // Additional components for 3D
+      if (nDim == 3) {
+        AddVolumeOutput("HESSIAN_" + sens_str + "_XZ", "Hessian_" + sens_title + "_xz", "SENSOR_HESSIAN", "x-z-component of the " + sens_title + " Hessian");
+        AddVolumeOutput("HESSIAN_" + sens_str + "_YZ", "Hessian_" + sens_title + "_yz", "SENSOR_HESSIAN", "y-z-component of the " + sens_title + " Hessian");
+        AddVolumeOutput("HESSIAN_" + sens_str + "_ZZ", "Hessian_" + sens_title + "_zz", "SENSOR_HESSIAN", "z-z-component of the " + sens_title + " Hessian");
+      }
+    }
+
+    // Adaptive metric tensors
+    for (auto iSensor = 0u; iSensor < adapt.n_sensors; iSensor++){
+      string sens_str = adapt.sensor_names[iSensor];
+      string sens_title = ToTitleCase(sens_str);
+      const string key = "ADAPTIVE_METRIC_" + sens_str + "_";
+      const string name = "AdaptiveMetric_" + sens_title + "_";
+      const string desc = "-component of the " + sens_title + " adaptive metric";
+      // Common metric tensor components for both 2D and 3D
+      AddVolumeOutput(key + "XX", name + "xx", "ADAPTIVE_METRIC", "x-x" + desc);
+      AddVolumeOutput(key + "XY", name + "xy", "ADAPTIVE_METRIC", "x-y" + desc);
+      AddVolumeOutput(key + "YY", name + "yy", "ADAPTIVE_METRIC", "y-y" + desc);
+      // Additional components for 3D
+      if (nDim == 3) {
+        AddVolumeOutput(key + "XZ", name + "xz", "ADAPTIVE_METRIC", "x-z" + desc);
+        AddVolumeOutput(key + "YZ", name + "yz", "ADAPTIVE_METRIC", "y-z" + desc);
+        AddVolumeOutput(key + "ZZ", name + "zz", "ADAPTIVE_METRIC", "z-z" + desc);
+      }
+    }
+
+    // Dual-cell volume
+    AddVolumeOutput("VOLUME", "Volume", "VOLUME", "Dual-cell volume");
+    AddVolumeOutput("TOTAL_VOLUME", "Total_Volume", "PERIODIC_VOLUME", "Dual-cell volume, including periodic volume");
+  }
+}
+
+void CFlowOutput::LoadMeshAdaptationOutputs(const CConfig* config, const CSolver* const* solver, const CGeometry* geometry,
+                                            unsigned long iPoint) {
+
+  const auto* Node_Flow = solver[FLOW_SOL]->GetNodes();
+  const auto* Node_Geo = geometry->nodes;
+  if (config->GetAdaptiveMetricParsedOptions().compute) {
+    const auto& sensors = solver[FLOW_SOL]->GetAdaptiveMetricSensors();
+
+    // Sensor values (primitive and custom)
+    for (auto iSensor = 0u; iSensor < sensors.size(); iSensor++) {
+      const string& sens_str = sensors[iSensor].name;
+      SetVolumeOutputValue("SENSOR_" + sens_str, iPoint, Node_Flow->GetSensor_Adapt(iPoint, iSensor));
+    }
+
+    // Gradients
+    for (auto iSensor = 0u; iSensor < sensors.size(); iSensor++){
+      const string& sens_str = sensors[iSensor].name;
+      // Common gradient vector components for both 2D and 3D
+      SetVolumeOutputValue("GRADIENT_" + sens_str + "_X", iPoint, Node_Flow->GetGradient_Adapt(iPoint, iSensor, 0));
+      SetVolumeOutputValue("GRADIENT_" + sens_str + "_Y", iPoint, Node_Flow->GetGradient_Adapt(iPoint, iSensor, 1));
+      // Additional component for 3D
+      if (nDim == 3) {
+        SetVolumeOutputValue("GRADIENT_" + sens_str + "_Z", iPoint, Node_Flow->GetGradient_Adapt(iPoint, iSensor, 2));
+      }
+    }
+
+    // Hessians
+    for (auto iSensor = 0u; iSensor < sensors.size(); iSensor++){
+      const string& sens_str = sensors[iSensor].name;
+      // Common Hessian tensor components for both 2D and 3D
+      SetVolumeOutputValue("HESSIAN_" + sens_str + "_XX", iPoint, Node_Flow->GetHessian(iPoint, iSensor, 0));
+      SetVolumeOutputValue("HESSIAN_" + sens_str + "_XY", iPoint, Node_Flow->GetHessian(iPoint, iSensor, 1));
+      SetVolumeOutputValue("HESSIAN_" + sens_str + "_YY", iPoint, Node_Flow->GetHessian(iPoint, iSensor, 2));
+      // Additional components for 3D
+      if (nDim == 3) {
+        SetVolumeOutputValue("HESSIAN_" + sens_str + "_XZ", iPoint, Node_Flow->GetHessian(iPoint, iSensor, 3));
+        SetVolumeOutputValue("HESSIAN_" + sens_str + "_YZ", iPoint, Node_Flow->GetHessian(iPoint, iSensor, 4));
+        SetVolumeOutputValue("HESSIAN_" + sens_str + "_ZZ", iPoint, Node_Flow->GetHessian(iPoint, iSensor, 5));
+      }
+    }
+
+    // Adaptive metric tensors
+    for (auto iSensor = 0u; iSensor < sensors.size(); iSensor++){
+      const string key = "ADAPTIVE_METRIC_" + sensors[iSensor].name + "_";
+      // Common metric tensor components for both 2D and 3D
+      SetVolumeOutputValue(key + "XX", iPoint, Node_Flow->GetAdaptiveMetric(iPoint, iSensor, 0));
+      SetVolumeOutputValue(key + "XY", iPoint, Node_Flow->GetAdaptiveMetric(iPoint, iSensor, 1));
+      SetVolumeOutputValue(key + "YY", iPoint, Node_Flow->GetAdaptiveMetric(iPoint, iSensor, 2));
+      // Additional components for 3D
+      if (nDim == 3) {
+        SetVolumeOutputValue(key + "XZ", iPoint, Node_Flow->GetAdaptiveMetric(iPoint, iSensor, 3));
+        SetVolumeOutputValue(key + "YZ", iPoint, Node_Flow->GetAdaptiveMetric(iPoint, iSensor, 4));
+        SetVolumeOutputValue(key + "ZZ", iPoint, Node_Flow->GetAdaptiveMetric(iPoint, iSensor, 5));
+      }
+    }
+
+    // Dual-cell volume
+    SetVolumeOutputValue("VOLUME", iPoint, Node_Geo->GetVolume(iPoint));
+    SetVolumeOutputValue("TOTAL_VOLUME", iPoint, Node_Geo->GetVolume(iPoint) + Node_Geo->GetPeriodicVolume(iPoint));
+  }
 }

@@ -60,7 +60,9 @@ FORCEINLINE CPair<ReconVarType> reconstructPrimitives(const Int& iEdge,
                                                       const CPair<PrimVarType>& V1st,
                                                       const VectorDbl<nDim>& vector_ij,
                                                       const VariableType& solution,
-                                                      Double& nonPhysical) {
+                                                      Double& nonPhysical,
+                                                      const Double& tke_i = Double(0.0),
+                                                      const Double& tke_j = Double(0.0)) {
   static_assert(ReconVarType::nVar <= PrimVarType::nVar);
 
   const auto& gradients = solution.GetGradient_Reconstruction();
@@ -101,7 +103,7 @@ FORCEINLINE CPair<ReconVarType> reconstructPrimitives(const Int& iEdge,
     /*--- Test the sign of the Roe-averaged speed of sound. ---*/
     const Double R = sqrt(abs(V.j.density() / V.i.density()));
     /*--- Delay dividing by R+1 until comparing enthalpy and velocity magnitude. ---*/
-    const Double enthalpy = R*V.j.enthalpy() + V.i.enthalpy();
+    const Double enthalpy = R*(V.j.enthalpy() - tke_j) + V.i.enthalpy() - tke_i;
     Double v_squared = 0.0;
     for (size_t iDim = 0; iDim < nDim; ++iDim) {
       v_squared += pow(R*V.j.velocity(iDim) + V.i.velocity(iDim), 2);
@@ -134,9 +136,11 @@ FORCEINLINE CPair<ReconVarType> reconstructPrimitives(const Int& iEdge,
  */
 template<size_t nDim, class RandomAccessIterator>
 FORCEINLINE MatrixDbl<nDim+2> pMatrix(const Double& gamma, const Double& density, const RandomAccessIterator& velocity,
-                                      const Double& projVel, const Double& speedSound, const VectorDbl<nDim>& normal) {
+                                      const Double& projVel, const Double& speedSound, const VectorDbl<nDim>& normal,
+                                      const Double& tke = Double(0.0)) {
   MatrixDbl<nDim+2> pMat;
-  const Double vel2 = 0.5*squaredNorm<nDim>(velocity);
+  /*--- With SST the total energy contains k (tke). ---*/
+  const Double vel2 = 0.5*squaredNorm<nDim>(velocity) + tke;
 
   if (nDim == 2) {
     pMat(0,0) = 1.0;
@@ -197,11 +201,13 @@ FORCEINLINE MatrixDbl<nDim+2> pMatrix(const Double& gamma, const Double& density
 template<size_t nDim, class RandomAccessIterator>
 FORCEINLINE MatrixDbl<nDim+2> pMatrixInv(const Double& gamma, const Double& density,
                                          const RandomAccessIterator& velocity, const Double& projVel,
-                                         const Double& speedSound, const VectorDbl<nDim>& normal) {
+                                         const Double& speedSound, const VectorDbl<nDim>& normal,
+                                         const Double& tke = Double(0.0)) {
   MatrixDbl<nDim+2> pMatInv;
 
   const Double c2 = pow(speedSound,2);
-  const Double vel2 = 0.5*squaredNorm<nDim>(velocity);
+  /*--- With SST the total energy contains k (tke), dp/drho = (gamma-1) (|u|^2/2 - k). ---*/
+  const Double vel2 = 0.5*squaredNorm<nDim>(velocity) - tke;
   const Double oneOnRho = 1 / density;
 
   if (nDim == 2) {
@@ -274,18 +280,28 @@ FORCEINLINE VectorDbl<nDim+2> inviscidProjFlux(const PrimVarType& V,
 }
 
 /*!
+ * \brief Turbulent kinetic energy of a point, zero when tkeVars is nullptr (no SST).
+ * \param[in] iPoint - Point index.
+ * \param[in] tkeVars - SST turbulence variables (k is part of the total energy), or nullptr.
+ */
+FORCEINLINE Double gatherTke(const Int& iPoint, const CVariable* tkeVars) {
+  return tkeVars ? gatherVariables(iPoint, tkeVars->GetSolution()) : Double(0.0);
+}
+
+/*!
  * \brief Jacobian of the convective flux (compressible flow, ideal gas).
+ * \note With SST the total energy contains k (tke), which is held fixed.
  */
 template<size_t nDim, class RandomAccessIterator>
 FORCEINLINE MatrixDbl<nDim+2> inviscidProjJac(const Double& gamma, RandomAccessIterator velocity,
                                               const Double& energy, const VectorDbl<nDim>& normal,
-                                              const Double& scale) {
+                                              const Double& scale, const Double& tke = Double(0.0)) {
   MatrixDbl<nDim+2> jac;
 
   Double projVel = dot(velocity, normal);
   Double gamma_m_1 = gamma-1;
-  Double phi = 0.5*gamma_m_1*squaredNorm<nDim>(velocity);
-  Double a1 = gamma*energy - phi;
+  Double phi = gamma_m_1*(0.5*squaredNorm<nDim>(velocity) - tke);  // dp/drho, k held fixed
+  Double a1 = gamma*energy - gamma_m_1*(0.5*squaredNorm<nDim>(velocity) + tke);  // total enthalpy
 
   jac(0,0) = 0.0;
   for (size_t iDim = 0; iDim < nDim; ++iDim) {
@@ -309,6 +325,104 @@ FORCEINLINE MatrixDbl<nDim+2> inviscidProjJac(const Double& gamma, RandomAccessI
   jac(nDim+1,nDim+1) = scale * gamma * projVel;
 
   return jac;
+}
+
+/*!
+ * \brief Adds the Roe dissipation, -coeff * area * weight * |A_roe| (U_j - U_i), to the flux and Jacobians.
+ * \note Used by the Ducros-switched dissipation of the KEEP scheme, same operations as CRoeScheme.
+ *       With SST rho*E contains rho*k: the jump of k is not acoustic and is advected with the contact wave.
+ * \param[in] gamma - Heat capacity ratio.
+ * \param[in] V, U - Primitive and conservative variables of nodes i and j.
+ * \param[in] unitNormal - Unit normal of the edge.
+ * \param[in] projGridVel - Normal grid velocity (0 for static grids).
+ * \param[in] entropyFix - Coefficient of Mavriplis' entropy correction.
+ * \param[in] coeff, area, weight - Factors of the dissipation.
+ * \param[in] tke_i, tke_j - SST turbulent kinetic energy of nodes i and j (0 without SST).
+ * \param[in] implicit - Whether to update the Jacobians.
+ * \param[in,out] flux, jac_i, jac_j - Flux and Jacobians to update.
+ */
+template<size_t nDim, class PrimVarType, class ConsVarType>
+FORCEINLINE void addRoeDissipation(const Double& gamma,
+                                   const CPair<PrimVarType>& V,
+                                   const CPair<ConsVarType>& U,
+                                   const VectorDbl<nDim>& unitNormal,
+                                   const Double& projGridVel,
+                                   const Double& entropyFix,
+                                   const Double& coeff,
+                                   const Double& area,
+                                   const Double& weight,
+                                   const Double& tke_i,
+                                   const Double& tke_j,
+                                   const bool implicit,
+                                   VectorDbl<nDim+2>& flux,
+                                   MatrixDbl<nDim+2>& jac_i,
+                                   MatrixDbl<nDim+2>& jac_j) {
+  constexpr size_t nVar = nDim+2;
+
+  /*--- Roe averaged variables. With SST the total enthalpy of the cells contains k. ---*/
+
+  const auto roeAvg = roeAveragedVariables(gamma, V, unitNormal, tke_i, tke_j);
+  const Double projVel = roeAvg.projVel - projGridVel;
+
+  /*--- Convective eigenvalues. ---*/
+
+  VectorDbl<nVar> lambda;
+  for (size_t iDim = 0; iDim < nDim; ++iDim) {
+    lambda(iDim) = projVel;
+  }
+  lambda(nDim) = projVel + roeAvg.speedSound;
+  lambda(nDim+1) = projVel - roeAvg.speedSound;
+
+  /*--- Apply Mavriplis' entropy correction to eigenvalues. ---*/
+
+  const Double lambdaMin = entropyFix * (abs(projVel) + roeAvg.speedSound);
+  for (size_t iVar = 0; iVar < nVar; ++iVar) {
+    lambda(iVar) = fmax(abs(lambda(iVar)), lambdaMin);
+  }
+
+  /*--- P tensor and its inverse. ---*/
+
+  const auto pMat = pMatrix(gamma, roeAvg.density, roeAvg.velocity,
+                            roeAvg.projVel, roeAvg.speedSound, unitNormal, roeAvg.tke);
+  const auto pMatInv = pMatrixInv(gamma, roeAvg.density, roeAvg.velocity,
+                                  roeAvg.projVel, roeAvg.speedSound, unitNormal, roeAvg.tke);
+
+  /*--- Difference between conservative variables at jPoint and iPoint. ---*/
+
+  VectorDbl<nVar> deltaU;
+  for (size_t iVar = 0; iVar < nVar; ++iVar) {
+    deltaU(iVar) = U.j.all(iVar) - U.i.all(iVar);
+  }
+
+  /*--- With SST rho*E contains rho*k, and Delta(rho k) = rho_roe Delta k + k_roe Delta rho. The part with Delta k
+   is not a pressure jump: remove it before the projection and advect it with the contact wave. ---*/
+  const Double rhoDeltaTke = roeAvg.density * (tke_j - tke_i);
+  deltaU(nVar-1) -= rhoDeltaTke;
+
+  /*--- Dissipation terms. ---*/
+
+  for (size_t iVar = 0; iVar < nVar; ++iVar) {
+    for (size_t jVar = 0; jVar < nVar; ++jVar) {
+      /*--- Compute |projModJacTensor| = P x |Lambda| x P^-1. ---*/
+
+      Double projModJacTensor = 0.0;
+      for (size_t kVar = 0; kVar < nVar; ++kVar) {
+        projModJacTensor += pMat(iVar,kVar) * lambda(kVar) * pMatInv(kVar,jVar);
+      }
+
+      const Double dDdU = projModJacTensor * coeff * area * weight;
+
+      /*--- Update flux and Jacobians. ---*/
+
+      flux(iVar) -= dDdU * deltaU(jVar);
+
+      if (implicit) {
+        jac_i(iVar,jVar) += dDdU;
+        jac_j(iVar,jVar) -= dDdU;
+      }
+    }
+  }
+  flux(nVar-1) -= coeff * area * weight * lambda(0) * rhoDeltaTke;
 }
 
 /*!
@@ -384,22 +498,25 @@ FORCEINLINE Double correctedSpectralRadius(const Int& iPoint,
 
 /*!
  * \brief Update of a flux Jacobian due to a scalar dissipation term.
+ * \note With SST the total energy contains k (tke), which is held fixed.
  */
 template<class VariableType, size_t nVar>
 FORCEINLINE void scalarDissipationJacobian(const VariableType& V,
                                            const Double& gamma,
                                            Double dissipConst,
-                                           MatrixDbl<nVar>& jac) {
+                                           MatrixDbl<nVar>& jac,
+                                           const Double& tke = Double(0.0)) {
   /*--- Diagonal entries. ---*/
   for (size_t iVar = 0; iVar < nVar-1; ++iVar) {
     jac(iVar,iVar) += dissipConst;
   }
   jac(nVar-1,nVar-1) += dissipConst * gamma;
+  jac(nVar-1,0) -= dissipConst * (gamma-1.0) * tke;
 
   /*--- N-1 columns of last row. ---*/
   dissipConst *= gamma-1.0;
   for (size_t iDim = 0; iDim < VariableType::nDim; ++iDim) {
     jac(nVar-1,iDim+1) -= dissipConst * V.velocity(iDim);
-    jac(nVar-1,0) += dissipConst * pow(V.velocity(iDim), 2);
+    jac(nVar-1,0) += 0.5 * dissipConst * pow(V.velocity(iDim), 2);
   }
 }

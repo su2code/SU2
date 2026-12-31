@@ -55,6 +55,9 @@ CSpeciesFlameletVariable::CSpeciesFlameletVariable(const su2double* species_inf,
   table_misses.resize(nPoint) = 0;
   source_cons_jac.resize(nPoint, flamelet_config_options.n_user_scalars) = su2double(0.0);
 
+  const bool implicit = (config->GetKind_TimeIntScheme_Species() == EULER_IMPLICIT);
+  if (implicit) SpeciesSourceJacobian.resize(nPoint, nVar) = su2double(0.0);
+
   if (flamelet_config_options.preferential_diffusion) {
     nAuxVar = FLAMELET_PREF_DIFF_SCALARS::N_BETA_TERMS;
     AuxVar.resize(nPoint, FLAMELET_PREF_DIFF_SCALARS::N_BETA_TERMS) = su2double(0.0);
