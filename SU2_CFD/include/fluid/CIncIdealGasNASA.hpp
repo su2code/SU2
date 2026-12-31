@@ -101,7 +101,7 @@ class CIncIdealGasNASA final : public CFluidModel{
     int index = 0;
     /*--- The loop skips the first and last elements so that the off-limits temperatures use the 
           boundary ranges. ---*/
-    for (int i = 1; i < limits_.size() - 1; i++) {
+    for (unsigned int i = 1; i < limits_.size() - 1; i++) {
       index += (t > limits_[i]);
     }
     /*--- In the case that the temperature is outside the limits, this causes 
