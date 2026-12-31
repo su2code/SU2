@@ -9,8 +9,6 @@ import os
 import subprocess
 import sys
 
-import numpy as np
-
 from fiml_case import (add_adjoint_options, adjoint_arguments, keep, last_history, read_restart, report,
                        require, run_parser, write_config, BASE_CONFIG)
 

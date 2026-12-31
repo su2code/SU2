@@ -14,11 +14,12 @@ from scipy.optimize import brentq
 
 def read_selig(fn):
     pts = []
-    for line in open(fn):
-        try:
-            pts.append([float(v) for v in line.split()[:2]])
-        except ValueError:
-            continue
+    with open(fn) as f:
+        for line in f:
+            try:
+                pts.append([float(v) for v in line.split()[:2]])
+            except ValueError:
+                continue
     return np.array([p for p in pts if len(p) == 2])
 
 

@@ -71,6 +71,7 @@ def main():
     if not a.reuse:
         run(f"{launch}{a.su2_cfd_ad} gc_adjoint.cfg", "gc_adjoint.log")
 
+    head = None
     if a.mode == "field":
         x0 = read_column("gc_base.csv", "Beta_FIML")
         volume = read_column("gc_base.csv", "FIML_Volume")
