@@ -2355,6 +2355,7 @@ void CIncEulerSolver::SetPreconditioner(const CConfig *config, unsigned long iPo
   su2double  Velocity[MAXNDIM] = {0.0};
 
   bool variable_density = (config->GetVariable_Density_Model());
+  bool time_stepping    = (config->GetTime_Marching() == TIME_MARCHING::TIME_STEPPING);
   bool implicit         = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   bool energy           = config->GetEnergy_Equation();
 
@@ -2373,7 +2374,9 @@ void CIncEulerSolver::SetPreconditioner(const CConfig *config, unsigned long iPo
    preconditioning matrix. For now, the only option is the ideal gas
    law, but in the future, dRhodh should be in the fluid model. ---*/
 
-  if (variable_density) {
+  /*--- Only pressure stores mass in pseudo-time, physical time steps also need the density change. ---*/
+
+  if (variable_density && time_stepping) {
     dRhodh = -Density / (Cp * Temperature);
   } else {
     dRhodh = 0.0;
