@@ -245,6 +245,8 @@ void CSpeciesSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfi
 
   /*--- To make this routine safe to call in parallel most of it can only be executed by one thread. ---*/
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+    config->SetLoadingRestart(true);
+
     /*--- Read the restart data from either an ASCII or binary SU2 file. ---*/
 
     if (config->GetRead_Binary_Restart()) {
@@ -341,6 +343,7 @@ void CSpeciesSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfi
 
     Restart_Vars = decltype(Restart_Vars){};
     Restart_Data = decltype(Restart_Data){};
+    config->SetLoadingRestart(false);
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
 }
