@@ -164,6 +164,14 @@ measurements; a network then learns beta from local flow quantities. The steps a
            --adjoint_iter 2000 --adjoint_cfl 300 --adjoint_reduction 4 --maxiter 10 \
            --fields Misfit_Ucl Misfit_U Misfit_W Beta_Reg --log direct_history.csv
 
+### Objective convergence
+
+![Objective of the Morse jet field inversion](objective_convergence.png)
+
+Step 3 with the objective and numerics of this directory, from beta = 1 on 6 ranks, stopped after 9 evaluations. The SA
+solution is converged to rms[P] = -12. J falls from 2361 to 350.2. The regularization term is 0 at evaluation 0 and
+below the axis at evaluation 1.
+
 ### Results
 
 The results were computed with the unweighted `BETA_REG` = sum of (beta - 1)^2 and weight 0.05. The weight

@@ -44,6 +44,14 @@ Every step reads the files of the previous one and prints the quantities to chec
 - Step 6 runs `../fiml_inversion.py --mode weights`: `KIND_TRAIN_NN= WEIGHTS`, the adjoint gives dJ/dw
   through the network and its features (`nn_weights_grad.dat`).
 
+## Objective convergence
+
+![Objective of the S809 field inversion](objective_convergence.png)
+
+Step 3 with the objective and numerics of this directory, on 4 ranks, stopped after 10 evaluations. J falls from 730.6
+to 65.1, CL from 1.483 to 1.034 (target 1.0546). The regularization term is 0 at evaluation 0 and below the axis up to
+evaluation 4.
+
 ## Results
 
 The results were computed with the unweighted `BETA_REG` = sum of (beta - 1)^2 and weight 0.05, and with the
