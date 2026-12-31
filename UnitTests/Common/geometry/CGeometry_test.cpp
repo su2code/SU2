@@ -302,3 +302,56 @@ TEST_CASE("Wall-normal edge spacing", "[Geometry]") {
   CHECK(GeometryToolbox::WallNormalEdgeLength(2, origin, skewEdge, normal) == Approx(0.5));
   CHECK(GeometryToolbox::WallNormalEdgeLength(3, skewEdge, origin, normal) == Approx(0.5));
 }
+
+TEST_CASE("Viscous coefficients on the coarse grids", "[Multigrid]") {
+  UnitQuadTestCase field;
+  field.AddOption("MGLEVEL= 1\nMG_MIN_MESHSIZE= 1");
+  field.InitConfig();
+  field.InitGeometry(true);
+  auto* config = field.config.get();
+  auto* fine = field.geometry.get();
+  CMultiGridGeometry coarse(fine, config, 1);
+  REQUIRE(config->GetnMGLevels() == 1);
+  coarse.SetPoint_Connectivity(fine);
+  coarse.SetEdges();
+  coarse.SetVertex(fine, config);
+  coarse.SetControlVolume(fine, ALLOCATE);
+  coarse.SetBoundControlVolume(fine, config, ALLOCATE);
+  coarse.SetCoord(fine);
+  coarse.PreprocessP2PComms(&coarse, config);
+  CGeometry* grids[] = {fine, &coarse};
+
+  /*--- Compare with the sum of |n|/d over the fine edges that cross each coarse face. ---*/
+  auto checkCoefficients = [&]() {
+    std::vector<double> sum(coarse.GetnEdge(), 0.0);
+    for (auto iEdge = 0ul; iEdge < fine->GetnEdge(); ++iEdge) {
+      const auto iPoint = fine->edges->GetNode(iEdge, 0), jPoint = fine->edges->GetNode(iEdge, 1);
+      const auto iCoarse = fine->nodes->GetParent_CV(iPoint), jCoarse = fine->nodes->GetParent_CV(jPoint);
+      if (iCoarse == jCoarse) continue;
+      double dist2 = 0.0, area2 = 0.0, proj = 0.0;
+      for (auto iDim = 0u; iDim < 3; ++iDim) {
+        const double e = SU2_TYPE::GetValue(fine->nodes->GetCoord(jPoint, iDim) - fine->nodes->GetCoord(iPoint, iDim));
+        const double n = SU2_TYPE::GetValue(fine->edges->GetNormal(iEdge)[iDim]);
+        dist2 += e * e;
+        area2 += n * n;
+        proj += e * n;
+      }
+      sum[coarse.FindEdge(iCoarse, jCoarse)] += std::max(fabs(proj), 0.1 * sqrt(area2 * dist2)) / dist2;
+    }
+    for (auto iEdge = 0ul; iEdge < coarse.GetnEdge(); ++iEdge) {
+      CHECK(sum[iEdge] > 0.0);
+      CHECK(SU2_TYPE::GetValue(coarse.edges->GetDiffusionCoeff(iEdge)) == Approx(sum[iEdge]));
+    }
+  };
+  checkCoefficients();
+
+  /*--- An update on the same mesh keeps the sums. ---*/
+  CGeometry::UpdateGeometry(grids, config);
+  checkCoefficients();
+
+  /*--- Shear the box, so that the edges are not aligned with the face normals. ---*/
+  for (auto iPoint = 0ul; iPoint < fine->GetnPoint(); ++iPoint)
+    fine->nodes->AddCoord(iPoint, 0, 2.0 * fine->nodes->GetCoord(iPoint, 1));
+  CGeometry::UpdateGeometry(grids, config);
+  checkCoefficients();
+}

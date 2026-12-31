@@ -474,10 +474,8 @@ CNumerics::ResidualType<> CFVMFlowSolverBase<V, R>::Viscous_Residual_impl(unsign
 
   const su2double* coord_j = geometry->nodes->GetCoord(jPoint);
   su2double coordAlongNormal[MAXNDIM] = {0.0};
-  if ((MGLevel != MESH_0) && config->GetMGOptions().MG_Galerkin_Viscous &&
-      (R == ENUM_REGIME::COMPRESSIBLE)) {
-    const su2double coeff = pow(config->GetMGOptions().MG_Galerkin_Viscous_Scale, MGLevel) *
-                            geometry->edges->GetDiffusionCoeff(iEdge);
+  if ((MGLevel != MESH_0) && (R == ENUM_REGIME::COMPRESSIBLE)) {
+    const su2double coeff = CEdge::GetDiffusionScale(MGLevel) * geometry->edges->GetDiffusionCoeff(iEdge);
     const su2double* normal = geometry->edges->GetNormal(iEdge);
     for (unsigned short iDim = 0; iDim < nDim; iDim++)
       coordAlongNormal[iDim] = geometry->nodes->GetCoord(iPoint, iDim) + normal[iDim] / max(coeff, EPS);

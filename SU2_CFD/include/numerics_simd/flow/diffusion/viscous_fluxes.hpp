@@ -76,6 +76,7 @@ protected:
   const su2double gamma;
   const su2double gasConst;
   const su2double prandtlTurb;
+  const bool useGradient; /*!< \brief The coarse levels take the averaged gradient as zero. */
   const bool useSA_QCR;
   const bool wallFun;
   const bool uq;
@@ -85,7 +86,7 @@ protected:
   const size_t uq_eigval_comp;
   const su2double uq_delta_b;
   const su2double uq_urlx;
-  const su2double galerkinScale;
+  const su2double diffusionScale; /*!< \brief Factor on the summed |n|/d of the edges, coarse levels only. */
 
   const CVariable* turbVars;
 
@@ -97,6 +98,7 @@ protected:
     gamma(config.GetGamma()),
     gasConst(config.GetGas_ConstantND()),
     prandtlTurb(config.GetPrandtl_Turb()),
+    useGradient(iMesh == MESH_0),
     useSA_QCR(config.GetSAParsedOptions().qcr2000),
     wallFun(config.GetWall_Functions()),
     uq(config.GetSSTParsedOptions().uq),
@@ -106,8 +108,7 @@ protected:
     uq_eigval_comp(config.GetEig_Val_Comp()),
     uq_delta_b(config.GetUQ_Delta_B()),
     uq_urlx(config.GetUQ_URLX()),
-    galerkinScale((iMesh > 0 && config.GetMGOptions().MG_Galerkin_Viscous) ?
-                  su2double(pow(config.GetMGOptions().MG_Galerkin_Viscous_Scale, iMesh)) : su2double(0.0)),
+    diffusionScale(CEdge::GetDiffusionScale(iMesh)),
     turbVars(turbVars_) {
   }
 
@@ -143,8 +144,8 @@ protected:
     /*--- On agglomerated levels, a normal of length area/coefficient replaces the edge vector. ---*/
 
     auto edgeVector = vector_ij;
-    if (galerkinScale > 0.0) {
-      const Double coeff = galerkinScale * gatherVariables(iEdge, geometry.edges->GetDiffusionCoeff());
+    if (!useGradient) {
+      const Double coeff = diffusionScale * gatherVariables(iEdge, geometry.edges->GetDiffusionCoeff());
       const Double length = area / fmax(coeff, EPS);
       for (size_t iDim = 0; iDim < nDim; ++iDim) edgeVector(iDim) = unitNormal(iDim) * length;
     }
@@ -155,9 +156,10 @@ protected:
     Double mask = dist2_ij < EPS*EPS;
     dist2_ij += mask / (EPS*EPS);
 
-    /*--- Compute the corrected mean gradient on all levels. ---*/
+    /*--- Compute the corrected mean gradient, which is the edge difference on the coarse levels. ---*/
 
-    auto avgGrad = averageGradient<nPrimVarGrad,nDim>(iPoint, jPoint, gradient);
+    MatrixDbl<nPrimVarGrad,nDim> avgGrad;
+    if (useGradient) avgGrad = averageGradient<nPrimVarGrad,nDim>(iPoint, jPoint, gradient);
     correctGradient(V, edgeVector, dist2_ij, avgGrad);
 
     /*--- Stress and heat flux tensors. ---*/

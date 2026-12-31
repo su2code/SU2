@@ -1259,7 +1259,7 @@ void CMultiGridGeometry::SetControlVolume(const CGeometry* fine_grid, unsigned s
     }
     edges->SetZeroDiffusionCoeff();
 
-    /*--- Diffusion coefficient |n|/d of a fine edge, with d clipped as in the viscous Jacobians.
+    /*--- Diffusion coefficient |n|/d of a fine edge, d = |e|^2 / max(|e.n|/|n|, 0.1|e|) for the edge vector e.
      *    An agglomerated fine grid supplies its own summed coefficient. ---*/
     const bool fineIsAgglomerated = fine_grid->edges->GetDiffusionCoeff().size() > 0;
     auto fineDiffusionCoeff = [&](unsigned long iEdge) -> su2double {

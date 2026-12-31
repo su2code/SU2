@@ -1841,24 +1841,28 @@ void CDriver::InitializeNumerics(CConfig *config, CGeometry **geometry, CSolver 
     if (compressible) {
       if (ideal_gas) {
 
-        /*--- Compressible flow Ideal gas. Coarse levels have no primitive gradient, so the corrected
+        /*--- Compressible flow Ideal gas. Coarse levels do not use the primitive gradient, so the corrected
          *    gradient there is the edge difference. ---*/
         for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-          numerics[iMGlevel][FLOW_SOL][visc_term] = new CAvgGrad_Flow(nDim, nVar_Flow, true, config);
+          numerics[iMGlevel][FLOW_SOL][visc_term] =
+              new CAvgGrad_Flow(nDim, nVar_Flow, true, config, iMGlevel == MESH_0);
 
         /*--- Definition of the boundary condition method ---*/
         for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-          numerics[iMGlevel][FLOW_SOL][visc_bound_term] = new CAvgGrad_Flow(nDim, nVar_Flow, false, config);
+          numerics[iMGlevel][FLOW_SOL][visc_bound_term] =
+              new CAvgGrad_Flow(nDim, nVar_Flow, false, config, iMGlevel == MESH_0);
 
       } else {
 
         /*--- Compressible flow Real gas, coarse levels as for the ideal gas. ---*/
         for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-          numerics[iMGlevel][FLOW_SOL][visc_term] = new CGeneralAvgGrad_Flow(nDim, nVar_Flow, true, config);
+          numerics[iMGlevel][FLOW_SOL][visc_term] =
+              new CGeneralAvgGrad_Flow(nDim, nVar_Flow, true, config, iMGlevel == MESH_0);
 
         /*--- Definition of the boundary condition method ---*/
         for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-          numerics[iMGlevel][FLOW_SOL][visc_bound_term] = new CGeneralAvgGrad_Flow(nDim, nVar_Flow, false, config);
+          numerics[iMGlevel][FLOW_SOL][visc_bound_term] =
+              new CGeneralAvgGrad_Flow(nDim, nVar_Flow, false, config, iMGlevel == MESH_0);
 
       }
     }
