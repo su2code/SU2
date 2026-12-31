@@ -48,6 +48,7 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
   /*--- Dimension of the problem --> dependent on the turbulence model. ---*/
 
   nVar = 2;
+  restartFieldNames = {"Turb_Kin_Energy", "Omega"};
   nPrimVar = 2;
   nPoint = geometry->GetnPoint();
   nPointDomain = geometry->GetnPointDomain();
@@ -134,24 +135,18 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
     omega_Inf = config->GetOmega_FreeStreamND();
   }
 
+  Solution_Inf[0] = kine_Inf;
+  Solution_Inf[1] = omega_Inf;
+
   /*--- The free-stream k and omega set the initial field, far-field states, inlet profile defaults, fixed values,
    DLL limits and the ambient values of the sustaining terms. ---*/
-  bool freeStreamUsed = !config->GetRestart() || sstParsedOptions.dll || sstParsedOptions.sust ||
+  const bool restart = config->GetRestart() || config->GetRestart_Flow();
+  bool freeStreamUsed = !restart || sstParsedOptions.dll || sstParsedOptions.sust ||
                         config->GetInlet_Profile_From_File() || config->GetTurb_Fixed_Values();
   for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); iMarker++)
     freeStreamUsed |= (config->GetMarker_All_KindBC(iMarker) == FAR_FIELD);
 
-  if (freeStreamUsed && !(kine_Inf > 0.0 && omega_Inf > 0.0 && std::isfinite(SU2_TYPE::GetValue(kine_Inf)) &&
-                          std::isfinite(SU2_TYPE::GetValue(omega_Inf)))) {
-    SU2_MPI::Error("SST: the free-stream k and omega must be positive and finite.\n"
-                   "Set FREESTREAM_TURBULENCEINTENSITY > 0 and FREESTREAM_TURB2LAMVISCRATIO > 0 with a nonzero\n"
-                   "free-stream velocity (also needed by SST_OPTIONS= TMR_FREESTREAM). With zero free-stream velocity\n"
-                   "(e.g. MACH_NUMBER= 0 with grid motion), use SST_OPTIONS= SUSTAINING with SST_SUST_TKE_AMB and\n"
-                   "SST_SUST_OMEGA_AMB.", CURRENT_FUNCTION);
-  }
-
-  Solution_Inf[0] = kine_Inf;
-  Solution_Inf[1] = omega_Inf;
+  if (freeStreamUsed) CheckFreeStreamTurb();
 
   /*--- Constants to use for lower limit of turbulence variable. ---*/
   su2double Ck = config->GetKFactor_LowerLimit();
@@ -169,19 +164,22 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
   upperlimit[0] = 1.0e10;
   upperlimit[1] = 1.0e15;
 
-  /*--- Eddy viscosity, initialized without stress limiter at the infinity ---*/
-  muT_Inf = rhoInf*kine_Inf/omega_Inf;
+  /*--- The solver factory evaluates eddy viscosity and cross diffusion before loading a restart.
+        Use the SST lower limit for an unusable initial omega, keeping Solution_Inf for validation. ---*/
+  const bool validOmega = omega_Inf > 0.0 && std::isfinite(SU2_TYPE::GetValue(omega_Inf));
+  const su2double initialOmega = validOmega ? omega_Inf : lowerlimit[1];
+  muT_Inf = rhoInf*kine_Inf/initialOmega;
 
   /*--- Initialize the solution to the far-field state everywhere. ---*/
 
-  nodes = new CTurbSSTVariable(kine_Inf, omega_Inf, muT_Inf, nPoint, nDim, nVar, constants, config);
+  nodes = new CTurbSSTVariable(kine_Inf, initialOmega, muT_Inf, nPoint, nDim, nVar, constants, config);
   SetBaseClassPointerToNodes();
 
   /*--- Ghost states for boundary conditions, sized to the largest marker (see BoundaryFluxResidual). ---*/
   unsigned long maxMarkerVertices = 0;
   for (unsigned long iMarker = 0; iMarker < nMarker; iMarker++)
     maxMarkerVertices = max(maxMarkerVertices, nVertex[iMarker]);
-  ghostNodes = make_unique<CTurbSSTVariable>(kine_Inf, omega_Inf, muT_Inf, maxMarkerVertices, nDim, nVar, constants,
+  ghostNodes = make_unique<CTurbSSTVariable>(kine_Inf, initialOmega, muT_Inf, maxMarkerVertices, nDim, nVar, constants,
                                              config);
 
   /*--- MPI solution ---*/
@@ -226,6 +224,24 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
   /*--- Add the solver name. ---*/
   SolverName = "SST";
 
+}
+
+void CTurbSSTSolver::CheckFreeStreamTurb(const string& context) const {
+  if (!(Solution_Inf[0] > 0.0 && Solution_Inf[1] > 0.0 && std::isfinite(SU2_TYPE::GetValue(Solution_Inf[0])) &&
+        std::isfinite(SU2_TYPE::GetValue(Solution_Inf[1])))) {
+    SU2_MPI::Error(
+        context +
+            "SST: the free-stream k and omega must be positive and finite.\n"
+            "Set FREESTREAM_TURBULENCEINTENSITY > 0 and FREESTREAM_TURB2LAMVISCRATIO > 0 with a nonzero\n"
+            "free-stream velocity (also needed by SST_OPTIONS= TMR_FREESTREAM). With zero free-stream velocity\n"
+            "(e.g. MACH_NUMBER= 0 with grid motion), use SST_OPTIONS= SUSTAINING with SST_SUST_TKE_AMB and\n"
+            "SST_SUST_OMEGA_AMB.",
+        CURRENT_FUNCTION);
+  }
+}
+
+void CTurbSSTSolver::ValidateMissingRestartFields(const string& restart_filename) const {
+  CheckFreeStreamTurb("Restart file " + restart_filename + " is missing an SST field.\n");
 }
 
 void CTurbSSTSolver::Preprocessing(CGeometry *geometry, CSolver **solver_container, CConfig *config,

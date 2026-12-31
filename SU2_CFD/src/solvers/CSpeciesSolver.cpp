@@ -109,8 +109,8 @@ void CSpeciesSolver::Initialize(CGeometry* geometry, CConfig* config, unsigned s
   nPrimVar = nVar;
 
   if (nVar > MAXNVAR)
-    SU2_MPI::Error("The number of species equations exceeds MAX_TRANSPORTED_SPECIES. Increase it in\n"
-                     "Common/include/option_structure.hpp and recompile.", CURRENT_FUNCTION);
+    SU2_MPI::Error("The number of species equations exceeds MAX_TRANSPORTED_SPECIES. Reconfigure with\n"
+                     "-Dmax-species=N in your meson string and recompile.", CURRENT_FUNCTION);
 
   nPoint = geometry->GetnPoint();
   nPointDomain = geometry->GetnPointDomain();
@@ -255,23 +255,18 @@ void CSpeciesSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfi
       Read_SU2_Restart_ASCII(geometry[MESH_0], config, restart_filename);
     }
 
-    /*--- Skip flow variables and turbulence variables. ---*/
-
-    unsigned short skipVars = nDim + solver[MESH_0][FLOW_SOL]->GetnVar() + config->GetnTurbVar();
-
-    /*--- Adjust the number of solution variables in the incompressible
-     restart. We always carry a space in nVar for the energy equation in the
-     mean flow solver, but we only write it to the restart if it is active.
-     Therefore, we must reduce skipVars here if energy is inactive so that
-     the turbulent variables are read correctly. ---*/
-
-    const bool incompressible = (config->GetKind_Regime() == ENUM_REGIME::INCOMPRESSIBLE);
-    const bool energy = config->GetEnergy_Equation();
-    const bool weakly_coupled_heat = config->GetWeakly_Coupled_Heat();
-
-    /*--- for the flamelet model, the temperature is saved to file, but the energy equation is off ---*/
-
-   if (incompressible && ((!energy) && (!weakly_coupled_heat))) skipVars--;
+    /*--- Match the solution names written by CFlowOutput, independently of the turbulence model. ---*/
+    vector<string> names;
+    if (config->GetKind_Species_Model() == SPECIES_MODEL::FLAMELET) {
+      const auto& options = config->GetFlameletParsedOptions();
+      for (auto i = 0u; i < options.n_control_vars; ++i) names.push_back(options.controlling_variable_names[i]);
+      for (auto i = 0u; i < options.n_user_scalars; ++i) names.push_back(options.user_scalar_names[i]);
+    } else {
+      for (auto i = 0u; i < nVar; ++i) names.push_back("Species_" + config->GetSpecies_Label(i));
+    }
+    const auto columns = GetRestartFieldIndices(names);
+    for (auto i = 0u; i < nVar; ++i)
+      if (columns[i] < 0) SU2_MPI::Error("Missing " + names[i] + " in " + restart_filename, CURRENT_FUNCTION);
 
     /*--- Load data from the restart into correct containers. ---*/
 
@@ -286,9 +281,9 @@ void CSpeciesSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfi
         /*--- We need to store this point's data, so jump to the correct
          offset in the buffer of data from the restart file and load it. ---*/
 
-        const auto index = counter * Restart_Vars[1] + skipVars;
-        for (auto iVar = 0u; iVar < nVar; iVar++)
-          nodes->SetSolution(iPoint_Local, iVar, Restart_Data[index + iVar]);
+        const auto index = counter * Restart_Vars[1];
+        for (auto iVar = 0u; iVar < nVar; ++iVar)
+          nodes->SetSolution(iPoint_Local, iVar, Restart_Data[index + columns[iVar]]);
 
         /*--- Increment the overall counter for how many points have been loaded. ---*/
         counter++;

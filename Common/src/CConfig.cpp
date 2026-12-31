@@ -3157,6 +3157,9 @@ void CConfig::SetConfig_Options() {
   /* DESCRIPTION: ParMETIS load balancing weight for edges (equiv. to neighbors) */
   addLongOption("PARMETIS_EDGE_WEIGHT", ParMETIS_edgeWgt, 1);
 
+  /* DESCRIPTION: Weight ParMETIS graph edges by cell anisotropy and keep anisotropic lines on one rank */
+  addBoolOption("PARMETIS_ANISOTROPY_WEIGHT", ParMETIS_anisotropyWgt, false);
+
   /*--- options that are used in the Hybrid RANS/LES Simulations  ---*/
   /*!\par CONFIG_CATEGORY:Hybrid_RANSLES Options\ingroup Config*/
 
@@ -6321,6 +6324,10 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
         Kind_Solver = MAIN_SOLVER::DISC_ADJ_HEAT;
         break;
       default:
+        /*--- SOLVER= MULTIPHYSICS is the master config of a multizone run. ---*/
+        if (Kind_SU2 == SU2_COMPONENT::SU2_CFD && Kind_Solver != MAIN_SOLVER::MULTIPHYSICS) {
+          SU2_MPI::Error("The discrete adjoint is not available for this solver.", CURRENT_FUNCTION);
+        }
         break;
     }
   }
@@ -6589,9 +6596,7 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
           "The species model supports at most " + to_string(MAX_TRANSPORTED_SPECIES) +
               " transported species equations (the number of SPECIES_INIT entries, one less than the species of a\n"
               "mixture), but " + to_string(nSpecies) + " were given.\n"
-              "To run more species, increase MAX_TRANSPORTED_SPECIES in Common/include/option_structure.hpp and\n"
-              "recompile. If the compiler then reports a failed static_assert, raise the limit it names as well\n"
-              "(for example MAXNVAR of CSysMatrix in Common/include/linear_algebra/CSysMatrix.hpp).",
+              "To run more species, reconfigure with -Dmax-species=N in your meson string and recompile.",
           CURRENT_FUNCTION);
     }
 

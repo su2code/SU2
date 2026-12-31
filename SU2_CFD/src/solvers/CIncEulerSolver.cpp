@@ -1714,10 +1714,9 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
     SU2_OMP_FOR_STAT(omp_chunk_size)
     for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++) {
 
-      /*--- Load the conservative variables ---*/
+      /*--- Load the primitive variables ---*/
 
-      numerics->SetConservative(nodes->GetSolution(iPoint),
-                                nodes->GetSolution(iPoint));
+      numerics->SetPrimitive(nodes->GetPrimitive(iPoint), nullptr);
 
       /*--- Set incompressible density  ---*/
 
@@ -1735,6 +1734,10 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
       /*--- Add the source residual to the total ---*/
 
       LinSysRes.AddBlock(iPoint, residual);
+
+      /*--- Add the implicit Jacobian contribution ---*/
+
+      if (implicit) Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
 
     }
     END_SU2_OMP_FOR
@@ -2352,6 +2355,7 @@ void CIncEulerSolver::SetPreconditioner(const CConfig *config, unsigned long iPo
   su2double  Velocity[MAXNDIM] = {0.0};
 
   bool variable_density = (config->GetVariable_Density_Model());
+  bool time_stepping    = (config->GetTime_Marching() == TIME_MARCHING::TIME_STEPPING);
   bool implicit         = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   bool energy           = config->GetEnergy_Equation();
 
@@ -2370,7 +2374,9 @@ void CIncEulerSolver::SetPreconditioner(const CConfig *config, unsigned long iPo
    preconditioning matrix. For now, the only option is the ideal gas
    law, but in the future, dRhodh should be in the fluid model. ---*/
 
-  if (variable_density) {
+  /*--- Only pressure stores mass in pseudo-time, physical time steps also need the density change. ---*/
+
+  if (variable_density && time_stepping) {
     dRhodh = -Density / (Cp * Temperature);
   } else {
     dRhodh = 0.0;
@@ -3812,7 +3818,7 @@ void CIncEulerSolver::ComputeEdgeMassFluxesRhieChow(CGeometry *geometry, CSolver
 
   unsigned short iDim;
   unsigned long iPoint, jPoint;
-  const su2double *Normal = nullptr, *Coord_i, *Coord_j, *GridVel_i,*GridVel_j;
+  const su2double *Normal = nullptr, *Coord_i, *Coord_j, *GridVel_i = nullptr, *GridVel_j = nullptr;
   su2double GradPressure_f[MAXNDIM], GradPressure_avg[MAXNDIM], Edge_Vector[MAXNDIM], dist_ij_2, Coeff_Mom;
 
   CSolver* poisson_solver = solver_container[POISSON_SOL];

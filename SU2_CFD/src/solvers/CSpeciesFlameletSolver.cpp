@@ -428,6 +428,8 @@ void CSpeciesFlameletSolver::Source_Residual(CGeometry* geometry, CSolver** solv
   SU2_ZONE_SCOPED
 
   const bool implicit = (config->GetKind_TimeIntScheme_Species() == EULER_IMPLICIT);
+  const bool dual_time = (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_1ST) ||
+                         (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND);
   const auto n_CV = flamelet_config_options.n_control_vars;
   const auto n_aux = flamelet_config_options.n_user_scalars;
   const auto* fn = static_cast<const CSpeciesFlameletVariable*>(nodes);
@@ -445,11 +447,13 @@ void CSpeciesFlameletSolver::Source_Residual(CGeometry* geometry, CSolver** solv
      *   S_aux_i = source_prod_i + source_cons_i * Y_aux_i
      *   dS_aux_i/dY_aux_i = source_cons_i
      *   J_ii += -source_cons_i / rho * V
-     *   Progress variable: only the decreasing part of its source. ---*/
+     *   Progress variable: bounded below by -0.5 V/dt with dual time stepping, by zero otherwise. ---*/
     if (implicit) {
       const su2double density = solver_container[FLOW_SOL]->GetNodes()->GetDensity(i_point);
       const su2double dsource_dpv = nodes->GetChemicalSourceJacobian(i_point)[I_PROGVAR];
-      Jacobian.AddVal2Diag(i_point, I_PROGVAR, fmax(0.0, -dsource_dpv) / density * volume);
+      su2double jac_min = 0.0;
+      if (dual_time) jac_min = -0.5 * volume / config->GetDelta_UnstTimeND();
+      Jacobian.AddVal2Diag(i_point, I_PROGVAR, fmax(jac_min, -dsource_dpv / density * volume));
       for (auto i_aux = 0u; i_aux < n_aux; i_aux++) {
         Jacobian.AddVal2Diag(i_point, n_CV + i_aux, -fn->GetAuxSourceCons(i_point, i_aux) / density * volume);
       }
