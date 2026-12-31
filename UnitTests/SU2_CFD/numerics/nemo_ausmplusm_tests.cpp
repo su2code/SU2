@@ -112,6 +112,46 @@ TEST_CASE("NEMO AUSM+M does not depend on the direction of the edge", "[NEMO][AU
   }
 }
 
+TEST_CASE("NEMO AUSM+M preserves a stationary oblique shock", "[NEMO][AUSMPLUSM]") {
+  /*--- The frozen gas has a constant gamma, hence the Rankine-Hugoniot relations of a perfect gas for the Mach number
+   * normal to the shock. The tangential velocity and Tve do not change, and the flux is the same on both sides. ---*/
+  const su2double pressure = 1000.0, temperature = 300.0, temperature_ve = 400.0, tangentVel = 1200.0;
+
+  for (const unsigned short nDim : {2, 3}) {
+    NEMOConvectionFixture fixture(nDim, "5.0");
+    CUpwAUSMPLUSM_NEMO ausm(nDim, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
+    fixture.fluidModel->SetTDStatePTTv(pressure, fixture.massFrac, temperature, temperature_ve);
+    const su2double gamma = fixture.fluidModel->ComputeGamma();
+    const su2double soundSpeed = fixture.fluidModel->ComputeSoundSpeed();
+
+    for (const su2double mach : {1.5, 3.0}) {
+      const su2double pressureRatio = 1.0 + 2.0 * gamma / (gamma + 1.0) * (mach * mach - 1.0);
+      const su2double densityRatio = (gamma + 1.0) * mach * mach / ((gamma - 1.0) * mach * mach + 2.0);
+
+      /*--- The flow goes from i to j or from j to i. ---*/
+      for (const su2double direction : {1.0, -1.0}) {
+        const su2double normalVel = direction * mach * soundSpeed;
+        const NEMOFaceState upstream = {pressure, temperature, temperature_ve, fixture.Velocity(normalVel, tangentVel)};
+        const NEMOFaceState downstream = {pressure * pressureRatio, temperature * pressureRatio / densityRatio,
+                                          temperature_ve, fixture.Velocity(normalVel / densityRatio, tangentVel)};
+        const auto& state_i = direction > 0.0 ? upstream : downstream;
+        const auto& state_j = direction > 0.0 ? downstream : upstream;
+
+        for (const su2double sensor : {0.0, 0.5, 1.0}) {
+          fixture.sensor = sensor;
+          const auto flux = ComputeFlux(fixture, ausm, state_i, state_j);
+          INFO("nDim = " << nDim << ", Mach = " << mach << ", direction = " << direction << ", sensor = " << sensor);
+          for (auto iVar = 0u; iVar < fixture.nVar; iVar++) {
+            const su2double scale = IsMomentum(fixture, iVar) ? flux.scaleMomentum : std::fabs(flux.physical[iVar]);
+            INFO("iVar = " << iVar);
+            CHECK(std::fabs(flux.numerical[iVar] - flux.physical[iVar]) < 1e-9 * scale);
+          }
+        }
+      }
+    }
+  }
+}
+
 TEST_CASE("The Jacobians of NEMO AUSM+M agree with finite differences of the flux", "[NEMO][AUSMPLUSM][Jacobian]") {
   const su2double relStep = 1e-4, tolerance = 2e-5;
 

@@ -712,13 +712,13 @@ void CUpwAUSMPLUSM_NEMO::ComputeJacobian(su2double** val_Jacobian_i, su2double**
     su2double** Jacobian = is_i ? val_Jacobian_i : val_Jacobian_j;
 
     for (auto jVar = 0ul; jVar < nVar; jVar++) {
-      /*--- Primitive variables of the state. Gamma only depends on the composition. ---*/
+      /*--- Primitive variables of the state. Gamma only depends on the composition of the heavy species. ---*/
       su2double dVelocity[MAXNDIM] = {0.0}, dProjVelocity = 0.0, dDensity = 0.0, dGamma = 0.0;
       if (jVar < nSpecies) {
         for (auto iDim = 0ul; iDim < nDim; iDim++) dVelocity[iDim] = -Velocity[iDim] / Density;
         dProjVelocity = -ProjVelocity / Density;
         dDensity = 1.0;
-        dGamma = (Ru / Ms[jVar] - Cvtr[jVar] * GammaMinus1) / rhoCvtr;
+        if (jVar >= nEl) dGamma = (Ru / Ms[jVar] - Cvtr[jVar] * GammaMinus1) / rhoCvtr;
       } else if (jVar < nSpecies + nDim) {
         dVelocity[jVar - nSpecies] = 1.0 / Density;
         dProjVelocity = UnitNormal[jVar - nSpecies] / Density;
