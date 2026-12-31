@@ -433,7 +433,7 @@ private:
   unsigned long OuterIter;          /*!< \brief Current Outer iterations for multizone problems. */
   unsigned long InnerIter;          /*!< \brief Current inner iterations for multizone problems. */
   unsigned long TimeIter;           /*!< \brief Current time iterations for multizone problems. */
-  bool LoadingRestart = false;      /*!< \brief True while the solvers load a restart file. */
+  bool LoadingRestart = false;      /*!< \brief True while a solver loads a restart file. */
   long Unst_AdjointIter;            /*!< \brief Iteration number to begin the reverse time integration in the direct solver for the unsteady adjoint. */
   long Iter_Avg_Objective;          /*!< \brief Iteration the number of time steps to be averaged, counting from the back */
   su2double PhysicalTime;           /*!< \brief Physical time at the current iteration in the solver for unsteady problems. */
@@ -3463,14 +3463,13 @@ public:
   }
 
   /*!
-   * \brief Set whether the solvers are currently loading a restart file.
+   * \brief Set whether a solver is loading a restart file, which disables the spark ignition.
    * \param[in] val_loading - True while the restart files are being read.
    */
   void SetLoadingRestart(bool val_loading) { LoadingRestart = val_loading; }
 
   /*!
-   * \brief Whether the solvers are currently loading a restart file.
-   * \note The iteration counters are not yet set to the restart iteration at that point.
+   * \brief Whether a solver is loading a restart file.
    */
   bool GetLoadingRestart() const { return LoadingRestart; }
 
