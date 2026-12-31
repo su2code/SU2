@@ -616,13 +616,6 @@ void CGeometry::GetCommCountAndType(const CConfig* config, MPI_QUANTITIES commTy
       COUNT_PER_POINT = nDim;
       MPI_TYPE = COMM_TYPE::DOUBLE;
       break;
-    case MPI_QUANTITIES::COORDINATES_OLD:
-      if (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND)
-        COUNT_PER_POINT = nDim * 2;
-      else
-        COUNT_PER_POINT = nDim;
-      MPI_TYPE = COMM_TYPE::DOUBLE;
-      break;
     case MPI_QUANTITIES::MAX_LENGTH:
       COUNT_PER_POINT = 1;
       MPI_TYPE = COMM_TYPE::DOUBLE;
@@ -706,18 +699,6 @@ void CGeometry::InitiateComms(CGeometry* geometry, const CConfig* config, MPI_QU
         case MPI_QUANTITIES::GRID_VELOCITY:
           vector = nodes->GetGridVel(iPoint);
           for (iDim = 0; iDim < nDim; iDim++) bufDSend[buf_offset + iDim] = vector[iDim];
-          break;
-        case MPI_QUANTITIES::COORDINATES_OLD:
-          vector = nodes->GetCoord_n(iPoint);
-          for (iDim = 0; iDim < nDim; iDim++) {
-            bufDSend[buf_offset + iDim] = vector[iDim];
-          }
-          if (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND) {
-            vector = nodes->GetCoord_n1(iPoint);
-            for (iDim = 0; iDim < nDim; iDim++) {
-              bufDSend[buf_offset + nDim + iDim] = vector[iDim];
-            }
-          }
           break;
         case MPI_QUANTITIES::MAX_LENGTH:
           bufDSend[buf_offset] = nodes->GetMaxLength(iPoint);
@@ -810,11 +791,6 @@ void CGeometry::CompleteComms(CGeometry* geometry, const CConfig* config, MPI_QU
           break;
         case MPI_QUANTITIES::GRID_VELOCITY:
           for (iDim = 0; iDim < nDim; iDim++) nodes->SetGridVel(iPoint, iDim, bufDRecv[buf_offset + iDim]);
-          break;
-        case MPI_QUANTITIES::COORDINATES_OLD:
-          nodes->SetCoord_n(iPoint, &bufDRecv[buf_offset]);
-          if (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND)
-            nodes->SetCoord_n1(iPoint, &bufDRecv[buf_offset + nDim]);
           break;
         case MPI_QUANTITIES::MAX_LENGTH:
           nodes->SetMaxLength(iPoint, bufDRecv[buf_offset]);
@@ -2907,7 +2883,7 @@ void CGeometry::UpdateGeometry(CGeometry** geometry_container, CConfig* config) 
   }
 
   /*--- Compute the global surface areas for all markers. ---*/
-  geometry_container[MESH_0]->ComputeSurfaceAreaCfgFile(config);
+  ComputeSurfaceAreaAllGrids(geometry_container, config);
 }
 
 void CGeometry::SetCustomBoundary(CConfig* config) {
@@ -2967,6 +2943,15 @@ void CGeometry::UpdateCustomBoundaryConditions(CGeometry** geometry_container, C
       }
     }
   }
+}
+
+void CGeometry::ComputeSurfaceAreaAllGrids(CGeometry** geometry_container, const CConfig* config) {
+  geometry_container[MESH_0]->ComputeSurfaceAreaCfgFile(config);
+
+  SU2_OMP_MASTER
+  for (auto iMesh = 1u; iMesh <= config->GetnMGLevels(); iMesh++)
+    geometry_container[iMesh]->SurfaceAreaCfgFile = geometry_container[MESH_0]->SurfaceAreaCfgFile;
+  END_SU2_OMP_MASTER
 }
 
 void CGeometry::ComputeSurfaceAreaCfgFile(const CConfig* config){
@@ -3240,8 +3225,8 @@ void CGeometry::ComputeSurfStraightness(const CConfig* config, bool print_on_scr
     Local_TagBound = config->GetMarker_All_TagBound(iMarker);
 
     /*--- Marker has to be Symmetry or Euler. Additionally marker can't be a
-          moving surface and Grid Movement Elasticity is forbidden as well. All
-          other GridMovements are rigid. ---*/
+          moving surface or listed in MARKER_DEFORM_MESH, because its shape can
+          change. Markers in MARKER_DEFORM_MESH_SYM_PLANE are checked. ---*/
     if ((config->GetMarker_All_KindBC(iMarker) == SYMMETRY_PLANE ||
          config->GetMarker_All_KindBC(iMarker) == EULER_WALL) &&
         !config->GetMarker_Moving_Bool(Local_TagBound) && !config->GetMarker_Deform_Mesh_Bool(Local_TagBound)) {
@@ -4168,8 +4153,7 @@ void CGeometry::SetRotationalVelocity(const CConfig* config, bool print) {
   unsigned long iPoint;
   unsigned short iDim;
 
-  su2double GridVel[3] = {0.0, 0.0, 0.0}, Distance[3] = {0.0, 0.0, 0.0}, Center[3] = {0.0, 0.0, 0.0},
-            Omega[3] = {0.0, 0.0, 0.0}, xDot[3] = {0.0, 0.0, 0.0};
+  su2double Center[3] = {0.0, 0.0, 0.0}, Omega[3] = {0.0, 0.0, 0.0}, xDot[3] = {0.0, 0.0, 0.0};
 
   /*--- Center of rotation & angular velocity vector from config ---*/
 
@@ -4195,22 +4179,8 @@ void CGeometry::SetRotationalVelocity(const CConfig* config, bool print) {
   /*--- Loop over all nodes and set the rotational and translational velocity ---*/
 
   for (iPoint = 0; iPoint < nPoint; iPoint++) {
-    /*--- Get the coordinates of the current node ---*/
-
-    const su2double* Coord = nodes->GetCoord(iPoint);
-
-    /*--- Calculate the non-dim. distance from the rotation center ---*/
-
-    for (iDim = 0; iDim < nDim; iDim++) Distance[iDim] = (Coord[iDim] - Center[iDim]) / L_Ref;
-
-    /*--- Calculate the angular velocity as omega X r and add translational velocity ---*/
-
-    GridVel[0] = Omega[1] * (Distance[2]) - Omega[2] * (Distance[1]) + xDot[0];
-    GridVel[1] = Omega[2] * (Distance[0]) - Omega[0] * (Distance[2]) + xDot[1];
-    GridVel[2] = Omega[0] * (Distance[1]) - Omega[1] * (Distance[0]) + xDot[2];
-
-    /*--- Store the grid velocity at this node ---*/
-
+    su2double GridVel[3] = {0.0, 0.0, 0.0};
+    GeometryToolbox::RigidBodyVelocity(nDim, xDot, Omega, Center, L_Ref, nodes->GetCoord(iPoint), GridVel);
     nodes->SetGridVel(iPoint, GridVel);
   }
 }
@@ -4295,18 +4265,116 @@ void CGeometry::SetWallVelocity(const CConfig* config, bool print) {
     for (auto iVertex = 0ul; iVertex < nVertex[iMarker]; iVertex++) {
       const auto iPoint = vertex[iMarker][iVertex]->GetNode();
 
-      /*--- Calculate non-dim. position from rotation center ---*/
-      su2double r[MAXNDIM] = {0.0};
-      for (auto iDim = 0u; iDim < nDim; iDim++) r[iDim] = (nodes->GetCoord(iPoint, iDim) - Center[iDim]) / L_Ref;
+      su2double GridVel[MAXNDIM] = {0.0};
+      GeometryToolbox::RigidBodyVelocity(nDim, xDot, Omega, Center, L_Ref, nodes->GetCoord(iPoint), GridVel);
+      nodes->SetGridVel(iPoint, GridVel);
+    }
+  }
+}
 
-      /*--- Cross Product of angular velocity and distance from center to
-       get the rotational velocity. Note that we are adding on the velocity
-       due to pure translation as well. ---*/
+CGeometry::WallMotion CGeometry::GetWallMotion(const CConfig* config, unsigned short iMarker) const {
+  WallMotion motion;
+  if (!config->GetDynamic_Grid()) return motion;
 
-      su2double GridVel[MAXNDIM];
-      GeometryToolbox::CrossProduct(Omega, r, GridVel);
+  const auto SetRigidRates = [&](const su2double* xDot, const su2double* Omega, const su2double* Center) {
+    motion.source = WallVelocitySource::RIGID_RATES;
+    motion.LengthRef = config->GetLength_Ref();
+    for (auto iDim = 0u; iDim < MAXNDIM; iDim++) {
+      motion.xDot[iDim] = xDot[iDim] / config->GetVelocity_Ref();
+      motion.Omega[iDim] = Omega[iDim] / config->GetOmega_Ref();
+      motion.Center[iDim] = Center[iDim];
+    }
+  };
+  su2double xDot[MAXNDIM] = {0.0}, Omega[MAXNDIM] = {0.0}, Center[MAXNDIM] = {0.0};
+  const auto& tag = config->GetMarker_All_TagBound(iMarker);
 
-      for (auto iDim = 0u; iDim < nDim; iDim++) nodes->SetGridVel(iPoint, iDim, xDot[iDim] + GridVel[iDim]);
+  /*--- Walls with a prescribed surface motion (MARKER_MOVING). Only MOVING_WALL is a rigid motion given by rates,
+   *    the other kinds of surface movement deform the wall or are driven by an external solver. ---*/
+
+  if (config->GetMarker_All_Moving(iMarker) == YES) {
+    const auto jMarker = config->GetMarker_Moving(tag);
+    if (config->GetKind_SurfaceMovement(jMarker) == MOVING_WALL) {
+      for (auto iDim = 0u; iDim < MAXNDIM; iDim++) {
+        xDot[iDim] = config->GetMarkerTranslationRate(jMarker, iDim);
+        Omega[iDim] = config->GetMarkerRotationRate(jMarker, iDim);
+        Center[iDim] = config->GetMarkerMotion_Origin(jMarker, iDim);
+      }
+      SetRigidRates(xDot, Omega, Center);
+    } else {
+      motion.source = WallVelocitySource::GRID_VELOCITY_AT_WALL;
+    }
+    return motion;
+  }
+
+  const auto kind = config->GetKind_GridMovement();
+
+  /*--- Shrouds: the grid velocity of the wall node, which SetShroudVelocity can set to zero. ---*/
+
+  if (kind == ROTATING_FRAME || kind == STEADY_TRANSLATION) {
+    for (auto iShroud = 0u; iShroud < config->GetnMarker_Shroud(); iShroud++) {
+      if (config->GetMarker_Shroud(iShroud) == tag) {
+        motion.source = WallVelocitySource::GRID_VELOCITY_AT_WALL;
+        return motion;
+      }
+    }
+  }
+
+  /*--- On meshes that deform in time the grid velocity off the wall is not a wall velocity. In steady runs the mesh
+   *    deformation does not change the grid velocity. ---*/
+
+  bool deforming = config->GetDeform_Mesh();
+  for (auto kindSurf : {DEFORMING, AEROELASTIC, AEROELASTIC_RIGID_MOTION, EXTERNAL, EXTERNAL_ROTATION})
+    deforming = deforming || config->GetSurface_Movement(kindSurf);
+  deforming = deforming && config->GetTime_Domain();
+
+  /*--- If the mesh does not move (only MOVING_WALL markers move), the other walls are at rest. ---*/
+
+  if ((kind == NO_MOVEMENT) && !deforming) return motion;
+
+  const bool rigidMesh = (kind == ROTATING_FRAME || kind == RIGID_MOTION || kind == STEADY_TRANSLATION) && !deforming;
+
+  if (!rigidMesh) {
+    motion.source = WallVelocitySource::GRID_VELOCITY_AT_WALL;
+    return motion;
+  }
+
+  /*--- Rotating frame: the rigid-body velocity of the frame. ---*/
+
+  if (kind == ROTATING_FRAME) {
+    for (auto iDim = 0u; iDim < MAXNDIM; iDim++) {
+      xDot[iDim] = config->GetTranslation_Rate(iDim);
+      Omega[iDim] = config->GetRotation_Rate(iDim);
+      Center[iDim] = config->GetMotion_Origin(iDim);
+    }
+    SetRigidRates(xDot, Omega, Center);
+    return motion;
+  }
+
+  /*--- Rigid mesh motion: the grid velocity of any point is the rigid-body velocity of the wall there. ---*/
+
+  motion.source = WallVelocitySource::GRID_VELOCITY_OFF_WALL;
+  return motion;
+}
+
+void CGeometry::GetWallVelocityAtPoint(const WallMotion& motion, unsigned long iPoint, unsigned long jPoint,
+                                       su2double* WallVel) const {
+  for (auto iDim = 0u; iDim < MAXNDIM; iDim++) WallVel[iDim] = 0.0;
+
+  switch (motion.source) {
+    case WallVelocitySource::AT_REST:
+      break;
+
+    case WallVelocitySource::RIGID_RATES:
+      GeometryToolbox::RigidBodyVelocity(nDim, motion.xDot, motion.Omega, motion.Center, motion.LengthRef,
+                                         nodes->GetCoord(jPoint), WallVel);
+      break;
+
+    case WallVelocitySource::GRID_VELOCITY_OFF_WALL:
+    case WallVelocitySource::GRID_VELOCITY_AT_WALL: {
+      const auto kPoint = (motion.source == WallVelocitySource::GRID_VELOCITY_OFF_WALL) ? jPoint : iPoint;
+      const auto* GridVel = nodes->GetGridVel(kPoint);
+      for (auto iDim = 0u; iDim < nDim; iDim++) WallVel[iDim] = GridVel[iDim];
+      break;
     }
   }
 }

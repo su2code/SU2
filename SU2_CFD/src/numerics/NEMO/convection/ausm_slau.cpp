@@ -566,8 +566,6 @@ CUpwAUSMPLUSM_NEMO::CUpwAUSMPLUSM_NEMO(unsigned short val_nDim, unsigned short v
     : CUpwAUSM_SLAU_Base_NEMO(val_nDim, val_nVar, val_nPrimVar, val_nPrimVarGrad, config) {
   Minf = config->GetMach();
   beta = 1.0 / 8.0;
-
-  /*--- The scaling for low Mach numbers is in f0, alpha is constant (Chen et al., 2020). ---*/
   alpha = 3.0 / 16.0;
 
   if (Minf < EPS)
@@ -576,14 +574,14 @@ CUpwAUSMPLUSM_NEMO::CUpwAUSMPLUSM_NEMO(unsigned short val_nDim, unsigned short v
 
 void CUpwAUSMPLUSM_NEMO::ComputeInterfaceQuantities(const CConfig* config, su2double* pressure,
                                                     su2double& interface_mach, su2double* interface_soundspeed) {
-  /*--- Critical speed of sound of the velocity normal to the face (Chen et al., 2020, Eqs. (28) and (29), after Kim et
-   al., 2001). V in Eq. (29) must be the tangential velocity to satisfy the Prandtl relation of an oblique shock. The
-   enthalpy is computed from the speed of sound, such that it does not depend on the reference of the formation
-   enthalpies. ---*/
+  /*--- Calculate interface numerical gamma and critical speed of sound of the velocity normal to the face, Chen et al.
+   (2020), Eqs. (28) and (29), where V is the tangential velocity as in Kim et al. (2001), and where the enthalpy
+   does not include the formation enthalpies. ---*/
   Gamma_ij = 0.5 * (Gamma_i + Gamma_j);
   const su2double Enthalpy_norm_i = pow(SoundSpeed_i, 2) / (Gamma_i - 1.0) + 0.5 * pow(ProjVelocity_i, 2);
   const su2double Enthalpy_norm_j = pow(SoundSpeed_j, 2) / (Gamma_j - 1.0) + 0.5 * pow(ProjVelocity_j, 2);
-  const su2double A_s = sqrt((Enthalpy_norm_i + Enthalpy_norm_j) * (Gamma_ij - 1.0) / (Gamma_ij + 1.0));
+  const su2double Enthalpy_norm = 0.5 * (Enthalpy_norm_i + Enthalpy_norm_j);
+  const su2double A_s = sqrt(2.0 * Enthalpy_norm * (Gamma_ij - 1.0) / (Gamma_ij + 1.0));
 
   su2double A_F;
   if (0.5 * (ProjVelocity_i + ProjVelocity_j) >= 0.0)
@@ -598,7 +596,6 @@ void CUpwAUSMPLUSM_NEMO::ComputeInterfaceQuantities(const CConfig* config, su2do
 
   /*--- Interface mach number w/ pressure diffusion term (M_p)---*/
   const su2double Density_F = 0.5 * (Density_i + Density_j);
-
   f = 0.5 * (1 - cos(PI_NUMBER * min(1.0, max(abs(M_L), abs(M_R)))));
 
   /*--- Pressure sensor terms ---*/
@@ -633,12 +630,12 @@ void CUpwAUSMPLUSM_NEMO::ComputeInterfaceQuantities(const CConfig* config, su2do
   /*--- Compute and add pressure sensor term to pressure flux ---*/
   const su2double pFi = f0 * (P_LP + P_RM - 1.0) * 0.5 * (Pressure_i + Pressure_j);
 
-  /*--- Velocity diffusion term (Chen et al., 2020, Eq. (26)). ---*/
+  /*--- Velocity diffusion term---*/
   su2double P_un[MAXNDIM] = {0.0};
 
   for (auto iDim = 0ul; iDim < nDim; iDim++) {
-    P_un[iDim] = -g * Gamma_ij * 0.5 * (Pressure_i + Pressure_j) / A_F * P_LP * P_RM *
-                 (Velocity_j[iDim] - Velocity_i[iDim]);
+    P_un[iDim] =
+        -g * Gamma_ij * 0.5 * (Pressure_i + Pressure_j) / A_F * P_LP * P_RM * (Velocity_j[iDim] - Velocity_i[iDim]);
   }
 
   /*--- Pressure flux ---*/

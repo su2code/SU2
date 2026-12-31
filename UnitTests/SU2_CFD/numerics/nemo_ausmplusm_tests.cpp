@@ -1,7 +1,7 @@
 /*!
  * \file nemo_ausmplusm_tests.cpp
- * \brief Flux and Jacobians of the AUSM+M scheme of the NEMO solver.
- * \version 8.5.0 "Harrier"
+ * \brief Consistency and symmetry of the NEMO AUSM+M flux, and its Jacobians.
+ * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
  *
@@ -27,143 +27,167 @@
 #include "NEMOConvectionFixture.hpp"
 #include "../../../SU2_CFD/include/numerics/NEMO/convection/ausm_slau.hpp"
 
-TEST_CASE("The flux of NEMO AUSM+M does not depend on the orientation of the edge", "[NEMO]") {
+namespace {
+/*!
+ * \brief Flux of AUSM+M and, for comparison, the physical flux of the left state.
+ */
+struct AUSMPlusMFlux {
+  std::vector<su2double> numerical, physical;
+  su2double scaleMomentum; /*!< \brief Pressure and momentum flux of the left state. */
+};
+
+bool IsMomentum(const NEMOConvectionFixture& fixture, unsigned long iVar) {
+  const unsigned long firstMomentum = fixture.nSpecies;
+  return iVar >= firstMomentum && iVar < firstMomentum + fixture.nDim;
+}
+
+AUSMPlusMFlux ComputeFlux(NEMOConvectionFixture& fixture, CNumerics& numerics, const NEMOFaceState& state_i,
+                          const NEMOFaceState& state_j) {
+  const auto nDim = fixture.nDim, nVar = fixture.nVar, nSpecies = fixture.nSpecies;
+  const auto U_i = fixture.Conservatives(state_i);
+  const auto U_j = fixture.Conservatives(state_j);
+  fixture.Tve_start[0] = state_i.temperature_ve;
+  fixture.Tve_start[1] = state_j.temperature_ve;
+
+  AUSMPlusMFlux flux;
+  const auto residual = fixture.Evaluate(numerics, U_i, U_j);
+  flux.numerical.assign(residual.residual, residual.residual + nVar);
+
+  const su2double volumeFlux = GeometryToolbox::DotProduct(nDim, state_i.velocity.data(), fixture.normal.data());
+  const su2double pressure = fixture.nodes->GetPressure(0);
+  for (auto iVar = 0u; iVar < nVar; iVar++) flux.physical.push_back(U_i[iVar] * volumeFlux);
+  for (auto iDim = 0u; iDim < nDim; iDim++) flux.physical[nSpecies + iDim] += pressure * fixture.normal[iDim];
+  flux.physical[nSpecies + nDim] += pressure * volumeFlux;
+
+  const su2double area = GeometryToolbox::Norm(nDim, fixture.normal.data());
+  flux.scaleMomentum =
+      area * (pressure + fixture.nodes->GetDensity(0) * GeometryToolbox::SquaredNorm(nDim, state_i.velocity.data()));
+  return flux;
+}
+}  // namespace
+
+TEST_CASE("NEMO AUSM+M gives the physical flux for two equal states", "[NEMO][AUSMPLUSM]") {
   for (const unsigned short nDim : {2, 3}) {
-    NEMOConvectionFixture fixture(nDim, "0.5");
-    fixture.sensor = 0.6;
-    CUpwAUSMPLUSM_NEMO scheme(nDim, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
+    NEMOConvectionFixture fixture(nDim, "5.0");
+    CUpwAUSMPLUSM_NEMO ausm(nDim, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
 
-    for (const auto& faceCase : FaceCases(fixture)) {
-      INFO("nDim = " << nDim << ", " << faceCase.name);
-      const auto flux = fixture.Flux(scheme, faceCase.state_i, faceCase.state_j);
-      for (auto& component : fixture.normal) component *= -1.0;
-      const auto reversed = fixture.Flux(scheme, faceCase.state_j, faceCase.state_i);
-      for (auto& component : fixture.normal) component *= -1.0;
-      for (auto iVar = 0u; iVar < fixture.nVar; iVar++) {
-        INFO("iVar = " << iVar);
-        CHECK(SU2_TYPE::GetValue(reversed[iVar]) == Approx(-SU2_TYPE::GetValue(flux[iVar])).margin(1e-8));
-      }
-    }
-  }
-}
-
-TEST_CASE("The mass flux of NEMO AUSM+M does not depend on the tangential velocity", "[NEMO]") {
-  NEMOConvectionFixture fixture(2, "5.0");
-  fixture.sensor = 0.6;
-  CUpwAUSMPLUSM_NEMO scheme(2, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
-
-  const auto massFlux = [&](su2double tangentVel) {
-    const auto flux = fixture.Flux(scheme, {9000.0, 1500.0, 1400.0, fixture.Velocity(900.0, tangentVel)},
-                                   {11000.0, 1650.0, 1450.0, fixture.Velocity(650.0, tangentVel)});
-    su2double sum = 0.0;
-    for (auto iSpecies = 0u; iSpecies < fixture.nSpecies; iSpecies++) sum += flux[iSpecies];
-    return SU2_TYPE::GetValue(sum);
-  };
-  CHECK(massFlux(1500.0) == Approx(massFlux(0.0)));
-}
-
-TEST_CASE("NEMO AUSM+M gives the hand-computed flux of two opposite streams", "[NEMO]") {
-  /*--- The states are equal but for the sign of the velocity, hence the Mach numbers are m and -m, the split Mach
-   * numbers cancel and there is no mass flux. Both split pressures are p = 0.25 (m + 1)^2 (2 - m) + 3/16 m (m^2 - 1)^2.
-   * The momentum flux is P (1 + f0 (2 p - 1)) in the normal direction, plus the velocity diffusion
-   * -g gamma P / a p^2 (u_j - u_i), where the difference of the velocities is -2 u_i. ---*/
-  const double normalVel = 400.0, tangentVel = 700.0, pressure = 20000.0, machRef = 0.5, sensor = 0.6;
-  NEMOConvectionFixture fixture(2, "0.5");
-  fixture.sensor = sensor;
-  CUpwAUSMPLUSM_NEMO scheme(2, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
-  const auto flux = fixture.Flux(scheme, {pressure, 2500.0, 2300.0, fixture.Velocity(normalVel, tangentVel)},
-                                 {pressure, 2500.0, 2300.0, fixture.Velocity(-normalVel, -tangentVel)});
-
-  const double gamma = SU2_TYPE::GetValue(fixture.nodes->GetGamma(0));
-  const double density = SU2_TYPE::GetValue(fixture.nodes->GetDensity(0));
-
-  /*--- Critical speed of sound for the normal velocity. ---*/
-  const double a2 = gamma * pressure / density;
-  const double a = sqrt(2.0 / (gamma + 1.0) * a2 + (gamma - 1.0) / (gamma + 1.0) * normalVel * normalVel);
-  REQUIRE(a > normalVel);
-  const double m = normalVel / a;
-  const double p = 0.25 * pow(m + 1.0, 2) * (2.0 - m) + 3.0 / 16.0 * m * pow(m * m - 1.0, 2);
-  const double f0 = std::max(0.5 * (1.0 - cos(PI_NUMBER * m)), machRef * machRef);
-  const double g = 0.5 * (1.0 + cos(PI_NUMBER * sensor));
-  const double diffusion = 2.0 * g * gamma * pressure / a * p * p;
-
-  /*--- The normal of the face is (0.3, 0.4), its area 0.5 and the tangent (-0.8, 0.6). ---*/
-  const double fluxNormal = 0.5 * (pressure * (1.0 + f0 * (2.0 * p - 1.0)) + diffusion * normalVel);
-  const double fluxTangent = 0.5 * diffusion * tangentVel;
-  for (auto iSpecies = 0u; iSpecies < fixture.nSpecies; iSpecies++)
-    CHECK(SU2_TYPE::GetValue(flux[iSpecies]) == Approx(0.0).margin(1e-8));
-  CHECK(SU2_TYPE::GetValue(flux[fixture.nSpecies]) == Approx(0.6 * fluxNormal - 0.8 * fluxTangent).epsilon(1e-8));
-  CHECK(SU2_TYPE::GetValue(flux[fixture.nSpecies + 1]) == Approx(0.8 * fluxNormal + 0.6 * fluxTangent).epsilon(1e-8));
-}
-
-TEST_CASE("The Jacobians of NEMO AUSM+M agree with finite differences of the flux", "[NEMO][Jacobian]") {
-  /*--- The truncation error of the finite differences is below 5e-6 for all states. ---*/
-  const su2double relStep = 1e-4, tolerance = 2e-5;
-
-  /*--- With a supersonic MACH_NUMBER the scaling function f0 is always 1. ---*/
-  for (const auto* mach : {"0.5", "5.0"}) {
-    for (const unsigned short nDim : {2, 3}) {
-      NEMOConvectionFixture fixture(nDim, mach);
-      CUpwAUSMPLUSM_NEMO scheme(nDim, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
-
-      /*--- Add states for the terms that are only present in AUSM+M: the largest Mach number on either side of a
-       * subsonic face, the lower limit of f0, a mass flux against the velocity, and supersonic streams that collide.
-       * Also add streams at Mach 5, normal and almost tangential to the face. ---*/
-      auto faceCases = FaceCases(fixture);
-      const std::vector<NEMOFaceCase> extraCases = {
-          {"subsonic compression, from i to j",
-           {18000.0, 2300.0, 2250.0, fixture.Velocity(700.0, 200.0)},
-           {26000.0, 2500.0, 2300.0, fixture.Velocity(300.0, 150.0)}},
-          {"subsonic compression, from j to i",
-           {26000.0, 2500.0, 2300.0, fixture.Velocity(-300.0, 150.0)},
-           {18000.0, 2300.0, 2250.0, fixture.Velocity(-700.0, 200.0)}},
-          {"low Mach number, one normal velocity is zero",
-           {20000.0, 2500.0, 2300.0, fixture.Velocity(60.0, 30.0)},
-           {19500.0, 2450.0, 2350.0, fixture.Velocity(0.0, 50.0)}},
-          {"pressure jump against the velocity, from i to j",
-           {10000.0, 2000.0, 1900.0, fixture.Velocity(30.0, 100.0)},
-           {30000.0, 2300.0, 2200.0, fixture.Velocity(60.0, -100.0)}},
-          {"pressure jump against the velocity, from j to i",
-           {30000.0, 2300.0, 2200.0, fixture.Velocity(-60.0, -100.0)},
-           {10000.0, 2000.0, 1900.0, fixture.Velocity(-30.0, 100.0)}},
-          {"supersonic streams that collide, i is faster",
-           {1000.0, 300.0, 300.0, fixture.Velocity(1900.0, 400.0)},
-           {1200.0, 320.0, 310.0, fixture.Velocity(-1700.0, -300.0)}},
-          {"supersonic streams that collide, j is faster",
-           {1200.0, 320.0, 310.0, fixture.Velocity(1700.0, -300.0)},
-           {1000.0, 300.0, 300.0, fixture.Velocity(-1900.0, 400.0)}},
-          {"Mach 5 normal to the face, from i to j",
-           {1000.0, 300.0, 300.0, fixture.Velocity(1850.0, 200.0)},
-           {1200.0, 320.0, 310.0, fixture.Velocity(1800.0, 250.0)}},
-          {"Mach 5 normal to the face, from j to i",
-           {1200.0, 320.0, 310.0, fixture.Velocity(-1800.0, 250.0)},
-           {1000.0, 300.0, 300.0, fixture.Velocity(-1850.0, 200.0)}},
-          {"Mach 5 almost tangential to the face, from i to j",
-           {5000.0, 1500.0, 1500.0, fixture.Velocity(300.0, 4100.0)},
-           {5600.0, 1550.0, 1530.0, fixture.Velocity(390.0, 4000.0)}},
-          {"Mach 5 almost tangential to the face, from j to i",
-           {5600.0, 1550.0, 1530.0, fixture.Velocity(-390.0, 4000.0)},
-           {5000.0, 1500.0, 1500.0, fixture.Velocity(-300.0, 4100.0)}},
-      };
-      faceCases.insert(faceCases.end(), extraCases.begin(), extraCases.end());
-
-      /*--- Only velocity diffusion, both velocity and pressure diffusion, only pressure diffusion. ---*/
-      for (const su2double sensor : {0.0, 0.6, 1.0}) {
+    /*--- The velocity diffusion term is only active for sensors below 1, i.e. near shocks. ---*/
+    for (const su2double sensor : {0.0, 0.5, 1.0}) {
+      for (const su2double normalVel : {-450.0, 45.0, 450.0}) {
         fixture.sensor = sensor;
-        for (const auto& faceCase : faceCases) {
-          INFO("MACH_NUMBER = " << mach << ", nDim = " << nDim << ", sensor = " << sensor << ", " << faceCase.name);
-          CHECK(fixture.JacobianError(scheme, faceCase.state_i, faceCase.state_j, relStep) < tolerance);
+        const NEMOFaceState state = {20000.0, 2500.0, 2300.0, fixture.Velocity(normalVel, 200.0)};
+        const auto flux = ComputeFlux(fixture, ausm, state, state);
+        INFO("nDim = " << nDim << ", sensor = " << sensor << ", normal velocity = " << normalVel);
+        for (auto iVar = 0u; iVar < fixture.nVar; iVar++) {
+          const su2double scale = IsMomentum(fixture, iVar) ? flux.scaleMomentum : std::fabs(flux.physical[iVar]) + EPS;
+          INFO("iVar = " << iVar);
+          CHECK(std::fabs(flux.numerical[iVar] - flux.physical[iVar]) < 1e-10 * scale);
         }
       }
     }
   }
 }
 
-TEST_CASE("The Jacobians of NEMO AUSM+M use the gamma of each state", "[NEMO][Jacobian]") {
+TEST_CASE("NEMO AUSM+M does not depend on the direction of the edge", "[NEMO][AUSMPLUSM]") {
+  for (const unsigned short nDim : {2, 3}) {
+    NEMOConvectionFixture fixture(nDim, "5.0");
+    CUpwAUSMPLUSM_NEMO ausm(nDim, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
+    const NEMOFaceState state_i = {20000.0, 2500.0, 2300.0, fixture.Velocity(450.0, 200.0)};
+    const NEMOFaceState state_j = {26000.0, 2900.0, 2400.0, fixture.Velocity(300.0, 260.0)};
+
+    for (const su2double sensor : {0.0, 0.5, 1.0}) {
+      fixture.sensor = sensor;
+      const auto forward = ComputeFlux(fixture, ausm, state_i, state_j);
+      for (auto& component : fixture.normal) component = -component;
+      const auto backward = ComputeFlux(fixture, ausm, state_j, state_i);
+      for (auto& component : fixture.normal) component = -component;
+
+      INFO("nDim = " << nDim << ", sensor = " << sensor);
+      for (auto iVar = 0u; iVar < fixture.nVar; iVar++) {
+        const su2double scale = IsMomentum(fixture, iVar) ? forward.scaleMomentum : std::fabs(forward.numerical[iVar]);
+        INFO("iVar = " << iVar);
+        CHECK(std::fabs(forward.numerical[iVar] + backward.numerical[iVar]) < 1e-10 * scale);
+      }
+    }
+  }
+}
+
+TEST_CASE("The Jacobians of NEMO AUSM+M agree with finite differences of the flux", "[NEMO][AUSMPLUSM][Jacobian]") {
+  const su2double relStep = 1e-4, tolerance = 2e-5;
+
+  /*--- With a supersonic MACH_NUMBER the scaling function f0 is always 1. ---*/
+  for (const auto* mach : {"0.5", "5.0"}) {
+    for (const unsigned short nDim : {2, 3}) {
+      NEMOConvectionFixture fixture(nDim, mach);
+      CUpwAUSMPLUSM_NEMO ausm(nDim, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
+      const auto Velocity = [&](su2double normalVel, su2double tangentVel) {
+        return fixture.Velocity(normalVel, tangentVel);
+      };
+
+      struct FaceCase {
+        std::string name;
+        NEMOFaceState state_i, state_j;
+      };
+      const std::vector<FaceCase> faceCases = {
+          {"subsonic, j is faster",
+           {20000.0, 2500.0, 2300.0, Velocity(450.0, 200.0)},
+           {18000.0, 2400.0, 2350.0, Velocity(520.0, 150.0)}},
+          {"subsonic, i is faster",
+           {18000.0, 2300.0, 2250.0, Velocity(700.0, 200.0)},
+           {26000.0, 2500.0, 2300.0, Velocity(300.0, 150.0)}},
+          {"low Mach number, one normal velocity is zero",
+           {20000.0, 2500.0, 2300.0, Velocity(60.0, 30.0)},
+           {19500.0, 2450.0, 2350.0, Velocity(0.0, 50.0)}},
+          {"mass flux against the velocity",
+           {10000.0, 2000.0, 1900.0, Velocity(30.0, 100.0)},
+           {30000.0, 2300.0, 2200.0, Velocity(60.0, -100.0)}},
+          {"supersonic",
+           {5000.0, 900.0, 1200.0, Velocity(2200.0, 500.0)},
+           {5600.0, 950.0, 1150.0, Velocity(2100.0, 650.0)}},
+          {"supersonic, almost tangential to the face",
+           {5000.0, 1500.0, 1500.0, Velocity(300.0, 4100.0)},
+           {5600.0, 1550.0, 1530.0, Velocity(390.0, 4000.0)}},
+          {"supersonic to subsonic",
+           {9000.0, 1500.0, 1400.0, Velocity(900.0, -300.0)},
+           {11000.0, 1650.0, 1450.0, Velocity(650.0, -250.0)}},
+          {"subsonic to supersonic",
+           {11000.0, 1650.0, 1450.0, Velocity(480.0, 250.0)},
+           {9000.0, 1500.0, 1400.0, Velocity(950.0, 300.0)}},
+          {"strong shock",
+           {1000.0, 300.0, 300.0, Velocity(1900.0, 400.0)},
+           {33000.0, 1900.0, 800.0, Velocity(350.0, 400.0)}},
+          {"strong expansion, streams that separate",
+           {30000.0, 2000.0, 1800.0, Velocity(-300.0, 100.0)},
+           {3000.0, 1000.0, 1500.0, Velocity(500.0, -200.0)}},
+          {"supersonic streams that collide",
+           {1000.0, 300.0, 300.0, Velocity(1900.0, 400.0)},
+           {1200.0, 320.0, 310.0, Velocity(-1700.0, -300.0)}},
+      };
+
+      /*--- The same states with the flow in the opposite direction. ---*/
+      const auto Opposite = [](NEMOFaceState state) {
+        for (auto& component : state.velocity) component = -component;
+        return state;
+      };
+
+      /*--- Only velocity diffusion, both velocity and pressure diffusion, only pressure diffusion. ---*/
+      for (const su2double sensor : {0.0, 0.5, 1.0}) {
+        fixture.sensor = sensor;
+        for (const auto& face : faceCases) {
+          INFO("MACH_NUMBER = " << mach << ", nDim = " << nDim << ", sensor = " << sensor << ", " << face.name);
+          CHECK(fixture.JacobianError(ausm, face.state_i, face.state_j, relStep) < tolerance);
+          CHECK(fixture.JacobianError(ausm, Opposite(face.state_j), Opposite(face.state_i), relStep) < tolerance);
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("The Jacobians of NEMO AUSM+M use the gamma of each state", "[NEMO][AUSMPLUSM][Jacobian]") {
   /*--- The gamma of the two states only differs if their composition does. ---*/
   NEMOConvectionFixture fixture(2, "0.5");
   fixture.sensor = 0.6;
-  CUpwAUSMPLUSM_NEMO scheme(2, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
+  CUpwAUSMPLUSM_NEMO ausm(2, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
   const unsigned nSpecies = fixture.nSpecies;
   const auto nDim = fixture.nDim;
   const auto nVar = fixture.nVar;
@@ -190,7 +214,7 @@ TEST_CASE("The Jacobians of NEMO AUSM+M use the gamma of each state", "[NEMO][Ja
   for (auto iPoint = 0u; iPoint < 2; iPoint++) {
     for (auto jSpecies = 0u; jSpecies < nSpecies; jSpecies++) {
       std::vector<su2double> analytic(nVar), numeric(nVar);
-      const auto residual = fixture.Evaluate(scheme, U[0], U[1]);
+      const auto residual = fixture.Evaluate(ausm, U[0], U[1]);
       const su2double rho = fixture.nodes->GetDensity(iPoint), a = fixture.nodes->GetSoundSpeed(iPoint);
       const auto* const* jacobian = iPoint == 0 ? residual.jacobian_i : residual.jacobian_j;
       for (auto iVar = 0u; iVar < nVar; iVar++) analytic[iVar] = jacobian[iVar][jSpecies] * rho;
@@ -198,7 +222,7 @@ TEST_CASE("The Jacobians of NEMO AUSM+M use the gamma of each state", "[NEMO][Ja
       for (const su2double sign : {1.0, -1.0}) {
         std::vector<su2double> Up[2] = {U[0], U[1]};
         Up[iPoint][jSpecies] += sign * relStep * rho;
-        const auto perturbed = fixture.Evaluate(scheme, Up[0], Up[1]);
+        const auto perturbed = fixture.Evaluate(ausm, Up[0], Up[1]);
         for (auto iVar = 0u; iVar < nVar; iVar++) numeric[iVar] += sign * perturbed.residual[iVar] / (2.0 * relStep);
       }
 

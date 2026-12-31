@@ -176,11 +176,13 @@ class CFVMFlowSolverBase : public CSolver {
   vector<su2double> MaxHF_Visc;          /*!< \brief Maximum heat flux (viscous contribution) for each boundary. */
   su2double AllBound_HF_Visc = 0.0;      /*!< \brief Heat load (viscous contribution) for all the boundaries. */
   su2double AllBound_MaxHF_Visc = 0.0;   /*!< \brief Maximum heat flux (viscous contribution) for all boundaries. */
+  const CRadP1Solver* RadSolver = nullptr;    /*!< \brief Radiation solver, whose wall heat flux is added to HeatFlux. */
 
   vector<vector<su2double> > Inlet_Ptotal;      /*!< \brief Value of the Total P. */
   vector<vector<su2double> > Inlet_Ttotal;      /*!< \brief Value of the Total T. */
   vector<su2activematrix> Inlet_FlowDir;        /*!< \brief Value of the Flow Direction. */
   vector<vector<su2double> > HeatFlux;          /*!< \brief Heat transfer coefficient for each boundary and vertex. */
+  vector<vector<WallHeatFluxComponents>> HeatFluxComponents;  /*!< \brief Optional NEMO wall fluxes by marker and vertex. */
   vector<vector<su2double> > HeatFluxTarget;    /*!< \brief Heat transfer coefficient for each boundary and vertex. */
   vector<su2activematrix> CharacPrimVar;        /*!< \brief Value of the characteristic variables at each boundary. */
   vector<su2activematrix> CSkinFriction;        /*!< \brief Skin friction coefficient for each boundary and vertex. */
@@ -238,7 +240,9 @@ class CFVMFlowSolverBase : public CSolver {
    * \brief Protected constructor, this class is not directly instantiable.
    */
   CFVMFlowSolverBase(const CGeometry& geometry, const CConfig& config)
-    : CSolver(), prim_idx(geometry.GetnDim(), config.GetnSpecies()) {}
+      : CSolver(),
+        prim_idx(geometry.GetnDim(), config.GetnSpecies()),
+        omp_chunk_size(computeStaticChunkSize(geometry.GetnPoint(), omp_get_max_threads(), OMP_MAX_SIZE)) {}
 
   /*!
    * \brief Set reference values for pressure, forces, etc., e.g. "AeroCoeffForceRef".
@@ -408,13 +412,10 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] iter - Current external iteration number.
    * \param[in] update_geo - Flag for updating coords and grid velocity.
    * \param[in] SolutionRestart - Optional buffer with defaults for fields absent from the flow solution.
-   * \param[in] nVar_Restart - Number of columns before turbulence and grid velocity, excluding coordinates.
-   *                          Defaults to nVar.
-   * \param[in] nVar_Flow - Number of those columns to copy into the flow solution. Defaults to nVar_Restart.
+   * \param[in] nVar_Flow - Number of columns after the coordinates to copy into the flow solution. Defaults to nVar.
    */
   void LoadRestart_impl(CGeometry **geometry, CSolver ***solver, CConfig *config, int iter, bool update_geo,
-                        su2double* SolutionRestart = nullptr, unsigned short nVar_Restart = 0,
-                        unsigned short nVar_Flow = 0);
+                        su2double* SolutionRestart = nullptr, unsigned short nVar_Flow = 0);
 
   /*!
    * \brief Compute the reference values and the non-dimensional free-stream values that are common
@@ -1093,7 +1094,7 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] config - Definition of the particular problem.
    * \param[in] reconstruction - indicator that the gradient being computed is for upwind reconstruction.
    */
-  void SetPrimitive_Gradient_GG(CGeometry* geometry, const CConfig* config, bool reconstruction = false) override;
+  void SetPrimitive_Gradient_GG(CGeometry* geometry, const CConfig* config, bool reconstruction = false) final;
 
   /*!
    * \brief Compute the gradient of the primitive variables using a Least-Squares method,
@@ -2047,6 +2048,14 @@ class CFVMFlowSolverBase : public CSolver {
   inline su2double GetSurface_HF_Visc(unsigned short val_marker) const final { return Surface_HF_Visc[val_marker]; }
 
   /*!
+   * \brief Get the radiation solver whose wall heat flux is added to HeatFlux.
+   */
+  inline const CRadP1Solver* GetRadSolver() const final { return RadSolver; }
+
+  /*!\brief Set the radiation solver for the finest mesh. */
+  inline void SetRadSolver(const CRadP1Solver* solver) { RadSolver = solver; }
+
+  /*!
    * \brief Get the maximum (per surface) heat flux.
    * \param[in] val_marker - Surface marker where the heat flux is computed.
    * \return Value of the maximum heat flux (viscous contribution) on the surface <i>val_marker</i>.
@@ -2443,6 +2452,12 @@ class CFVMFlowSolverBase : public CSolver {
    */
   inline su2double GetHeatFlux(unsigned short val_marker, unsigned long val_vertex) const final {
     return HeatFlux[val_marker][val_vertex];
+  }
+
+  /*! \brief Access the optional contributions at the same marker and vertex as GetHeatFlux. */
+  const WallHeatFluxComponents* GetHeatFluxComponents(unsigned short iMarker, unsigned long iVertex) const final {
+    if (HeatFluxComponents.empty() || HeatFluxComponents[iMarker].empty()) return nullptr;
+    return &HeatFluxComponents[iMarker][iVertex];
   }
 
   /*!

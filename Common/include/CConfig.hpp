@@ -41,6 +41,7 @@
 #include <stdlib.h>
 #include <cmath>
 #include <map>
+#include <limits>
 #include <assert.h>
 
 #include "option_structure.hpp"
@@ -53,6 +54,16 @@
 #endif
 
 using namespace std;
+
+/*!
+ * \brief Backflow reservoir of a static-pressure outlet (MARKER_OUTLET_BACKFLOW and OUTLET_BACKFLOW_TYPE).
+ */
+struct OutletBackflowSpec {
+  su2double totalTemperature = 0.0;     /*!< \brief Dimensional total temperature. */
+  su2double totalPressure = 0.0;        /*!< \brief Dimensional total pressure; zero means the imposed pressure. */
+  const su2double* direction = nullptr; /*!< \brief Three components; zero means the inward normal. */
+  OUTLET_BACKFLOW_TYPE type = OUTLET_BACKFLOW_TYPE::DIRECTION; /*!< \brief Velocity of the inflow. */
+};
 
 /*!
  * \class CConfig
@@ -645,6 +656,8 @@ private:
   unsigned short nInc_Outlet;      /*!< \brief Number of inlet boundary treatment types listed. */
   su2double Inc_Inlet_Damping;     /*!< \brief Damping factor applied to the iterative updates to the velocity at a pressure inlet in incompressible flow. */
   su2double Inc_Outlet_Damping;    /*!< \brief Damping factor applied to the iterative updates to the pressure at a mass flow outlet in incompressible flow. */
+  bool Inc_Outlet_BackflowPrevention;          /*!< \brief Reflect the normal velocity of the outlet ghost state on backflow faces. */
+  unsigned long Inc_Outlet_BackflowPrevention_Iter; /*!< \brief Number of iterations for which backflow prevention is active. */
   bool InletUseNormal;             /*!< \brief Flag for whether to use the local normal as the flow direction for a pressure inlet. */
   su2double Linear_Solver_Error;   /*!< \brief Min error of the linear solver for the implicit formulation. */
   su2double Deform_Linear_Solver_Error;          /*!< \brief Min error of the linear solver for the implicit formulation. */
@@ -1124,6 +1137,7 @@ private:
   su2double ParMETIS_tolerance;     /*!< \brief Load balancing tolerance for ParMETIS. */
   long ParMETIS_pointWgt;           /*!< \brief Load balancing weight given to points. */
   long ParMETIS_edgeWgt;            /*!< \brief Load balancing weight given to edges. */
+  bool ParMETIS_anisotropyWgt;      /*!< \brief Weight graph edges by cell anisotropy and keep anisotropic lines on one rank. */
   unsigned short DirectDiff;        /*!< \brief Direct Differentation mode. */
   bool DiscreteAdjoint,                /*!< \brief AD-based discrete adjoint mode. */
   DiscreteAdjointDebug;                /*!< \brief Discrete adjoint debug mode using tags. */
@@ -1387,6 +1401,16 @@ private:
    class of COptionBase that turns the string into a value) ---*/
 
   map<string, COptionBase*> option_map;
+
+  /*--- Backflow reservoirs (MARKER_OUTLET_BACKFLOW, OUTLET_BACKFLOW_TYPE). ---*/
+  unsigned short nMarker_Outlet_Backflow;     /*!< \brief Number of outlets with backflow reservoir data. */
+  string *Marker_Outlet_Backflow;             /*!< \brief Static-pressure outlets with backflow reservoir data. */
+  su2double *OutletBackflow_Ttotal;           /*!< \brief Reservoir total temperature for outlet backflow. */
+  su2double *OutletBackflow_Ptotal;           /*!< \brief Reservoir total pressure for outlet backflow. */
+  su2double **OutletBackflow_FlowDir;         /*!< \brief Backflow direction for outlets (zero: boundary normal). */
+  OUTLET_BACKFLOW_TYPE *Kind_Outlet_Backflow; /*!< \brief Backflow velocity type per MARKER_OUTLET_BACKFLOW entry. */
+  unsigned short nOutlet_Backflow_Types;      /*!< \brief Number of OUTLET_BACKFLOW_TYPE entries. */
+  vector<OutletBackflowSpec> OutletBackflowSpecs; /*!< \brief Checked reservoir data per marker. */
 
 
   // All of the addXxxOptions take in the name of the option, and a reference to the field of that option
@@ -5484,6 +5508,30 @@ public:
   su2double GetInc_Outlet_Damping(void) const { return Inc_Outlet_Damping; }
 
   /*!
+   * \brief Check whether backflow prevention is enabled at incompressible outlets.
+   * \return True if the normal velocity of the ghost state is reflected on backflow faces.
+   */
+  bool GetInc_Outlet_BackflowPrevention(void) const { return Inc_Outlet_BackflowPrevention; }
+
+  /*!
+   * \brief Get the iteration limit for backflow prevention at incompressible outlets.
+   */
+  unsigned long GetInc_Outlet_BackflowPrevention_Iter(void) const { return Inc_Outlet_BackflowPrevention_Iter; }
+
+  /*!
+   * \brief Check whether backflow prevention at incompressible outlets applies to the current iteration.
+   * \return True while the time, outer (multizone) or inner (steady single-zone) iteration is below the limit.
+   *         A steady discrete adjoint takes a finite limit as passed by the converged primal.
+   */
+  bool GetInc_Outlet_BackflowPrevention_Active(void) const {
+    if (!Inc_Outlet_BackflowPrevention) return false;
+    if (DiscreteAdjoint && !Time_Domain)
+      return Inc_Outlet_BackflowPrevention_Iter == std::numeric_limits<unsigned long>::max();
+    const unsigned long iter = Time_Domain ? TimeIter : (Multizone_Problem ? OuterIter : InnerIter);
+    return iter < Inc_Outlet_BackflowPrevention_Iter;
+  }
+
+  /*!
    * \brief Get the kind of mixing process for averaging quantities at the boundaries.
    * \return Kind of mixing process.
    */
@@ -7406,12 +7454,12 @@ public:
 
   /*!
    * \brief Get a bool for whether the marker is deformed. <i>val_marker</i>.
+   * \note DEFORM_MESH_SYM_PLANE markers are not included because they only slide in their own plane.
    * \param[in] val_marker - Name of the marker to test.
    * \return True if the marker is a deforming boundary <i>val_marker</i>.
    */
   inline bool GetMarker_Deform_Mesh_Bool(const string& val_marker) const {
-    return GetMarker_Deform_Mesh(val_marker) < nMarker_Deform_Mesh ||
-        GetMarker_Deform_Mesh_Sym_Plane(val_marker) < nMarker_Deform_Mesh_Sym_Plane;
+    return GetMarker_Deform_Mesh(val_marker) < nMarker_Deform_Mesh;
   }
 
   /*!
@@ -7599,6 +7647,13 @@ public:
    * \return The outlet pressure.
    */
   su2double GetOutlet_Pressure(const string& val_index) const;
+
+  /*!
+   * \brief Get the backflow reservoir of a static-pressure outlet.
+   * \param[in] val_marker - Marker tag.
+   * \return Reservoir data, or nullptr if the marker has none.
+   */
+  const OutletBackflowSpec* GetOutletBackflowSpec(const string& val_marker) const;
 
   /*!
    * \brief Set the back pressure (static) at an outlet boundary.
@@ -10448,6 +10503,11 @@ public:
    * \brief Get the ParMETIS load balancing weight for edges
    */
   long GetParMETIS_EdgeWeight() const { return ParMETIS_edgeWgt; }
+
+  /*!
+   * \brief Whether ParMETIS weights graph edges by cell anisotropy and keeps anisotropic lines on one rank.
+   */
+  bool GetParMETIS_AnisotropyWeight() const { return ParMETIS_anisotropyWgt; }
 
   /*!
    * \brief Find the marker index (if any) that is part of a given interface pair.
