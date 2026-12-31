@@ -669,6 +669,16 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
 
     solver_coarse->Preprocessing(geometry_coarse, solver_container_coarse, config, iMesh+1, NO_RK_ITER, RunTime_EqSystem, false);
 
+    /*--- The symmetry and Euler wall conditions modify the old solution and the truncation error. Both are only
+     *    set for this cycle further below, reset them to not carry over the values of the previous cycle. ---*/
+
+    solver_coarse->Set_OldSolution();
+
+    SU2_OMP_FOR_STAT(roundUpDiv(geometry_coarse->GetnPointDomain(), omp_get_num_threads()))
+    for (auto iPoint = 0ul; iPoint < geometry_coarse->GetnPointDomain(); iPoint++)
+      solver_coarse->GetNodes()->SetRes_TruncErrorZero(iPoint);
+    END_SU2_OMP_FOR
+
     Space_Integration(geometry_coarse, solver_container_coarse, numerics_coarse, config, iMesh+1, NO_RK_ITER, RunTime_EqSystem);
 
     /*--- Compute $P_(k+1) = I^(k+1)_k(r_k) - r_(k+1) ---*/
