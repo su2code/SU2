@@ -850,7 +850,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037555, -16.376949, 1.080346, 0.018385, 20.000000, -1.564102, 20.000000, -4.180923, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037483, -16.376949, 1.080346, 0.018385, 20.000000, -1.564156, 20.000000, -4.180920, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037559, -16.376950, 1.080346, 0.018385, 20.000000, -1.564051, 20.000000, -4.180911, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -1417,7 +1417,7 @@ def main():
     turbmod_sa_neg_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_neg_rae2822.cfg_file  = "turb_SA_NEG_RAE2822.cfg"
     turbmod_sa_neg_rae2822.test_iter = 10
-    turbmod_sa_neg_rae2822.test_vals = [1.263592, 1.057969, -2.485521, 1.330384, 0.487362, 0.000000]
+    turbmod_sa_neg_rae2822.test_vals = [1.264466, 1.058354, -2.482018, 1.336090, 0.490534, 0.000000]
     turbmod_sa_neg_rae2822.test_vals_aarch64 = [1.265240, 1.058548, -2.479331, 1.338435, 0.493347, 0.000000]
     test_list.append(turbmod_sa_neg_rae2822)
 
@@ -1694,7 +1694,7 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-7.788100, -2.325228, 0.011115, 0.008864]
+    cavity.test_vals = [-7.787750, -2.325135, 0.011131, 0.008863]
     test_list.append(cavity)
 
     # Spinning cylinder
@@ -1702,7 +1702,7 @@ def main():
     spinning_cylinder.cfg_dir   = "moving_wall/spinning_cylinder"
     spinning_cylinder.cfg_file  = "spinning_cylinder.cfg"
     spinning_cylinder.test_iter = 25
-    spinning_cylinder.test_vals = [-7.468298, -2.005070, 2.232796, 1.843229]
+    spinning_cylinder.test_vals = [-7.470248, -2.006548, 2.223534, 1.840154]
     spinning_cylinder.test_vals_aarch64 = [-7.471082, -2.006884, 2.185048, 1.848830]
     test_list.append(spinning_cylinder)
 

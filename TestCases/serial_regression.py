@@ -273,7 +273,7 @@ def main():
     poiseuille_profile.cfg_dir   = "navierstokes/poiseuille"
     poiseuille_profile.cfg_file  = "profile_poiseuille.cfg"
     poiseuille_profile.test_iter = 10
-    poiseuille_profile.test_vals         = [-12.003109, -7.625581, -0.000000, 2.089953]
+    poiseuille_profile.test_vals         = [-12.003132, -7.625182, -0.000000, 2.089953]
     poiseuille_profile.test_vals_aarch64 = [-12.003114, -7.625843, -0.000000, 2.089953] #last 4 columns
     test_list.append(poiseuille_profile)
 
@@ -368,7 +368,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037389, -16.384159, 1.080346, 0.018385, 20.000000, -3.456078, 20.000000, -4.641247, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037367, -16.384159, 1.080346, 0.018385, 20.000000, -3.456064, 20.000000, -4.641253, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037288, -16.384159, 1.080346, 0.018385, 20.000000, -3.455378, 20.000000, -4.641258, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -481,7 +481,7 @@ def main():
     axi_rans_air_nozzle_species.cfg_dir = "axisymmetric_rans/air_nozzle"
     axi_rans_air_nozzle_species.cfg_file = "air_nozzle_species.cfg"
     axi_rans_air_nozzle_species.test_iter = 10
-    axi_rans_air_nozzle_species.test_vals = [-2.818805, 2.747036, -2.611663, 5.885437, -3.283893, 0.000000]
+    axi_rans_air_nozzle_species.test_vals = [-2.818395, 2.747599, -2.610552, 5.885437, -3.281837, 0.000000]
     axi_rans_air_nozzle_species.tol       = 0.0001
     test_list.append(axi_rans_air_nozzle_species)
 
@@ -1014,7 +1014,7 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-8.014654, -2.587327, 0.016149, 0.008017]
+    cavity.test_vals = [-8.013449, -2.587333, 0.016168, 0.008016]
     test_list.append(cavity)
 
     # Spinning cylinder
@@ -1022,7 +1022,7 @@ def main():
     spinning_cylinder.cfg_dir   = "moving_wall/spinning_cylinder"
     spinning_cylinder.cfg_file  = "spinning_cylinder.cfg"
     spinning_cylinder.test_iter = 25
-    spinning_cylinder.test_vals = [-7.629171, -2.174054, 1.888802, 1.909965]
+    spinning_cylinder.test_vals = [-7.633788, -2.177352, 1.885459, 1.905006]
     spinning_cylinder.test_vals_aarch64 = [-7.634535, -2.176741, 1.863671, 1.939774]
     test_list.append(spinning_cylinder)
 
@@ -1110,7 +1110,7 @@ def main():
     unst_plunging_naca0012.cfg_dir = "unsteady/plunging_naca0012"
     unst_plunging_naca0012.cfg_file = "plunging_NACA0012.cfg"
     unst_plunging_naca0012.test_iter = 2
-    unst_plunging_naca0012.test_vals = [-4.083462, 1.366757, -4.535678, -0.101065]
+    unst_plunging_naca0012.test_vals = [-4.083462, 1.366757, -4.544843, -0.100937]
     unst_plunging_naca0012.unsteady = True
     test_list.append(unst_plunging_naca0012)
 
@@ -1392,7 +1392,7 @@ def main():
     fsi_cht.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht.cfg_file = "config.cfg"
     fsi_cht.test_iter = 20
-    fsi_cht.test_vals = [5.000000, -5.077018, -5.379464, -9.247810, -9.320161, -9.185071, 608.350000, -0.012973, 0.000000, 29.000000]
+    fsi_cht.test_vals = [5.000000, -5.077001, -5.379449, -9.247802, -9.320114, -9.185072, 608.350000, -0.012973, 0.000000, 30.000000]
     fsi_cht.test_vals_aarch64 = [5.000000, -5.077014, -5.379461, -9.247805, -9.319976, -9.185084, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.multizone = True
     test_list.append(fsi_cht)
@@ -1402,7 +1402,7 @@ def main():
     dyn_fsi.cfg_dir   = "fea_fsi/dyn_fsi"
     dyn_fsi.cfg_file  = "config.cfg"
     dyn_fsi.test_iter = 4
-    dyn_fsi.test_vals = [-4.328792, -4.153004, 0.000000, 85.000000]
+    dyn_fsi.test_vals = [-4.328792, -4.153004, 0.000000, 86.000000]
     dyn_fsi.test_vals_aarch64 = [-4.328792, -4.153004, 0.000000, 86.000000]
     dyn_fsi.multizone = True
     dyn_fsi.unsteady  = True

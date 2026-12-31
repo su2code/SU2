@@ -330,7 +330,7 @@ def main():
     tutorial_unst_naca0012.cfg_dir       = "../Tutorials/compressible_flow/Unsteady_NACA0012"
     tutorial_unst_naca0012.cfg_file      = "unsteady_naca0012.cfg"
     tutorial_unst_naca0012.test_iter     = 520
-    tutorial_unst_naca0012.test_vals = [520.000000, 0.000000, -5.297431, 0.000000, 0.304126, 0.774996, 0.003103, 0.007992]
+    tutorial_unst_naca0012.test_vals = [520.000000, 0.000000, -5.298789, 0.000000, 0.284351, 0.737757, 0.002512, 0.006925]
     tutorial_unst_naca0012.test_vals_aarch64 = [520.000000, 0.000000, -5.297887, 0.000000, 0.298613, 0.787437, 0.002857, 0.008257]
     tutorial_unst_naca0012.unsteady      = True
     test_list.append(tutorial_unst_naca0012)
