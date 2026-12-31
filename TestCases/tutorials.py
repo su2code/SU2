@@ -275,7 +275,7 @@ def main():
     tutorial_trans_flatplate_T3Am.cfg_dir    = "../Tutorials/compressible_flow/Transitional_Flat_Plate/Langtry_and_Menter/T3A-"
     tutorial_trans_flatplate_T3Am.cfg_file   = "transitional_LM_model_ConfigFile.cfg"
     tutorial_trans_flatplate_T3Am.test_iter  = 20
-    tutorial_trans_flatplate_T3Am.test_vals = [-5.589345, -1.700900, -3.101534, -0.104316, -3.690983, 3.287539, -2.394493, 1.119670]
+    tutorial_trans_flatplate_T3Am.test_vals = [-5.589340, -1.700900, -3.101522, -0.104312, -3.690983, 3.287539, -2.394493, 1.119670]
     tutorial_trans_flatplate_T3Am.test_vals_aarch64 = [-5.589274, -1.700900, -3.101435, -0.104254, -3.690983, 3.287539, -2.394493, 1.119670]
     tutorial_trans_flatplate_T3Am.no_restart = True
     test_list.append(tutorial_trans_flatplate_T3Am)

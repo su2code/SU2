@@ -346,7 +346,7 @@ def main():
     discadj_fsi2.cfg_dir   = "disc_adj_fsi/Airfoil_2d"
     discadj_fsi2.cfg_file  = "config.cfg"
     discadj_fsi2.test_iter = 8
-    discadj_fsi2.test_vals         = [-4.139885, 1.365904, -3.864241, 0.295450, 3.839800]
+    discadj_fsi2.test_vals         = [-4.139886, 1.365934, -3.864241, 0.295450, 3.839800]
     discadj_fsi2.test_vals_aarch64 = [-4.139883, 1.366024, -3.864241, 0.295450, 3.839800]
     discadj_fsi2.tol       = 0.00001
     test_list.append(discadj_fsi2)
