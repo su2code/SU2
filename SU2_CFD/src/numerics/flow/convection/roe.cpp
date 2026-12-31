@@ -983,6 +983,11 @@ CNumerics::ResidualType<> CUpwGeneralRoe_Flow::ComputeResidual(const CConfig* co
     const su2double rhoDeltaTke = RoeDensity*(turb_ke_j-turb_ke_i);
     Diff_U[nVar-1] -= rhoDeltaTke;
 
+    /*--- Same for the part of the energy jump due to a jump of the composition or of the fluid derivatives. ---*/
+    const su2double deltaRhoEnergy = Density_j*StaticEnergy_j - Density_i*StaticEnergy_i;
+    const su2double contactEnergy = deltaRhoEnergy - (Pressure_j-Pressure_i - RoeChi*Diff_U[0]) / RoeKappa;
+    Diff_U[nVar-1] -= contactEnergy;
+
     /*--- Roe's Flux approximation ---*/
     for (iVar = 0; iVar < nVar; iVar++) {
       Flux[iVar] = 0.5*(ProjFlux_i[iVar]+ProjFlux_j[iVar]);
@@ -999,7 +1004,7 @@ CNumerics::ResidualType<> CUpwGeneralRoe_Flow::ComputeResidual(const CConfig* co
         Jacobian_j[iVar][jVar] -= (1.0-kappa)*Proj_ModJac_Tensor_ij*Area;
       }
     }
-    Flux[nVar-1] -= (1.0-kappa)*Lambda[0]*rhoDeltaTke*Area;
+    Flux[nVar-1] -= (1.0-kappa)*Lambda[0]*(rhoDeltaTke+contactEnergy)*Area;
 
     /*--- Jacobian contributions due to grid motion ---*/
     if (dynamic_grid) {

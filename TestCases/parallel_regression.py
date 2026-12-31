@@ -65,7 +65,7 @@ def main():
     cfd_cantera_dc_h2_supersonic.cfg_dir = "combustion/supersonic_h2_channel"
     cfd_cantera_dc_h2_supersonic.cfg_file = "supersonic_h2_channel.cfg"
     cfd_cantera_dc_h2_supersonic.test_iter = 100
-    cfd_cantera_dc_h2_supersonic.test_vals = [-3.506175, 2.432786, -5.524077, -4.961753, -4.477568, 10.000000]
+    cfd_cantera_dc_h2_supersonic.test_vals = [-3.505576, 2.428842, -5.526113, -4.963790, -4.526042, 10.000000]
     cfd_cantera_dc_h2_supersonic.new_output = True
     test_list.append(cfd_cantera_dc_h2_supersonic)
 
@@ -74,7 +74,7 @@ def main():
     cfd_cantera_dc_h2_supersonic_mg.cfg_dir = "combustion/supersonic_h2_channel"
     cfd_cantera_dc_h2_supersonic_mg.cfg_file = "supersonic_h2_channel_mg.cfg"
     cfd_cantera_dc_h2_supersonic_mg.test_iter = 100
-    cfd_cantera_dc_h2_supersonic_mg.test_vals = [-3.507127, 2.420929, -5.523967, -4.962312, -4.473039, 10.000000]
+    cfd_cantera_dc_h2_supersonic_mg.test_vals = [-3.506553, 2.417284, -5.525993, -4.964326, -4.521761, 10.000000]
     cfd_cantera_dc_h2_supersonic_mg.new_output = True
     test_list.append(cfd_cantera_dc_h2_supersonic_mg)
 
@@ -83,7 +83,7 @@ def main():
     cfd_cantera_dc_h2_supersonic_restart.cfg_dir = "combustion/supersonic_h2_channel"
     cfd_cantera_dc_h2_supersonic_restart.cfg_file = "supersonic_h2_channel_restart.cfg"
     cfd_cantera_dc_h2_supersonic_restart.test_iter = 20
-    cfd_cantera_dc_h2_supersonic_restart.test_vals = [-4.450440, 1.582491, -6.765493, -5.331934, -5.810388, 10.000000]
+    cfd_cantera_dc_h2_supersonic_restart.test_vals = [-4.390780, 1.689805, -6.762992, -5.333646, -5.103331, 10.000000]
     cfd_cantera_dc_h2_supersonic_restart.new_output = True
     test_list.append(cfd_cantera_dc_h2_supersonic_restart)
 
@@ -103,7 +103,7 @@ def main():
     cfd_cantera_channel_sst.cfg_dir = "combustion/channel_heat_transfer"
     cfd_cantera_channel_sst.cfg_file = "channel_isothermal_sst.cfg"
     cfd_cantera_channel_sst.test_iter = 100
-    cfd_cantera_channel_sst.test_vals = [-5.405110, -0.566887, -4.217481, -6.447322, -6.544297, 1492.400000]
+    cfd_cantera_channel_sst.test_vals = [-5.405464, -0.566380, -4.205428, -6.447971, -6.542197, 1492.600000]
     cfd_cantera_channel_sst.new_output = True
     test_list.append(cfd_cantera_channel_sst)
 
@@ -134,7 +134,7 @@ def main():
     cfd_cantera_pipe_axisymmetric.cfg_dir = "combustion/channel_heat_transfer"
     cfd_cantera_pipe_axisymmetric.cfg_file = "pipe_h2_axisymmetric.cfg"
     cfd_cantera_pipe_axisymmetric.test_iter = 100
-    cfd_cantera_pipe_axisymmetric.test_vals = [-7.877398, -2.813023, -10.071945, -1.858973, 399.370000, 399.370000]
+    cfd_cantera_pipe_axisymmetric.test_vals = [-8.102641, -3.080263, -10.421194, -1.781048, 399.540000, 399.540000]
     cfd_cantera_pipe_axisymmetric.new_output = True
     test_list.append(cfd_cantera_pipe_axisymmetric)
 
@@ -2008,7 +2008,7 @@ def main():
     edge_VW.cfg_dir   = "nicf/edge"
     edge_VW.cfg_file  = "edge_VW.cfg"
     edge_VW.test_iter = 20
-    edge_VW.test_vals = [-4.478306, 1.723006, -0.000009, 0.000000]
+    edge_VW.test_vals = [-4.477869, 1.723443, -0.000009, 0.000000]
     test_list.append(edge_VW)
 
     # Rarefaction shock wave edge_PPR
@@ -2016,7 +2016,7 @@ def main():
     edge_PPR.cfg_dir   = "nicf/edge"
     edge_PPR.cfg_file  = "edge_PPR.cfg"
     edge_PPR.test_iter = 20
-    edge_PPR.test_vals = [-8.395110, -2.236894, -0.000034, 0.000000]
+    edge_PPR.test_vals = [-8.389774, -2.231606, -0.000034, 0.000000]
     test_list.append(edge_PPR)
 
     # Rarefaction Q1D nozzle, include CoolProp fluid model
