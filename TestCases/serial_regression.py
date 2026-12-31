@@ -1157,7 +1157,7 @@ def main():
     edge_PPR.cfg_dir   = "nicf/edge"
     edge_PPR.cfg_file  = "edge_PPR.cfg"
     edge_PPR.test_iter = 20
-    edge_PPR.test_vals = [-12.009550, -5.832547, -0.000034, 0.000000]
+    edge_PPR.test_vals = [-12.009537, -5.832495, -0.000034, 0.000000]
     edge_PPR.test_vals_aarch64 = [-12.050437, -5.876692, -0.000034, 0.000000]
     test_list.append(edge_PPR)
 

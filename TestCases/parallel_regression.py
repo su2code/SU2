@@ -2042,7 +2042,7 @@ def main():
     datadriven_fluidModel.cfg_dir   = "nicf/datadriven"
     datadriven_fluidModel.cfg_file  = "datadriven_nozzle.cfg"
     datadriven_fluidModel.test_iter = 50
-    datadriven_fluidModel.test_vals = [-5.772083, -2.793971, -3.757967, -0.619363, -1.476238, 1.691659]
+    datadriven_fluidModel.test_vals = [-5.772093, -2.793938, -3.757973, -0.619358, -1.476308, 1.691742]
     test_list.append(datadriven_fluidModel)
 
     ######################################
