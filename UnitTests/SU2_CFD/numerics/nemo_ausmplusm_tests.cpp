@@ -153,9 +153,10 @@ TEST_CASE("NEMO AUSM+M preserves a stationary oblique shock", "[NEMO][AUSMPLUSM]
 }
 
 TEST_CASE("NEMO AUSM+M gives the hand-computed flux of two opposite streams", "[NEMO][AUSMPLUSM]") {
-  /*--- The states only differ in the sign of the velocity, hence their Mach numbers are m and -m. The split Mach numbers
-   * cancel, there is no mass flux. Both split pressures are p = 0.25 (m + 1)^2 (2 - m) + 3/16 m (m^2 - 1)^2 and f0 = 1,
-   * which gives the momentum flux 2 p P in the normal direction. There is no velocity diffusion for a sensor of 1. ---*/
+  /*--- The states only differ in the sign of the velocity, hence their Mach numbers are m and -m. The split Mach
+   * numbers cancel, there is no mass flux. Both split pressures are p = 0.25 (m + 1)^2 (2 - m) + 3/16 m (m^2 - 1)^2 and
+   * f0 = 1, which gives the momentum flux 2 p P in the normal direction. There is no velocity diffusion for a sensor
+   * of 1. ---*/
   const su2double normalVel = 400.0, tangentVel = 700.0, pressure = 20000.0;
   NEMOConvectionFixture fixture(2, "5.0");
   CUpwAUSMPLUSM_NEMO ausm(2, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
