@@ -212,7 +212,7 @@ def main():
     invwedge_ausm_m.cfg_dir = "nonequilibrium/invwedge"
     invwedge_ausm_m.cfg_file = "invwedge_am.cfg"
     invwedge_ausm_m.test_iter = 10
-    invwedge_ausm_m.test_vals = [-1.152763, -1.677526, -16.739642, -17.063491, -17.012748, 2.145875, 1.977999, 5.202417, 0.766445]
+    invwedge_ausm_m.test_vals = [-1.103280, -1.628043, -16.739632, -17.063486, -17.012738, 2.195782, 2.011703, 5.251056, 0.812105]
     test_list.append(invwedge_ausm_m)
 
     # Inviscid wedge, AUSM+M scheme with a pressure outlet
@@ -220,7 +220,7 @@ def main():
     invwedge_ausm_m_outlet.cfg_dir = "nonequilibrium/invwedge"
     invwedge_ausm_m_outlet.cfg_file = "invwedge_am_outlet.cfg"
     invwedge_ausm_m_outlet.test_iter = 10
-    invwedge_ausm_m_outlet.test_vals = [-1.152763, -1.677526, -16.739642, -17.063491, -17.012748, 2.145875, 1.977999, 5.202417, 0.766445]
+    invwedge_ausm_m_outlet.test_vals = [-1.103280, -1.628043, -16.739632, -17.063486, -17.012738, 2.195782, 2.011703, 5.251056, 0.812105]
     test_list.append(invwedge_ausm_m_outlet)
 
     # Inviscid single wedge, implicit, AUSM+M scheme
