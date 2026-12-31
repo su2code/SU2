@@ -135,7 +135,7 @@ TEST_CASE("Cantera combustion rejects the flame front ignition", "[.CanteraFlame
 
 TEST_CASE("Iteration counter of the spark ignition", "[Config]") {
   auto ignition_iter = [](const std::string& options) {
-    std::stringstream ss(base_options + options);
+    std::stringstream ss(base_options + "MATH_PROBLEM= DIRECT\n" + options);
     auto* orig_buf = std::cout.rdbuf(nullptr);
     CConfig config(ss, SU2_COMPONENT::SU2_CFD, false);
     std::cout.rdbuf(orig_buf);
