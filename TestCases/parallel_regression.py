@@ -47,7 +47,7 @@ def main():
     cfd_cantera_dc_ch4.cfg_dir = "combustion/1step_methane_air"
     cfd_cantera_dc_ch4.cfg_file = "2d_slit_burner_fluid.cfg"
     cfd_cantera_dc_ch4.test_iter = 10
-    cfd_cantera_dc_ch4.test_vals = [-12.897452, -15.197126, -12.810575, 10.000000, -1.822171, 1000.000000]
+    cfd_cantera_dc_ch4.test_vals = [-12.897455, -15.221119, -12.810578, 10.000000, -1.813943, 1000.000000]
     cfd_cantera_dc_ch4.new_output = True
     test_list.append(cfd_cantera_dc_ch4)
 
@@ -56,7 +56,7 @@ def main():
     cfd_cantera_dc_h2.cfg_dir = "combustion/h2o2_hydrogen_air"
     cfd_cantera_dc_h2.cfg_file = "2d_slit_burner_h2.cfg"
     cfd_cantera_dc_h2.test_iter = 10
-    cfd_cantera_dc_h2.test_vals = [-15.983391, -17.130676, -32.000000, 5.000000, -2.071135, 100.000000]
+    cfd_cantera_dc_h2.test_vals = [-9.280829, -10.397693, -32.000000, 5.000000, -2.034084, 100.000000]
     cfd_cantera_dc_h2.new_output = True
     test_list.append(cfd_cantera_dc_h2)
 
@@ -65,7 +65,7 @@ def main():
     species3_primitiveVenturi_CANTERA.cfg_dir = "species_transport/venturi_primitive_3species"
     species3_primitiveVenturi_CANTERA.cfg_file = "species3_primitiveVenturi_CANTERA.cfg"
     species3_primitiveVenturi_CANTERA.test_iter = 50
-    species3_primitiveVenturi_CANTERA.test_vals = [-5.580345, -4.960149, -5.098858, -0.648757, -6.754915, 0.235690, -5.964984, -6.550010, 5.000000, -1.658452, 5.000000, -5.298358, 5.000000, -2.796842, 0.000005, 0.000005, 0.000000, 0.000000]
+    species3_primitiveVenturi_CANTERA.test_vals = [-5.571969, -5.073427, -5.050712, -0.611972, -6.786045, 0.189742, -5.943206, -6.528233, 5.000000, -1.674880, 5.000000, -5.114981, 5.000000, -2.431520, 0.000002, 0.000002, 0.000000, 0.000000]
     species3_primitiveVenturi_CANTERA.new_output = True
     test_list.append(species3_primitiveVenturi_CANTERA)
 

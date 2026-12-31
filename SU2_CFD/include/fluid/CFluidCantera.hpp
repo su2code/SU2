@@ -36,6 +36,7 @@
 #ifdef HAVE_CANTERA
 namespace Cantera {
 class Solution;
+class ThermoPhase;
 }
 #endif
 
@@ -65,6 +66,7 @@ class CFluidCantera final : public CFluidModel {
   double minTemperature{0.0};                  /*!< \brief Lower temperature bound of the Newton iteration. */
   double maxTemperature{0.0};                  /*!< \brief Upper temperature bound of the Newton iteration. */
   const std::shared_ptr<Cantera::Solution> sol;      /*!< \brief Object needed to describe a chemically-reacting solution*/
+  std::shared_ptr<Cantera::ThermoPhase> equilibriumPhase; /*!< \brief Phase of only the transported species, for the spark. */
   std::vector<size_t> speciesIndices;          /*!< \brief Mechanism index of each transported species. */
   std::vector<su2double> chemicalSourceTerm;   /*!< \brief Chemical source term of the transported species. */
   std::vector<su2double> chemicalSourceJacobianBlock; /*!< \brief Row-major species block of the source Jacobian. */
@@ -208,10 +210,10 @@ class CFluidCantera final : public CFluidModel {
                       const su2double* val_scalars) override;
 
   /*!
-   * \brief Set the HP equilibrium state of the mechanism, renormalized to the transported species.
+   * \brief Set the equilibrium state of the transported species at constant enthalpy and pressure.
    * \param[in] val_enthalpy - Enthalpy value at the point.
    * \param[in,out] val_scalars - Scalar mass fractions, replaced by those of the equilibrium state.
-   * \return True if the equilibrium and the temperature of the renormalized state converged.
+   * \return True if the equilibrium and its temperature converged.
    */
   bool SetTDState_Equilibrium_h(su2double val_enthalpy, su2double* val_scalars) override;
 #endif

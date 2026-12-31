@@ -38,6 +38,8 @@
 class CIncNSSolver final : public CIncEulerSolver {
   su2double TemperatureLimits[2];
   su2activematrix EnthalpyDiffusion;     /*!< \brief Enthalpy diffusion coefficient of each species at each point. */
+  unsigned long SparkErrorCounter = 0;   /*!< \brief Spark points on the finest grid without a converged equilibrium. */
+  bool SparkErrorReported = false;       /*!< \brief Whether the failed spark points were reported. */
   su2activematrix GradEnthalpyDiffusion; /*!< \brief Temperature derivative of EnthalpyDiffusion. */
 
   /*!
@@ -48,12 +50,14 @@ class CIncNSSolver final : public CIncEulerSolver {
   void ComputeEnthalpyDiffusionTerms(CSolver** solver_container, const CConfig* config);
 
   /*!
-   * \brief Set the temperature, enthalpy and properties of the points inside the ignition spark.
+   * \brief Set the equilibrium composition, temperature and properties of the points inside the ignition spark.
+   *        Points where the equilibrium fails are not changed, a warning with their number is printed once.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] solver_container - Container vector with all the solutions.
    * \param[in] config - Definition of the particular problem.
+   * \param[in] iMesh - Index of the mesh in multigrid computations.
    */
-  void ApplySpark(CGeometry* geometry, CSolver** solver_container, const CConfig* config);
+  void ApplySpark(CGeometry* geometry, CSolver** solver_container, const CConfig* config, unsigned short iMesh);
 
   /*!
    * \brief Generic implementation of the isothermal, heatflux and heat-transfer/convection walls.

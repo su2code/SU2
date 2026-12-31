@@ -4805,6 +4805,11 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
             "SOLVER= INC_NAVIER_STOKES or INC_RANS.",
             CURRENT_FUNCTION);
       }
+      if (cantera_ParsedOptions.combustion && flamelet_ParsedOptions.ignition_method == FLAMELET_INIT_TYPE::SPARK &&
+          !Energy_Equation) {
+        SU2_MPI::Error("FLAME_INIT_METHOD= SPARK with CANTERA_COMBUSTION= YES requires INC_ENERGY_EQUATION= YES.",
+                       CURRENT_FUNCTION);
+      }
       if (cantera_ParsedOptions.mechanism_file.empty() || cantera_ParsedOptions.phase_name.empty()) {
         SU2_MPI::Error(
             "The use of FLUID_CANTERA requires CANTERA_MECHANISM_FILE and CANTERA_PHASE_NAME to be set,\n"
