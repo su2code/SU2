@@ -109,26 +109,32 @@ void CTurbSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfig* 
       Read_SU2_Restart_ASCII(geometry[MESH_0], config, restart_filename);
     }
 
-    /*--- Skip flow variables ---*/
+    const auto columns = GetRestartFieldIndices(restartFieldNames);
 
-    unsigned short skipVars = nDim + solver[MESH_0][FLOW_SOL]->GetnVar();
+    bool hasMissing = false;
+    for (auto v = 0u; v < nVar; ++v) {
+      if (columns[v] >= 0) continue;
+      hasMissing = true;
+      const bool discreteAdjoint = config->GetDiscrete_Adjoint();
+      if (discreteAdjoint || config->GetContinuous_Adjoint()) {
+        const string adjointKind = discreteAdjoint ? "discrete" : "continuous";
+        SU2_MPI::Error("Missing " + restartFieldNames[v] + " in " + restart_filename + ". The " + adjointKind +
+                           " adjoint requires all turbulence fields in the restart file.",
+                       CURRENT_FUNCTION);
+      }
+    }
 
-    /*--- Adjust the number of solution variables in the incompressible
-     restart. We always carry a space in nVar for the energy equation in the
-     mean flow solver, but we only write it to the restart if it is active.
-     Therefore, we must reduce skipVars here if energy is inactive so that
-     the turbulent variables are read correctly. ---*/
-
-    const bool incompressible = (config->GetKind_Regime() == ENUM_REGIME::INCOMPRESSIBLE);
-    const bool energy = config->GetEnergy_Equation();
-    const bool weakly_coupled_heat = config->GetWeakly_Coupled_Heat();
-
-    if (incompressible && ((!energy) && (!weakly_coupled_heat))) skipVars--;
-
-    /*--- Compute how many turbulence variables are present in the restart file. ---*/
-
-    unsigned short nVarInRestart = Restart_Vars[1] - skipVars;
-    if (nVarInRestart > nVar) nVarInRestart = nVar;
+    if (hasMissing) {
+      ValidateMissingRestartFields(restart_filename);
+      /*--- On first load the nodes already hold the configured initial values.
+            On a later load each missing field retains its current value. ---*/
+      if (rank == MASTER_NODE) {
+        for (auto v = 0u; v < nVar; ++v)
+          if (columns[v] < 0)
+            cout << "WARNING: " << restart_filename << " lacks " << restartFieldNames[v]
+                 << ". Keeping current node values." << endl;
+      }
+    }
 
     /*--- Load data from the restart into correct containers. ---*/
 
@@ -143,9 +149,9 @@ void CTurbSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfig* 
         /*--- We need to store this point's data, so jump to the correct
          offset in the buffer of data from the restart file and load it. ---*/
 
-        const auto index = counter * Restart_Vars[1] + skipVars;
-        for (auto iVar = 0u; iVar < nVarInRestart; iVar++) nodes->SetSolution(iPoint_Local, iVar, Restart_Data[index + iVar]);
-        for (auto iVar = nVarInRestart; iVar < nVar; iVar++) nodes->SetSolution(iPoint_Local, iVar, 0.0);
+        const auto index = counter * Restart_Vars[1];
+        for (auto v = 0u; v < nVar; ++v)
+          if (columns[v] >= 0) nodes->SetSolution(iPoint_Local, v, Restart_Data[index + columns[v]]);
 
         /*--- Increment the overall counter for how many points have been loaded. ---*/
         counter++;
@@ -288,6 +294,7 @@ void CTurbSolver::ComputeUnderRelaxationFactorHelper(CSolver** solver_container,
   SU2_OMP_FOR_STAT(omp_chunk_size)
   for (unsigned long iPoint = 0; iPoint < nPointDomain; iPoint++) {
     su2double localUnderRelaxation = 1.0;
+    bool limitedDecrease = false;
 
     for (unsigned short iVar = 0; iVar < nVar; iVar++) {
 
@@ -302,15 +309,20 @@ void CTurbSolver::ComputeUnderRelaxationFactorHelper(CSolver** solver_container,
       /* We impose a limit on the maximum percentage that the
       turbulence variables can change over a nonlinear iteration. */
       if (ratio > allowableRatio) {
-        localUnderRelaxation = min(allowableRatio / ratio, localUnderRelaxation);
+        const su2double factor = allowableRatio / ratio;
+        if (factor < localUnderRelaxation) {
+          localUnderRelaxation = factor;
+          limitedDecrease = LinSysSol(iPoint, iVar) < 0.0;
+        }
       }
     }
 
     /* Threshold the relaxation factor in the event that there is
      a very small value. This helps avoid catastrophic crashes due
-     to non-realizable states by canceling the update. */
+     to non-realizable states by canceling the update. Only a decrease
+     can be non-realizable, an increase from the lower limit is kept. */
 
-    if (localUnderRelaxation < 1e-10) localUnderRelaxation = 0.0;
+    if (localUnderRelaxation < 1e-10 && limitedDecrease) localUnderRelaxation = 0.0;
 
     /* Store the under-relaxation factor for this point. */
 
@@ -324,8 +336,9 @@ su2double CTurbSolver::ShearLayerAdaptedLengthScale(const CGeometry* geometry, u
                                                     ShearLayerWorkspace& workspace) const {
   const su2double omega = GeometryToolbox::Norm(int(MAXNDIM), vorticity);
 
-  /*--- Without vorticity its direction is undefined and Delta_omega vanishes, use the standard DES length-scale. ---*/
-  if (omega < 1e-12) return geometry->nodes->GetMaxLength(iPoint);
+  /*--- Without vorticity its direction is undefined and Delta_omega vanishes, use the standard DES length-scale.
+   Coarse grids have no elements, so they use it too. ---*/
+  if (omega < 1e-12 || geometry->GetMGLevel() != MESH_0) return geometry->nodes->GetMaxLength(iPoint);
 
   su2double direction[MAXNDIM];
   for (auto iDim = 0u; iDim < MAXNDIM; iDim++) direction[iDim] = vorticity[iDim] / omega;

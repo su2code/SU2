@@ -41,6 +41,7 @@ CCGNSMeshReaderFEM::CCGNSMeshReaderFEM(const CConfig* val_config, unsigned short
 
   /*--- Read the basic information about the sections. ---*/
   ReadCGNSSectionMetadata();
+  SetCGNSMarkers();
 
   /*--- Read the volume connectivity and distribute it
         linearly over the MPI ranks. ---*/
@@ -193,42 +194,21 @@ void CCGNSMeshReaderFEM::ReadCGNSSurfaceElementConnectivity(void) {
   vector<CFaceOfElement> localFaces;
   DetermineFacesVolumeElements(localFaces);
 
-  /*--- Determine the number of markers. ---*/
-  numberOfMarkers = 0;
-  for (int s = 0; s < nSections; s++)
-    if (!isInterior[s]) ++numberOfMarkers;
-
-  /*--- Allocate the memory for the number of markers and local surface elements.
+  /*--- Allocate the memory for the number of local surface elements of each marker.
         Also allocate the first index of surfaceElementConnectivity. ---*/
-  markerNames.resize(numberOfMarkers);
-  numberOfLocalSurfaceElements.resize(numberOfMarkers);
+  numberOfLocalSurfaceElements.assign(numberOfMarkers, 0);
   surfaceElementConnectivity.resize(numberOfMarkers);
 
-  /*--- Loop over the number of sections and check for a surface. ---*/
-  int markerCount = 0;
+  /*--- Loop over the surface sections and add the required faces to their markers. ---*/
   for (int s = 0; s < nSections; ++s) {
-    if (!isInterior[s]) {
-      /*--- Create the marker name. ---*/
-      string Marker_Tag = string(sectionNames[s].data());
-      Marker_Tag.erase(remove(Marker_Tag.begin(), Marker_Tag.end(), ' '), Marker_Tag.end());
-      markerNames[markerCount] = Marker_Tag;
-
-      /*--- Call the function ReadCGNSSurfaceSection to carry out
-            the actual reading and storing of the required faces. ---*/
-      ReadCGNSSurfaceSection(s, localFaces, numberOfLocalSurfaceElements[markerCount],
-                             surfaceElementConnectivity[markerCount]);
-
-      /*--- Update the marker counter. ---*/
-      ++markerCount;
-    }
+    if (isInterior[s]) continue;
+    const int iMarker = markerOfSection[s];
+    ReadCGNSSurfaceSection(s, localFaces, numberOfLocalSurfaceElements[iMarker], surfaceElementConnectivity[iMarker]);
   }
 }
 
 void CCGNSMeshReaderFEM::ReadCGNSSurfaceSection(const int val_section, const vector<CFaceOfElement>& localFaces,
                                                 unsigned long& nSurfElem, vector<unsigned long>& surfConn) {
-  /*--- Initialize nSurfElem to zero. ---*/
-  nSurfElem = 0;
-
   /*--- Read the connectivity details for this section and determine the number
         of elements present in this section. ---*/
   int nbndry, parent_flag;

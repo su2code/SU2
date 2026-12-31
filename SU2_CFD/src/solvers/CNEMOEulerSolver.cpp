@@ -304,12 +304,14 @@ void CNEMOEulerSolver::Preprocessing(CGeometry *geometry, CSolver **solver_conta
   /*--- Upwind second order reconstruction ---*/
   if (muscl && !center && !Output) {
 
-    /*--- Calculate the gradients ---*/
-    if (config->GetKind_Gradient_Method() == GREEN_GAUSS) {
-      SetPrimitive_Gradient_GG(geometry, config, true);
-    }
-    if (config->GetKind_Gradient_Method() == WEIGHTED_LEAST_SQUARES) {
-      SetPrimitive_Gradient_LS(geometry, config, true);
+    /*--- Gradient computation for MUSCL reconstruction. ---*/
+    switch (config->GetKind_Gradient_Method_Recon()) {
+      case GREEN_GAUSS:
+        SetPrimitive_Gradient_GG(geometry, config, true); break;
+      case LEAST_SQUARES:
+      case WEIGHTED_LEAST_SQUARES:
+        SetPrimitive_Gradient_LS(geometry, config, true); break;
+      default: break;
     }
 
     /*--- Limiter computation ---*/
@@ -441,7 +443,6 @@ void CNEMOEulerSolver::Centered_Residual(CGeometry *geometry, CSolver **solver_c
 
     /*--- Pass supplementary information to CNumerics ---*/
     SetNumericsThermoState(numerics, nodes, iPoint, nodes, jPoint);
-    numerics->SetGamma(nodes->GetGamma(iPoint), nodes->GetGamma(jPoint));
 
     /*--- Set the largest convective eigenvalue ---*/
     numerics->SetLambda(nodes->GetLambda(iPoint), nodes->GetLambda(jPoint));
@@ -518,7 +519,6 @@ void CNEMOEulerSolver::Upwind_Residual(CGeometry *geometry, CSolver **solver_con
       numerics->SetPrimitive   (V_i, V_j);
       numerics->SetConservative(U_i, U_j);
       SetNumericsThermoState(numerics, nodes, iPoint, nodes, jPoint);
-      numerics->SetGamma(nodes->GetGamma(iPoint), nodes->GetGamma(jPoint));
 
     } else {
 
@@ -1046,6 +1046,7 @@ void CNEMOEulerSolver::SetNondimensionalization(CConfig *config, unsigned short 
   Density_FreeStream = FluidModel->GetDensity();
   soundspeed         = FluidModel->ComputeSoundSpeed();
   Gamma              = FluidModel->ComputeGamma();
+  Mach2Vel_FreeStream = soundspeed;
 
   /*--- Compute the Free Stream velocity, using the Mach number ---*/
   if (nDim == 2) {
@@ -1119,10 +1120,9 @@ void CNEMOEulerSolver::SetNondimensionalization(CConfig *config, unsigned short 
   SetCompressibleNonDimValues(config, Pressure_FreeStream, Density_FreeStream, Temperature_FreeStream,
                               Viscosity_FreeStream, ModVel_FreeStream);
 
-  /*--- Reference value and non-dimensional free-stream value of the vib.-el. temperature ---*/
-
-  const su2double Temperature_ve_Ref = (config->GetRef_NonDim() == DIMENSIONAL) ? 1.0 : Temperature_ve_FreeStream;
-  config->SetTemperature_ve_Ref(Temperature_ve_Ref);
+  /*--- Reference value and non-dimensional free-stream value of the vib.-el. temperature.
+   NEMO runs are dimensional only (checked in CConfig), so the reference is 1. ---*/
+  config->SetTemperature_ve_Ref(1.0);
 
   const su2double Temperature_ve_FreeStreamND = Temperature_ve_FreeStream/config->GetTemperature_ve_Ref();
   config->SetTemperature_ve_FreeStreamND(Temperature_ve_FreeStreamND);
@@ -1356,8 +1356,10 @@ void CNEMOEulerSolver::AddViscousBoundaryResidual(CGeometry *geometry, CNumerics
                                  nodes_bound->GetSolution(iPoint_bound));
   visc_numerics->SetPrimitive(nodes->GetPrimitive(iPoint),
                               nodes_bound->GetPrimitive(iPoint_bound));
+  /*--- The boundary state has no gradient of its own, the gradient of the boundary point is used
+   for both states (the numerics average the two). ---*/
   visc_numerics->SetPrimVarGradient(nodes->GetGradient_Primitive(iPoint),
-                                    nodes_bound->GetGradient_Primitive(iPoint_bound));
+                                    nodes->GetGradient_Primitive(iPoint));
 
   /*--- Pass supplementary information to CNumerics ---*/
   SetNumericsThermoState(visc_numerics, nodes, iPoint, nodes_bound, iPoint_bound);
@@ -1383,12 +1385,26 @@ void CNEMOEulerSolver::BC_Sym_Plane(CGeometry *geometry, CSolver **solver_contai
 
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
 
+  /*--- Coarse grids have marker vertices but no viscous-boundary flags. ---*/
+  std::vector<unsigned short> coarseViscousMarkers;
+  if (geometry->GetMGLevel() != MESH_0) {
+    for (unsigned short iMarker = 0; iMarker < geometry->GetnMarker(); ++iMarker) {
+      if (config->GetViscous_Wall(iMarker)) coarseViscousMarkers.push_back(iMarker);
+    }
+  }
+
   /*--- Loop over all the vertices on this boundary (val_marker) ---*/
   for (auto iVertex = 0ul; iVertex < geometry->nVertex[val_marker]; iVertex++) {
     const auto iPoint = geometry->vertex[val_marker][iVertex]->GetNode();
 
     /*--- Check if the node belongs to the domain (i.e, not a halo node) ---*/
     if (geometry->nodes->GetDomain(iPoint)) {
+
+      /*--- Skip nodes where the viscous wall has already fixed the velocity. ---*/
+      if (geometry->nodes->GetViscousBoundary(iPoint) ||
+          std::any_of(coarseViscousMarkers.begin(), coarseViscousMarkers.end(),
+                      [&](unsigned short iMarker) { return geometry->nodes->GetVertex(iPoint, iMarker) >= 0; }))
+        continue;
 
       /*--- Normal vector for this vertex (negative for outward convention) ---*/
       geometry->vertex[val_marker][iVertex]->GetNormal(Normal);
@@ -1418,47 +1434,17 @@ void CNEMOEulerSolver::BC_Sym_Plane(CGeometry *geometry, CSolver **solver_contai
       /*--- If using implicit time-stepping, calculate b.c. contribution to Jacobian ---*/
       if (implicit) {
 
-        /*--- Allocate arrays needed for implicit solver ---*/
-        su2double Velocity[MAXNDIM] = {0.0};
-
-        /*--- Get species molar mass ---*/
-        auto& Ms = FluidModel->GetSpeciesMolarMass();
-
-        /*--- Initialize Jacobian ---*/
+        /*--- The residual of this condition is the pressure force, in the momentum equations,
+         so its Jacobian is the derivative of the pressure. ---*/
         for (auto iVar = 0ul; iVar < nVar; iVar++)
           for (auto jVar = 0ul; jVar < nVar; jVar++)
             Jacobian_i[iVar][jVar] = 0.0;
 
-        /*--- Calculate state i ---*/
-        const su2double rho    = nodes->GetDensity(iPoint);
-        const su2double rhoE   = nodes->GetSolution(iPoint,nSpecies+nDim);
-        const su2double rhoEve = nodes->GetSolution(iPoint,nSpecies+nDim+1);
-        const auto dPdU    = nodes->GetdPdU(iPoint);
+        const auto dPdU = nodes->GetdPdU(iPoint);
+
         for (auto iDim = 0ul; iDim < nDim; iDim++)
-          Velocity[iDim] = nodes->GetVelocity(iPoint,iDim);
-
-        su2double conc = 0.0;
-        for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++) {
-          const su2double cs = nodes->GetMassFraction(iPoint,iSpecies);
-          conc += cs * rho/Ms[iSpecies];
-
-          for (auto iDim = 0ul; iDim < nDim; iDim++) {
-            Jacobian_i[nSpecies+iDim][iSpecies] = dPdU[iSpecies] * UnitNormal[iDim];
-            Jacobian_i[iSpecies][nSpecies+iDim] = cs * UnitNormal[iDim];
-          }
-        }
-
-        for (auto iDim = 0ul; iDim < nDim; iDim++) {
-          for (auto jDim = 0ul; jDim < nDim; jDim++) {
-            Jacobian_i[nSpecies+iDim][nSpecies+jDim] = Velocity[iDim]*UnitNormal[jDim]
-                + dPdU[nSpecies+jDim]*UnitNormal[iDim];
-          }
-          Jacobian_i[nSpecies+iDim][nSpecies+nDim]   = dPdU[nSpecies+nDim]  *UnitNormal[iDim];
-          Jacobian_i[nSpecies+iDim][nSpecies+nDim+1] = dPdU[nSpecies+nDim+1]*UnitNormal[iDim];
-
-          Jacobian_i[nSpecies+nDim][nSpecies+iDim]   = (rhoE+P)/rho * UnitNormal[iDim];
-          Jacobian_i[nSpecies+nDim+1][nSpecies+iDim] = rhoEve/rho   * UnitNormal[iDim];
-        }
+          for (auto jVar = 0ul; jVar < nVar; jVar++)
+            Jacobian_i[nSpecies+iDim][jVar] = dPdU[jVar] * UnitNormal[iDim];
 
         /*--- Integrate over the dual-grid area ---*/
         for (auto iVar = 0ul; iVar < nVar; iVar++)
@@ -1509,9 +1495,7 @@ void CNEMOEulerSolver::BC_Far_Field(CGeometry *geometry,
 
       /*--- Pass supplementary information to CNumerics ---*/
       SetNumericsThermoState(conv_numerics, nodes, iPoint, node_infty, 0);
-      conv_numerics->SetGamma(nodes->GetGamma(iPoint), node_infty->GetGamma(0));
-      if(config->GetKind_Upwind_Flow() == UPWIND::AUSMPLUSM)
-        conv_numerics->SetSensor (nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
+      conv_numerics->SetSensor(nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
 
       /*--- Compute the convective residual (and Jacobian) ---*/
       // Note: This uses the specified boundary num. method specified in
@@ -1549,7 +1533,6 @@ void CNEMOEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container
 
   string Marker_Tag = config->GetMarker_All_TagBound(val_marker);
   const bool dynamic_grid = config->GetGrid_Movement();
-  const bool gravity = config->GetGravityForce();
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
 
   su2double *U_domain;
@@ -1599,13 +1582,11 @@ void CNEMOEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container
       /*--- Build the fictitious intlet state based on characteristics ---*/
 
       /*--- Compute Gamma using domain state ---*/
-      Gamma = nodes->GetGamma(iPoint);
-      Gamma_Minus_One = Gamma - 1.0;
+      const su2double GammaDomain = nodes->GetGamma(iPoint);
+      const su2double GammaMinusOne = GammaDomain - 1.0;
 
       /*--- Retrieve the specified back pressure for this outlet. ---*/
-      su2double P_Exit;
-      if (gravity) P_Exit = config->GetOutlet_Pressure(Marker_Tag) - geometry->nodes->GetCoord(iPoint, nDim-1)*STANDARD_GRAVITY;
-      else         P_Exit = config->GetOutlet_Pressure(Marker_Tag);
+      su2double P_Exit = config->GetOutlet_Pressure(Marker_Tag);
 
       /*--- Non-dim. the inputs if necessary. ---*/
       P_Exit = P_Exit/config->GetPressure_Ref();
@@ -1651,16 +1632,16 @@ void CNEMOEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container
          (T and Tve) and species concentraition are also assumed to be extrapolated.
          ---*/
 
-        const su2double Entropy = Pressure*pow(1.0/Density,Gamma);
-        const su2double Riemann = Vn + 2.0*SoundSpeed/Gamma_Minus_One;
+        const su2double Entropy = Pressure*pow(1.0/Density,GammaDomain);
+        const su2double Riemann = Vn + 2.0*SoundSpeed/GammaMinusOne;
 
         /*--- Compute the new fictious state at the outlet ---*/
         //     U: [rho1, ..., rhoNs, rhou, rhov, rhow, rhoe, rhoeve]^T
         //     V: [rho1, ..., rhoNs, T, Tve, u, v, w, P, rho, h, a, rhoCvtr, rhoCvve]^T
-        Density    = pow(P_Exit/Entropy,1.0/Gamma);
+        Density    = pow(P_Exit/Entropy,1.0/GammaDomain);
         Pressure   = P_Exit;
-        SoundSpeed = sqrt(Gamma*P_Exit/Density);
-        const su2double Vn_Exit    = Riemann - 2.0*SoundSpeed/Gamma_Minus_One;
+        SoundSpeed = sqrt(GammaDomain*P_Exit/Density);
+        const su2double Vn_Exit    = Riemann - 2.0*SoundSpeed/GammaMinusOne;
         Velocity2  = 0.0;
         for (auto iDim = 0ul; iDim < nDim; iDim++) {
           Velocity[iDim] = Velocity[iDim] + (Vn_Exit-Vn)*UnitNormal[iDim];
@@ -1715,10 +1696,8 @@ void CNEMOEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container
         conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint), geometry->nodes->GetGridVel(iPoint));
 
       /*--- Passing supplementary information to CNumerics ---*/
-      SetNumericsThermoState(conv_numerics, nodes, iPoint, node_infty, 0);
-      conv_numerics->SetGamma(nodes->GetGamma(iPoint), node_infty->GetGamma(0));
-      if(config->GetKind_Upwind_Flow() == UPWIND::AUSMPLUSM)
-        conv_numerics->SetSensor (nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
+      SetNumericsThermoState(conv_numerics, nodes, iPoint, nodes, iPoint);
+      conv_numerics->SetSensor(nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
 
       /*--- Compute the residual using an upwind scheme ---*/
       auto residual = conv_numerics->ComputeResidual(config);
@@ -1799,6 +1778,7 @@ void CNEMOEulerSolver::BC_Supersonic_Inlet(
 
     /*--- Pass supplementary info to CNumerics ---*/
     SetNumericsThermoState(conv_numerics, nodes, iPoint, &node_inlet, 0);
+    conv_numerics->SetSensor(nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
 
     const bool dynamic_grid = config->GetGrid_Movement();
     if (dynamic_grid)
@@ -1857,7 +1837,7 @@ void CNEMOEulerSolver::BC_Supersonic_Outlet(
 
     /*--- Pass supplementary information to CNumerics ---*/
     SetNumericsThermoState(conv_numerics, nodes, iPoint, nodes, iPoint);
-    conv_numerics->SetGamma(nodes->GetGamma(iPoint), nodes->GetGamma(iPoint));
+    conv_numerics->SetSensor(nodes->GetSensor(iPoint), nodes->GetSensor(iPoint));
 
     const bool dynamic_grid = config->GetGrid_Movement();
     if (dynamic_grid)

@@ -856,11 +856,12 @@ FORCEINLINE int ComputeTag(unsigned short iZone) {
 FORCEINLINE void ClearTagOnVariable(su2double& v) { AD::getTape().clearTagOnVariable(v); }
 
 FORCEINLINE void SetTagOnVariable(su2double& v, int zone_tag = 0, int run_tag = 0) {
-  int tag = v.getIdentifier().tag;
+  /*--- Since CoDiPack 3.x, the identifier of a tag tape value is the tag itself. ---*/
+  auto& tag = v.getIdentifier();
   int tens = (zone_tag > 0) ? zone_tag + 1 : tag / 10;
   int ones = (run_tag > 0 && run_tag < 10) ? run_tag : tag % 10;
   if (tag != 0) {
-    v.getIdentifier().tag = tens * 10 + ones;
+    tag = tens * 10 + ones;
   }
 }
 
@@ -940,7 +941,7 @@ void Finalize();
  *  (they use a lot of functions that are only defined for doubles).
  *   The MSVC STL needs the same overloads when su2double is an AD type. ---*/
 
-#if defined(__APPLE__) || (defined(_MSC_VER) && (defined(CODI_REVERSE_TYPE) || defined(CODI_FORWARD_TYPE)))
+#if (defined(__APPLE__) || defined(_MSC_VER)) && (defined(CODI_REVERSE_TYPE) || defined(CODI_FORWARD_TYPE))
 
 namespace std {
 

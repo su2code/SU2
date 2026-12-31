@@ -83,9 +83,10 @@ void CCubicSpline::SetSpline(const vector<su2double>& X, const vector<su2double>
     upper[0] = 0;
     rhs[0] = startVal;
   } else {  // FIRST
-    main[0] = 2 * lower[1];
-    upper[0] = lower[1];
-    rhs[0] = 6 * ((y[1] - y[0]) / lower[1] - startVal);
+    const su2double dx = x[1] - x[0];
+    main[0] = 2 * dx;
+    upper[0] = dx;
+    rhs[0] = 6 * ((y[1] - y[0]) / dx - startVal);
   }
 
   /*--- End condition. ---*/
@@ -95,9 +96,10 @@ void CCubicSpline::SetSpline(const vector<su2double>& X, const vector<su2double>
     lower[N - 1] = 0;
     rhs[N - 1] = endVal;
   } else {  // FIRST
-    main[N - 1] = 2 * upper[N - 2];
-    lower[N - 1] = upper[N - 2];
-    rhs[N - 1] = 6 * (endVal - (y[N - 1] - y[N - 2]) / upper[N - 2]);
+    const su2double dx = x[N - 1] - x[N - 2];
+    main[N - 1] = 2 * dx;
+    lower[N - 1] = dx;
+    rhs[N - 1] = 6 * (endVal - (y[N - 1] - y[N - 2]) / dx);
   }
 
   /*--- Solve system for 2nd derivative at the knots. ---*/
@@ -133,14 +135,27 @@ void CAkimaInterpolation::SetSpline(const vector<su2double>& X, const vector<su2
   c.resize(n);
   d.resize(n);
 
+  if (n < 2) return;  // EvaluateSpline returns y for a single point.
+
   b[0] = p[0];
-  b[1] = (p[0] + p[1]) / 2;
   b[n - 1] = p[n - 2];
-  b[n - 2] = (p[n - 2] + p[n - 3]) / 2;
+  if (n > 2) {
+    b[1] = (p[0] + p[1]) / 2;
+    b[n - 2] = (p[n - 2] + p[n - 3]) / 2;
+  }
+
+  /*--- The plain mean is used where w1 + w2 is below 1e-9 of its maximum, as in SciPy's Akima1DInterpolator. ---*/
+
+  su2double maxDiff = 0.0;
+  for (int i = 2; i < n - 2; i++) {
+    const su2double diff = fabs(p[i + 1] - p[i]) + fabs(p[i - 1] - p[i - 2]);
+    maxDiff = max(maxDiff, diff);
+  }
+  const su2double tol = 1e-9 * maxDiff;
 
   for (int i = 2; i < n - 2; i++) {
     su2double w1 = fabs(p[i + 1] - p[i]), w2 = fabs(p[i - 1] - p[i - 2]);
-    if (w1 + w2 < 0.0001) {
+    if (w1 + w2 <= tol) {
       b[i] = (p[i - 1] + p[i]) / 2;
     } else {
       b[i] = (w1 * p[i - 1] + w2 * p[i]) / (w1 + w2);
