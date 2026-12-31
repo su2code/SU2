@@ -25,8 +25,10 @@
  */
 
 #include "catch.hpp"
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <random>
 #include <set>
 #include <utility>
 #include <vector>
@@ -48,7 +50,8 @@ using Point = std::array<su2double, 3>;
 
 /*--- Surface patch on the plane z = 0, given by its points and faces, in the form that
  *    CInterpolator::ReconstructBoundary hands to the sliding mesh: for each vertex its edge
- *    neighbours (sorted), followed by the previous, opposite and next corner of each of its quadrilaterals. ---*/
+ *    neighbours (sorted), followed by the previous, opposite and next corner of each of its faces (the vertex itself
+ *    as the opposite corner of a triangle). ---*/
 struct Patch {
   std::vector<Point> points;
   std::vector<Face> faces;
@@ -59,13 +62,14 @@ struct Patch {
   void Reconstruct() {
     const auto nPoint = points.size();
     std::vector<std::set<unsigned long>> edges(nPoint);
-    std::vector<std::vector<std::array<unsigned long, 3>>> quads(nPoint);
+    std::vector<std::vector<std::array<unsigned long, 3>>> corners(nPoint);
     for (const auto& face : faces) {
       const auto n = face.size();
       for (auto k = 0ul; k < n; k++) {
         edges[face[k]].insert(face[(k + 1) % n]);
         edges[face[k]].insert(face[(k + n - 1) % n]);
-        if (n == 4) quads[face[k]].push_back({face[(k + 3) % 4], face[(k + 2) % 4], face[(k + 1) % 4]});
+        if (n == 4) corners[face[k]].push_back({face[(k + 3) % 4], face[(k + 2) % 4], face[(k + 1) % 4]});
+        if (n == 3) corners[face[k]].push_back({face[(k + 2) % 3], face[k], face[(k + 1) % 3]});
       }
     }
     nNeighbor.resize(nPoint);
@@ -76,10 +80,10 @@ struct Patch {
     for (auto i = 0ul; i < nPoint; i++) {
       start[i] = linked.size();
       for (const auto j : edges[i]) linked.push_back(j);
-      for (const auto& corners : quads[i])
-        for (const auto j : corners) linked.push_back(j);
+      for (const auto& c : corners[i])
+        for (const auto j : c) linked.push_back(j);
       nEdge[i] = edges[i].size();
-      nNeighbor[i] = edges[i].size() + 3 * quads[i].size();
+      nNeighbor[i] = edges[i].size() + 3 * corners[i].size();
       for (auto iDim = 0u; iDim < 3; iDim++) coord(i, iDim) = points[i][iDim];
     }
     map.resize(linked.size());
@@ -180,10 +184,10 @@ void CheckDualAreas(const Patch& patch) {
   su2double total = 0.0;
   for (auto i = 0ul; i < patch.points.size(); i++) {
     const su2double area = patch.SlidingMeshDualArea(i);
-    CHECK(area == Approx(patch.MedianDualArea(i)).epsilon(1e-12));
+    CHECK(SU2_TYPE::GetValue(area) == Approx(SU2_TYPE::GetValue(patch.MedianDualArea(i))).epsilon(1e-12));
     total += area;
   }
-  CHECK(total == Approx(PatchArea(patch)).epsilon(1e-12));
+  CHECK(SU2_TYPE::GetValue(total) == Approx(SU2_TYPE::GetValue(PatchArea(patch))).epsilon(1e-12));
 }
 
 /*--- m quadrilaterals around a central vertex (vertex of valence m). ---*/
@@ -282,6 +286,60 @@ void CheckCurvedMarkers(bool warp) {
   }
 }
 
+/*--- Triangle (a, b, c) of a 4 x 4 patch (cell (1, 1)) replaced by three triangles around an inner point, or by
+ *    three quadrilaterals around a small triangle. Next to the inner point, two neighbours of a vertex can be joined by
+ *    an edge without sharing a triangle with it. ---*/
+Patch MakeSplitPatch(bool triangles, bool intoQuadrilaterals) {
+  const unsigned long n = 4;
+  Patch patch =
+      MakePatch(n, false, [triangles](unsigned long i, unsigned long j) { return triangles || (i + j) % 2 == 0; });
+  const unsigned long a = n + 2, b = 2 * (n + 1) + 1, c = 2 * (n + 1) + 2;
+  auto& faces = patch.faces;
+  faces.erase(std::find(faces.begin(), faces.end(), Face{a, b, c}));
+  Point g = {0.0, 0.0, 0.0};
+  for (const auto k : {a, b, c})
+    for (auto iDim = 0u; iDim < 3; iDim++) g[iDim] += patch.points[k][iDim] / 3;
+  const unsigned long s = patch.points.size();
+  if (!intoQuadrilaterals) {
+    patch.points.push_back(g);
+    faces.insert(faces.end(), {{a, b, s}, {b, c, s}, {c, a, s}});
+  } else {
+    for (const auto k : {a, b, c}) {
+      Point p;
+      for (auto iDim = 0u; iDim < 3; iDim++) p[iDim] = g[iDim] + 0.3 * (patch.points[k][iDim] - g[iDim]);
+      patch.points.push_back(p);
+    }
+    faces.insert(faces.end(), {{a, b, s + 1, s}, {b, c, s + 2, s + 1}, {c, a, s, s + 2}, {s, s + 1, s + 2}});
+  }
+  patch.Reconstruct();
+  return patch;
+}
+
+/*--- The same patch with its points numbered in another order (Fisher-Yates with a fixed seed): the order of the
+ *    neighbours of each vertex changes with the numbering. ---*/
+Patch Renumber(const Patch& patch, std::mt19937& rng) {
+  const auto nPoint = patch.points.size();
+  std::vector<unsigned long> perm(nPoint);
+  for (auto i = 0ul; i < nPoint; i++) perm[i] = i;
+  for (auto i = nPoint - 1; i > 0; i--) std::swap(perm[i], perm[rng() % (i + 1)]);
+  Patch renumbered;
+  renumbered.points.resize(nPoint);
+  for (auto i = 0ul; i < nPoint; i++) renumbered.points[perm[i]] = patch.points[i];
+  for (auto face : patch.faces) {
+    for (auto& k : face) k = perm[k];
+    renumbered.faces.push_back(face);
+  }
+  renumbered.Reconstruct();
+  return renumbered;
+}
+
+void CheckSplitPatch(bool triangles, bool intoQuadrilaterals) {
+  const Patch patch = MakeSplitPatch(triangles, intoQuadrilaterals);
+  CheckDualAreas(patch);
+  std::mt19937 rng(2026);
+  for (int iNumbering = 0; iNumbering < 200; iNumbering++) CheckDualAreas(Renumber(patch, rng));
+}
+
 }  // namespace
 
 TEST_CASE("Sliding mesh dual surface elements", "[Interpolation]") {
@@ -310,6 +368,9 @@ TEST_CASE("Sliding mesh dual surface elements", "[Interpolation]") {
     patch.Reconstruct();
     CheckDualAreas(patch);
   }
+  SECTION("Triangle split into three triangles, 200 numberings") { CheckSplitPatch(true, false); }
+  SECTION("Mixed faces, triangle split into three triangles, 200 numberings") { CheckSplitPatch(false, false); }
+  SECTION("Mixed faces, triangle split into three quadrilaterals, 200 numberings") { CheckSplitPatch(false, true); }
   SECTION("Curved quadrilaterals, against the vertex normals of the geometry") { CheckCurvedMarkers(false); }
   SECTION("Warped quadrilaterals, against the vertex normals of the geometry") { CheckCurvedMarkers(true); }
 }

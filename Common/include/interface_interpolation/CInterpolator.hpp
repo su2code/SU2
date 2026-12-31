@@ -65,8 +65,9 @@ class CInterpolator {
   /*! \brief Buffer to receive the number of linked nodes (see Buffer_Receive_nLinkedEdges), for each vertex. */
   su2vector<unsigned long> Buffer_Receive_nLinkedNodes;
   /*! \brief Buffer to receive the number of edge neighbors, for each vertex. The linked nodes of a vertex are its
-   * edge neighbors, followed by 3 nodes per quadrilateral surface element of the vertex (its previous, opposite and
-   * next corner, in the cyclic node order of the element). */
+   * edge neighbors, followed by 3 nodes per triangular or quadrilateral surface element of the vertex (its previous,
+   * opposite and next corner, in the cyclic node order of the element; for a triangle the vertex itself takes the place
+   * of the opposite corner). */
   su2vector<unsigned long> Buffer_Receive_nLinkedEdges;
   /*! \brief Buffer to receive the index of the Receive_LinkedNodes buffer where corresponding list of linked nodes
    * begins. */

@@ -71,6 +71,7 @@ su2_cfd_tests_ad = files(['Common/CConfig_tests.cpp',
                           'SU2_CFD/solvers/under_relaxation_ad_tests.cpp',
                           'SU2_CFD/fluid/CFluidModel_tests_AD.cpp',
                           'Common/toolboxes/multilayer_perceptron/MLP_Jacobian_tests.cpp',
+                          'Common/interface_interpolation/CSlidingMesh_tests.cpp',
                           'Common/interface_interpolation/CSlidingMesh_intersection_tests.cpp'])
 
 # Forward-mode (direct differentiation) tests:

@@ -60,7 +60,8 @@ class CSlidingMesh final : public CInterpolator {
    *                          array containing the indexes of all its neighbouring vertexes
    * \param[in] nNeighbor   - for each vertex, the number of its entries in "map"
    * \param[in] nEdge       - for each vertex, the number of its edge neighbors; they are followed in "map" by 3 nodes
-   *                          per quadrilateral surface element of the vertex (previous, opposite and next corner)
+   *                          per surface element of the vertex (previous, opposite and next corner; the vertex itself
+   *                          as the opposite corner of a triangle)
    * \param[in] coord       - array containing the coordinates of all the boundary vertexes
    * \param[in] centralNode - label of the vertex around which the dual surface element is built
    * \param[out] element  - double array where element node coordinates will be stored

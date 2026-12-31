@@ -190,11 +190,11 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
 
   /*--- Assign to each domain vertex on the marker, identified by local point ID,
    * a set of surface-neighbor vertices on the marker, identified by global point ID.
-   * For each quadrilateral marker element of the vertex, its corners as seen from the vertex are kept as well
-   * (previous corner, opposite corner, next corner): the sliding mesh needs them to build the dual surface
-   * element exactly, the opposite corner not being an edge neighbor. ---*/
+   * For each triangular and quadrilateral marker element of the vertex, its corners as seen from the vertex are kept
+   * as well (previous corner, opposite corner, next corner; for a triangle the vertex itself is the opposite corner):
+   * the sliding mesh needs them to build the dual surface element from the elements themselves. ---*/
   unordered_map<unsigned long, set<unsigned long> > neighbors;
-  unordered_map<unsigned long, vector<array<unsigned long, 3> > > quadCorners;
+  unordered_map<unsigned long, vector<array<unsigned long, 3> > > elemCorners;
 
   /*--- Define or initialize them. ---*/
   for (unsigned long iVertex = 0; iVertex < nVertex; iVertex++) {
@@ -205,7 +205,7 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
       for (unsigned long iDim = 0; iDim < nDim; iDim++)
         Buffer_Send_Coord(iLocalVertex, iDim) = geom->nodes->GetCoord(iPoint, iDim);
       neighbors.insert(pair<unsigned long, set<unsigned long> >(iPoint, set<unsigned long>()));
-      quadCorners.insert(pair<unsigned long, vector<array<unsigned long, 3> > >(iPoint, {}));
+      elemCorners.insert(pair<unsigned long, vector<array<unsigned long, 3> > >(iPoint, {}));
     }
   }
 
@@ -226,12 +226,18 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
           const array<unsigned long, 3> corners = {geom->nodes->GetGlobalIndex(elem->GetNode((iNode + 3) % 4)),
                                                    geom->nodes->GetGlobalIndex(elem->GetNode((iNode + 2) % 4)),
                                                    geom->nodes->GetGlobalIndex(elem->GetNode((iNode + 1) % 4))};
-          quadCorners.at(iPoint).push_back(corners);
+          elemCorners.at(iPoint).push_back(corners);
+        } else if (elem->GetVTK_Type() == TRIANGLE) {
+          /*--- Previous corner, the vertex itself, next corner. ---*/
+          const array<unsigned long, 3> corners = {geom->nodes->GetGlobalIndex(elem->GetNode((iNode + 2) % 3)),
+                                                   geom->nodes->GetGlobalIndex(iPoint),
+                                                   geom->nodes->GetGlobalIndex(elem->GetNode((iNode + 1) % 3))};
+          elemCorners.at(iPoint).push_back(corners);
         }
       }
     }
   }
-  // numbers of linked nodes of all domain vertices: edge neighbors, followed by 3 per quadrilateral element
+  // numbers of linked nodes of all domain vertices: edge neighbors, followed by 3 per triangle or quadrilateral
   su2vector<unsigned long> Buffer_Send_nLinkedNodes(nLocalVertex);
   // numbers of edge neighbors among them
   su2vector<unsigned long> Buffer_Send_nLinkedEdges(nLocalVertex);
@@ -243,7 +249,7 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
     if (geom->nodes->GetDomain(iPoint)) {
       const auto iLocalVertex = iVertex_to_iLocalVertex[iVertex];
       Buffer_Send_nLinkedEdges[iLocalVertex] = neighbors.at(iPoint).size();
-      Buffer_Send_nLinkedNodes[iLocalVertex] = neighbors.at(iPoint).size() + 3 * quadCorners.at(iPoint).size();
+      Buffer_Send_nLinkedNodes[iLocalVertex] = neighbors.at(iPoint).size() + 3 * elemCorners.at(iPoint).size();
       Buffer_Send_StartLinkedNodes[iLocalVertex] = nLocalLinkedNodes;
       nLocalLinkedNodes += Buffer_Send_nLinkedNodes[iLocalVertex];
     }
@@ -258,7 +264,7 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
         Buffer_Send_LinkedNodes[index] = jPoint_global;
         index++;
       }
-      for (const auto& corners : quadCorners.at(iPoint)) {
+      for (const auto& corners : elemCorners.at(iPoint)) {
         for (const auto jPoint_global : corners) {
           Buffer_Send_LinkedNodes[index] = jPoint_global;
           index++;
@@ -390,7 +396,7 @@ void CInterpolator::ReconstructBoundary(unsigned long val_zone, int val_marker) 
         Buffer_Receive_nLinkedNodes[iVertex] -= n;
       };
 
-      /*--- Edge neighbors one by one, quadrilateral corners as a whole (the 3 corners of an element). ---*/
+      /*--- Edge neighbors one by one, element corners as a whole (the 3 corners of an element). ---*/
       for (unsigned long jLinkedNode = 0; jLinkedNode < Buffer_Receive_nLinkedEdges[iVertex]; jLinkedNode++) {
         if (!ToVertexIndex(uptr[jLinkedNode])) {  // remove from list
           Remove(jLinkedNode, 1);

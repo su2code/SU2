@@ -732,19 +732,20 @@ int CSlidingMesh::Build_3D_surface_element(const su2vector<unsigned long>& map,
 
   for (unsigned short iDim = 0; iDim < nDim; iDim++) element[0][iDim] = coord(centralNode, iDim);
 
-  /*--- The linked nodes of a vertex are its edge neighbors (the outer nodes), followed by 3 nodes per quadrilateral
-   *    surface element of the vertex: its previous, opposite and next corner (see ReconstructBoundary). ---*/
+  /*--- The linked nodes of a vertex are its edge neighbors (the outer nodes), followed by 3 nodes per surface element
+   *    of the vertex: its previous, opposite and next corner, with the vertex itself as the opposite corner of a
+   *    triangle (see ReconstructBoundary). ---*/
   const unsigned long nOuterNodes = nEdge[centralNode];
-  const unsigned long nQuads = (nNeighbor[centralNode] - nOuterNodes) / 3;
+  const unsigned long nElems = (nNeighbor[centralNode] - nOuterNodes) / 3;
 
   const unsigned long* OuterNodes = &map[startIndex[centralNode]];
-  const unsigned long* QuadCorners = OuterNodes + nOuterNodes;
+  const unsigned long* ElemCorners = OuterNodes + nOuterNodes;
 
   if (nOuterNodes == 0) SU2_MPI::Error("Sliding mesh: a vertex of the interface has no neighbors.", CURRENT_FUNCTION);
 
   // For each neighbor n of centralNode, store <=2 neighbors of centralNode that share a surface element with
-  // centralNode and n: through a triangle if they are edge neighbors of n, or through a quadrilateral of which they are
-  // the previous and next corner (its opposite corner is stored in OuterNodesDiagonal, -1 for a triangle).
+  // centralNode and n: the previous and next corner of a triangle or quadrilateral of centralNode (the opposite corner
+  // of a quadrilateral is stored in OuterNodesDiagonal, -1 for a triangle).
   su2matrix<int> OuterNodesNeighbour(nOuterNodes, 2);
   su2matrix<long> OuterNodesDiagonal(nOuterNodes, 2);
   OuterNodesNeighbour = -1;
@@ -752,7 +753,27 @@ int CSlidingMesh::Build_3D_surface_element(const su2vector<unsigned long>& map,
   su2vector<int> nLinks(nOuterNodes);
   nLinks = 0;
 
-  /*--- Triangles: two neighbors of centralNode that are edge neighbors of each other. ---*/
+  auto Link = [&](unsigned long iNode, unsigned long kNode, long diagonal) {
+    if (nLinks[iNode] == 2)
+      SU2_MPI::Error("Sliding mesh: a neighbor of an interface vertex shares more than two surface elements with it.",
+                     CURRENT_FUNCTION);
+    OuterNodesNeighbour(iNode, nLinks[iNode]) = static_cast<int>(kNode);
+    OuterNodesDiagonal(iNode, nLinks[iNode]) = diagonal;
+    nLinks[iNode]++;
+  };
+
+  /*--- Triangles: two edge neighbors of centralNode that are edge neighbors of each other are linked only if they
+   *    are the previous and next corner of a triangle of centralNode (they can also be joined by an edge that is not
+   *    a side of such a triangle, e.g. next to a vertex with 3 neighbors). Taking the pairs in this order keeps the
+   *    order of the element points. ---*/
+  auto IsTriangle = [&](unsigned long iPoint, unsigned long jPoint) {
+    for (unsigned long iElem = 0; iElem < nElems; iElem++) {
+      const unsigned long* corners = ElemCorners + 3 * iElem;
+      if (corners[1] != centralNode) continue;
+      if ((corners[0] == iPoint && corners[2] == jPoint) || (corners[0] == jPoint && corners[2] == iPoint)) return true;
+    }
+    return false;
+  };
   for (unsigned long iNode = 0; iNode < nOuterNodes; iNode++) {
     const unsigned long iPoint = OuterNodes[iNode];
     const unsigned long* ptr = &map[startIndex[iPoint]];
@@ -760,9 +781,8 @@ int CSlidingMesh::Build_3D_surface_element(const su2vector<unsigned long>& map,
     for (unsigned long jNode = 0; jNode < nEdge[iPoint]; jNode++) {
       const unsigned long jPoint = ptr[jNode];
       for (unsigned long kNode = 0; kNode < nOuterNodes; kNode++) {
-        if (jPoint == OuterNodes[kNode] && jPoint != centralNode && nLinks[iNode] < 2) {
-          OuterNodesNeighbour(iNode, nLinks[iNode]) = static_cast<int>(kNode);
-          nLinks[iNode]++;
+        if (jPoint == OuterNodes[kNode] && jPoint != centralNode) {
+          if (IsTriangle(iPoint, jPoint)) Link(iNode, kNode, -1);
           break;
         }
       }
@@ -773,19 +793,12 @@ int CSlidingMesh::Build_3D_surface_element(const su2vector<unsigned long>& map,
   auto FindOuterNode = [&](unsigned long iPoint) {
     for (unsigned long kNode = 0; kNode < nOuterNodes; kNode++)
       if (OuterNodes[kNode] == iPoint) return kNode;
-    SU2_MPI::Error("Sliding mesh: a corner of a quadrilateral is not a neighbor of its vertex.", CURRENT_FUNCTION);
+    SU2_MPI::Error("Sliding mesh: a corner of a surface element is not a neighbor of its vertex.", CURRENT_FUNCTION);
     return nOuterNodes;
   };
-  auto Link = [&](unsigned long iNode, unsigned long kNode, long diagonal) {
-    if (nLinks[iNode] == 2)
-      SU2_MPI::Error("Sliding mesh: a neighbor of an interface vertex shares more than two surface elements with it.",
-                     CURRENT_FUNCTION);
-    OuterNodesNeighbour(iNode, nLinks[iNode]) = static_cast<int>(kNode);
-    OuterNodesDiagonal(iNode, nLinks[iNode]) = diagonal;
-    nLinks[iNode]++;
-  };
-  for (unsigned long iQuad = 0; iQuad < nQuads; iQuad++) {
-    const unsigned long* corners = QuadCorners + 3 * iQuad;
+  for (unsigned long iElem = 0; iElem < nElems; iElem++) {
+    const unsigned long* corners = ElemCorners + 3 * iElem;
+    if (corners[1] == centralNode) continue;
     const auto prevNode = FindOuterNode(corners[0]);
     const auto nextNode = FindOuterNode(corners[2]);
     Link(prevNode, nextNode, static_cast<long>(corners[1]));
