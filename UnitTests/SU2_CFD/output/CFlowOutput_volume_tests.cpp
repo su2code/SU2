@@ -78,11 +78,15 @@ struct VolumeOutputTestCase : UnitQuadTestCase {
       nodes->SetPrimitive(iPoint, index, Temperature(geometry->nodes->GetCoord(iPoint)));
     }
 
+    InitOutput();
+    output->SetObjectiveFunctionValues(geometry.get(), solver, config.get());
+  }
+
+  void InitOutput() {
     cout.rdbuf(nullptr);
-    output = std::make_unique<CFlowCompOutput>(config.get(), nDim);
+    output = std::make_unique<CFlowCompOutput>(config.get(), geometry->GetnDim());
     output->PreprocessHistoryOutput(config.get(), false);
     cout.rdbuf(orig_buf);
-    output->SetObjectiveFunctionValues(geometry.get(), solver, config.get());
   }
 
   double Value(const std::string& name) const { return SU2_TYPE::GetValue(output->GetHistoryFieldValue(name)); }
@@ -197,6 +201,24 @@ TEST_CASE("Volume outputs do not count points twice", "[Custom outputs]") {
   test.output->SetObjectiveFunctionValues(test.geometry.get(), test.solver, test.config.get());
   CHECK(test.Value("v_all") == Approx(12.0));
   CHECK(test.Value("v_region") == Approx(12.0));
+}
+
+TEST_CASE("Volume outputs during the startup of full multigrid", "[Custom outputs]") {
+  VolumeOutputTestCase test("v_all : VolumeInt{1}[]; t_core : VolumeAvg{TEMPERATURE}[core]");
+  test.SetRegions(regions);
+  test.Compute();
+
+  /*--- The regions are only known for the finest grid, the entire domain is used on the coarse grids. ---*/
+  test.InitOutput();
+  test.geometry->SetMGLevel(MESH_1);
+  test.output->SetObjectiveFunctionValues(test.geometry.get(), test.solver, test.config.get());
+  CHECK(test.Value("v_all") == Approx(12.0));
+  CHECK(test.Value("t_core") == Approx(314.0));
+
+  test.geometry->SetMGLevel(MESH_0);
+  test.output->SetObjectiveFunctionValues(test.geometry.get(), test.solver, test.config.get());
+  CHECK(test.Value("v_all") == Approx(12.0));
+  CHECK(test.Value("t_core") == Approx(316.0));
 }
 
 /*--- Hidden tests that stop with an error, see check_volume_regions_errors.py. ---*/

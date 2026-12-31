@@ -906,10 +906,14 @@ void CFlowOutput::ReadVolumeRegions(const CGeometry *geometry, const CConfig *co
 
 void CFlowOutput::SetVolumeOutputPoints(const CGeometry *geometry, const CConfig *config, CustomOutput& output) {
 
-  /*--- Constant expressions have no variables, and are thus set up every time. ---*/
-  if (!output.pointIndices.empty()) return;
+  /*--- The points change with the grid, full multigrid starts on the coarse grids. ---*/
+  const int level = geometry->GetMGLevel();
+  if (output.pointsMGLevel == level) return;
+  output.pointsMGLevel = level;
+  output.pointIndices.clear();
 
-  if (output.markers.empty()) {
+  /*--- The points of the regions are only known for the finest grid, use the entire domain on the coarse grids. ---*/
+  if (output.markers.empty() || level != MESH_0) {
     output.pointIndices.resize(geometry->GetnPointDomain());
     std::iota(output.pointIndices.begin(), output.pointIndices.end(), 0ul);
     return;
@@ -1002,9 +1006,7 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
 
       /*--- Convert marker names to their index (if any) in this rank. Or probe locations to nearest points. ---*/
 
-      if (output.IsVolumeOperation()) {
-        SetVolumeOutputPoints(geometry, config, output);
-      } else if (output.type != OperationType::PROBE) {
+      if (output.type != OperationType::PROBE && !output.IsVolumeOperation()) {
         output.markerIndices.clear();
         for (const auto& marker : output.markers) {
           for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); ++iMarker) {
@@ -1014,7 +1016,7 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
             }
           }
         }
-      } else {
+      } else if (output.type == OperationType::PROBE) {
         if (output.markers.size() != nDim) {
           SU2_MPI::Error("Wrong number of coordinates to specify probe " + output.name, CURRENT_FUNCTION);
         }
@@ -1075,6 +1077,8 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
     /*--- Surface or volume integral of the expression. ---*/
 
     std::array<su2double, 2> integral = {0.0, 0.0};
+
+    if (output.IsVolumeOperation()) SetVolumeOutputPoints(geometry, config, output);
 
     SU2_OMP_PARALLEL {
       std::array<su2double, 2> local_integral = {0.0, 0.0};

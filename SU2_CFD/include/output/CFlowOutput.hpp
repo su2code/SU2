@@ -267,7 +267,8 @@ protected:
 
   /*!
    * \brief Helper for custom outputs, sets the points for volume averages and integrals. These are all the points
-   * in the listed regions (without repetition), or all the points in the domain if there are no regions listed.
+   * in the listed regions (without repetition), or all the points in the domain if there are no regions listed, or if
+   * the geometry is a coarse grid. Does nothing if the points are already set for this multigrid level.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] config - Definition of the particular problem.
    * \param[in,out] output - The custom output.

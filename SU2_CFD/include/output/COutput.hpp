@@ -221,6 +221,8 @@ protected:
 
     /*--- Points owned by this rank over which volume averages and integrals are computed. ---*/
     std::vector<unsigned long> pointIndices;
+    /*--- Multigrid level of the geometry for which the points were set, -1 if not set up. ---*/
+    int pointsMGLevel = -1;
 
     bool IsVolumeOperation() const { return type == OperationType::VOLUME_AVG || type == OperationType::VOLUME_INT; }
 
