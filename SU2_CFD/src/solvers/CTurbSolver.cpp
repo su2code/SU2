@@ -111,13 +111,29 @@ void CTurbSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfig* 
 
     const auto columns = GetRestartFieldIndices(restartFieldNames);
 
-    /*--- On first load the nodes already hold the configured initial values.
-          On a later load each missing field retains its current value. ---*/
-    if (rank == MASTER_NODE) {
-      for (auto v = 0u; v < nVar; ++v)
-        if (columns[v] < 0)
-          cout << "WARNING: " << restart_filename << " lacks " << restartFieldNames[v]
-               << ". Keeping current node values." << endl;
+    bool hasMissing = false;
+    for (auto v = 0u; v < nVar; ++v) {
+      if (columns[v] >= 0) continue;
+      hasMissing = true;
+      const bool discreteAdjoint = config->GetDiscrete_Adjoint();
+      if (discreteAdjoint || config->GetContinuous_Adjoint()) {
+        const string adjointKind = discreteAdjoint ? "discrete" : "continuous";
+        SU2_MPI::Error("Missing " + restartFieldNames[v] + " in " + restart_filename + ". The " + adjointKind +
+                           " adjoint requires all turbulence fields in the restart file.",
+                       CURRENT_FUNCTION);
+      }
+    }
+
+    if (hasMissing) {
+      ValidateMissingRestartFields(restart_filename);
+      /*--- On first load the nodes already hold the configured initial values.
+            On a later load each missing field retains its current value. ---*/
+      if (rank == MASTER_NODE) {
+        for (auto v = 0u; v < nVar; ++v)
+          if (columns[v] < 0)
+            cout << "WARNING: " << restart_filename << " lacks " << restartFieldNames[v]
+                 << ". Keeping current node values." << endl;
+      }
     }
 
     /*--- Load data from the restart into correct containers. ---*/

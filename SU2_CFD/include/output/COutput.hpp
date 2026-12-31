@@ -223,12 +223,14 @@ protected:
      is passed to a functor that returns the value associated with the symbol. This functor is an input to "eval()"
      and needs to be generated on-the-fly for each point. The functor approach is more generic than a pointer, for
      example it allows wrapping the access to multiple solvers. The interpretation of these indices is dictated by
-     the functor used in eval, for example indices may be established as 32 * solver_idx + variable_idx.
-     The parts of the code that assign and interpret indices need to be in sync. ---*/
+     the functor used in eval, for example indices may be established as
+     MAX_VARS_PER_SOLVER * solver_idx + variable_idx. The parts of the code that assign and interpret indices need
+     to be in sync. ---*/
     std::vector<unsigned long> varIndices;
 
     /*--- Offset between varIndices of different solvers (see above). Power of 2 to make decoding faster. ---*/
-    static constexpr unsigned long MAX_VARS_PER_SOLVER = 32;
+    static constexpr unsigned long MAX_VARS_PER_SOLVER = 128;
+    static_assert(MAX_VARS_PER_SOLVER >= MAX_SOLVER_VARS, "The indices of different solvers would overlap.");
 
     /*--- Arbitrary number to indicate that a string did not match a variable. ---*/
     static constexpr unsigned long NOT_A_VARIABLE = MAX_SOLS * MAX_VARS_PER_SOLVER;
@@ -612,6 +614,22 @@ public:
   bool GetConvergenceInterrupted() const {return convergenceInterrupted;}
 
   /*!
+   * \brief Catch SIGINT (Ctrl-C) to stop at the end of the iteration without writing result files.
+   *        Call it after the mesh partitioning, it also installs the SIGTERM handler again.
+   */
+  static void InstallInterruptHandler();
+
+  /*!
+   * \brief Get whether a SIGINT on any rank disabled the writing of result files.
+   */
+  static bool GetResultFilesSkipped();
+
+  /*!
+   * \brief Get whether a SIGINT or SIGTERM was received on any rank.
+   */
+  static bool GetInterruptReceived();
+
+  /*!
    * \brief Check whether a stop file ("su2_stop") exists in the working directory. If found, the file
    *        is removed and the request is remembered, i.e. subsequent calls also return true.
    * \note Collective call, must be called by all ranks.
@@ -619,7 +637,8 @@ public:
    *            dual time stepping, whose restart needs the solutions of two consecutive time steps: the step
    *            at which the file is found is written as restart (see GetStopFileDelayed) and the solver
    *            stops after the next one.
-   *            An interrupt signal received on any rank is handled in the same way.
+   *            An interrupt signal received on any rank is handled in the same way, but a SIGINT,
+   *            which skips the result files, stops without delay.
    * \return Boolean indicating whether the solver should stop now because of the stop file or a signal.
    */
   static bool CheckStopFile(bool delayOneStep = false);
