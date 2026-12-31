@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <string_view>
 
 #include "../../include/gradients/computeGradientsGreenGauss.hpp"
 #include "../../include/gradients/computeGradientsLeastSquares.hpp"
@@ -3058,164 +3059,16 @@ void CSolver::SolveTypicalSectionWingModel(CGeometry *geometry, su2double Cl, su
 
 }
 
-void CSolver::Restart_OldGeometry(CGeometry *geometry, CConfig *config) const {
-  SU2_ZONE_SCOPED
-
-  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
-
-  /*--- This function is intended for dual time simulations ---*/
-
-  int Unst_RestartIter;
-  ifstream restart_file_n;
-
-  string filename = config->GetSolution_FileName();
-  string filename_n;
-
-  /*--- Auxiliary vector for storing the coordinates ---*/
-  su2double Coord[3] = {0.0};
-
-  /*--- Variables for reading the restart files ---*/
-  string text_line;
-  long iPoint_Local;
-  unsigned long iPoint_Global_Local = 0, iPoint_Global = 0;
-
-  /*--- First, we load the restart file for time n ---*/
-
-  /*-------------------------------------------------------------------------------------------*/
-
-  /*--- Modify file name for an unsteady restart ---*/
-  if (config->GetRestart()) Unst_RestartIter = SU2_TYPE::Int(config->GetRestart_Iter())-1;
-  else Unst_RestartIter = SU2_TYPE::Int(config->GetUnst_AdjointIter())-1;
-  filename_n = config->GetFilename(filename, ".csv", Unst_RestartIter);
-
-  /*--- Open the restart file, throw an error if this fails. ---*/
-
-  restart_file_n.open(filename_n.data(), ios::in);
-  if (restart_file_n.fail()) {
-    SU2_MPI::Error(string("There is no flow restart file ") + filename_n, CURRENT_FUNCTION);
+vector<int> CSolver::GetRestartFieldIndices(const vector<string>& names) const {
+  vector<int> columns(names.size(), -1);
+  /*--- Only the header includes PointID. CSV fields may be quoted. Both binary readers quote them. ---*/
+  for (size_t i = 1; i < fields.size(); ++i) {
+    std::string_view field(fields[i]);
+    if (field.size() >= 2 && field.front() == '"' && field.back() == '"') field = field.substr(1, field.size() - 2);
+    const auto it = std::find(names.begin(), names.end(), field);
+    if (it != names.end()) columns[it - names.begin()] = static_cast<int>(i - 1);
   }
-
-  /*--- First, set all indices to a negative value by default, and Global n indices to 0 ---*/
-  iPoint_Global_Local = 0; iPoint_Global = 0;
-
-  /*--- Read all lines in the restart file ---*/
-  /*--- The first line is the header ---*/
-
-  getline (restart_file_n, text_line);
-
-  for (iPoint_Global = 0; iPoint_Global < geometry->GetGlobal_nPointDomain(); iPoint_Global++ ) {
-
-    getline (restart_file_n, text_line);
-
-    vector<string> point_line = PrintingToolbox::split(text_line, ',');
-
-    /*--- Retrieve local index. If this node from the restart file lives
-     on the current processor, we will load and instantiate the vars. ---*/
-
-    iPoint_Local = geometry->GetGlobal_to_Local_Point(iPoint_Global);
-
-    if (iPoint_Local > -1) {
-
-      Coord[0] = PrintingToolbox::stod(point_line[1]);
-      Coord[1] = PrintingToolbox::stod(point_line[2]);
-      if (nDim == 3){
-        Coord[2] = PrintingToolbox::stod(point_line[3]);
-      }
-      geometry->nodes->SetCoord_n(iPoint_Local, Coord);
-
-      iPoint_Global_Local++;
-    }
-  }
-
-  /*--- Detect a wrong solution file ---*/
-
-  if (iPoint_Global_Local < geometry->GetnPointDomain()) {
-    SU2_MPI::Error(string("The solution file ") + filename + string(" doesn't match with the mesh file!\n") +
-                   string("It could be empty lines at the end of the file."), CURRENT_FUNCTION);
-  }
-
-  /*--- Close the restart file ---*/
-
-  restart_file_n.close();
-
-  /*-------------------------------------------------------------------------------------------*/
-  /*-------------------------------------------------------------------------------------------*/
-
-  /*--- Now, we load the restart file for time n-1, if the simulation is 2nd Order ---*/
-
-  if (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND) {
-
-    ifstream restart_file_n1;
-    string filename_n1;
-
-    /*--- Modify file name for an unsteady restart ---*/
-    if (config->GetRestart()) Unst_RestartIter = SU2_TYPE::Int(config->GetRestart_Iter())-2;
-    else Unst_RestartIter = SU2_TYPE::Int(config->GetUnst_AdjointIter())-2;
-    filename_n1 = config->GetFilename(filename, ".csv", Unst_RestartIter);
-
-    /*--- Open the restart file, throw an error if this fails. ---*/
-
-    restart_file_n1.open(filename_n1.data(), ios::in);
-    if (restart_file_n1.fail()) {
-        SU2_MPI::Error(string("There is no flow restart file ") + filename_n1, CURRENT_FUNCTION);
-
-    }
-
-    /*--- First, set all indices to a negative value by default, and Global n indices to 0 ---*/
-    iPoint_Global_Local = 0; iPoint_Global = 0;
-
-    /*--- Read all lines in the restart file ---*/
-    /*--- The first line is the header ---*/
-
-    getline (restart_file_n1, text_line);
-
-    for (iPoint_Global = 0; iPoint_Global < geometry->GetGlobal_nPointDomain(); iPoint_Global++ ) {
-
-      getline (restart_file_n1, text_line);
-
-      vector<string> point_line = PrintingToolbox::split(text_line, ',');
-
-      /*--- Retrieve local index. If this node from the restart file lives
-       on the current processor, we will load and instantiate the vars. ---*/
-
-      iPoint_Local = geometry->GetGlobal_to_Local_Point(iPoint_Global);
-
-      if (iPoint_Local > -1) {
-
-        Coord[0] = PrintingToolbox::stod(point_line[1]);
-        Coord[1] = PrintingToolbox::stod(point_line[2]);
-        if (nDim == 3){
-          Coord[2] = PrintingToolbox::stod(point_line[3]);
-        }
-
-        geometry->nodes->SetCoord_n1(iPoint_Local, Coord);
-
-        iPoint_Global_Local++;
-      }
-
-    }
-
-    /*--- Detect a wrong solution file ---*/
-
-    if (iPoint_Global_Local < geometry->GetnPointDomain()) {
-      SU2_MPI::Error(string("The solution file ") + filename + string(" doesn't match with the mesh file!\n") +
-                     string("It could be empty lines at the end of the file."), CURRENT_FUNCTION);
-    }
-
-    /*--- Close the restart file ---*/
-
-    restart_file_n1.close();
-
-  }
-
-  }
-  END_SU2_OMP_SAFE_GLOBAL_ACCESS
-
-  /*--- It's necessary to communicate this information ---*/
-
-  geometry->InitiateComms(geometry, config, MPI_QUANTITIES::COORDINATES_OLD);
-  geometry->CompleteComms(geometry, config, MPI_QUANTITIES::COORDINATES_OLD);
-
+  return columns;
 }
 
 void CSolver::Read_SU2_Restart_ASCII(CGeometry *geometry, const CConfig *config, string val_filename) {
@@ -3431,7 +3284,8 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
   /*--- Read the variable names from the file. Note that we are adopting a
    fixed length of 33 for the string length to match with CGNS. This is
    needed for when we read the strings later. We pad the beginning of the
-   variable string vector with the Point_ID tag that wasn't written. ---*/
+   variable string vector with the Point_ID tag that wasn't written.
+   The names are quoted, as in the ASCII and in the parallel binary readers. ---*/
 
   fields.push_back("Point_ID");
   for (auto iVar = 0u; iVar < nFields; iVar++) {
@@ -3439,7 +3293,7 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
     if (ret != (unsigned long)CGNS_STRING_SIZE) {
       SU2_MPI::Error("Error reading restart file.", CURRENT_FUNCTION);
     }
-    fields.push_back(str_buf);
+    fields.push_back("\"" + string(str_buf) + "\"");
   }
 
   /*--- For now, create a temp 1D buffer to read the data from file. ---*/
@@ -3635,6 +3489,8 @@ void CSolver::Read_SU2_Restart_Binary(CGeometry *geometry, const CConfig *config
   }
 }
 
+long CSolver::GetRestartGridVelIndex() const { return GetRestartFieldIndices({"Grid_Velocity_x"})[0]; }
+
 void CSolver::ReadSU2BinaryPointData(CGeometry *geometry, const CConfig *config, const string& val_filename,
                                      vector<string>& fieldNames, su2passivematrix& data) {
 
@@ -3643,7 +3499,7 @@ void CSolver::ReadSU2BinaryPointData(CGeometry *geometry, const CConfig *config,
 
   Read_SU2_Restart_Binary(geometry, config, val_filename);
 
-  /*--- Skip Point_ID, the MPI reader wraps the names in quotes. ---*/
+  /*--- Skip Point_ID, the reader wraps the names in quotes. ---*/
   const unsigned long nFields = Restart_Vars[1];
   fieldNames.clear();
   for (size_t iField = 1; iField < fields.size(); iField++) {

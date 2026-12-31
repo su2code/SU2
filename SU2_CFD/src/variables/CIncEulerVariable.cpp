@@ -85,8 +85,9 @@ bool CIncEulerVariable::SetThermodynamicState(unsigned long iPoint, CFluidModel*
 
   SetPressure(iPoint);
 
-  /*--- The temperature of the last valid state is the guess for both solves below. ---*/
-  const su2double Temperature_Old = GetTemperature(iPoint);
+  /*--- The temperature of the last valid state is the guess for both solves below. It is passive because
+   the converged temperature does not depend on it. It is read by reference, a copy would be recorded. ---*/
+  const su2double Temperature_Old = SU2_TYPE::GetValue(Primitive(iPoint, indices.Temperature()));
 
   su2double Enthalpy = Solution(iPoint, nDim + 1);
   const bool temperature_failed = !FluidModel->SolveTDState_h(Enthalpy, Temperature_Old, scalar);

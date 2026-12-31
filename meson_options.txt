@@ -24,6 +24,7 @@ option('install-mpp', type : 'boolean', value : false, description: 'install Mut
 option('enable-coolprop',  type : 'boolean', value : false, description: 'enable CoolProp support')
 option('enable-cantera',  type : 'boolean', value : false, description: 'enable Cantera support')
 option('cantera-build-jobs', type : 'integer', min : 0, value : 4, description: 'number of parallel jobs used to build Cantera from source (0 uses all cores)')
+option('max-species', type : 'integer', min : 1, max : 100, value : 20, description: 'maximum number of transported species equations, sizes the static arrays of the solvers')
 option('cantera-boost-inc-dir', type : 'string', value : '', description: 'explicit Boost header directory for building Cantera from source (only needed if SCons cannot auto-detect Boost)')
 option('enable-mlpcpp', type : 'boolean', value : false, description: 'enable MLPCpp support')
 option('enable-gprof', type : 'boolean', value : false, description: 'enable profiling through gprof')

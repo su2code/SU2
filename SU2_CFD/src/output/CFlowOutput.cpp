@@ -4271,33 +4271,8 @@ void CFlowOutput::WriteForcesBreakdown(const CConfig* config, const CSolver* flo
 
 bool CFlowOutput::WriteVolumeOutput(CConfig *config, unsigned long Iter, bool force_writing, unsigned short iFile){
 
-  bool writeRestart = false;
-  auto FileFormat = config->GetVolumeOutputFiles();
-
-  if (config->GetTime_Domain()){
-    if (((config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_1ST) || (config->GetTime_Marching() == TIME_MARCHING::TIME_STEPPING)) &&
-        ((Iter == 0) || (Iter % config->GetVolumeOutputFrequency(iFile) == 0))){
-      return true;
-    }
-
-    /* check if we want to write a restart file*/
-    if (FileFormat[iFile] == OUTPUT_TYPE::RESTART_ASCII || FileFormat[iFile] == OUTPUT_TYPE::RESTART_BINARY || FileFormat[iFile] == OUTPUT_TYPE::CSV) {
-      writeRestart = true;
-    }
-
-    /* only write 'double' files for the restart files */
-    if ((config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND) &&
-      ((Iter == 0) || (Iter % config->GetVolumeOutputFrequency(iFile) == 0) ||
-      (((Iter+1) % config->GetVolumeOutputFrequency(iFile) == 0) && writeRestart) || // Restarts need 2 old solutions.
-      (((Iter+2) == config->GetnTime_Iter()) && writeRestart))){      // The last timestep is written anyway but one needs the step before for restarts.
-      return true;
-    }
-  } else {
-    if (config->GetFixed_CL_Mode() && config->GetFinite_Difference_Mode()) return false;
-    return ((Iter > 0) && Iter % config->GetVolumeOutputFrequency(iFile) == 0) || force_writing;
-  }
-
-  return force_writing;
+  if (!config->GetTime_Domain() && config->GetFixed_CL_Mode() && config->GetFinite_Difference_Mode()) return false;
+  return COutput::WriteVolumeOutput(config, Iter, force_writing, iFile);
 }
 
 void CFlowOutput::SetTimeAveragedFields(const CConfig *config) {
