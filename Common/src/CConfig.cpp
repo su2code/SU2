@@ -1331,6 +1331,8 @@ void CConfig::SetConfig_Options() {
   addDoubleOption("CANTERA_DC_MIN_TEMP", cantera_ParsedOptions.min_temperature, 500.0);
   /*!\brief CANTERA_CORRECTION_VELOCITY \n DESCRIPTION: Correct the species diffusion fluxes so that they sum to zero \n DEFAULT: true \ingroup Config*/
   addBoolOption("CANTERA_CORRECTION_VELOCITY", cantera_ParsedOptions.correction_velocity, true);
+  /*!\brief CANTERA_BLOCK_PRECONDITIONER \n DESCRIPTION: Solve the species as one system with the full block preconditioner instead of one preconditioner per species \n DEFAULT: false \ingroup Config*/
+  addBoolOption("CANTERA_BLOCK_PRECONDITIONER", cantera_ParsedOptions.block_preconditioner, false);
 
   /*!\par CONFIG_CATEGORY: Data-driven fluid model parameters \ingroup Config*/
   /*!\brief INTERPOLATION_METHOD \n DESCRIPTION: Interpolation method used to determine the thermodynamic state of the fluid. \n OPTIONS: See \link DataDrivenMethod_Map \endlink DEFAULT: MLP \ingroup Config*/

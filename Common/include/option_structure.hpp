@@ -1670,6 +1670,7 @@ struct CanteraOptions {
   bool combustion = false;                         /*!< \brief Add the chemical source terms to the species equations. */
   su2double min_temperature = 500.0;               /*!< \brief Temperature below which the chemistry is skipped. */
   bool correction_velocity = true;                 /*!< \brief Correction velocity of the species diffusion fluxes. */
+  bool block_preconditioner = false;               /*!< \brief Precondition the species with full blocks. */
 };
 
 /*!

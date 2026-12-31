@@ -4223,6 +4223,11 @@ public:
   bool GetCantera_Correction_Velocity() const { return cantera_ParsedOptions.correction_velocity; }
 
   /*!
+   * \brief Whether the Cantera species use the full block preconditioner instead of one per species.
+   */
+  bool GetCantera_Block_Preconditioner() const { return cantera_ParsedOptions.block_preconditioner; }
+
+  /*!
    * \brief Whether the fluid is a mixture of transported species with their own enthalpy diffusion
    *        (FLUID_MIXTURE or FLUID_CANTERA).
    */

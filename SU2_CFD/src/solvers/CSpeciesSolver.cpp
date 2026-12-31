@@ -144,10 +144,11 @@ void CSpeciesSolver::Initialize(CGeometry* geometry, CConfig* config, unsigned s
 
     /*--- Initialization of the structure of the whole Jacobian ---*/
 
-    /*--- Cantera species are solved one at a time, or coupled with one preconditioner per species. ---*/
+    /*--- By default, Cantera species are solved one at a time or with one preconditioner per species. ---*/
     const auto kind = static_cast<ENUM_LINEAR_SOLVER_PREC>(config->GetKind_Linear_Solver_Prec());
     const auto solver = static_cast<ENUM_LINEAR_SOLVER>(config->GetKind_Linear_Solver());
-    const bool per_species = config->GetKind_FluidModel() == FLUID_CANTERA && nVar > 1 && !config->GetCUDA() &&
+    const bool per_species = config->GetKind_FluidModel() == FLUID_CANTERA && nVar > 1 &&
+                             !config->GetCantera_Block_Preconditioner() && !config->GetCUDA() &&
                              (kind == ILU || kind == JACOBI || kind == LU_SGS) && solver != PASTIX_LDLT &&
                              solver != PASTIX_LU;
 
