@@ -58,6 +58,17 @@ inline passivedouble ComputeLinSysResRMS(const CSolver* solver) {
   return sqrt(result);
 }
 
+/*!\cond PRIVATE
+ *  Whether VOLUME_OUTPUT requests the residual group or any individual residual field.
+ \endcond */
+inline bool ResidualOutputRequested(const CConfig* config) {
+  for (unsigned short iField = 0; iField < config->GetnVolumeOutput(); ++iField) {
+    const auto field = config->GetVolumeOutput_Field(iField);
+    if (field == "RESIDUAL" || field.compare(0, 4, "RES_") == 0) return true;
+  }
+  return false;
+}
+
 }  // anonymous namespace
 
 void CMultiGridIntegration::adaptDampingFactors(CConfig* config, passivedouble crossCycleRatio) {
@@ -451,6 +462,15 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
         geometry[iZone][iInst][FinestMesh], config[iZone], true);
   }
 
+  /*--- The friction forces and the scalar solvers on the active startup level need its gradients. ---*/
+
+  if (fmg_warmup) {
+    solver_container[iZone][iInst][FinestMesh][Solver_Position]->Preprocessing(geometry[iZone][iInst][FinestMesh],
+                                                                               solver_container[iZone][iInst][FinestMesh],
+                                                                               config[iZone], FinestMesh, NO_RK_ITER,
+                                                                               RunTime_EqSystem, true);
+  }
+
   /*--- Computes primitive variables and gradients in the finest mesh (useful for the next solver (turbulence) and output ---*/
 
   solver_container[iZone][iInst][MESH_0][Solver_Position]->Preprocessing(geometry[iZone][iInst][MESH_0],
@@ -464,9 +484,10 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
                             numerics_container[iZone][iInst], config[iZone],
                             FinestMesh, RunTime_EqSystem, &monitor);
 
-  /*--- Adapt the damping factors, only meaningful when MG_SMOOTH_EARLY_EXIT= YES. ---*/
+  /*--- Adapt the damping factors, only meaningful when MG_SMOOTH_EARLY_EXIT= YES.
+   *    Not in the discrete adjoint: every recording of the tape must use the same factors. ---*/
   const auto& mgOptsZone = config[iZone]->GetMGOptions();
-  if (mgOptsZone.MG_Smooth_EarlyExit) {
+  if (mgOptsZone.MG_Smooth_EarlyExit && !config[iZone]->GetDiscrete_Adjoint()) {
     BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
       constexpr passivedouble EMA_ALPHA = 0.02;
       const passivedouble fine_d0 = lastPreSmoothRMS[FinestMesh][0];
@@ -608,6 +629,13 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
 
   if ( iMesh < config->GetnMGLevels() ) {
 
+    /*--- The volume output reads LinSysRes, which holds the correction after prolongation. ---*/
+
+    const bool keepResidual = (iMesh == MESH_0) && (RunTime_EqSystem == RUNTIME_FLOW_SYS) &&
+                              !config->GetDiscrete_Adjoint() && ResidualOutputRequested(config);
+
+    if (keepResidual) StoreFineResidual(geometry_fine, solver_fine);
+
     /*--- Shorter names to refer to coarse grid entities. ---*/
 
     CGeometry* geometry_coarse = geometry[iZone][iInst][iMesh+1];
@@ -640,6 +668,16 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
     SetRestricted_Solution(RunTime_EqSystem, solver_fine, solver_coarse, geometry_fine, geometry_coarse, config);
 
     solver_coarse->Preprocessing(geometry_coarse, solver_container_coarse, config, iMesh+1, NO_RK_ITER, RunTime_EqSystem, false);
+
+    /*--- The symmetry and Euler wall conditions modify the old solution and the truncation error. Both are only
+     *    set for this cycle further below, reset them to not carry over the values of the previous cycle. ---*/
+
+    solver_coarse->Set_OldSolution();
+
+    SU2_OMP_FOR_STAT(roundUpDiv(geometry_coarse->GetnPointDomain(), omp_get_num_threads()))
+    for (auto iPoint = 0ul; iPoint < geometry_coarse->GetnPointDomain(); iPoint++)
+      solver_coarse->GetNodes()->SetRes_TruncErrorZero(iPoint);
+    END_SU2_OMP_FOR
 
     Space_Integration(geometry_coarse, solver_container_coarse, numerics_coarse, config, iMesh+1, NO_RK_ITER, RunTime_EqSystem);
 
@@ -681,8 +719,38 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
 
     PostSmoothing(RunTime_EqSystem, solver_fine, numerics_fine, geometry_fine, solver_container_fine,
                   config, iMesh, iRKLimit);
+
+    if (keepResidual) RestoreFineResidual(geometry_fine, solver_fine);
   }
 
+}
+
+void CMultiGridIntegration::StoreFineResidual(const CGeometry* geometry, const CSolver* solver) {
+  SU2_ZONE_SCOPED
+
+  const auto nPointDomain = geometry->GetnPointDomain();
+  const auto nVar = solver->GetnVar();
+
+  if (fineResidual.empty()) {
+    SU2_OMP_SAFE_GLOBAL_ACCESS(fineResidual.resize(nPointDomain, nVar);)
+  }
+
+  SU2_OMP_FOR_STAT(roundUpDiv(nPointDomain, omp_get_num_threads()))
+  for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++)
+    for (auto iVar = 0u; iVar < nVar; iVar++) fineResidual(iPoint, iVar) = solver->LinSysRes(iPoint, iVar);
+  END_SU2_OMP_FOR
+}
+
+void CMultiGridIntegration::RestoreFineResidual(const CGeometry* geometry, CSolver* solver) const {
+  SU2_ZONE_SCOPED
+
+  const auto nPointDomain = geometry->GetnPointDomain();
+  const auto nVar = solver->GetnVar();
+
+  SU2_OMP_FOR_STAT(roundUpDiv(nPointDomain, omp_get_num_threads()))
+  for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++)
+    for (auto iVar = 0u; iVar < nVar; iVar++) solver->LinSysRes(iPoint, iVar) = fineResidual(iPoint, iVar);
+  END_SU2_OMP_FOR
 }
 
 void CMultiGridIntegration::prePostEarlyExit(unsigned short iSmooth, unsigned short iMesh,

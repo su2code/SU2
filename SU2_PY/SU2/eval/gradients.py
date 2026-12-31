@@ -86,7 +86,7 @@ def gradient(func_name, method, config, state=None):
         config.OBJECTIVE_WEIGHT = "1.0"
 
     # redundancy check
-    if not func_output in state["GRADIENTS"]:
+    if func_output not in state["GRADIENTS"]:
 
         # Adjoint Gradients
         if any([method == "CONTINUOUS_ADJOINT", method == "DISCRETE_ADJOINT"]):
@@ -120,7 +120,7 @@ def gradient(func_name, method, config, state=None):
             grads = findiff(config, state)
 
         elif method == "DIRECTDIFF":
-            grad = directdiff(config, state)
+            grads = directdiff(config, state)
 
         else:
             raise Exception("unrecognized gradient method")
@@ -293,10 +293,10 @@ def adjoint(func_name, config, state=None):
     if "INV_DESIGN_HEATFLUX" in special_cases:
         pull.append(files["TARGET_HEATFLUX"])
 
-    if not "OUTPUT_FILES" in config:
+    if "OUTPUT_FILES" not in config:
         config["OUTPUT_FILES"] = ["RESTART"]
 
-    if not "SURFACE_CSV" in config["OUTPUT_FILES"]:
+    if "SURFACE_CSV" not in config["OUTPUT_FILES"]:
         config["OUTPUT_FILES"].append("SURFACE_CSV")
 
     # output redirection
@@ -372,7 +372,7 @@ def stability(func_name, config, state=None, step=1e-2):
 
     # initialize
     state = su2io.State(state)
-    if not "MESH" in state.FILES:
+    if "MESH" not in state.FILES:
         state.FILES.MESH = config["MESH_FILENAME"]
     special_cases = su2io.get_specialCases(config)
 
@@ -524,7 +524,7 @@ def multipoint(func_name, config, state=None, step=1e-2):
 
     # initialize
     state = su2io.State(state)
-    if not "MESH" in state.FILES:
+    if "MESH" not in state.FILES:
         state.FILES.MESH = config["MESH_FILENAME"]
     special_cases = su2io.get_specialCases(config)
 
@@ -862,14 +862,8 @@ def findiff(config, state=None):
     # local config
     konfig = copy.deepcopy(config)
 
-    # check deformation setup
+    # number of design variables
     n_dv = sum(Definition_DV["SIZE"])
-    deform_set = konfig["DV_KIND"] == Definition_DV["KIND"]
-    if not deform_set:
-        dvs_base = [0.0] * n_dv
-        konfig.unpack_dvs(dvs_base, dvs_base)
-    else:
-        dvs_base = konfig["DV_VALUE_NEW"]
 
     # initialize gradients
     func_keys = ["VARIABLE"] + opt_names + ["FINDIFF_STEP"]
@@ -928,13 +922,15 @@ def findiff(config, state=None):
                 this_step = step[i_dv]
                 temp_config_name = "config_FINDIFF_%i.cfg" % i_dv
 
-                this_dvs = copy.deepcopy(dvs_base)
+                # the mesh of the base design is already deformed (zero step above),
+                # so only the step of this design variable is applied to it
+                this_dvs = [0.0] * n_dv
+                this_dvs[i_dv] = this_step
                 this_konfig = copy.deepcopy(konfig)
-                this_dvs[i_dv] = this_dvs[i_dv] + this_step
 
                 this_state = su2io.State()
                 this_state.FILES = copy.deepcopy(state.FILES)
-                this_konfig.unpack_dvs(this_dvs, dvs_base)
+                this_konfig.unpack_dvs(this_dvs)
 
                 this_konfig.dump(temp_config_name)
 
@@ -948,9 +944,9 @@ def findiff(config, state=None):
                     os.remove(name)
 
                 for key in grads.keys():
-                    if key == "VARIABLE" or key == "FINDIFF_STEP":
+                    if key in ("VARIABLE", "FINDIFF_STEP"):
                         pass
-                    elif not key in func_step:
+                    elif key not in func_step:
                         del grads[key]
 
                 # calc finite difference and store
@@ -1021,7 +1017,7 @@ def geometry(func_name, config, state=None):
 
     # initialize
     state = su2io.State(state)
-    if not "MESH" in state.FILES:
+    if "MESH" not in state.FILES:
         state.FILES.MESH = config["MESH_FILENAME"]
     special_cases = su2io.get_specialCases(config)
 
@@ -1056,9 +1052,6 @@ def geometry(func_name, config, state=None):
         name = files["MESH"]
         name = su2io.expand_part(name, config)
         link.extend(name)
-
-        # update function name
-        ## TODO
 
         # output redirection
         with redirect_folder("GEOMETRY", pull, link) as push:
@@ -1238,7 +1231,7 @@ def directdiff(config, state=None):
                 for key in grads.keys():
                     if key == "VARIABLE":
                         pass
-                    elif not "D_" + key in func_step:
+                    elif "D_" + key not in func_step:
                         del grads[key]
 
                 # store

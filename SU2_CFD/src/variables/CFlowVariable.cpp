@@ -53,7 +53,9 @@ CFlowVariable::CFlowVariable(unsigned long npoint, unsigned long ndim, unsigned 
   if (config->GetKind_FluidModel() == FLUID_CANTERA && config->GetViscous())
     MassDiffusivity.resize(nPoint, config->GetnSpecies() + 1) = su2double(0.0);
 
-  if (config->GetMUSCL_Flow() || config->GetViscous() || config->GetContinuous_Adjoint() || config->GetKind_Incomp_System() == INCOMP_SYSTEM::PRESSURE_BASED) {
+  /*--- LD2 and KEEP with the Ducros sensor need the gradient also in inviscid (Euler) runs. ---*/
+  if (config->GetMUSCL_Flow() || config->GetViscous() || config->GetContinuous_Adjoint() ||
+      config->GetKind_Incomp_System() == INCOMP_SYSTEM::PRESSURE_BASED || config->GetCentered_Gradient()) {
     Gradient_Primitive.resize(nPoint, nPrimVarGrad, nDim, 0.0);
   }
 
