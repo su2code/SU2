@@ -4844,11 +4844,19 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
         }
         /*--- These boundary conditions still assume a single ideal gas. ---*/
         if (nMarker_FarField + nMarker_Inlet + nMarker_Outlet + nMarker_Giles + nMarker_ActDiskInlet +
-                nMarker_EngineInflow + nMarker_NearFieldBound > 0) {
+                nMarker_EngineInflow + nMarker_NearFieldBound + nMarker_Fluid_InterfaceBound > 0) {
           SU2_MPI::Error(
               "The compressible FLUID_CANTERA model supports the markers RIEMANN, SUPERSONIC_INLET, "
               "SUPERSONIC_OUTLET, EULER, SYM, HEATFLUX, ISOTHERMAL and CHT_INTERFACE.",
               CURRENT_FUNCTION);
+        }
+        if (Wall_Functions) {
+          SU2_MPI::Error("The compressible FLUID_CANTERA model does not support MARKER_WALL_FUNCTIONS.",
+                         CURRENT_FUNCTION);
+        }
+        if (Axisymmetric) {
+          SU2_MPI::Error("The compressible FLUID_CANTERA model does not support AXISYMMETRIC= YES.",
+                         CURRENT_FUNCTION);
         }
         /*--- The energy equation is always solved, this enables its multicomponent terms. ---*/
         Energy_Equation = true;

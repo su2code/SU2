@@ -82,6 +82,26 @@ const std::string heat_equation_options =
     "MARKER_ISOTHERMAL= (x_minus, 300.0, x_plus, 300.0)\n"
     "MARKER_HEATFLUX= (y_minus, 0.0, y_plus, 0.0)\n";
 
+/*--- Compressible flow with Cantera, without the markers x_minus and x_plus. ---*/
+const std::string compressible_cantera_options =
+    "SOLVER= NAVIER_STOKES\n"
+    "INIT_OPTION= TD_CONDITIONS\n"
+    "REF_DIMENSIONALIZATION= DIMENSIONAL\n"
+    "MESH_FORMAT= RECTANGLE\n"
+    "MESH_BOX_SIZE= 5,5,0\n"
+    "MESH_BOX_LENGTH= 1,1,0\n"
+    "MARKER_HEATFLUX= (y_minus, 0.0, y_plus, 0.0)\n"
+    "CONV_NUM_METHOD_FLOW= ROE\n"
+    "FLUID_MODEL= FLUID_CANTERA\n"
+    "CANTERA_MECHANISM_FILE= h2o2.yaml\n"
+    "CANTERA_PHASE_NAME= ohmech\n"
+    "CANTERA_SPECIES_NAMES= O2, N2\n"
+    "VISCOSITY_MODEL= CANTERA\n"
+    "CONDUCTIVITY_MODEL= CANTERA\n"
+    "DIFFUSIVITY_MODEL= CANTERA\n"
+    "KIND_SCALAR_MODEL= SPECIES_TRANSPORT\n"
+    "SPECIES_INIT= 0.2329\n";
+
 /*--- Builds a config with the output left on, so that the message of SU2_MPI::Error reaches the runner. ---*/
 void BuildConfig(const std::string& options) {
   std::stringstream ss(options);
@@ -124,6 +144,32 @@ TEST_CASE("NEMO Navier Stokes discrete adjoint is rejected", "[.NemoNavierStokes
       "MESH_BOX_LENGTH= 1,1,1\n"
       "MESH_BOX_OFFSET= 0,0,0\n");
   SUCCEED("NEMO_NAVIER_STOKES with MATH_PROBLEM= DISCRETE_ADJOINT was not rejected");
+}
+
+TEST_CASE("Compressible Cantera is accepted", "[Config]") {
+  std::stringstream ss(compressible_cantera_options + "MARKER_SYM= (x_minus, x_plus)\n");
+  auto* orig_buf = std::cout.rdbuf(nullptr);
+  CConfig config(ss, SU2_COMPONENT::SU2_CFD, false);
+  std::cout.rdbuf(orig_buf);
+  CHECK(config.GetKind_FluidModel() == FLUID_CANTERA);
+}
+
+TEST_CASE("Compressible Cantera rejects fluid interfaces", "[.CanteraFluidInterface]") {
+  BuildConfig(compressible_cantera_options + "MARKER_FLUID_INTERFACE= (x_minus, x_plus)\n");
+  SUCCEED("MARKER_FLUID_INTERFACE was not rejected");
+}
+
+TEST_CASE("Compressible Cantera rejects wall functions", "[.CanteraWallFunctions]") {
+  auto options = compressible_cantera_options;
+  const std::string solver = "SOLVER= NAVIER_STOKES";
+  options.replace(options.find(solver), solver.size(), "SOLVER= RANS\nKIND_TURB_MODEL= SST");
+  BuildConfig(options + "MARKER_SYM= (x_minus, x_plus)\nMARKER_WALL_FUNCTIONS= (y_minus, STANDARD_WALL_FUNCTION)\n");
+  SUCCEED("MARKER_WALL_FUNCTIONS was not rejected");
+}
+
+TEST_CASE("Compressible Cantera rejects axisymmetric flow", "[.CanteraAxisymmetric]") {
+  BuildConfig(compressible_cantera_options + "MARKER_SYM= (x_minus, x_plus)\nAXISYMMETRIC= YES\n");
+  SUCCEED("AXISYMMETRIC was not rejected");
 }
 
 TEST_CASE("INIT_OPTION_INC defaults", "[Config]") {
