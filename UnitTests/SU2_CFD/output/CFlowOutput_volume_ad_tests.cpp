@@ -44,8 +44,10 @@ TEST_CASE("Derivatives of volume outputs", "[Custom outputs]") {
   auto* nodes = test.solver[FLOW_SOL]->GetNodes();
   const auto index = CPrimitiveIndices<unsigned long>(false, false, 3, 0).Temperature();
 
+  cout.rdbuf(nullptr);
   CFlowCompOutput output(test.config.get(), 3);
   output.PreprocessHistoryOutput(test.config.get(), false);
+  cout.rdbuf(test.orig_buf);
 
   const bool isMaster = SU2_MPI::GetRank() == MASTER_NODE;
 
