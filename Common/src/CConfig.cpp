@@ -4854,10 +4854,6 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
           SU2_MPI::Error("The compressible FLUID_CANTERA model does not support MARKER_WALL_FUNCTIONS.",
                          CURRENT_FUNCTION);
         }
-        if (Axisymmetric) {
-          SU2_MPI::Error("The compressible FLUID_CANTERA model does not support AXISYMMETRIC= YES.",
-                         CURRENT_FUNCTION);
-        }
         /*--- The energy equation is always solved, this enables its multicomponent terms. ---*/
         Energy_Equation = true;
       } else {

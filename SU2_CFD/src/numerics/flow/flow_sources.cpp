@@ -249,7 +249,25 @@ CNumerics::ResidualType<> CSourceGeneralAxisymmetric_Flow::ComputeResidual(const
 
     /*--- Add the viscous terms if necessary. ---*/
 
-    if (viscous) ResidualDiffusion();
+    if (viscous) {
+      ResidualDiffusion();
+
+      /*--- Species enthalpy flux, zero for single component fluids. ---*/
+      residual[3] -= Volume * yinv * HeatFluxDiffusion;
+
+      if (implicit) {
+        /*--- Derivatives of the temperature, Energy_i contains the SST k, which is held fixed. ---*/
+        const su2double dTdrho_e_i = S_i[2];
+        const su2double dTde_rho_i = S_i[3];
+        const su2double factor = Volume * yinv * JacHeatFluxDiffusion;
+        const su2double sq_vel = Velocity1_i * Velocity1_i + Velocity2_i * Velocity2_i;
+
+        jacobian[3][0] -= factor * (dTdrho_e_i + dTde_rho_i / Density_i * (sq_vel - Energy_i));
+        jacobian[3][1] += factor * dTde_rho_i / Density_i * Velocity1_i;
+        jacobian[3][2] += factor * dTde_rho_i / Density_i * Velocity2_i;
+        jacobian[3][3] -= factor * dTde_rho_i / Density_i;
+      }
+    }
 
   }
 

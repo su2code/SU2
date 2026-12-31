@@ -129,6 +129,15 @@ def main():
     cfd_cantera_channel_lowmach.new_output = True
     test_list.append(cfd_cantera_channel_lowmach)
 
+    # Axisymmetric pipe with radial H2 diffusion, adiabatic wall (compressible solver)
+    cfd_cantera_pipe_axisymmetric = TestCase('cfd_cantera_pipe_axisymmetric')
+    cfd_cantera_pipe_axisymmetric.cfg_dir = "combustion/channel_heat_transfer"
+    cfd_cantera_pipe_axisymmetric.cfg_file = "pipe_h2_axisymmetric.cfg"
+    cfd_cantera_pipe_axisymmetric.test_iter = 100
+    cfd_cantera_pipe_axisymmetric.test_vals = [-7.877398, -2.813023, -10.071945, -1.858973, 399.370000, 399.370000]
+    cfd_cantera_pipe_axisymmetric.new_output = True
+    test_list.append(cfd_cantera_pipe_axisymmetric)
+
     # Conjugate heat transfer, laminar channel (compressible solver) and solid wall
     cfd_cantera_channel_cht = TestCase('cfd_cantera_channel_cht')
     cfd_cantera_channel_cht.cfg_dir = "combustion/channel_heat_transfer"

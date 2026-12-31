@@ -21,7 +21,6 @@ CASES = (
         "The compressible FLUID_CANTERA model supports the markers",
     ),
     ("CanteraWallFunctions", "does not support MARKER_WALL_FUNCTIONS"),
-    ("CanteraAxisymmetric", "does not support AXISYMMETRIC= YES"),
 )
 
 

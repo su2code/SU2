@@ -2267,6 +2267,18 @@ void CEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_contain
           CVariable* turbNodes = solver_container[TURB_SOL]->GetNodes();
           numerics->SetTurbKineticEnergy(turbNodes->GetSolution(iPoint,0), turbNodes->GetSolution(iPoint,0));
         }
+
+        /*--- Set the radial enthalpy flux due to species diffusion. ---*/
+        if (EnthalpyDiffusion.rows() > 0) {
+          const auto speciesGrad = solver_container[SPECIES_SOL]->GetNodes()->GetGradient(iPoint);
+          su2double flux = 0.0, jacFlux = 0.0;
+          for (auto iSpecies = 0u; iSpecies < config->GetnSpecies(); iSpecies++) {
+            flux += EnthalpyDiffusion(iPoint, iSpecies) * speciesGrad[iSpecies][1];
+            if (implicit) jacFlux += GradEnthalpyDiffusion(iPoint, iSpecies) * speciesGrad[iSpecies][1];
+          }
+          numerics->SetHeatFluxDiffusion(flux);
+          numerics->SetJacHeatFluxDiffusion(jacFlux);
+        }
       }
 
       /*--- Compute Source term Residual ---*/

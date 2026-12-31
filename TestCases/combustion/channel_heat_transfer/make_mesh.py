@@ -14,7 +14,7 @@ def stretched(n, ratio):
     return y
 
 
-def write_block(f, xs, ys, markers):
+def write_block(f, xs, ys, markers, core_cells=0):
     nx, ny = len(xs) - 1, len(ys) - 1
 
     def node(i, j):
@@ -26,6 +26,11 @@ def write_block(f, xs, ys, markers):
         "north": [(node(i + 1, ny), node(i, ny)) for i in range(nx)],
         "west": [(node(0, j + 1), node(0, j)) for j in range(ny)],
     }
+    markers = dict(markers)
+    if core_cells:
+        edges["west_core"] = edges["west"][:core_cells]
+        edges["west"] = edges["west"][core_cells:]
+        markers["west_core"] = markers["west"] + "_core"
     f.write("NDIME= 2\n")
     f.write(f"NELEM= {nx * ny}\n")
     e = 0
@@ -55,6 +60,7 @@ def main():
     p.add_argument("--ratio", type=float, default=1.1, help="wall-normal growth ratio toward the wall")
     p.add_argument("--output", default="channel_fluid.su2")
     p.add_argument("--cht", action="store_true", help="two zones, the fluid and a solid layer above the wall")
+    p.add_argument("--core_cells", type=int, default=0, help="cells next to y = 0 in a separate marker inlet_core")
     a = p.parse_args()
 
     xs = [a.length * i / a.nx for i in range(a.nx + 1)]
@@ -62,7 +68,7 @@ def main():
     fluid = {"south": "symmetry", "east": "outlet", "north": "wall", "west": "inlet"}
     with open(a.output, "w") as f:
         if not a.cht:
-            write_block(f, xs, ys, fluid)
+            write_block(f, xs, ys, fluid, a.core_cells)
             return
         ys_solid = [a.half_height + a.solid_thickness * y for y in stretched(a.ny_solid, 1.0)]
         solid = {"south": "solid_wall", "east": "solid_outlet", "north": "solid_outer", "west": "solid_inlet"}

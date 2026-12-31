@@ -167,11 +167,6 @@ TEST_CASE("Compressible Cantera rejects wall functions", "[.CanteraWallFunctions
   SUCCEED("MARKER_WALL_FUNCTIONS was not rejected");
 }
 
-TEST_CASE("Compressible Cantera rejects axisymmetric flow", "[.CanteraAxisymmetric]") {
-  BuildConfig(compressible_cantera_options + "MARKER_SYM= (x_minus, x_plus)\nAXISYMMETRIC= YES\n");
-  SUCCEED("AXISYMMETRIC was not rejected");
-}
-
 TEST_CASE("INIT_OPTION_INC defaults", "[Config]") {
   /*--- Without the option each fluid model keeps the density it used before INIT_OPTION_INC existed. ---*/
 
