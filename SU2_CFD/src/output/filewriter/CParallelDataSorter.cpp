@@ -26,6 +26,7 @@
  */
 
 #include "../../../include/output/filewriter/CParallelDataSorter.hpp"
+#include <algorithm>
 #include <cassert>
 #include <numeric>
 #include <limits>
@@ -420,4 +421,22 @@ void CParallelDataSorter::SetTotalElements(){
     nElemConn_Cum[ii+1] += nElemConn_Cum[ii];
   }
 
+}
+
+vector<pair<unsigned long, unsigned long>> CParallelDataSorter::GetUnsortedPoints() const {
+  vector<pair<unsigned long, unsigned long>> points;
+  if (connSend == nullptr) return points;
+
+  points.reserve(nLocalPointsBeforeSort);
+
+  for (unsigned long iPoint = 0; iPoint < nLocalPointsBeforeSort; iPoint++) {
+    /*--- The send buffer is grouped by rank, and holds the index of each point relative to the first of that rank. ---*/
+
+    const auto position = Index[iPoint] / GlobalField_Counter;
+    const auto owner = upper_bound(nPoint_Send, nPoint_Send + size + 1, static_cast<int>(position)) - nPoint_Send - 1;
+    points.emplace_back(idSend[position] + linearPartitioner.GetFirstIndexOnRank(owner), iPoint);
+  }
+  sort(points.begin(), points.end());
+
+  return points;
 }

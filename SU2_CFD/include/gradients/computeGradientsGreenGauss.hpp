@@ -30,6 +30,7 @@
 #include <vector>
 #include <algorithm>
 
+#include "../../../Common/include/option_structure.hpp"
 #include "../../../Common/include/parallelization/omp_structure.hpp"
 #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
 #include "correctGradientsSymmetry.hpp"
@@ -69,7 +70,7 @@ void computeGradientsGreenGauss(CSolver* solver, MPI_QUANTITIES kindMpiComm, PER
   const auto chunkSize = computeStaticChunkSize(nPointDomain, omp_get_max_threads(), OMP_MAX_CHUNK);
 #endif
 
-  static constexpr size_t MAXNVAR = 32;
+  static constexpr size_t MAXNVAR = MAX_SOLVER_VARS;
 
   /*--- Called by all threads of a parallel region: only the master may call MPI (MPI_THREAD_FUNNELED). ---*/
   if (varEnd > MAXNVAR) {

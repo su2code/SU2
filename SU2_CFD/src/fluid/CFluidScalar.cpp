@@ -47,13 +47,15 @@ CFluidScalar::CFluidScalar(su2double value_pressure_operating, const CConfig* co
       GasConstant_Ref(config->GetGas_Constant_Ref()),
       Std_Ref_Temp_ND(STD_REF_TEMP / config->GetTemperature_Ref()),
       Prandtl_Turb_Number(config->GetPrandtl_Turb()),
+      turbulent_conductivity(config->GetKind_ConductivityModel_Turb() == CONDUCTIVITYMODEL_TURB::CONSTANT_PRANDTL),
       Schmidt_Turb_Number(config->GetSchmidt_Number_Turbulent()),
       wilke(config->GetKind_MixingViscosityModel() == MIXINGVISCOSITYMODEL::WILKE),
       davidson(config->GetKind_MixingViscosityModel() == MIXINGVISCOSITYMODEL::DAVIDSON) {
   Pressure = value_pressure_operating;
 
   if (n_species_mixture > ARRAYSIZE) {
-    SU2_MPI::Error("Too many species, increase ARRAYSIZE", CURRENT_FUNCTION);
+    SU2_MPI::Error("Too many species, reconfigure with -Dmax-species=N in your meson string and recompile.",
+                   CURRENT_FUNCTION);
   }
 
   for (int iVar = 0; iVar < n_species_mixture; iVar++) {
@@ -170,8 +172,10 @@ su2double CFluidScalar::DavidsonViscosity(const su2double* val_scalars) {
 
 su2double CFluidScalar::WilkeConductivity(const su2double* val_scalars) {
 
+  /*--- Per-species conductivity from each species' own viscosity and cp. ---*/
   for (int iVar = 0; iVar < n_species_mixture; iVar++) {
-    ThermalConductivityPointers[iVar]->SetConductivity(Temperature, Density, Mu, 0.0, Cp, 0.0, 0.0);
+    ThermalConductivityPointers[iVar]->SetConductivity(Temperature, Density, laminarViscosity[iVar], 0.0,
+                                                       specificHeat[iVar], 0.0, 0.0);
     laminarThermalConductivity[iVar] = ThermalConductivityPointers[iVar]->GetConductivity();
   }
 

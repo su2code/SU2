@@ -67,7 +67,8 @@ CNumerics::ResidualType<> CSourceAxisymmetric_Flow::ComputeResidual(const CConfi
   su2double rho = U_i[0];                     // density
   su2double u = U_i[1]/U_i[0];                // u-velocity
   su2double r = Coord_i[1];                   // radial coordinate
-  su2double dv_dr = PrimVar_Grad_i[2][1];     // ∂v/∂r (radial velocity gradient)
+  /*--- The solver sets the primitive gradient only for viscous problems. ---*/
+  su2double dv_dr = viscous ? PrimVar_Grad_i[2][1] : 0.0;  // ∂v/∂r (radial velocity gradient)
 
   sq_vel = 0.0;
   for (iDim = 0; iDim < nDim; iDim++) {
@@ -254,7 +255,9 @@ CNumerics::ResidualType<> CSourceGeneralAxisymmetric_Flow::ComputeResidual(const
 
   else {
     /*--- At the axis of symmetry, use L'Hôpital's rule: lim(v/r) = dv/dr ---*/
-    const su2double dv_dr = PrimVar_Grad_i[2][1];  // ∂v/∂r (radial velocity gradient)
+    yinv = 0.0;
+    /*--- The solver sets the primitive gradient only for viscous problems. ---*/
+    const su2double dv_dr = viscous ? PrimVar_Grad_i[2][1] : 0.0;  // ∂v/∂r (radial velocity gradient)
     const su2double u = U_i[1]/U_i[0];            // axial velocity u
     const su2double rho = U_i[0];                 // density
 
@@ -500,6 +503,11 @@ CNumerics::ResidualType<> CSourceBoussinesq::ComputeResidual(const CConfig* conf
   su2double T0        = config->GetTemperature_FreeStreamND();
   su2double Beta      = config->GetThermal_Expansion_CoeffND();
 
+  /*--- The solution holds the enthalpy, the temperature is a primitive variable. ---*/
+
+  const su2double Temperature = V_i[nDim + 1];
+  const su2double Cp = V_i[nDim + 8];
+
   /*--- Zero the continuity contribution ---*/
 
   residual[0] = 0.0;
@@ -508,8 +516,13 @@ CNumerics::ResidualType<> CSourceBoussinesq::ComputeResidual(const CConfig* conf
    subtracted the operating density * gravity, i.e., removed the
    hydrostatic pressure component (important for pressure BCs). ---*/
 
-  for (iDim = 0; iDim < nDim; iDim++)
-    residual[iDim+1] = Volume * DensityInc_i * ( Beta * (U_i[nDim+1] - T0)) * Gravity_Vector[iDim] / Force_Ref;
+  for (iDim = 0; iDim < nDim; iDim++) {
+    residual[iDim + 1] = Volume * DensityInc_i * (Beta * (Temperature - T0)) * Gravity_Vector[iDim] / Force_Ref;
+
+    /*--- Derivative with respect to the enthalpy, dT/dh = 1/Cp. ---*/
+
+    jacobian[iDim + 1][nDim + 1] = Volume * DensityInc_i * Beta * Gravity_Vector[iDim] / (Cp * Force_Ref);
+  }
 
   /*--- Zero the energy contribution ---*/
 

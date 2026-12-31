@@ -25,6 +25,7 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "../../../include/output/filewriter/CParaviewFieldLayout.hpp"
 #include "../../../include/output/filewriter/CParaviewFileWriter.hpp"
 
 const string CParaviewFileWriter::fileExt = ".vtk";
@@ -105,66 +106,36 @@ void CParaviewFileWriter::WriteData(string val_filename){
 
   WriteMPIString("\nPOINT_DATA " + to_string(dataSorter->GetnPointsGlobal()) + "\n", MASTER_NODE);
 
-  unsigned short varStart = 2;
-  if (nDim == 3) varStart++;
-
-  /*--- Group the vector and tensor components of the fields. ---*/
-
-  const auto fieldKinds = ClassifyFields(fieldNames, varStart, nDim);
-
-  for (unsigned long iField = varStart; iField < fieldNames.size(); iField++) {
-
-    if (fieldKinds[iField] == FieldKind::SKIP) continue;
-
-    string fieldname = UnquotedFieldName(fieldNames[iField]);
-
+  for (const auto& field : GetParaviewFields(fieldNames, nDim)) {
     resetData();
-
-    switch (fieldKinds[iField]) {
+    switch (field.kind) {
       case FieldKind::TENSOR:
-
-        /*--- Remove the "_xx" suffix; tensors are written as full 3x3 matrices. ---*/
-
-        fieldname.erase(fieldname.end()-3,fieldname.end());
-
-        WriteMPIString("\nTENSORS " + fieldname + " double\n", MASTER_NODE);
-
+        /*--- Tensors are written as full 3x3 matrices. ---*/
+        WriteMPIString("\nTENSORS " + field.name + " double\n", MASTER_NODE);
         for (unsigned long iPoint = 0; iPoint < dataSorter->GetnPoints(); iPoint++) {
           passivedouble tensor[3][3];
-          GetSymmetricTensor(iField, iPoint, tensor);
+          GetSymmetricTensor(field.first, iPoint, tensor);
           for (const auto& row : tensor)
             for (const auto value : row) data << value << "\t";
         }
         break;
 
       case FieldKind::VECTOR:
-
-        /*--- Remove the "_x" suffix. ---*/
-
-        fieldname.erase(fieldname.end()-2,fieldname.end());
-
-        WriteMPIString("\nVECTORS " + fieldname + " double\n", MASTER_NODE);
-
+        WriteMPIString("\nVECTORS " + field.name + " double\n", MASTER_NODE);
         for (unsigned long iPoint = 0; iPoint < dataSorter->GetnPoints(); iPoint++) {
-          data << dataSorter->GetData(iField+0, iPoint) << "\t" << dataSorter->GetData(iField+1, iPoint) << "\t";
-          if (nDim == 3) data << dataSorter->GetData(iField+2, iPoint) << "\t";
-          if (nDim == 2) data << "0.0" << "\t";
+          data << dataSorter->GetData(field.first, iPoint) << "\t"
+               << dataSorter->GetData(field.first + 1, iPoint) << "\t";
+          if (nDim == 3) data << dataSorter->GetData(field.first + 2, iPoint) << "\t";
+          else data << "0.0\t";
         }
         break;
 
-      case FieldKind::SCALAR:
-
-        WriteMPIString("\nSCALARS " + fieldname + " double 1\nLOOKUP_TABLE default\n", MASTER_NODE);
-
-        for (unsigned long iPoint = 0; iPoint < dataSorter->GetnPoints(); iPoint++) {
-          data << dataSorter->GetData(iField, iPoint) << "\t";
-        }
-        break;
-
-      case FieldKind::SKIP:
+      default:
+        WriteMPIString("\nSCALARS " + field.name + " double 1\nLOOKUP_TABLE default\n", MASTER_NODE);
+        for (unsigned long iPoint = 0; iPoint < dataSorter->GetnPoints(); iPoint++)
+          data << dataSorter->GetData(field.first, iPoint) << "\t";
         break;
     }
-
     WriteMPIStringAll(data.str());
   }
 

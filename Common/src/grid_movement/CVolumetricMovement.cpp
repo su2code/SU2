@@ -59,6 +59,7 @@ including computing the grid velocities on the coarser levels. ---*/
     geometry[iMGlevel]->SetControlVolume(geometry[iMGfine], UPDATE);
     geometry[iMGlevel]->SetBoundControlVolume(geometry[iMGfine], config, UPDATE);
     geometry[iMGlevel]->SetCoord(geometry[iMGfine]);
+    geometry[iMGlevel]->SetMaxLength(config);
     geometry[iMGlevel]->UpdatePeriodicVolumes(config);
     if (config->GetGrid_Movement()) geometry[iMGlevel]->SetRestricted_GridVelocity(geometry[iMGfine]);
   }
