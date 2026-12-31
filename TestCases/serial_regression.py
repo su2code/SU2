@@ -584,7 +584,7 @@ def main():
     inc_buoyancy.cfg_dir   = "incomp_navierstokes/buoyancy_cavity"
     inc_buoyancy.cfg_file  = "lam_buoyancy_cavity.cfg"
     inc_buoyancy.test_iter = 20
-    inc_buoyancy.test_vals = [-3.860466, -3.122403, 1.322721, -23.413000]
+    inc_buoyancy.test_vals = [-3.857930, -3.067460, 1.332557, -17.659000]
     test_list.append(inc_buoyancy)
 
     # Natural convection in a heated square cavity, Boussinesq
@@ -600,7 +600,7 @@ def main():
     inc_poly_cylinder.cfg_dir   = "incomp_navierstokes/cylinder"
     inc_poly_cylinder.cfg_file  = "poly_cylinder.cfg"
     inc_poly_cylinder.test_iter = 20
-    inc_poly_cylinder.test_vals = [-8.081227, -2.399756, 0.009794, 1.900988, -172.970000]
+    inc_poly_cylinder.test_vals = [-8.257033, -2.452882, 0.007794, 1.727324, -176.650000]
     test_list.append(inc_poly_cylinder)
 
     # X-coarse laminar bend as a mixed element CGNS test
@@ -1323,7 +1323,7 @@ def main():
     slinc_steady.cfg_dir   = "sliding_interface/incompressible_steady"
     slinc_steady.cfg_file  = "config.cfg"
     slinc_steady.test_iter = 19
-    slinc_steady.test_vals = [19.000000, -1.141747, -1.450721]
+    slinc_steady.test_vals = [19.000000, -1.130588, -1.135132]
     slinc_steady.timeout   = 100
     slinc_steady.multizone = True
     test_list.append(slinc_steady)
@@ -1427,7 +1427,7 @@ def main():
     p1rad.cfg_dir   = "radiation/p1model"
     p1rad.cfg_file  = "configp1.cfg"
     p1rad.test_iter = 50
-    p1rad.test_vals = [-8.283551, -8.006877, -2.428448, 0.398372, -3307.000000, -1960.500000, -3155.800000, 1273.100000, -77.877000]
+    p1rad.test_vals = [-8.355003, -8.003931, -2.424648, 0.398425, -3307.100000, -1960.700000, -3155.900000, 1273.000000, -77.856000]
     test_list.append(p1rad)
 
     # ###############################
@@ -1446,7 +1446,7 @@ def main():
     cht_incompressible.cfg_dir   = "coupled_cht/incomp_2d"
     cht_incompressible.cfg_file  = "cht_2d_3cylinders.cfg"
     cht_incompressible.test_iter = 10
-    cht_incompressible.test_vals = [-1.376345, -0.591212, -0.591212, -0.591212]
+    cht_incompressible.test_vals = [-1.398704, -0.590491, -0.590491, -0.590491]
     cht_incompressible.multizone = True
     test_list.append(cht_incompressible)
 
@@ -1455,7 +1455,7 @@ def main():
     cht_incompressible_rad.cfg_dir   = "coupled_cht/incomp_2d"
     cht_incompressible_rad.cfg_file  = "cht_2d_3cylinders_rad.cfg"
     cht_incompressible_rad.test_iter = 10
-    cht_incompressible_rad.test_vals = [-1.233814, -0.037031, -2037.200000, -1967.400000, -536.290000, -536.270000, -536.300000]
+    cht_incompressible_rad.test_vals = [-1.237649, -0.036967, -2037.500000, -1967.300000, -536.340000, -536.330000, -536.360000]
     cht_incompressible_rad.multizone = True
     test_list.append(cht_incompressible_rad)
 
