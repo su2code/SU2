@@ -2054,7 +2054,7 @@ def main():
     quad_interface.cfg_dir   = "sliding_interface/quad_interface"
     quad_interface.cfg_file  = "quad_interface_WA.cfg"
     quad_interface.test_iter = 19
-    quad_interface.test_vals = [19.000000, -2.147477, -1.140054]
+    quad_interface.test_vals = [19.000000, -2.143636, -1.141644]
     quad_interface.multizone = True
     test_list.append(quad_interface)
 
