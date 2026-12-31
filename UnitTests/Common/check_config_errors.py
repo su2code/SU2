@@ -21,6 +21,7 @@ CASES = (
         "The compressible FLUID_CANTERA model supports the markers",
     ),
     ("CanteraWallFunctions", "does not support MARKER_WALL_FUNCTIONS"),
+    ("CanteraFlameFront", "FLAME_FRONT is not available"),
 )
 
 
