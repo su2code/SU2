@@ -109,8 +109,8 @@ void CSpeciesSolver::Initialize(CGeometry* geometry, CConfig* config, unsigned s
   nPrimVar = nVar;
 
   if (nVar > MAXNVAR)
-    SU2_MPI::Error("The number of species equations exceeds MAX_TRANSPORTED_SPECIES. Increase it in\n"
-                     "Common/include/option_structure.hpp and recompile.", CURRENT_FUNCTION);
+    SU2_MPI::Error("The number of species equations exceeds MAX_TRANSPORTED_SPECIES. Reconfigure with\n"
+                     "-Dmax-species=N in your meson string and recompile.", CURRENT_FUNCTION);
 
   nPoint = geometry->GetnPoint();
   nPointDomain = geometry->GetnPointDomain();

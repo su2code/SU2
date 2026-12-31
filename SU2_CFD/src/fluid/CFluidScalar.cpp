@@ -54,7 +54,8 @@ CFluidScalar::CFluidScalar(su2double value_pressure_operating, const CConfig* co
   Pressure = value_pressure_operating;
 
   if (n_species_mixture > ARRAYSIZE) {
-    SU2_MPI::Error("Too many species, increase ARRAYSIZE", CURRENT_FUNCTION);
+    SU2_MPI::Error("Too many species, reconfigure with -Dmax-species=N in your meson string and recompile.",
+                   CURRENT_FUNCTION);
   }
 
   for (int iVar = 0; iVar < n_species_mixture; iVar++) {
