@@ -152,6 +152,35 @@ TEST_CASE("NEMO AUSM+M preserves a stationary oblique shock", "[NEMO][AUSMPLUSM]
   }
 }
 
+TEST_CASE("NEMO AUSM+M gives the hand-computed flux of two opposite streams", "[NEMO][AUSMPLUSM]") {
+  /*--- The states only differ in the sign of the velocity, hence their Mach numbers are m and -m. The split Mach numbers
+   * cancel, there is no mass flux. Both split pressures are p = 0.25 (m + 1)^2 (2 - m) + 3/16 m (m^2 - 1)^2 and f0 = 1,
+   * which gives the momentum flux 2 p P in the normal direction. There is no velocity diffusion for a sensor of 1. ---*/
+  const su2double normalVel = 400.0, tangentVel = 700.0, pressure = 20000.0;
+  NEMOConvectionFixture fixture(2, "5.0");
+  CUpwAUSMPLUSM_NEMO ausm(2, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
+  const auto flux = ComputeFlux(fixture, ausm, {pressure, 2500.0, 2300.0, fixture.Velocity(normalVel, tangentVel)},
+                                {pressure, 2500.0, 2300.0, fixture.Velocity(-normalVel, -tangentVel)});
+
+  /*--- Speed of sound where the velocity normal to the face is sonic. ---*/
+  const su2double gamma = fixture.nodes->GetGamma(0);
+  const su2double soundSpeed2 = gamma * pressure / fixture.nodes->GetDensity(0);
+  const su2double critical2 = (2.0 * soundSpeed2 + (gamma - 1.0) * normalVel * normalVel) / (gamma + 1.0);
+  const su2double m = normalVel / sqrt(critical2);
+  REQUIRE(m < 1.0);
+  const su2double p = 0.25 * pow(m + 1.0, 2) * (2.0 - m) + 3.0 / 16.0 * m * pow(m * m - 1.0, 2);
+
+  for (auto iVar = 0u; iVar < fixture.nVar; iVar++) {
+    INFO("iVar = " << iVar);
+    if (IsMomentum(fixture, iVar)) {
+      const su2double expected = 2.0 * p * pressure * fixture.normal[iVar - fixture.nSpecies];
+      CHECK(std::fabs(flux.numerical[iVar] - expected) < 1e-10 * flux.scaleMomentum);
+    } else {
+      CHECK(std::fabs(flux.numerical[iVar]) < 1e-10 * std::fabs(flux.physical[iVar]));
+    }
+  }
+}
+
 TEST_CASE("The Jacobians of NEMO AUSM+M agree with finite differences of the flux", "[NEMO][AUSMPLUSM][Jacobian]") {
   const su2double relStep = 1e-4, tolerance = 2e-5;
 
