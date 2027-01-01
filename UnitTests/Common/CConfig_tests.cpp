@@ -133,6 +133,13 @@ TEST_CASE("Cantera combustion rejects the flame front ignition", "[.CanteraFlame
   SUCCEED("FLAME_FRONT was not rejected");
 }
 
+TEST_CASE("Cantera spark requires the energy equation", "[.CanteraSparkNoEnergy]") {
+  BuildConfig(base_options +
+              "INC_DENSITY_MODEL= VARIABLE\nFLUID_MODEL= FLUID_CANTERA\nCANTERA_COMBUSTION= YES\n"
+              "KIND_SCALAR_MODEL= SPECIES_TRANSPORT\nSPECIES_INIT= 1.0\nFLAME_INIT_METHOD= SPARK\n");
+  SUCCEED("The spark without energy equation was not rejected");
+}
+
 TEST_CASE("Iteration counter of the spark ignition", "[Config]") {
   auto ignition_iter = [](const std::string& options) {
     std::stringstream ss(base_options + "MATH_PROBLEM= DIRECT\n" + options);

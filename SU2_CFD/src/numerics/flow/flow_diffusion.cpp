@@ -33,10 +33,12 @@ CAvgGrad_Base::CAvgGrad_Base(unsigned short val_nDim,
                              unsigned short val_nVar,
                              unsigned short val_nPrimVar,
                              bool val_correct_grad,
-                             const CConfig* config)
+                             const CConfig* config,
+                             bool val_use_grad)
     : CNumerics(val_nDim, val_nVar, config),
       nPrimVar(val_nPrimVar),
-      correct_gradient(val_correct_grad) {
+      correct_gradient(val_correct_grad),
+      use_gradient(val_use_grad) {
 
   unsigned short iVar, iDim;
 
@@ -409,8 +411,9 @@ void CAvgGrad_Base::GetViscousProjJacs(const su2double *val_Mean_PrimVar,
 CAvgGrad_Flow::CAvgGrad_Flow(unsigned short val_nDim,
                              unsigned short val_nVar,
                              bool val_correct_grad,
-                             const CConfig* config)
-    : CAvgGrad_Base(val_nDim, val_nVar, val_nDim+3, val_correct_grad, config) { }
+                             const CConfig* config,
+                             bool val_use_grad)
+    : CAvgGrad_Base(val_nDim, val_nVar, val_nDim+3, val_correct_grad, config, val_use_grad) { }
 
 CNumerics::ResidualType<> CAvgGrad_Flow::ComputeResidual(const CConfig* config) {
 
@@ -468,7 +471,8 @@ CNumerics::ResidualType<> CAvgGrad_Flow::ComputeResidual(const CConfig* config) 
 
   for (iVar = 0; iVar < nDim+1; iVar++) {
     for (iDim = 0; iDim < nDim; iDim++) {
-      Mean_GradPrimVar[iVar][iDim] = 0.5*(PrimVar_Grad_i[iVar][iDim] + PrimVar_Grad_j[iVar][iDim]);
+      Mean_GradPrimVar[iVar][iDim] =
+          use_gradient ? su2double(0.5*(PrimVar_Grad_i[iVar][iDim] + PrimVar_Grad_j[iVar][iDim])) : su2double(0.0);
     }
   }
 
@@ -871,8 +875,9 @@ void CAvgGradInc_Flow::GetViscousIncProjJacs(su2double val_dS,
 CGeneralAvgGrad_Flow::CGeneralAvgGrad_Flow(unsigned short val_nDim,
                                            unsigned short val_nVar,
                                            bool val_correct_grad,
-                                           const CConfig* config)
-    : CAvgGrad_Base(val_nDim, val_nVar, val_nDim+4, val_correct_grad, config) { }
+                                           const CConfig* config,
+                                           bool val_use_grad)
+    : CAvgGrad_Base(val_nDim, val_nVar, val_nDim+4, val_correct_grad, config, val_use_grad) { }
 
 void CGeneralAvgGrad_Flow::SetHeatFluxJacobian(const su2double *val_Mean_PrimVar,
                                                const su2double *val_Mean_SecVar,
@@ -988,7 +993,8 @@ CNumerics::ResidualType<> CGeneralAvgGrad_Flow::ComputeResidual(const CConfig* c
 
   for (iVar = 0; iVar < nDim+1; iVar++) {
     for (iDim = 0; iDim < nDim; iDim++) {
-      Mean_GradPrimVar[iVar][iDim] = 0.5*(PrimVar_Grad_i[iVar][iDim] + PrimVar_Grad_j[iVar][iDim]);
+      Mean_GradPrimVar[iVar][iDim] =
+          use_gradient ? su2double(0.5*(PrimVar_Grad_i[iVar][iDim] + PrimVar_Grad_j[iVar][iDim])) : su2double(0.0);
     }
   }
 

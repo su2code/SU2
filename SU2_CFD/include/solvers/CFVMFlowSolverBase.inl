@@ -470,8 +470,19 @@ CNumerics::ResidualType<> CFVMFlowSolverBase<V, R>::Viscous_Residual_impl(unsign
   auto iPoint = geometry->edges->GetNode(iEdge,0);
   auto jPoint = geometry->edges->GetNode(iEdge,1);
 
-  numerics->SetCoord(geometry->nodes->GetCoord(iPoint),
-                     geometry->nodes->GetCoord(jPoint));
+  /*--- On agglomerated levels of compressible flow, jPoint is placed at normal/coefficient from iPoint. ---*/
+
+  const su2double* coord_j = geometry->nodes->GetCoord(jPoint);
+  su2double coordAlongNormal[MAXNDIM] = {0.0};
+  if ((MGLevel != MESH_0) && (R == ENUM_REGIME::COMPRESSIBLE)) {
+    const su2double coeff = CEdge::GetDiffusionScale(MGLevel) * geometry->edges->GetDiffusionCoeff(iEdge);
+    const su2double* normal = geometry->edges->GetNormal(iEdge);
+    for (unsigned short iDim = 0; iDim < nDim; iDim++)
+      coordAlongNormal[iDim] = geometry->nodes->GetCoord(iPoint, iDim) + normal[iDim] / max(coeff, EPS);
+    coord_j = coordAlongNormal;
+  }
+
+  numerics->SetCoord(geometry->nodes->GetCoord(iPoint), coord_j);
 
   numerics->SetNormal(geometry->edges->GetNormal(iEdge));
 
@@ -3153,7 +3164,9 @@ void CFVMFlowSolverBase<V, FlowRegime>::MultigridProjectEulerWall(CGeometry* geo
   const bool compressibleProjection = FlowRegime == ENUM_REGIME::COMPRESSIBLE && iVel == 1 && nVar == nDim + 2;
 
   for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
-    if (config->GetMarker_All_KindBC(iMarker) != EULER_WALL) continue;
+    /*--- Symmetry planes impose the same condition as Euler walls, see BC_Sym_Plane. ---*/
+    const auto kindBC = config->GetMarker_All_KindBC(iMarker);
+    if (kindBC != EULER_WALL && kindBC != SYMMETRY_PLANE) continue;
 
     SU2_OMP_FOR_STAT(32)
     for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; iVertex++) {
