@@ -511,8 +511,7 @@ void CFluidIteration::SetWind_GustField(CConfig* config, CGeometry** geometry, C
   const su2double* GridVel = nullptr;
 
   su2double Physical_dt = config->GetDelta_UnstTime();
-  unsigned long TimeIter = config->GetTimeIter();
-  if (config->GetDiscrete_Adjoint()) TimeIter = config->GetUnst_AdjointIter() - TimeIter - 1;
+  const unsigned long TimeIter = config->GetDirectTimeIter();
 
   su2double Physical_t = TimeIter * Physical_dt;
 

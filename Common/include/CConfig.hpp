@@ -3437,6 +3437,15 @@ public:
   unsigned long GetTimeIter() const { return TimeIter; }
 
   /*!
+   * \brief Get the time iteration of the direct problem. The time-domain discrete adjoint goes backward in time, there
+   *        it is the iteration of the direct time step that is being solved.
+   * \return Time iteration of the direct problem.
+   */
+  unsigned long GetDirectTimeIter() const {
+    return (DiscreteAdjoint && Time_Domain) ? Unst_AdjointIter - TimeIter - 1 : TimeIter;
+  }
+
+  /*!
    * \brief Get the current internal iteration number.
    * \return Current external iteration.
    */

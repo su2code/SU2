@@ -60,7 +60,7 @@ void CSlidingInterface::GetDonor_Velocity_RotatingFrame(const CConfig *donor_con
     su2double Omega[3] = {0.0, 0.0, 0.0};
     const su2double zeros[3] = {0.0};
     su2double dt = donor_config->GetDelta_UnstTimeND();
-    unsigned long TimeIter = donor_config->GetTimeIter();
+    unsigned long TimeIter = donor_config->GetDirectTimeIter();
     for (unsigned short iDim=0; iDim<3; iDim++){
       Omega[iDim] = donor_config->GetRotation_Rate(iDim)/donor_config->GetOmega_Ref();
     }
@@ -95,7 +95,7 @@ void CSlidingInterface::GetDonor_Velocity_RotatingFrame(const CConfig *donor_con
     su2double Omega[3] = {0.0, 0.0, 0.0};
     const su2double zeros[3] = {0.0};
     su2double dt = target_config->GetDelta_UnstTimeND();
-    unsigned long TimeIter = target_config->GetTimeIter();
+    unsigned long TimeIter = target_config->GetDirectTimeIter();
     for (unsigned short iDim=0; iDim<3; iDim++){
       Omega[iDim] = -target_config->GetRotation_Rate(iDim)/target_config->GetOmega_Ref();
     }

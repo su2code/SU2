@@ -127,7 +127,7 @@ void CNearestNeighbor::SetTransferCoeff(CGeometry**** geometry, const CConfig* c
           if (config[targetZone]->GetRotating_Frame() == YES) {
             su2double Omega_i[3] = {0.0, 0.0, 0.0};
             su2double dt = config[targetZone]->GetDelta_UnstTimeND();
-            unsigned long TimeIter = config[targetZone]->GetTimeIter();
+            unsigned long TimeIter = config[targetZone]->GetDirectTimeIter();
             for (unsigned short iDim = 0; iDim < 3; iDim++) {
               Omega_i[iDim] = config[targetZone]->GetRotation_Rate(iDim) / config[targetZone]->GetOmega_Ref();
             }
@@ -148,7 +148,7 @@ void CNearestNeighbor::SetTransferCoeff(CGeometry**** geometry, const CConfig* c
             rotate_donor = true;
             su2double Omega_j[3] = {0.0, 0.0, 0.0};
             su2double dt = config[donorZone]->GetDelta_UnstTimeND();
-            unsigned long TimeIter = config[donorZone]->GetTimeIter();
+            unsigned long TimeIter = config[donorZone]->GetDirectTimeIter();
             for (unsigned short iDim = 0; iDim < 3; iDim++) {
               Omega_j[iDim] = config[donorZone]->GetRotation_Rate(iDim) / config[donorZone]->GetOmega_Ref();
             }
