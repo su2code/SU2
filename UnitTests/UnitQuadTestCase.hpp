@@ -121,6 +121,38 @@ struct UnitQuadTestCase {
   }
 
   /*!
+   * \brief Return the marker index matching tag, or GetnMarker_All() if absent.
+   */
+  unsigned int FindMarker(const std::string& tag) const {
+    for (auto m = 0u; m < config->GetnMarker_All(); ++m) {
+      if (config->GetMarker_All_TagBound(m) == tag) return m;
+    }
+    return static_cast<unsigned int>(config->GetnMarker_All());
+  }
+
+  /*!
+   * \brief Initialize a 2D rectangle test with y_plus as MOVING_WALL and y_minus as DEFORMING.
+   */
+  void InitMovingDeformingQuad(const std::string& translationRate, const std::string& extraOptions = "") {
+    SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
+    SetOption("MESH_FORMAT= RECTANGLE");
+    SetOption("MARKER_HEATFLUX= (y_minus, 0.0, y_plus, 0.0)");
+    SetOption("MARKER_CUSTOM= (x_minus, x_plus)");
+    AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
+    AddOption("TIME_DOMAIN= YES");
+    AddOption("TIME_MARCHING= DUAL_TIME_STEPPING-1ST_ORDER");
+    AddOption("TIME_STEP= 0.5");
+    AddOption("TIME_ITER= 2");
+    AddOption("SURFACE_MOVEMENT= MOVING_WALL DEFORMING");
+    AddOption("MARKER_MOVING= (y_plus, y_minus)");
+    AddOption("SURFACE_TRANSLATION_RATE= " + translationRate);
+    if (!extraOptions.empty()) AddOption(extraOptions);
+    InitConfig();
+    InitGeometry();
+    InitSolver();
+  }
+
+  /*!
    * \brief Desctructor
    */
   ~UnitQuadTestCase() {
