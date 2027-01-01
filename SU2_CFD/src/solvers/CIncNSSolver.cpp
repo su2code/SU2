@@ -560,7 +560,7 @@ void CIncNSSolver::BC_Wall_Generic(const CGeometry *geometry, const CConfig *con
      contribution to the residual at this node. ---*/
 
     if (dynamic_grid) {
-      nodes->SetVelocity_Old(iPoint, geometry->nodes->GetGridVel(iPoint));
+      nodes->SetVelocity_Old(iPoint, geometry->nodes->GetWallVel(iPoint));
     } else {
       su2double zero[MAXNDIM] = {0.0};
       nodes->SetVelocity_Old(iPoint, zero);
@@ -719,7 +719,7 @@ void CIncNSSolver::BC_ConjugateHeat_Interface(CGeometry *geometry, CSolver **sol
      contribution to the residual at this node. ---*/
 
     if (dynamic_grid) {
-      nodes->SetVelocity_Old(iPoint, geometry->nodes->GetGridVel(iPoint));
+      nodes->SetVelocity_Old(iPoint, geometry->nodes->GetWallVel(iPoint));
     } else {
       su2double zero[MAXNDIM] = {0.0};
       nodes->SetVelocity_Old(iPoint, zero);

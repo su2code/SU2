@@ -64,7 +64,8 @@ void WriteBinaryRestart(const std::string& name, int iter, unsigned long nPoint,
     std::vector<double> row;
     for (auto iDim = 0u; iDim < 3; ++iDim) row.push_back(FileCoord(iter, iPoint, iDim));
     row.insert(row.end(), solution.begin(), solution.end());
-    row.resize(fields.size(), 0.0);
+    /*--- Files of older versions have the velocity of the moving wall as grid velocity. ---*/
+    row.resize(fields.size(), 1.0);
     file.write(reinterpret_cast<const char*>(row.data()), row.size() * sizeof(double));
   }
 }
@@ -114,6 +115,8 @@ TEST_CASE("Dual time restart with a moving wall needs only binary files", "[Rest
     for (auto iDim = 0u; iDim < 3; ++iDim) {
       CHECK(SU2_TYPE::GetValue(nodes->GetCoord_n(iPoint)[iDim]) == Approx(FileCoord(4, iGlobal, iDim)));
       CHECK(SU2_TYPE::GetValue(nodes->GetCoord_n1(iPoint)[iDim]) == Approx(FileCoord(3, iGlobal, iDim)));
+      /*--- Only the wall moves, not the mesh. ---*/
+      CHECK(SU2_TYPE::GetValue(nodes->GetGridVel(iPoint)[iDim]) == 0.0);
     }
   }
 

@@ -1182,7 +1182,8 @@ void CAdjNSSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_contai
   unsigned long iVertex, iPoint, Point_Normal;
 
   su2double *d, l1psi, vartheta, Sigma_5, phi[3] = {};
-  su2double sq_vel, ProjGridVel, Enthalpy = 0.0, *GridVel;
+  su2double sq_vel, ProjGridVel, Enthalpy = 0.0;
+  const su2double *GridVel;
   su2double ViscDens, XiDens, Density, Pressure = 0.0, dPhiE_dn;
   su2double Laminar_Viscosity = 0.0, Eddy_Viscosity = 0.0, Thermal_Conductivity = 0.0, Cp = 0.0;
   su2double Sigma_xx, Sigma_yy, Sigma_zz, Sigma_xy, Sigma_xz, Sigma_yz;
@@ -1249,7 +1250,7 @@ void CAdjNSSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_contai
       /*--- Correct the adjoint velocity BC for dynamic meshes ---*/
 
       if (grid_movement) {
-        GridVel = geometry->nodes->GetGridVel(iPoint);
+        GridVel = geometry->nodes->GetWallVel(iPoint);
         for (iDim = 0; iDim < nDim; iDim++)
           phi[iDim] -= Psi[nDim+1]*GridVel[iDim];
       }
@@ -1283,7 +1284,7 @@ void CAdjNSSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_contai
 
         /*--- Get the grid velocity at this node and impose v = u_wall ---*/
 
-        GridVel = geometry->nodes->GetGridVel(iPoint);
+        GridVel = geometry->nodes->GetWallVel(iPoint);
         for (iDim = 0; iDim < nDim; iDim++) Velocity[iDim] = GridVel[iDim];
 
         /*--- Get some additional quantities from the flow solution ---*/
@@ -1545,7 +1546,8 @@ void CAdjNSSolver::BC_Isothermal_Wall(CGeometry *geometry, CSolver **solver_cont
   unsigned short iDim, iVar, jVar, jDim;
   su2double *d, q, *U, dVisc_T, rho, pressure, div_phi,
   force_stress, Sigma_5, phi[3] = {0.0,0.0,0.0};
-  su2double phis1, phis2, sq_vel, ProjVel, Enthalpy, *GridVel, phi_u, d_n;
+  su2double phis1, phis2, sq_vel, ProjVel, Enthalpy, phi_u, d_n;
+  const su2double *GridVel;
   su2double Energy, ViscDens, XiDens, Density, SoundSpeed, Pressure, dPhiE_dn, Laminar_Viscosity, Eddy_Viscosity,
   Sigma_xx, Sigma_yy, Sigma_zz, Sigma_xy, Sigma_xz, Sigma_yz,
   Sigma_xx5, Sigma_yy5, Sigma_zz5, Sigma_xy5, Sigma_xz5,
@@ -1628,7 +1630,7 @@ void CAdjNSSolver::BC_Isothermal_Wall(CGeometry *geometry, CSolver **solver_cont
 
       /*--- Adjustments to strong boundary condition for dynamic meshes ---*/
       if ( grid_movement) {
-        GridVel = geometry->nodes->GetGridVel(iPoint);
+        GridVel = geometry->nodes->GetWallVel(iPoint);
         for (iDim = 0; iDim < nDim; iDim++) {
           phi[iDim] = d[iDim] - Psi[nVar-1]*GridVel[iDim];
         }
@@ -1753,7 +1755,7 @@ void CAdjNSSolver::BC_Isothermal_Wall(CGeometry *geometry, CSolver **solver_cont
       if (grid_movement) {
 
         /*--- Get the appropriate grid velocity at this node ---*/
-        GridVel = geometry->nodes->GetGridVel(iPoint);
+        GridVel = geometry->nodes->GetWallVel(iPoint);
 
         /*--- Get the enthalpy from the direct solution ---*/
         Enthalpy = solver_container[FLOW_SOL]->GetNodes()->GetEnthalpy(iPoint);

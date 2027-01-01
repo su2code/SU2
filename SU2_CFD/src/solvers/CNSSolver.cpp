@@ -526,7 +526,7 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
      contribution to the residual at this node. ---*/
 
     if (dynamic_grid) {
-      nodes->SetVelocity_Old(iPoint, geometry->nodes->GetGridVel(iPoint));
+      nodes->SetVelocity_Old(iPoint, geometry->nodes->GetWallVel(iPoint));
     }
     else {
       su2double zero[MAXNDIM] = {0.0};
@@ -549,7 +549,7 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
       const auto Point_Normal = geometry->vertex[val_marker][iVertex]->GetNormal_Neighbor();
 
       AddDynamicGridResidualContribution(iPoint, Point_Normal, geometry, UnitNormal,
-                                         Area, geometry->nodes->GetGridVel(iPoint),
+                                         Area, geometry->nodes->GetWallVel(iPoint),
                                          Jacobian_i, Res_Conv, Res_Visc);
     }
 
@@ -703,7 +703,7 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
      be zero (v = 0), unless there is grid motion (v = u_wall)---*/
 
     if (dynamic_grid) {
-      nodes->SetVelocity_Old(iPoint, geometry->nodes->GetGridVel(iPoint));
+      nodes->SetVelocity_Old(iPoint, geometry->nodes->GetWallVel(iPoint));
     } else {
       su2double zero[MAXNDIM] = {0.0};
       nodes->SetVelocity_Old(iPoint, zero);
@@ -767,7 +767,7 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
 
     if (dynamic_grid) {
       AddDynamicGridResidualContribution(iPoint, Point_Normal, geometry, UnitNormal,
-                                         Area, geometry->nodes->GetGridVel(iPoint),
+                                         Area, geometry->nodes->GetWallVel(iPoint),
                                          Jacobian_i, Res_Conv, Res_Visc);
     }
 

@@ -4227,8 +4227,9 @@ void CGeometry::SetWallVelocity(const CConfig* config, bool print) {
   const su2double Omega_Ref = config->GetOmega_Ref();
   const su2double Vel_Ref = config->GetVelocity_Ref();
 
-  /*--- Store grid velocity for each node on the moving surface(s).
-   Sum and store the x, y, & z velocities due to translation and rotation. ---*/
+  /*--- Store the wall velocity for each node on the moving wall(s).
+   Sum and store the x, y, & z velocities due to translation and rotation.
+   The grid velocity is not changed, the mesh does not move with these walls. ---*/
 
   for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
     if (config->GetMarker_All_Moving(iMarker) != YES) continue;
@@ -4238,6 +4239,7 @@ void CGeometry::SetWallVelocity(const CConfig* config, bool print) {
 
     const auto Marker_Tag = config->GetMarker_All_TagBound(iMarker);
     const auto jMarker = config->GetMarker_Moving(Marker_Tag);
+    if (config->GetKind_SurfaceMovement(jMarker) != MOVING_WALL) continue;
 
     su2double xDot[MAXNDIM], Center[MAXNDIM], Omega[MAXNDIM];
 
@@ -4248,7 +4250,7 @@ void CGeometry::SetWallVelocity(const CConfig* config, bool print) {
     }
 
     if (rank == MASTER_NODE && print) {
-      cout << " Storing grid velocity for marker: ";
+      cout << " Storing wall velocity for marker: ";
       cout << Marker_Tag << ".\n";
       cout << " Translational velocity: (" << xDot[0] * config->GetVelocity_Ref() << ", "
            << xDot[1] * config->GetVelocity_Ref();
@@ -4265,9 +4267,14 @@ void CGeometry::SetWallVelocity(const CConfig* config, bool print) {
     for (auto iVertex = 0ul; iVertex < nVertex[iMarker]; iVertex++) {
       const auto iPoint = vertex[iMarker][iVertex]->GetNode();
 
-      su2double GridVel[MAXNDIM] = {0.0};
-      GeometryToolbox::RigidBodyVelocity(nDim, xDot, Omega, Center, L_Ref, nodes->GetCoord(iPoint), GridVel);
-      nodes->SetGridVel(iPoint, GridVel);
+      su2double WallVel[MAXNDIM] = {0.0};
+      GeometryToolbox::RigidBodyVelocity(nDim, xDot, Omega, Center, L_Ref, nodes->GetCoord(iPoint), WallVel);
+
+      /*--- A gust is a grid velocity on a static mesh, the velocity of the flow solution does not include it. ---*/
+      if (config->GetKind_GridMovement() == GUST) {
+        for (auto iDim = 0u; iDim < nDim; iDim++) WallVel[iDim] += nodes->GetGridVel(iPoint)[iDim];
+      }
+      nodes->SetWallVel(iPoint, WallVel);
     }
   }
 }

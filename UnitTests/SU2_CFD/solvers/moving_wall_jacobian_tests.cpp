@@ -25,6 +25,8 @@
  */
 
 #include "catch.hpp"
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include "../../UnitQuadTestCase.hpp"
 
@@ -105,6 +107,97 @@ TEST_CASE("Jacobian of the work on moving no-slip walls", "[MovingWall]") {
       if (owned) {
         nodes->SetSolution(wallPoint, iVar, value);
         CHECK(jacobian[iVar] == Approx((residual[1] - residual[0]) / (2 * step)).epsilon(1e-4));
+      }
+    }
+  }
+}
+
+/*--- A wall that slides over a static mesh gives its velocity only to the no-slip condition. A uniform flow with the
+ * velocity of the wall is then an exact solution on any mesh, also if the faces between the wall and the first interior
+ * points are not parallel to the wall. ---*/
+
+TEST_CASE("Uniform flow over a wall that moves with it on an irregular static mesh", "[MovingWall]") {
+  for (const auto nDim : {2u, 3u}) {
+    for (const bool centered : {false, true}) {
+      INFO("nDim = " << nDim << (centered ? ", JST" : ", ROE"));
+
+      UnitQuadTestCase test;
+      test.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
+      test.SetOption(std::string("MESH_FORMAT= ") + (nDim == 2 ? "RECTANGLE" : "BOX"));
+      test.SetOption("MARKER_HEATFLUX= (y_minus, 0.0)");
+      test.SetOption(std::string("MARKER_CUSTOM= ") +
+                     (nDim == 2 ? "(x_minus, x_plus, y_plus)" : "(x_minus, x_plus, y_plus, z_minus, z_plus)"));
+      test.AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
+      test.AddOption(std::string("CONV_NUM_METHOD_FLOW= ") + (centered ? "JST" : "ROE"));
+      test.AddOption("SURFACE_MOVEMENT= MOVING_WALL");
+      test.AddOption("MARKER_MOVING= ( y_minus )");
+      test.AddOption("SURFACE_TRANSLATION_RATE= 100.0 0.0 0.0");
+      test.InitConfig();
+      test.InitGeometry(true);
+
+      auto* geometry = test.geometry.get();
+      auto* config = test.config.get();
+
+      /*--- Move the interior points by up to 0.2 of the spacing (0.25). ---*/
+      for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); ++iPoint) {
+        su2double coord[3] = {0.0};
+        bool interior = true;
+        for (auto iDim = 0u; iDim < nDim; ++iDim) {
+          coord[iDim] = geometry->nodes->GetCoord(iPoint, iDim);
+          interior = interior && coord[iDim] > 0.1 && coord[iDim] < 0.9;
+        }
+        if (!interior) continue;
+        const auto iGlobal = geometry->nodes->GetGlobalIndex(iPoint);
+        for (auto iDim = 0u; iDim < nDim; ++iDim) coord[iDim] += 0.05 * sin(7.0 * iGlobal + 2.0 * iDim);
+        geometry->nodes->SetCoord(iPoint, coord);
+      }
+      CGeometry* geometries[] = {geometry};
+      CGeometry::UpdateGeometry(geometries, config);
+
+      test.InitSolver();
+      geometry->SetWallVelocity(config);
+
+      const su2double velocity[3] = {100.0, 0.0, 0.0};
+      auto* solver = test.solver[FLOW_SOL];
+      auto* nodes = solver->GetNodes();
+      const su2double density = nodes->GetSolution(0, 0), energy = nodes->GetSolution(0, nDim + 1);
+      for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); ++iPoint) {
+        for (auto iDim = 0u; iDim < nDim; ++iDim) nodes->SetSolution(iPoint, iDim + 1, density * velocity[iDim]);
+        nodes->SetSolution(iPoint, nDim + 1, energy);
+      }
+
+      /*--- Mass fluxes of the edges. The wall and the interior points do not touch open boundaries, the fluxes have to
+       * cancel there. Compare with the mass flux through a face of a regular cell. ---*/
+      solver->Preprocessing(geometry, test.solver, config, MESH_0, NO_RK_ITER, RUNTIME_FLOW_SYS, false);
+      solver->LinSysRes.SetValZero();
+      solver->Jacobian.SetValZero();
+      if (centered)
+        solver->Centered_Residual(geometry, test.solver, nullptr, config, MESH_0, 0);
+      else
+        solver->Upwind_Residual(geometry, test.solver, nullptr, config, MESH_0);
+
+      const double faceFlux = SU2_TYPE::GetValue(density) * 100.0 * pow(0.25, nDim - 1);
+      double maxResidual = 0.0;
+      for (auto iPoint = 0ul; iPoint < geometry->GetnPointDomain(); ++iPoint) {
+        const auto* coord = geometry->nodes->GetCoord(iPoint);
+        bool closed = coord[1] < 0.9;
+        for (auto iDim = 0u; iDim < nDim; ++iDim)
+          closed = closed && (iDim == 1 || (coord[iDim] > 0.1 && coord[iDim] < 0.9));
+        if (closed) maxResidual = std::max(maxResidual, fabs(SU2_TYPE::GetValue(solver->LinSysRes(iPoint, 0))));
+      }
+      CHECK(maxResidual / faceFlux < 1e-10);
+
+      /*--- The no-slip condition uses the velocity of the wall. ---*/
+      for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); ++iMarker) {
+        if (config->GetMarker_All_TagBound(iMarker) != "y_minus") continue;
+        for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; ++iVertex)
+          nodes->SetSolution_Old(geometry->vertex[iMarker][iVertex]->GetNode(), 1, 0.0);
+        solver->BC_HeatFlux_Wall(geometry, test.solver, nullptr, nullptr, config, iMarker);
+        for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; ++iVertex) {
+          const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
+          if (!geometry->nodes->GetDomain(iPoint)) continue;
+          CHECK(SU2_TYPE::GetValue(nodes->GetSolution_Old(iPoint)[1] / density) == Approx(100.0));
+        }
       }
     }
   }

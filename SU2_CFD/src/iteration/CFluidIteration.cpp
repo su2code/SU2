@@ -629,6 +629,10 @@ void CFluidIteration::SetWind_GustField(CConfig* config, CGeometry** geometry, C
         geometry[iMGlevel]->nodes->SetGridVel(iPoint, iDim, NewGridVel[iDim]);
       }
     }
+
+    /*--- The velocity of the moving walls includes the gust. ---*/
+
+    if (config->GetSurface_Movement(MOVING_WALL)) geometry[iMGlevel]->SetWallVelocity(config);
   }
 }
 
