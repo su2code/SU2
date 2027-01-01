@@ -121,6 +121,14 @@ def main():
     naca0012.test_vals = [-4.033070, -3.526150, 0.273396, 0.009857]
     test_list.append(naca0012)
 
+    # NACA0012 as MARKER_SYM, multigrid on a curved symmetry marker
+    naca0012_sym           = TestCase('naca0012_sym')
+    naca0012_sym.cfg_dir   = "euler/naca0012"
+    naca0012_sym.cfg_file  = "inv_NACA0012_Roe_sym.cfg"
+    naca0012_sym.test_iter = 100
+    naca0012_sym.test_vals = [-8.645453, -8.222434, -8.658584, -8.001333]
+    test_list.append(naca0012_sym)
+
     # NACA0012 - FMG test
     naca0012_FMG = TestCase('naca0012_FMG')
     naca0012_FMG.cfg_dir = "euler/naca0012"
@@ -910,7 +918,7 @@ def main():
     contadj_rans_oneram6.cfg_dir   = "cont_adj_rans/oneram6"
     contadj_rans_oneram6.cfg_file  = "turb_ONERAM6.cfg"
     contadj_rans_oneram6.test_iter = 10
-    contadj_rans_oneram6.test_vals = [-1.688170, -2.789174, 2342.2, 0.004398]
+    contadj_rans_oneram6.test_vals = [-1.688260, -2.789126, 2342.2, 0.004398]
     test_list.append(contadj_rans_oneram6)
 
     #############################

@@ -978,7 +978,7 @@ void CMultiGridIntegration::GetProlongated_Correction(unsigned short RunTime_EqS
   }
   END_SU2_OMP_FOR
 
-  /*--- Enforce Euler wall BC on corrections by projecting to tangent plane ---*/
+  /*--- Enforce Euler wall / symmetry plane BC on corrections by projecting to tangent plane ---*/
   sol_coarse->MultigridProjectEulerWall(geo_coarse, config, true);
 
   /*--- Remove any contributions from no-slip walls. ---*/
@@ -1362,7 +1362,7 @@ void CMultiGridIntegration::SetRestricted_Solution(unsigned short RunTime_EqSyst
     }
   }
 
-  /*--- Enforce Euler wall BC by projecting velocity to tangent plane ---*/
+  /*--- Enforce Euler wall / symmetry plane BC by projecting velocity to tangent plane ---*/
   sol_coarse->MultigridProjectEulerWall(geo_coarse, config, false);
 
   /*--- MPI the new interpolated solution ---*/
