@@ -484,9 +484,10 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
                             numerics_container[iZone][iInst], config[iZone],
                             FinestMesh, RunTime_EqSystem, &monitor);
 
-  /*--- Adapt the damping factors, only meaningful when MG_SMOOTH_EARLY_EXIT= YES. ---*/
+  /*--- Adapt the damping factors, only meaningful when MG_SMOOTH_EARLY_EXIT= YES.
+   *    Not in the discrete adjoint: every recording of the tape must use the same factors. ---*/
   const auto& mgOptsZone = config[iZone]->GetMGOptions();
-  if (mgOptsZone.MG_Smooth_EarlyExit) {
+  if (mgOptsZone.MG_Smooth_EarlyExit && !config[iZone]->GetDiscrete_Adjoint()) {
     BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
       constexpr passivedouble EMA_ALPHA = 0.02;
       const passivedouble fine_d0 = lastPreSmoothRMS[FinestMesh][0];
@@ -667,6 +668,16 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
     SetRestricted_Solution(RunTime_EqSystem, solver_fine, solver_coarse, geometry_fine, geometry_coarse, config);
 
     solver_coarse->Preprocessing(geometry_coarse, solver_container_coarse, config, iMesh+1, NO_RK_ITER, RunTime_EqSystem, false);
+
+    /*--- The symmetry and Euler wall conditions modify the old solution and the truncation error. Both are only
+     *    set for this cycle further below, reset them to not carry over the values of the previous cycle. ---*/
+
+    solver_coarse->Set_OldSolution();
+
+    SU2_OMP_FOR_STAT(roundUpDiv(geometry_coarse->GetnPointDomain(), omp_get_num_threads()))
+    for (auto iPoint = 0ul; iPoint < geometry_coarse->GetnPointDomain(); iPoint++)
+      solver_coarse->GetNodes()->SetRes_TruncErrorZero(iPoint);
+    END_SU2_OMP_FOR
 
     Space_Integration(geometry_coarse, solver_container_coarse, numerics_coarse, config, iMesh+1, NO_RK_ITER, RunTime_EqSystem);
 

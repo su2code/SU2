@@ -25,6 +25,9 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
+#include <array>
+
 #include "../../include/iteration/CFluidIteration.hpp"
 #include "../../include/output/COutput.hpp"
 #include "../../include/solvers/CEulerSolver.hpp"
@@ -280,8 +283,17 @@ bool CFluidIteration::Monitor(COutput* output, CIntegration**** integration, CGe
     output->ResetConvergenceMonitoring(config[val_iZone]->GetInnerIter());
   }
 
-  output->SetHistoryOutput(geometry[val_iZone][val_iInst][finestMesh], solver[val_iZone][val_iInst][finestMesh],
-                           config[val_iZone], config[val_iZone]->GetTimeIter(), config[val_iZone]->GetOuterIter(),
+  /*--- Keep the active level's flow residuals, but read deformation history from the only mesh solver, on MESH_0. ---*/
+  auto** historySolvers = solver[val_iZone][val_iInst][finestMesh];
+  std::array<CSolver*, MAX_SOLS> coarseHistory;
+  if (finestMesh != MESH_0 && config[val_iZone]->GetDeform_Mesh()) {
+    std::copy_n(historySolvers, MAX_SOLS, coarseHistory.begin());
+    coarseHistory[MESH_SOL] = solver[val_iZone][val_iInst][MESH_0][MESH_SOL];
+    historySolvers = coarseHistory.data();
+  }
+
+  output->SetHistoryOutput(geometry[val_iZone][val_iInst][finestMesh], historySolvers, config[val_iZone],
+                           config[val_iZone]->GetTimeIter(), config[val_iZone]->GetOuterIter(),
                            config[val_iZone]->GetInnerIter());
 
   auto StopCalc = output->GetConvergence();
@@ -295,9 +307,10 @@ bool CFluidIteration::Monitor(COutput* output, CIntegration**** integration, CGe
                                                                       config[val_iZone]);
   }
 
-  /* --- Checking convergence of Fixed CL mode to target CL, and perform finite differencing if needed  --*/
+  /* --- Checking convergence of Fixed CL mode to target CL, and perform finite differencing if needed.
+   *     The stop file and interrupt signals end the run without changing the AoA. --*/
 
-  if (config[val_iZone]->GetFixed_CL_Mode()) {
+  if (config[val_iZone]->GetFixed_CL_Mode() && !COutput::GetStopFileFound() && !COutput::GetInterruptReceived()) {
     StopCalc = MonitorFixed_CL(output, geometry[val_iZone][INST_0][MESH_0], solver[val_iZone][INST_0][MESH_0],
                                config[val_iZone]);
   }

@@ -136,11 +136,7 @@ void CParaviewPVTUFileWriter::WriteData(string val_filename) {
 
   /*--- Make the data of this rank self-contained and write its piece. ---*/
 
-  vector<unsigned long> usedPoints;
-  vector<passivedouble> pieceData;
-  CollectExternalPoints(usedPoints, pieceData);
-
-  int failed = !WritePiece(folderName + "/" + baseName + "_" + to_string(rank) + ".vtu", usedPoints, pieceData);
+  int failed = !WritePiece(folderName + "/" + baseName + "_" + to_string(rank) + ".vtu", CollectPoints());
   int anyFailed = 0;
   SU2_MPI::Allreduce(&failed, &anyFailed, 1, MPI_INT, MPI_MAX, SU2_MPI::GetComm());
   if (anyFailed) SU2_MPI::Error("Unable to write or close a PVTU piece for " + val_filename, CURRENT_FUNCTION);
@@ -160,14 +156,12 @@ void CParaviewPVTUFileWriter::WriteData(string val_filename) {
   UpdateBandwidth(elapsed);
 }
 
-void CParaviewPVTUFileWriter::CollectExternalPoints(vector<unsigned long>& usedPoints,
-                                                    vector<passivedouble>& pieceData) const {
-  const auto nFields = dataSorter->GetFieldNames().size();
-  const auto firstPoint = dataSorter->GetnPointCumulative(rank);
+CParaviewPVTUFileWriter::PiecePoints CParaviewPVTUFileWriter::CollectPoints() const {
+  PiecePoints points;
+  auto& usedPoints = points.globalIndex;
 
   /*--- The piece holds exactly the points used by the elements of this rank, wherever they live. ---*/
 
-  usedPoints.clear();
   usedPoints.reserve(dataSorter->GetnConn());
 
   for (auto type : ElemTypes) {
@@ -184,12 +178,35 @@ void CParaviewPVTUFileWriter::CollectExternalPoints(vector<unsigned long>& usedP
   if (usedPoints.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
     SU2_MPI::Error("Too many points in one piece of the Paraview parallel output.", CURRENT_FUNCTION);
 
-  /*--- Ask the rank that owns each point for its data. The points are sorted by their global index, and
+  /*--- Most points of a volume piece belong to the partition of this rank, their data is in the sorter as it was
+   before sorting. The surface sorters have no unsorted data, so all their points are external. Both lists are
+   sorted by global index. ---*/
+
+  vector<unsigned long> externalPoints;
+  {
+    const auto localPoints = dataSorter->GetUnsortedPoints();
+    points.nLocal = localPoints.size();
+    points.source.reserve(usedPoints.size());
+
+    auto local = localPoints.begin();
+    for (auto iPoint : usedPoints) {
+      while (local != localPoints.end() && local->first < iPoint) ++local;
+      if (local != localPoints.end() && local->first == iPoint) {
+        points.source.push_back(local->second);
+      } else {
+        points.source.push_back(points.nLocal + externalPoints.size());
+        externalPoints.push_back(iPoint);
+      }
+    }
+  }
+  points.nExternal = externalPoints.size();
+
+  /*--- Ask the rank that owns each of the other points for its data. The points are sorted by their global index, and
    the ranks own ranges of increasing global indices, so they are already grouped by rank. ---*/
 
   vector<int> nRequest(size, 0), nAnswer(size, 0), requestOffset(size + 1, 0), answerOffset(size + 1, 0);
 
-  for (auto iPoint : usedPoints) nRequest[dataSorter->FindProcessor(iPoint)]++;
+  for (auto iPoint : externalPoints) nRequest[dataSorter->FindProcessor(iPoint)]++;
 
   SU2_MPI::Alltoall(nRequest.data(), 1, MPI_INT, nAnswer.data(), 1, MPI_INT, SU2_MPI::GetComm());
 
@@ -205,14 +222,15 @@ void CParaviewPVTUFileWriter::CollectExternalPoints(vector<unsigned long>& usedP
 
   vector<unsigned long> answeredPoints(answerOffset[size]);
 
-  SU2_MPI::Alltoallv(usedPoints.data(), nRequest.data(), requestOffset.data(), MPI_UNSIGNED_LONG, answeredPoints.data(),
-                     nAnswer.data(), answerOffset.data(), MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
+  SU2_MPI::Alltoallv(externalPoints.data(), nRequest.data(), requestOffset.data(), MPI_UNSIGNED_LONG,
+                     answeredPoints.data(), nAnswer.data(), answerOffset.data(), MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
 
   /*--- Answer with the data of the points this rank owns, one field at a time so that the MPI counts are numbers
    of points. The data is passive, so the passive MPI wrapper is used also in AD builds. ---*/
 
-  const auto nPointsPiece = usedPoints.size();
-  pieceData.resize(nPointsPiece * nFields);
+  const auto nFields = dataSorter->GetFieldNames().size();
+  const auto firstPoint = dataSorter->GetnPointCumulative(rank);
+  points.externalData.resize(points.nExternal * nFields);
 
   vector<passivedouble> answerData(answeredPoints.size());
 
@@ -220,15 +238,17 @@ void CParaviewPVTUFileWriter::CollectExternalPoints(vector<unsigned long>& usedP
     for (size_t i = 0; i < answeredPoints.size(); i++)
       answerData[i] = dataSorter->GetData(iField, answeredPoints[i] - firstPoint);
 
-    auto* fieldData = nPointsPiece ? pieceData.data() + iField * nPointsPiece : nullptr;
+    auto* fieldData = points.nExternal ? points.externalData.data() + iField * points.nExternal : nullptr;
     SelectMPIWrapper<passivedouble>::W::Alltoallv(answerData.data(), nAnswer.data(), answerOffset.data(), MPI_DOUBLE,
                                                   fieldData, nRequest.data(), requestOffset.data(), MPI_DOUBLE,
                                                   SU2_MPI::GetComm());
   }
+
+  return points;
 }
 
-bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const vector<unsigned long>& usedPoints,
-                                         const vector<passivedouble>& pieceData) {
+bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const PiecePoints& points) {
+  const auto& usedPoints = points.globalIndex;
   const auto nPointsPiece = usedPoints.size();
   const auto& fieldNames = dataSorter->GetFieldNames();
   const auto nDim = dataSorter->GetnDim();
@@ -236,7 +256,7 @@ bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const vecto
   /*--- Local index of a point of the piece. ---*/
 
   auto localIndex = [&](unsigned long iPoint) {
-    return static_cast<unsigned long>(lower_bound(usedPoints.begin(), usedPoints.end(), iPoint) - usedPoints.begin());
+    return static_cast<int32_t>(lower_bound(usedPoints.begin(), usedPoints.end(), iPoint) - usedPoints.begin());
   };
 
   /*--- Connectivity and cell types of the piece. ---*/
@@ -250,7 +270,7 @@ bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const vecto
     SU2_MPI::Error("Too many connectivity entries in one piece of the Paraview parallel output.", CURRENT_FUNCTION);
   }
 
-  vector<unsigned long> connectivity, offsets;
+  vector<int32_t> connectivity, offsets;
   vector<uint8_t> types;
   connectivity.reserve(nConn);
   offsets.reserve(nElem);
@@ -261,7 +281,7 @@ bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const vecto
     for (unsigned long iElem = 0; iElem < dataSorter->GetnElem(type); iElem++) {
       for (unsigned short iNode = 0; iNode < nNodes; iNode++)
         connectivity.push_back(localIndex(dataSorter->GetElemConnectivity(type, iElem, iNode) - 1));
-      offsets.push_back(connectivity.size());
+      offsets.push_back(static_cast<int32_t>(connectivity.size()));
       types.push_back(static_cast<uint8_t>(type));
     }
   }
@@ -315,10 +335,13 @@ bool CParaviewPVTUFileWriter::WritePiece(const string& val_filename, const vecto
   fwrite(header.data(), sizeof(char), header.size(), file);
   fileSize = header.size();
 
-  /*--- The data of the piece is stored field by field. ---*/
+  /*--- The data of the points of this rank is read from the sorter, that of the other points is stored field by
+   field. ---*/
 
   auto pieceValue = [&](unsigned long iField, unsigned long iPoint) {
-    return pieceData[iField * nPointsPiece + iPoint];
+    const auto source = points.source[iPoint];
+    if (source < points.nLocal) return dataSorter->GetUnsortedData(source, iField);
+    return points.externalData[iField * points.nExternal + source - points.nLocal];
   };
 
   vector<passivedouble> buffer;
