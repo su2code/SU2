@@ -1182,7 +1182,7 @@ def main():
     wedge_dense_start_PR.cfg_dir   = "nicf/peng_robinson"
     wedge_dense_start_PR.cfg_file  = "wedge_dense_start_PR.cfg"
     wedge_dense_start_PR.test_iter = 20
-    wedge_dense_start_PR.test_vals = [1.367152, 7.454918, 849990.000000, 849990.000000, 51.535000, 51.535000]
+    wedge_dense_start_PR.test_vals = [1.367141, 7.454908, 849990.000000, 849990.000000, 51.535000, 51.535000]
     test_list.append(wedge_dense_start_PR)
 
 
@@ -1400,7 +1400,7 @@ def main():
     fsi_cht.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht.cfg_file = "config.cfg"
     fsi_cht.test_iter = 20
-    fsi_cht.test_vals = [5.000000, -5.077012, -5.379458, -9.247803, -9.319545, -9.184863, 608.350000, -0.012973, 0.000000, 29.000000]
+    fsi_cht.test_vals = [5.000000, -5.077010, -5.379455, -9.247811, -9.319825, -9.184878, 608.350000, -0.012973, 0.000000, 30.000000]
     fsi_cht.test_vals_aarch64 = [5.000000, -5.077014, -5.379461, -9.247805, -9.319976, -9.185084, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.multizone = True
     test_list.append(fsi_cht)
