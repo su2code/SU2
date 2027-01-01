@@ -1307,7 +1307,7 @@ void CAdjNSSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_contai
         ProjGridVel = 0.0; sq_vel = 0.0;
         vartheta = Psi[0] + Psi[nDim+1]*Enthalpy;
         for (iDim = 0; iDim < nDim; iDim++) {
-          ProjGridVel += GridVel[iDim]*Normal[iDim];
+          ProjGridVel += geometry->nodes->GetGridVel(iPoint)[iDim]*Normal[iDim];
           sq_vel      += 0.5*GridVel[iDim]*GridVel[iDim];
           vartheta    += GridVel[iDim]*phi[iDim];
         }
@@ -1766,7 +1766,7 @@ void CAdjNSSolver::BC_Isothermal_Wall(CGeometry *geometry, CSolver **solver_cont
         ProjVel = 0.0; sq_vel = 0.0; phi_u = 0.0; d_n = 0.0;
         phis1 = 0.0; phis2 = Psi[0] + Enthalpy * Psi[nVar-1];
         for (iDim = 0; iDim < nDim; iDim++) {
-          ProjVel += GridVel[iDim]*Normal[iDim];
+          ProjVel += geometry->nodes->GetGridVel(iPoint)[iDim]*Normal[iDim];
           sq_vel  += 0.5*GridVel[iDim]*GridVel[iDim];
           phis1   += Normal[iDim]*phi[iDim];
           phis2   += GridVel[iDim]*phi[iDim];

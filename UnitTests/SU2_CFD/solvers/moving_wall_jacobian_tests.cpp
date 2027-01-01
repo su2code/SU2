@@ -114,7 +114,8 @@ TEST_CASE("Jacobian of the work on moving no-slip walls", "[MovingWall]") {
 
 /*--- A wall that slides over a static mesh gives its velocity only to the no-slip condition. A uniform flow with the
  * velocity of the wall is then an exact solution on any mesh, also if the faces between the wall and the first interior
- * points are not parallel to the wall. ---*/
+ * points are not parallel to the wall. The velocity of the wall can also have a part normal to the faces (corners with
+ * other walls, curved walls). The wall then does no pressure work, because nothing crosses the faces. ---*/
 
 TEST_CASE("Uniform flow over a wall that moves with it on an irregular static mesh", "[MovingWall]") {
   for (const auto nDim : {2u, 3u}) {
@@ -131,7 +132,7 @@ TEST_CASE("Uniform flow over a wall that moves with it on an irregular static me
       test.AddOption(std::string("CONV_NUM_METHOD_FLOW= ") + (centered ? "JST" : "ROE"));
       test.AddOption("SURFACE_MOVEMENT= MOVING_WALL");
       test.AddOption("MARKER_MOVING= ( y_minus )");
-      test.AddOption("SURFACE_TRANSLATION_RATE= 100.0 0.0 0.0");
+      test.AddOption("SURFACE_TRANSLATION_RATE= 100.0 10.0 0.0");
       test.InitConfig();
       test.InitGeometry(true);
 
@@ -187,7 +188,10 @@ TEST_CASE("Uniform flow over a wall that moves with it on an irregular static me
       }
       CHECK(maxResidual / faceFlux < 1e-10);
 
-      /*--- The no-slip condition uses the velocity of the wall. ---*/
+      /*--- The no-slip condition uses the velocity of the wall. The heat flux is 0 and the flow is uniform, the wall
+       * adds no energy. Compare with the work of the pressure on a wall that moves the mesh. ---*/
+      solver->LinSysRes.SetValZero();
+      const double work = SU2_TYPE::GetValue(nodes->GetPressure(0)) * 10.0 * pow(0.25, nDim - 1);
       for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); ++iMarker) {
         if (config->GetMarker_All_TagBound(iMarker) != "y_minus") continue;
         for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; ++iVertex)
@@ -197,6 +201,7 @@ TEST_CASE("Uniform flow over a wall that moves with it on an irregular static me
           const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
           if (!geometry->nodes->GetDomain(iPoint)) continue;
           CHECK(SU2_TYPE::GetValue(nodes->GetSolution_Old(iPoint)[1] / density) == Approx(100.0));
+          CHECK(fabs(SU2_TYPE::GetValue(solver->LinSysRes(iPoint, nDim + 1))) / work < 1e-10);
         }
       }
     }

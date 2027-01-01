@@ -68,7 +68,7 @@ private:
                                           const CGeometry* geometry,
                                           const su2double* UnitNormal,
                                           su2double Area,
-                                          const su2double* GridVel,
+                                          const su2double* WallVel,
                                           su2double** Jacobian_i,
                                           su2double& Res_Conv,
                                           su2double& Res_Visc) const;
