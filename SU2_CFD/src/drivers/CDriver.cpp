@@ -803,6 +803,8 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
               "multizone, continuous adjoint and flamelet problems)." << endl;
   }
 
+  if (config->GetiInst() == INST_0) geometry[MESH_0]->WarnCurvedSymmetryMarkers(config);
+
   /*--- Visualize a dual control volume if requested ---*/
 
   if ((config->GetVisualize_CV() >= 0) &&

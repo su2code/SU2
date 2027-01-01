@@ -1335,6 +1335,13 @@ class CGeometry {
   void ComputeSurfStraightness(const CConfig* config, bool print_on_screen);
 
   /*!
+   * \brief Print a warning for each MARKER_SYM of a flow solver that is not a single line (2D) / plane (3D).
+   * \note Moving and deforming markers are not checked. Meant to be called once, for the initial fine grid.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void WarnCurvedSymmetryMarkers(const CConfig* config) const;
+
+  /*!
    * \brief Find and store all vertices on a sharp corner in the geometry.
    * \param[in] config - Definition of the particular problem.
    */
