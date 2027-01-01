@@ -173,13 +173,21 @@ def main():
     invwedge_a.test_vals_aarch64 = [-1.087632, -1.612395, -18.300342, -18.627725, -18.573744, 2.229346, 1.837978, 5.271057, 0.829815]
     test_list.append(invwedge_a)
 
-    # Inviscid single wedge, ausm+-up2, implicit
+    # Inviscid single wedge, ausm+-up2, explicit
     invwedge_ap2 = TestCase('invwedge_ap2')
     invwedge_ap2.cfg_dir = "nonequilibrium/invwedge"
     invwedge_ap2.cfg_file = "invwedge_ausmplusup2.cfg"
     invwedge_ap2.test_iter = 10
     invwedge_ap2.test_vals = [-0.982059, -1.506822, -16.735977, -17.063993, -17.009083, 2.354326, 1.482256, 5.373931, 0.927155]
     test_list.append(invwedge_ap2)
+
+    # Inviscid single wedge, ausm+-up2, implicit
+    invwedge_ap2_implicit = TestCase('invwedge_ap2_implicit')
+    invwedge_ap2_implicit.cfg_dir = "nonequilibrium/invwedge"
+    invwedge_ap2_implicit.cfg_file = "invwedge_ausmplusup2_implicit.cfg"
+    invwedge_ap2_implicit.test_iter = 10
+    invwedge_ap2_implicit.test_vals = [-1.428242, -1.953005, -32.000000, -32.000000, -24.978344, 1.890516, 1.443721, 4.928021, 0.493532]
+    test_list.append(invwedge_ap2_implicit)
 
     # Inviscid single wedge, msw, implicit
     invwedge_msw = TestCase('invwedge_msw')

@@ -43,7 +43,7 @@ TEST_CASE("The Jacobians of NEMO AUSM+-up2 agree with finite differences of the 
     for (const su2double direction : {1.0, -1.0}) {
       INFO("nDim = " << nDim << ", direction = " << direction);
 
-      /*--- Supersonic flow, the Jacobians are exact. ---*/
+      /*--- Supersonic flow normal to the face, the same direction on both sides: the Jacobians are exact. ---*/
       const NEMOFaceState fast_u = {5000.0, 900.0, 1200.0, fixture.Velocity(direction * 2200.0, 500.0)};
       const NEMOFaceState fast_d = {5600.0, 950.0, 1150.0, fixture.Velocity(direction * 2100.0, 650.0)};
       CHECK(error(direction, fast_u, fast_d) < 5e-5);

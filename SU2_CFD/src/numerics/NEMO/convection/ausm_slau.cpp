@@ -159,8 +159,9 @@ void CUpwAUSM_SLAU_Base_NEMO::ComputeJacobian(su2double** val_Jacobian_i, su2dou
   da_R[nSpecies + nDim + 1] =
       1.0 / (2.0 * Density_j * SoundSpeed_j) * ((1.0 + dPdU_j[nSpecies + nDim]) * dPdU_j[nSpecies + nDim + 1]);
 
-  /*--- Approximation: use the interface soundspeed that defines M_L and M_R, and neglect its derivatives. If the flow
-   is supersonic on both sides, in the same direction, the soundspeed cancels out and the Jacobians are exact. ---*/
+  /*--- Approximation: use the interface soundspeed that defines M_L and M_R, and neglect its derivatives. If the
+   velocity normal to the face is supersonic on both sides, in the same direction, the soundspeed cancels out and the
+   Jacobians are exact at first order. ---*/
   if (constantSoundSpeed) {
     SoundSpeed_i = A_F[0];
     SoundSpeed_j = A_F[1];
@@ -504,9 +505,10 @@ CUpwAUSMPLUSUP2_NEMO::CUpwAUSMPLUSUP2_NEMO(unsigned short val_nDim, unsigned sho
   Kp = 0.25;
   sigma = 1.0;
 
-  /*--- The Jacobians neglect the derivatives of the interface soundspeed, of the pressure diffusion term of the
-   interface Mach number, and of the terms with alpha and beta in the splittings. In the pressure flux, the velocity and
-   density of the last term are constant, and the derivatives of the two pressures have the weights of AUSM. ---*/
+  /*--- Besides the approximations of the AUSM Jacobian, the Jacobians neglect the derivatives of the interface
+   soundspeed, of the pressure diffusion term of the interface Mach number, and of the terms with alpha and beta in the
+   splittings. In the pressure flux, the velocity and density of the last term are constant, and the derivatives of the
+   two pressures have the weights of AUSM. ---*/
   constantSoundSpeed = true;
 
   if (Minf < EPS)
@@ -568,7 +570,8 @@ void CUpwAUSMPLUSUP2_NEMO::ComputeInterfaceQuantities(const CConfig* config, su2
   interface_mach = (M_LP + M_RM + Mp);
 
   /*--- Modified pressure flux ---*/
-  const su2double pFi = sqrt(0.5 * (sq_veli + sq_velj)) * (P_LP + P_RM - 1.0) * 0.5 * (Density_j + Density_i) * aF;
+  const su2double velF = sqrt(0.5 * (sq_veli + sq_velj));
+  const su2double pFi = velF * (P_LP + P_RM - 1.0) * 0.5 * (Density_j + Density_i) * aF;
 
   for (auto iDim = 0ul; iDim < nDim; iDim++) {
     pressure[iDim] =
@@ -576,7 +579,7 @@ void CUpwAUSMPLUSUP2_NEMO::ComputeInterfaceQuantities(const CConfig* config, su2
   }
 
   /*--- Derivatives of this pressure flux with respect to P_LP and P_RM, for the Jacobians ---*/
-  const su2double dpFi = sqrt(0.5 * (sq_veli + sq_velj)) * rhoF * aF;
+  const su2double dpFi = velF * rhoF * aF;
   SplitPressure_i = dpFi + 0.5 * (Pressure_i - Pressure_j);
   SplitPressure_j = dpFi - 0.5 * (Pressure_i - Pressure_j);
 }
