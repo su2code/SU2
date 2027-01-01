@@ -40,6 +40,7 @@ class CIncEulerSolver : public CFVMFlowSolverBase<CIncEulerVariable, ENUM_REGIME
 protected:
   vector<CFluidModel*> FluidModel;   /*!< \brief fluid model used in the solver. */
   StreamwisePeriodicValues SPvals, SPvalsUpdated;
+  vector<unsigned long> nBackflowFaces; /*!< \brief Outlet faces with reversed normal velocity, per marker. */
 
   bool pressure_based;
   su2activevector alpha_p;
@@ -193,6 +194,16 @@ public:
    * \return Value of the pressure at the infinity.
    */
   inline CFluidModel* GetFluidModel(void) const final { return FluidModel[omp_get_thread_num()]; }
+
+  /*!
+   * \brief Get the number of outlet faces of this rank with reversed normal velocity.
+   * \return Count summed over all outlet markers, finest grid only.
+   */
+  inline unsigned long GetnBackflowFaces() const final {
+    unsigned long total = 0;
+    for (const auto n : nBackflowFaces) total += n;
+    return total;
+  }
 
   /*!
    * \brief Compute the time step for solving the Euler equations.

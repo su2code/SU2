@@ -1239,6 +1239,9 @@ void CMultiGridGeometry::MatchActuator_Disk(const CConfig* config) {
 
 void CMultiGridGeometry::SetControlVolume(const CGeometry* fine_grid, unsigned short action) {
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+    /*--- Coarse coordinates change with the fine grid, any cached LSQ metrics are stale. ---*/
+    if (action != ALLOCATE) InvalidateLSQMetricCache();
+
     /*--- Compute the area of the coarse volume ---*/
     for (auto iCoarsePoint = 0u; iCoarsePoint < nPoint; iCoarsePoint++) {
       nodes->SetVolume(iCoarsePoint, 0.0);
@@ -1256,7 +1259,7 @@ void CMultiGridGeometry::SetControlVolume(const CGeometry* fine_grid, unsigned s
     }
     edges->SetZeroDiffusionCoeff();
 
-    /*--- Diffusion coefficient |n|/d of a fine edge, with d clipped as in the viscous Jacobians.
+    /*--- Diffusion coefficient |n|/d of a fine edge, d = |e|^2 / max(|e.n|/|n|, 0.1|e|) for the edge vector e.
      *    An agglomerated fine grid supplies its own summed coefficient. ---*/
     const bool fineIsAgglomerated = fine_grid->edges->GetDiffusionCoeff().size() > 0;
     auto fineDiffusionCoeff = [&](unsigned long iEdge) -> su2double {
@@ -1610,8 +1613,9 @@ CMultiGridGeometry::CFrontSeeds CMultiGridGeometry::SeedFrontNodes(const CGeomet
   CFrontSeeds seeds;
   vector<char> taken(fine_grid->GetnPoint(), 0);
 
-  /*--- Stiffness the smoother sees across an edge, from the dual face it carries. ---*/
-  auto edgeWeight = [&](unsigned long iPoint, unsigned short iNeigh) {
+  /*--- Stiffness the smoother sees across an edge, from the dual face it carries. The return type
+   *    is needed with AD, an expression would keep a reference to the local area. ---*/
+  auto edgeWeight = [&](unsigned long iPoint, unsigned short iNeigh) -> su2double {
     const auto jPoint = fine_grid->nodes->GetPoint(iPoint, iNeigh);
     const auto iEdge = fine_grid->nodes->GetEdge(iPoint, iNeigh);
     const su2double area = GeometryToolbox::Norm(nDim, fine_grid->edges->GetNormal(iEdge));

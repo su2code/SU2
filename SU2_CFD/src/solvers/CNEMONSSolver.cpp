@@ -40,8 +40,21 @@ CNEMONSSolver::CNEMONSSolver(CGeometry *geometry, CConfig *config, unsigned shor
   SU2_ZONE_SCOPED
 
   Viscosity_Inf      = config->GetViscosity_FreeStreamND();
-  Prandtl_Lam        = config->GetPrandtl_Lam();
   Prandtl_Turb       = config->GetPrandtl_Turb();
+
+  /*--- Only the fine-grid wall vertices need storage when a component is requested. ---*/
+  if (iMesh == MESH_0) {
+    for (unsigned short iField = 0; iField < config->GetnVolumeOutput(); ++iField) {
+      const auto field = config->GetVolumeOutput_Field(iField);
+      if (field == "HEAT_FLUX_COMPONENTS" || field == "HEAT_FLUX_TR" || field == "HEAT_FLUX_VE" ||
+          field == "HEAT_FLUX_DIFF") {
+        HeatFluxComponents.resize(nMarker);
+        for (unsigned long iMarker = 0; iMarker < nMarker; ++iMarker)
+          if (config->GetViscous_Wall(iMarker)) HeatFluxComponents[iMarker].resize(nVertex[iMarker]);
+        break;
+      }
+    }
+  }
 
   /*--- Initialize the secondary values for direct derivative approximations ---*/
   switch(config->GetDirectDiff()) {
@@ -144,33 +157,6 @@ unsigned long CNEMONSSolver::SetPrimitive_Variables(CSolver **solver_container,C
   return nonPhysicalPoints;
 }
 
-void CNEMONSSolver::SetPrimitive_Gradient_GG(CGeometry *geometry, const CConfig *config, bool reconstruction) {
-  SU2_ZONE_SCOPED
-
-  auto& gradient = reconstruction ? nodes->GetGradient_Reconstruction() : nodes->GetGradient_Primitive();
-  const auto comm = reconstruction? MPI_QUANTITIES::PRIMITIVE_GRAD_REC : MPI_QUANTITIES::PRIMITIVE_GRADIENT;
-  const auto commPer = reconstruction? PERIODIC_PRIM_GG_R : PERIODIC_PRIM_GG;
-
-  /*--- Get indices of species & mixture density ---*/
-  const unsigned short RHOS_INDEX = nodes->GetRhosIndex();
-  const unsigned short RHO_INDEX  = nodes->GetRhoIndex();
-
-  /*--- Modify species density to mass concentration ---*/
-  for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
-    su2double primitives_aux[MAXNVAR] = {0.0};
-    for (auto iVar = 0ul; iVar < nPrimVar; iVar++)
-      primitives_aux[iVar] = nodes->GetPrimitive(iPoint, iVar);
-    for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++)
-      primitives_aux[RHOS_INDEX+iSpecies] = primitives_aux[RHOS_INDEX+iSpecies]/primitives_aux[RHO_INDEX];
-    for (auto iVar = 0ul; iVar < nPrimVar; iVar++)
-      nodes->SetPrimitive_Aux(iPoint, iVar, primitives_aux[iVar] );
-  }
-
-  const auto& primitives = nodes->GetPrimitive_Aux();
-
-  computeGradientsGreenGauss(this, comm, commPer, *geometry, *config, primitives, 0, nPrimVarGrad, prim_idx.Velocity(), gradient);
-}
-
 void CNEMONSSolver::Viscous_Residual(CGeometry *geometry,
                                      CSolver **solver_container,
                                      CNumerics **numerics_container,
@@ -221,10 +207,42 @@ void CNEMONSSolver::Viscous_Residual(CGeometry *geometry,
   } //iEdge
 }
 
-void CNEMONSSolver::SetWallVelocity_Strong(unsigned long iPoint, const su2double *velocity) {
+void CNEMONSSolver::SetWallVelocity_Strong(const CConfig* config, unsigned long iPoint, const su2double* velocity) {
 
-  /*--- Store the wall velocity in the old solution, it is not changed by the update. ---*/
-  nodes->SetVelocity_Old(iPoint, velocity);
+  /*--- Impose the wall velocity on one conserved state and keep its internal energy. ---*/
+  auto UpdateWallState = [&](auto Get, auto Add) {
+    su2double density = 0.0;
+    for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++)
+      density += Get(iSpecies);
+
+    su2double mom2 = 0.0;
+    for (auto iDim = 0ul; iDim < nDim; iDim++) {
+      const su2double mom = Get(nSpecies+iDim);
+      mom2 += mom*mom;
+    }
+    su2double ke_old = 0.0;
+    if (density > EPS) ke_old = 0.5*mom2/density;
+
+    su2double vel2 = 0.0;
+    for (auto iDim = 0ul; iDim < nDim; iDim++) {
+      Add(nSpecies+iDim, density*velocity[iDim] - Get(nSpecies+iDim));
+      vel2 += velocity[iDim]*velocity[iDim];
+    }
+    Add(nSpecies+nDim, 0.5*density*vel2 - ke_old);
+  };
+
+  UpdateWallState(
+    [&](unsigned long iVar) -> su2double { return nodes->GetSolution_Old(iPoint, iVar); },
+    [&](unsigned long iVar, su2double delta) {
+      nodes->SetSolution_Old(iPoint, iVar, nodes->GetSolution_Old(iPoint, iVar) + delta);
+    });
+
+  /*--- Classical RK4 rebuilds the last stage from Solution_New, so that state needs the same wall velocity. ---*/
+  if (config->GetKind_TimeIntScheme() == CLASSICAL_RK4_EXPLICIT) {
+    UpdateWallState(
+      [&](unsigned long iVar) -> su2double { return nodes->GetSolution_New(iPoint, iVar); },
+      [&](unsigned long iVar, su2double delta) { nodes->AddSolution_New(iPoint, iVar, delta); });
+  }
 
   /*--- Remove any contribution to the momentum residual and truncation error at this node. ---*/
   for (auto iDim = 0ul; iDim < nDim; iDim++)
@@ -298,7 +316,7 @@ void CNEMONSSolver::BC_HeatFluxNonCatalytic_Wall(CGeometry *geometry,
     condition (Dirichlet). Fix the velocity and remove any
     contribution to the residual at this node. ---*/
     const su2double zero[MAXNDIM] = {0.0};
-    SetWallVelocity_Strong(iPoint, zero);
+    SetWallVelocity_Strong(config, iPoint, zero);
 
     /*--- Apply viscous residual to the linear system ---*/
     LinSysRes.SubtractBlock(iPoint, Res_Visc);
@@ -410,7 +428,7 @@ void CNEMONSSolver::BC_IsothermalNonCatalytic_Wall(CGeometry *geometry,
     /*--- Store the corrected velocity at the wall which will
      be zero (v = 0), unless there is grid motion (v = u_wall)---*/
     const su2double zero[MAXNDIM] = {0.0};
-    SetWallVelocity_Strong(iPoint, zero);
+    SetWallVelocity_Strong(config, iPoint, zero);
 
     /*--- Initialize viscous residual to zero ---*/
     for (auto iVar = 0ul; iVar < nVar; iVar ++) {Res_Visc[iVar] = 0.0;}
@@ -647,6 +665,7 @@ void CNEMONSSolver::BC_Smoluchowski_Maxwell(CGeometry *geometry,
 
 
   const bool ionization = config->GetIonization();
+  const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
 
   if (ionization) {
     SU2_MPI::Error("NEED TO TAKE A CLOSER LOOK AT THE JACOBIAN W/ IONIZATION", CURRENT_FUNCTION);
@@ -729,15 +748,18 @@ void CNEMONSSolver::BC_Smoluchowski_Maxwell(CGeometry *geometry,
     for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++)
       GasConstant += nodes->GetPrimitive(iPoint, RHOS_INDEX+iSpecies)/Density * Ru/Ms[iSpecies];
 
-    /*--- Calculate temperature gradients normal to surface---*/ //Doubt about minus sign
+    /*--- Calculate temperature gradients normal to surface---*/
     const su2double dTn = GeometryToolbox::DotProduct(nDim, Grad_PrimVar[T_INDEX], UnitNormal);
     const su2double dTven = GeometryToolbox::DotProduct(nDim, Grad_PrimVar[TVE_INDEX], UnitNormal);
 
     /*--- Calculate molecular mean free path ---*/
     const su2double Lambda = Viscosity/Density*sqrt(PI_NUMBER/(2.0*GasConstant*Ti));
 
+    /*--- Local Prandtl number from the wall viscosity and conductivity. ---*/
+    const su2double Prandtl_Local = Viscosity*Gamma*rhoCvtr/(Density*ktr);
+
     /*--- Use the vib.-el. temperature gradient directly so the slip is defined when dTn is zero. ---*/
-    const su2double SlipCoeff = ((2.0-TAC)/TAC)*2.0*Gamma/(Gamma+1.0)/Prandtl_Lam*Lambda;
+    const su2double SlipCoeff = ((2.0-TAC)/TAC)*2.0*Gamma/(Gamma+1.0)/Prandtl_Local*Lambda;
 
     su2double Tslip = SlipCoeff*dTn+Twall;
 
@@ -768,24 +790,68 @@ void CNEMONSSolver::BC_Smoluchowski_Maxwell(CGeometry *geometry,
 
     /*--- Store the Slip Velocity at the wall */
     for (auto iDim = 0ul; iDim < nDim; iDim++)
-      Vector[iDim] = Lambda/Viscosity*(2.0-TMAC)/TMAC*(TauTangent[iDim])-3.0/4.0*(Gamma-1.0)/Gamma*Prandtl_Lam/Pi*Vector_Tangent_HF[iDim];
+      Vector[iDim] = Lambda/Viscosity*(2.0-TMAC)/TMAC*(TauTangent[iDim])-3.0/4.0*(Gamma-1.0)/Gamma*Prandtl_Local/Pi*Vector_Tangent_HF[iDim];
+
+    /*--- Local 1D Robin slopes. Bound the relaxation so large Lambda/d cannot overshoot. ---*/
+    const su2double beta_V = ((2.0 - TMAC) / TMAC) * Lambda / dij;
+    const su2double beta_T = SlipCoeff / dij;
+    su2double beta_Tve = 0.0;
+    if (rhoCvve > EPS) beta_Tve = SlipCoeff * (kve * rhoCvtr) / (ktr * rhoCvve) / dij;
+
+    const su2double alpha_V_eff = min(alpha_V, 1.0 / (1.0 + beta_V));
+    const su2double alpha_T_eff = min(alpha_T, 1.0 / (1.0 + beta_T));
+    const su2double alpha_Tve_eff = min(alpha_T, 1.0 / (1.0 + beta_Tve));
 
     /*--- Apply under-relaxation ---*/
-    Tslip    = (1.0-alpha_T)*nodes->GetTemperature(iPoint)+(alpha_T)*Tslip;
-    Tslip_ve = (1.0-alpha_T)*nodes->GetTemperature_ve(iPoint)+(alpha_T)*Tslip_ve;
+    Tslip    = (1.0-alpha_T_eff)*Ti+(alpha_T_eff)*Tslip;
+    Tslip_ve = (1.0-alpha_Tve_eff)*nodes->GetTemperature_ve(iPoint)+(alpha_Tve_eff)*Tslip_ve;
 
     for (auto iDim = 0ul; iDim < nDim; iDim++){
-      Vector[iDim] = (1.0-alpha_V)*nodes->GetVelocity(iPoint,iDim)+(alpha_V)*Vector[iDim];
+      Vector[iDim] = (1.0-alpha_V_eff)*nodes->GetVelocity(iPoint,iDim)+(alpha_V_eff)*Vector[iDim];
     }
 
+    /*--- Keep the slip velocity tangent to the wall. ---*/
+    const su2double vDotN = GeometryToolbox::DotProduct(nDim, Vector, UnitNormal);
+    for (auto iDim = 0ul; iDim < nDim; iDim++) Vector[iDim] -= vDotN * UnitNormal[iDim];
+
+    /*--- Restriction and prolongation keep the wall momentum of coarse grids at zero. ---*/
+    if (geometry->GetMGLevel() != MESH_0) for (auto iDim = 0ul; iDim < nDim; iDim++) Vector[iDim] = 0.0;
+
     /*--- Impose the slip velocity as a strong boundary condition ---*/
-    SetWallVelocity_Strong(iPoint, Vector);
+    SetWallVelocity_Strong(config, iPoint, Vector);
 
     /*--- Weak enforcement of the slip temperatures on both energy equations ---*/
     SetWallEnergyFlux_Weak(iPoint, jPoint, Tslip, Tslip_ve, C, Area, dij, Res_Visc);
 
+    /*--- Work of the wall shear stress on the slipping gas. ---*/
+    Res_Visc[nSpecies+nDim] -= GeometryToolbox::DotProduct(nDim, TauTangent, Vector) * Area;
+
     /*--- Apply to the linear system ---*/
     LinSysRes.SubtractBlock(iPoint, Res_Visc);
+
+    /*--- Keep u = Vector after the density update, in both implicit and explicit steps. ---*/
+    if (implicit) {
+      su2mixedfloat* Jacobian_ii = Jacobian.GetBlock(iPoint, iPoint);
+      /*--- PrepareImplicitIteration later adds Vol/dt to the diagonal, so scale the species
+       * couplings by that same factor. The solved row then keeps d(rho u) = u_slip * d(rho). ---*/
+      su2double diagScale = 1.0;
+      const su2double dt = nodes->GetDelta_Time(iPoint);
+      if (dt != 0.0) {
+        const su2double vol = geometry->nodes->GetVolume(iPoint) + geometry->nodes->GetPeriodicVolume(iPoint);
+        diagScale += vol / dt;
+      }
+      for (auto iDim = 0ul; iDim < nDim; iDim++) {
+        Jacobian.DeleteValsRowi(iPoint, nSpecies+iDim);
+        for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++)
+          Jacobian_ii[(nSpecies+iDim)*nVar + iSpecies] = SU2_TYPE::GetValue(-diagScale * Vector[iDim]);
+      }
+    } else {
+      su2double sumMassRes = 0.0;
+      for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++)
+        sumMassRes += LinSysRes(iPoint, iSpecies);
+      for (auto iDim = 0ul; iDim < nDim; iDim++)
+        LinSysRes(iPoint, nSpecies+iDim) = Vector[iDim] * sumMassRes;
+    }
   }
   END_SU2_OMP_FOR
 }

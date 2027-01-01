@@ -8,6 +8,16 @@ import subprocess
 CASES = (
     ("HeatSourceRemoved", "HEAT_SOURCE options were removed"),
     ("HeatSourceRemovedRadiation", "HEAT_SOURCE options were removed"),
+    (
+        "OutletBackflowNegativeTemperature",
+        "needs a positive (or zero: average of the outgoing flow) total temperature",
+    ),
+    (
+        "NemoNavierStokesDiscreteAdjoint",
+        "The discrete adjoint is not available for this solver",
+    ),
+    ("CanteraFlameFront", "FLAME_FRONT is not available"),
+    ("CanteraSparkNoEnergy", "requires INC_ENERGY_EQUATION= YES"),
 )
 
 
@@ -32,6 +42,13 @@ def main():
             check=False,
         )
         if result.returncode == 0 or expected not in result.stdout:
+            # A non AD SU2_CFD build rejects DISCRETE_ADJOINT before the solver check.
+            if (
+                tag == "NemoNavierStokesDiscreteAdjoint"
+                and "requires AD support" in result.stdout
+            ):
+                print("SKIP: " + tag + " needs an AD build", flush=True)
+                continue
             raise RuntimeError(
                 "Config check "
                 + tag

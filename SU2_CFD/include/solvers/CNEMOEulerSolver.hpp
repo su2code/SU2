@@ -41,9 +41,7 @@
 class CNEMOEulerSolver : public CFVMFlowSolverBase<CNEMOEulerVariable, ENUM_REGIME::COMPRESSIBLE> {
 protected:
 
-  su2double
-  Prandtl_Lam = 0.0,              /*!< \brief Laminar Prandtl number. */
-  Prandtl_Turb = 0.0;             /*!< \brief Turbulent Prandtl number. */
+  su2double Prandtl_Turb = 0.0;   /*!< \brief Turbulent Prandtl number. */
 
   unsigned short nSpecies;        /*!< \brief Number of species in the gas mixture. */
 

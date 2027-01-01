@@ -230,6 +230,13 @@ class CEdge {
   inline su2double GetDiffusionCoeff(unsigned long iEdge) const { return DiffusionCoeff(iEdge); }
 
   /*!
+   * \brief Factor on the summed coefficients in the viscous fluxes of a coarse grid, 0.75 per coarsening.
+   * \note 0.5 per coarsening gives the coefficient of the centroid distance on regular 2x2(x2) agglomeration.
+   * \param[in] iMesh - Multigrid level.
+   */
+  static inline passivedouble GetDiffusionScale(unsigned short iMesh) { return std::pow(0.75, iMesh); }
+
+  /*!
    * \brief Get the summed diffusion coefficients of all edges, empty on a grid that is not agglomerated.
    */
   inline const su2activevector& GetDiffusionCoeff() const { return DiffusionCoeff; }
