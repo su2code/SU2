@@ -31,8 +31,10 @@
 #include "../../include/linear_algebra/CMatrixInverse.hpp"
 #include "../../include/toolboxes/allocation_toolbox.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -357,8 +359,16 @@ void CSysMatrix<ScalarType>::Initialize(unsigned long npoint, unsigned long npoi
      * levels_ilu unconditionally; the host/OMP path only needs it when both multi-threaded and
      * requested via config. ---*/
     if (useCuda || (omp_get_max_threads() > 1 && config->GetIluOptions().LevelScheduling)) {
-      levels_ilu = computeLevels(pat_ilu.l);
+      /*--- The levels only cover the domain points, like the thread partitions. ---*/
+      const auto& pat_l = pat_ilu.l;
+      su2vector<su2uint> outerPtr(nPointDomain + 1);
+      for (auto i = 0ul; i <= nPointDomain; ++i) outerPtr(i) = pat_l.outerPtr()[i];
+      su2vector<su2uint> innerIdx(outerPtr(nPointDomain));
+      for (auto k = 0ul; k < innerIdx.size(); ++k) innerIdx(k) = pat_l.innerIdx()[k];
+      levels_ilu = computeLevels(CCompressedSparsePatternUL(std::move(outerPtr), std::move(innerIdx)));
     }
+    level_waits_fwd.clear();
+    level_waits_bwd.clear();
 
     /*--- Coloring for the GPU iterative factorization, see IluFactorColorKernel. Colors are
      * true independent sets of the (domain-only, symmetric) dependency graph, computed the same
@@ -525,6 +535,10 @@ void CSysMatrix<ScalarType>::Initialize(unsigned long npoint, unsigned long npoi
            << endl;
       break;
     }
+  }
+
+  if (ilu_needed && !levels_ilu.empty() && !useCuda && num_threads > 1) {
+    BuildLevelWaits();
   }
 
   /*--- Generate MKL Kernels ---*/
@@ -1124,6 +1138,115 @@ void CSysMatrix<ScalarType>::ComputeJacobiPreconditioner(const CSysVector<Scalar
 }
 
 template <class ScalarType>
+void CSysMatrix<ScalarType>::BuildLevelWaits() {
+  const auto nThreads = static_cast<unsigned long>(omp_get_max_threads());
+  const auto nLevels = levels_ilu.getOuterSize();
+
+  /*--- Level and owning thread of each row, the rows of a level are split in equal contiguous slices. ---*/
+
+  std::vector<unsigned long> level(nPointDomain, 0), owner(nPointDomain, 0);
+  for (unsigned long iLevel = 0; iLevel < nLevels; ++iLevel) {
+    const unsigned long n = levels_ilu.getNumNonZeros(iLevel);
+    for (unsigned long iThread = 0; iThread < nThreads; ++iThread) {
+      for (auto k = LevelSliceBegin(n, iThread, nThreads); k < LevelSliceBegin(n, iThread + 1, nThreads); ++k) {
+        const auto iPoint = levels_ilu.getInnerIdx(iLevel, k);
+        level[iPoint] = iLevel;
+        owner[iPoint] = iThread;
+      }
+    }
+  }
+
+  /*--- Steps are appended in sweep order, keeping only the threads actually waited for. ---*/
+
+  bool valid = true;
+  std::vector<uint32_t> wait(nThreads);
+
+  auto build = [&](bool forward, LevelWaits& waits) {
+    waits.ptr.assign(1, 0);
+    for (unsigned long iStep = 0; iStep < nLevels; ++iStep) {
+      const auto iLevel = forward ? iStep : nLevels - 1 - iStep;
+      const unsigned long n = levels_ilu.getNumNonZeros(iLevel);
+
+      for (unsigned long iThread = 0; iThread < nThreads; ++iThread) {
+        std::fill(wait.begin(), wait.end(), 0);
+
+        for (auto k = LevelSliceBegin(n, iThread, nThreads); k < LevelSliceBegin(n, iThread + 1, nThreads); ++k) {
+          const auto iPoint = levels_ilu.getInnerIdx(iLevel, k);
+          if (forward) {
+            for (auto kl = ilu.row_ptr_l[iPoint]; kl < ilu.row_ptr_l[iPoint + 1]; ++kl) {
+              const auto jPoint = ilu.col_ind_l[kl];
+              if (level[jPoint] >= iLevel) valid = false;
+              wait[owner[jPoint]] = std::max<uint32_t>(wait[owner[jPoint]], level[jPoint] + 1);
+            }
+          } else {
+            for (auto ku = ilu.row_ptr_u[iPoint]; ku < ilu.row_ptr_u[iPoint + 1]; ++ku) {
+              const auto jPoint = ilu.col_ind_u[ku];
+              if (jPoint >= nPointDomain) break;
+              if (level[jPoint] <= iLevel) valid = false;
+              wait[owner[jPoint]] = std::max<uint32_t>(wait[owner[jPoint]], nLevels - level[jPoint]);
+            }
+          }
+        }
+        for (unsigned long jThread = 0; jThread < nThreads; ++jThread) {
+          if ((jThread == iThread) || (wait[jThread] == 0)) continue;
+          waits.thread.push_back(jThread);
+          waits.steps.push_back(wait[jThread]);
+        }
+        waits.ptr.push_back(waits.thread.size());
+      }
+    }
+  };
+
+  build(true, level_waits_fwd);
+  build(false, level_waits_bwd);
+
+  if (!valid) {
+    SU2_MPI::Error("ILU level scheduling requires a structurally symmetric sparse pattern.", CURRENT_FUNCTION);
+  }
+
+  level_num_threads = nThreads;
+  level_progress = std::vector<LevelProgress>(nThreads);
+}
+
+template <class ScalarType>
+template <class F>
+void CSysMatrix<ScalarType>::LevelSweep(bool forward, bool barrier_before, const F& row_func) const {
+  const auto nThreads = level_num_threads;
+  const auto iThread = static_cast<unsigned long>(omp_get_thread_num());
+  const auto nLevels = levels_ilu.getOuterSize();
+  const auto& waits = forward ? level_waits_fwd : level_waits_bwd;
+
+  /*--- All counters are equal at the start of a sweep. ---*/
+  if (barrier_before) {
+    SU2_OMP_BARRIER
+  }
+
+  auto& progress = level_progress[iThread].steps;
+  const uint64_t base = progress.load(std::memory_order_relaxed);
+
+  for (unsigned long iStep = 0; iStep < nLevels; ++iStep) {
+    const auto entry = iStep * nThreads + iThread;
+
+    for (auto k = waits.ptr[entry]; k < waits.ptr[entry + 1]; ++k) {
+      const uint64_t target = base + waits.steps[k];
+      const auto& other = level_progress[waits.thread[k]].steps;
+      for (unsigned spin = 0; other.load(std::memory_order_acquire) < target; ++spin) {
+        if (spin > 4096) std::this_thread::yield();
+      }
+    }
+
+    const auto iLevel = forward ? iStep : nLevels - 1 - iStep;
+    const unsigned long n = levels_ilu.getNumNonZeros(iLevel);
+    for (auto k = LevelSliceBegin(n, iThread, nThreads); k < LevelSliceBegin(n, iThread + 1, nThreads); ++k) {
+      row_func(levels_ilu.getInnerIdx(iLevel, k));
+    }
+    progress.store(base + iStep + 1, std::memory_order_release);
+  }
+
+  SU2_OMP_BARRIER
+}
+
+template <class ScalarType>
 void CSysMatrix<ScalarType>::BuildILUPreconditioner() {
   SU2_ZONE_SCOPED
 
@@ -1222,7 +1345,12 @@ void CSysMatrix<ScalarType>::BuildILUPreconditioner() {
     InvertDiagonalBlockILUMatrix(iPoint);
   };
 
-  if (levels_ilu.empty()) {
+  if (UseLevelWaits()) {
+    LevelSweep(true, true, [&](const auto iPoint) {
+      InitIluRow(iPoint);
+      BuildIluRow(iPoint, 0ul, nPointDomain);
+    });
+  } else if (levels_ilu.empty()) {
     /*--- Each OMP thread will work on the submatrix defined from
      * row/col "begin" to row/col "end-1" (i.e. the range [begin,end[).
      * Which is exactly what the MPI-only implementation does. ---*/
@@ -1319,7 +1447,11 @@ void CSysMatrix<ScalarType>::ComputeILUPreconditioner(const CSysVector<ScalarTyp
     MatrixVectorProduct(invUii, aux_vec, &prod[iPoint * nVar]);
   };
 
-  if (levels_ilu.empty()) {
+  if (UseLevelWaits()) {
+    /*--- The coherent-view barrier above and the end of the forward sweep synchronize the team. ---*/
+    LevelSweep(true, false, [&](const auto iPoint) { ForwardSolve(iPoint, 0ul); });
+    LevelSweep(false, false, [&](const auto iPoint) { BackwardSolve(iPoint, nPointDomain); });
+  } else if (levels_ilu.empty()) {
     SU2_OMP_FOR_STAT(1)
     for (unsigned long thread = 0; thread < omp_num_parts; ++thread) {
       const auto begin = omp_partitions[thread];
