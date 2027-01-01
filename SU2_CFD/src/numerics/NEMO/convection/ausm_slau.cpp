@@ -575,8 +575,8 @@ CUpwAUSMPLUSM_NEMO::CUpwAUSMPLUSM_NEMO(unsigned short val_nDim, unsigned short v
 void CUpwAUSMPLUSM_NEMO::ComputeInterfaceQuantities(const CConfig* config, su2double* pressure,
                                                     su2double& interface_mach, su2double* interface_soundspeed) {
   /*--- Calculate interface numerical gamma and critical speed of sound of the velocity normal to the face, Chen et al.
-   (2020), Eqs. (28) and (29), where V is the tangential velocity as in Kim et al. (2001), and where the enthalpy
-   does not include the formation enthalpies. ---*/
+   (2020), Eqs. (28) and (29), where V is the tangential velocity to satisfy the Prandtl relation of an oblique shock,
+   and where the enthalpy does not include the formation enthalpies. ---*/
   Gamma_ij = 0.5 * (Gamma_i + Gamma_j);
   const su2double Enthalpy_norm_i = pow(SoundSpeed_i, 2) / (Gamma_i - 1.0) + 0.5 * pow(ProjVelocity_i, 2);
   const su2double Enthalpy_norm_j = pow(SoundSpeed_j, 2) / (Gamma_j - 1.0) + 0.5 * pow(ProjVelocity_j, 2);
