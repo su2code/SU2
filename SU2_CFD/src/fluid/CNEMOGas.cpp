@@ -196,16 +196,9 @@ void CNEMOGas::ComputedPdU(const su2double *V, const vector<su2double>& val_eves
   /*--- Species density derivatives (heavy species span [nEl, nSpecies)) ---*/
   su2double ef = 0.0;
   for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++) {
-<<<<<<< HEAD
-    ef = Enthalpy_Formation[iSpecies] - Ru/MolarMass[iSpecies]*Ref_Temperature[iSpecies];
-    val_dPdU[iSpecies] = T*Ru/MolarMass[iSpecies] + Ru*conc/rhoCvtr *
-                         (-Cvtrs[iSpecies]*(T-Ref_Temperature[iSpecies]) -
-                         ef + 0.5*sqvel);
-=======
     ef = Enthalpy_Formation[iSpecies] - Ru / MolarMass[iSpecies] * Ref_Temperature[iSpecies];
     val_dPdU[iSpecies] = T * Ru / MolarMass[iSpecies] +
                          Ru * conc / rhoCvtr * (-Cvtrs[iSpecies] * (T - Ref_Temperature[iSpecies]) - ef + 0.5 * sqvel);
->>>>>>> origin/develop
   }
 
   if (nEl > 0) {
@@ -216,12 +209,6 @@ void CNEMOGas::ComputedPdU(const su2double *V, const vector<su2double>& val_eves
       }
       val_dPdU[0] -= rho_el * Ru / MolarMass[0] * val_eves[0] / rhoCvve;
     }
-<<<<<<< HEAD
-    ef = Enthalpy_Formation[0] - Ru/MolarMass[0]*Ref_Temperature[0];
-    val_dPdU[0] = Ru*conc/rhoCvtr * (-ef + 0.5*sqvel) + Ru/MolarMass[0]*Tve
-                - rho_el*Ru/MolarMass[0] * (3.0/2.0*Ru/MolarMass[0]*Tve)/rhoCvve;
-=======
->>>>>>> origin/develop
   }
 
   /*--- Momentum derivatives ---*/
@@ -232,15 +219,10 @@ void CNEMOGas::ComputedPdU(const su2double *V, const vector<su2double>& val_eves
   val_dPdU[nSpecies+nDim]   = conc*Ru / rhoCvtr;
 
   /*--- Vib.-el energy derivative ---*/
-<<<<<<< HEAD
-  val_dPdU[nSpecies+nDim+1] = -val_dPdU[nSpecies+nDim];
-  if (rhoCvve != 0.) val_dPdU[nSpecies+nDim+1] += rho_el*Ru/MolarMass[0]*1.0/rhoCvve;
-=======
   val_dPdU[nSpecies + nDim + 1] = -val_dPdU[nSpecies + nDim];
   if (nEl > 0 && rhoCvve != 0.0) {
     val_dPdU[nSpecies + nDim + 1] += rho_el * Ru / MolarMass[0] / rhoCvve;
   }
->>>>>>> origin/develop
 
 }
 
@@ -261,25 +243,14 @@ void CNEMOGas::ComputedTdU(const su2double *V, su2double *val_dTdU){
 
   /*--- Calculate supporting quantities ---*/
   const su2double v2 = GeometryToolbox::SquaredNorm(nDim, &V[VEL_INDEX]);
-  su2double ef = 0.0;
+
   /*--- Species density derivatives ---*/
   for (iSpecies = 0; iSpecies < nEl; iSpecies++) {
     val_dTdU[iSpecies] = (0.5 * v2) / rhoCvtr;
   }
   for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++) {
-<<<<<<< HEAD
-    ef    = Enthalpy_Formation[iSpecies] - Ru/MolarMass[iSpecies]*Ref_Temperature[iSpecies];
-    val_dTdU[iSpecies]   = (-ef + 0.5*v2 + Cvtrs[iSpecies]*(Ref_Temperature[iSpecies]-T)) / rhoCvtr;
-=======
     su2double ef = Enthalpy_Formation[iSpecies] - Ru / MolarMass[iSpecies] * Ref_Temperature[iSpecies];
     val_dTdU[iSpecies] = (-ef + 0.5 * v2 + Cvtrs[iSpecies] * (Ref_Temperature[iSpecies] - T)) / rhoCvtr;
->>>>>>> origin/develop
-  }
-
-  // Electrons
-  if (ionization){
-    ef = Enthalpy_Formation[0] - Ru/MolarMass[0]*Ref_Temperature[0];
-    val_dTdU[0] = (-ef + 0.5*v2)/rhoCvtr;
   }
 
   /*--- Momentum derivatives ---*/
@@ -313,27 +284,11 @@ void CNEMOGas::ComputedTvedU(const su2double *V, const vector<su2double>& val_ev
   }
 
   /*--- Species density derivatives ---*/
-<<<<<<< HEAD
-  if(rhoCvve == 0.) {
-    for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) 
-      val_dTvedU[iSpecies] = 0.0;
-  } else {
-    for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) 
-      val_dTvedU[iSpecies] = -val_eves[iSpecies]/rhoCvve;
-=======
   for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) {
     val_dTvedU[iSpecies] = -val_eves[iSpecies] / rhoCvve;
->>>>>>> origin/develop
   }
 
-<<<<<<< HEAD
-  /*--- Energy derivatives ---*/
-  val_dTvedU[nSpecies+nDim]   = 0.0;
-  if (rhoCvve == 0.) val_dTvedU[nSpecies+nDim+1] = 0.0;
-  else val_dTvedU[nSpecies+nDim+1] = 1.0 / rhoCvve;
-=======
   /*--- Vib.-el energy derivative ---*/
   val_dTvedU[nSpecies + nDim + 1] = 1.0 / rhoCvve;
->>>>>>> origin/develop
 
 }
