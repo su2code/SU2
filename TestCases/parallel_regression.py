@@ -47,7 +47,7 @@ def main():
     cfd_cantera_dc_ch4.cfg_dir = "combustion/1step_methane_air"
     cfd_cantera_dc_ch4.cfg_file = "2d_slit_burner_fluid.cfg"
     cfd_cantera_dc_ch4.test_iter = 10
-    cfd_cantera_dc_ch4.test_vals = [-12.897456, -15.221907, -12.810578, 10.000000, -1.813986, 1000.000000]
+    cfd_cantera_dc_ch4.test_vals = [-10.321425, -10.672808, -10.234548, 10.000000, -1.454126, 1000.000000]
     cfd_cantera_dc_ch4.new_output = True
     test_list.append(cfd_cantera_dc_ch4)
 
@@ -56,7 +56,7 @@ def main():
     cfd_cantera_dc_h2.cfg_dir = "combustion/h2o2_hydrogen_air"
     cfd_cantera_dc_h2.cfg_file = "2d_slit_burner_h2.cfg"
     cfd_cantera_dc_h2.test_iter = 10
-    cfd_cantera_dc_h2.test_vals = [-9.280829, -10.397693, -32.000000, 5.000000, -2.034084, 100.000000]
+    cfd_cantera_dc_h2.test_vals = [-9.450119, -10.516947, -32.000000, 5.000000, -2.124081, 100.000000]
     cfd_cantera_dc_h2.new_output = True
     test_list.append(cfd_cantera_dc_h2)
 
@@ -65,9 +65,105 @@ def main():
     species3_primitiveVenturi_CANTERA.cfg_dir = "species_transport/venturi_primitive_3species"
     species3_primitiveVenturi_CANTERA.cfg_file = "species3_primitiveVenturi_CANTERA.cfg"
     species3_primitiveVenturi_CANTERA.test_iter = 50
-    species3_primitiveVenturi_CANTERA.test_vals = [-5.571969, -5.073427, -5.050712, -0.611972, -6.786045, 0.189742, -5.943206, -6.528233, 5.000000, -1.674880, 5.000000, -5.114981, 5.000000, -2.431520, 0.000002, 0.000002, 0.000000, 0.000000]
+    species3_primitiveVenturi_CANTERA.test_vals = [-5.572621, -5.074973, -5.051679, -0.613919, -6.787625, 0.191080, -5.943803, -6.528830, 5.000000, -1.676242, 5.000000, -5.116470, 5.000000, -2.425771, 0.000002, 0.000002, 0.000000, 0.000000]
     species3_primitiveVenturi_CANTERA.new_output = True
     test_list.append(species3_primitiveVenturi_CANTERA)
+
+    # 2D supersonic channel, autoignition of lean premixed hydrogen-air (compressible solver)
+    cfd_cantera_dc_h2_supersonic = TestCase('cfd_cantera_dc_h2_supersonic')
+    cfd_cantera_dc_h2_supersonic.cfg_dir = "combustion/supersonic_h2_channel"
+    cfd_cantera_dc_h2_supersonic.cfg_file = "supersonic_h2_channel.cfg"
+    cfd_cantera_dc_h2_supersonic.test_iter = 100
+    cfd_cantera_dc_h2_supersonic.test_vals = [-3.651786, 2.428359, -8.248384, -5.730912, -5.522953, 10.000000]
+    cfd_cantera_dc_h2_supersonic.new_output = True
+    test_list.append(cfd_cantera_dc_h2_supersonic)
+
+    # Same case with multigrid
+    cfd_cantera_dc_h2_supersonic_mg = TestCase('cfd_cantera_dc_h2_supersonic_mg')
+    cfd_cantera_dc_h2_supersonic_mg.cfg_dir = "combustion/supersonic_h2_channel"
+    cfd_cantera_dc_h2_supersonic_mg.cfg_file = "supersonic_h2_channel_mg.cfg"
+    cfd_cantera_dc_h2_supersonic_mg.test_iter = 100
+    cfd_cantera_dc_h2_supersonic_mg.test_vals = [-3.678021, 2.402132, -8.261177, -5.754253, -5.537074, 10.000000]
+    cfd_cantera_dc_h2_supersonic_mg.new_output = True
+    test_list.append(cfd_cantera_dc_h2_supersonic_mg)
+
+    # Same case restarted from a partially ignited solution
+    cfd_cantera_dc_h2_supersonic_restart = TestCase('cfd_cantera_dc_h2_supersonic_restart')
+    cfd_cantera_dc_h2_supersonic_restart.cfg_dir = "combustion/supersonic_h2_channel"
+    cfd_cantera_dc_h2_supersonic_restart.cfg_file = "supersonic_h2_channel_restart.cfg"
+    cfd_cantera_dc_h2_supersonic_restart.test_iter = 20
+    cfd_cantera_dc_h2_supersonic_restart.test_vals = [-4.317541, 1.777572, -7.595376, -6.329614, -5.194720, 10.000000]
+    cfd_cantera_dc_h2_supersonic_restart.new_output = True
+    test_list.append(cfd_cantera_dc_h2_supersonic_restart)
+
+    # 2D laminar channel, isothermal wall, O2/N2 (compressible solver, Riemann inlet/outlet)
+    cfd_cantera_channel_isothermal = TestCase('cfd_cantera_channel_isothermal')
+    cfd_cantera_channel_isothermal.cfg_dir = "combustion/channel_heat_transfer"
+    cfd_cantera_channel_isothermal.cfg_file = "channel_isothermal.cfg"
+    cfd_cantera_channel_isothermal.test_iter = 100
+    cfd_cantera_channel_isothermal.test_vals = [-5.436595, -0.595737, -18.583730, -6.026886, 1434.300000]
+    # The O2 residual is at round-off level, the composition is uniform.
+    cfd_cantera_channel_isothermal.tol = [1e-5, 1e-5, 0.1, 1e-5, 1e-5]
+    cfd_cantera_channel_isothermal.new_output = True
+    test_list.append(cfd_cantera_channel_isothermal)
+
+    # Same channel with the SST model and an inlet composition that differs from the initial one
+    cfd_cantera_channel_sst = TestCase('cfd_cantera_channel_sst')
+    cfd_cantera_channel_sst.cfg_dir = "combustion/channel_heat_transfer"
+    cfd_cantera_channel_sst.cfg_file = "channel_isothermal_sst.cfg"
+    cfd_cantera_channel_sst.test_iter = 100
+    cfd_cantera_channel_sst.test_vals = [-5.405464, -0.566380, -4.205428, -6.447971, -6.542197, 1492.600000]
+    cfd_cantera_channel_sst.new_output = True
+    test_list.append(cfd_cantera_channel_sst)
+
+    # 2D laminar channel, uniform wall heat flux, O2/N2 (compressible solver)
+    cfd_cantera_channel_heatflux = TestCase('cfd_cantera_channel_heatflux')
+    cfd_cantera_channel_heatflux.cfg_dir = "combustion/channel_heat_transfer"
+    cfd_cantera_channel_heatflux.cfg_file = "channel_heatflux.cfg"
+    cfd_cantera_channel_heatflux.test_iter = 100
+    cfd_cantera_channel_heatflux.test_vals = [-6.360539, -1.088154, -18.613339, -6.025363, -200.000000]
+    # The O2 residual is at round-off level, the composition is uniform.
+    cfd_cantera_channel_heatflux.tol = [1e-5, 1e-5, 0.1, 1e-5, 1e-5]
+    cfd_cantera_channel_heatflux.new_output = True
+    test_list.append(cfd_cantera_channel_heatflux)
+
+    # 2D laminar channel at Mach 0.01 with low-Mach correction (compressible solver)
+    cfd_cantera_channel_lowmach = TestCase('cfd_cantera_channel_lowmach')
+    cfd_cantera_channel_lowmach.cfg_dir = "combustion/channel_heat_transfer"
+    cfd_cantera_channel_lowmach.cfg_file = "channel_lowmach.cfg"
+    cfd_cantera_channel_lowmach.test_iter = 100
+    cfd_cantera_channel_lowmach.test_vals = [-5.425097, -0.603555, -18.597440, -6.205809, 1409.000000]
+    # The O2 residual is at round-off level, the composition is uniform.
+    cfd_cantera_channel_lowmach.tol = [1e-5, 1e-5, 0.1, 1e-5, 1e-5]
+    cfd_cantera_channel_lowmach.new_output = True
+    test_list.append(cfd_cantera_channel_lowmach)
+
+    # Axisymmetric pipe with radial H2 diffusion, adiabatic wall (compressible solver)
+    cfd_cantera_pipe_axisymmetric = TestCase('cfd_cantera_pipe_axisymmetric')
+    cfd_cantera_pipe_axisymmetric.cfg_dir = "combustion/channel_heat_transfer"
+    cfd_cantera_pipe_axisymmetric.cfg_file = "pipe_h2_axisymmetric.cfg"
+    cfd_cantera_pipe_axisymmetric.test_iter = 100
+    cfd_cantera_pipe_axisymmetric.test_vals = [-8.102641, -3.080263, -10.421194, -1.781048, 399.540000, 399.540000]
+    cfd_cantera_pipe_axisymmetric.new_output = True
+    test_list.append(cfd_cantera_pipe_axisymmetric)
+
+    # Same pipe with the HLLC scheme
+    cfd_cantera_pipe_axisymmetric_hllc = TestCase('cfd_cantera_pipe_axisymmetric_hllc')
+    cfd_cantera_pipe_axisymmetric_hllc.cfg_dir = "combustion/channel_heat_transfer"
+    cfd_cantera_pipe_axisymmetric_hllc.cfg_file = "pipe_h2_axisymmetric_hllc.cfg"
+    cfd_cantera_pipe_axisymmetric_hllc.test_iter = 100
+    cfd_cantera_pipe_axisymmetric_hllc.test_vals = [-8.102477, -3.080337, -10.424651, -1.751210, 399.660000, 399.660000]
+    cfd_cantera_pipe_axisymmetric_hllc.new_output = True
+    test_list.append(cfd_cantera_pipe_axisymmetric_hllc)
+
+    # Conjugate heat transfer, laminar channel (compressible solver) and solid wall
+    cfd_cantera_channel_cht = TestCase('cfd_cantera_channel_cht')
+    cfd_cantera_channel_cht.cfg_dir = "combustion/channel_heat_transfer"
+    cfd_cantera_channel_cht.cfg_file = "cht_channel.cfg"
+    cfd_cantera_channel_cht.test_iter = 100
+    cfd_cantera_channel_cht.test_vals = [-3.118449, 1.931716, -1.193970, 760.760000, -834.610000]
+    cfd_cantera_channel_cht.multizone = True
+    test_list.append(cfd_cantera_channel_cht)
 
     #######################
     ### Flamelet solver ###
@@ -1930,7 +2026,7 @@ def main():
     edge_VW.cfg_dir   = "nicf/edge"
     edge_VW.cfg_file  = "edge_VW.cfg"
     edge_VW.test_iter = 20
-    edge_VW.test_vals = [-4.478306, 1.723006, -0.000009, 0.000000]
+    edge_VW.test_vals = [-4.477869, 1.723443, -0.000009, 0.000000]
     test_list.append(edge_VW)
 
     # Rarefaction shock wave edge_PPR
@@ -1938,7 +2034,7 @@ def main():
     edge_PPR.cfg_dir   = "nicf/edge"
     edge_PPR.cfg_file  = "edge_PPR.cfg"
     edge_PPR.test_iter = 20
-    edge_PPR.test_vals = [-8.395110, -2.236894, -0.000034, 0.000000]
+    edge_PPR.test_vals = [-8.389774, -2.231606, -0.000034, 0.000000]
     test_list.append(edge_PPR)
 
     # Rarefaction Q1D nozzle, include CoolProp fluid model
@@ -1964,7 +2060,7 @@ def main():
     datadriven_fluidModel.cfg_dir   = "nicf/datadriven"
     datadriven_fluidModel.cfg_file  = "datadriven_nozzle.cfg"
     datadriven_fluidModel.test_iter = 50
-    datadriven_fluidModel.test_vals = [-5.772083, -2.793971, -3.757967, -0.619363, -1.476238, 1.691659]
+    datadriven_fluidModel.test_vals = [-5.772093, -2.793938, -3.757973, -0.619358, -1.476308, 1.691742]
     test_list.append(datadriven_fluidModel)
 
     ######################################

@@ -87,7 +87,8 @@ class CSpeciesSolver : public CScalarSolver<CSpeciesVariable> {
    * \brief Evaluate the Cantera chemistry of a point and store its source terms and heat release.
    * \return The species block of the chemical source Jacobian, or nullptr if it is not computed.
    */
-  const su2double* ComputeChemistry(CFluidModel* fluid_model, const CVariable* flowNodes, unsigned long iPoint);
+  const su2double* ComputeChemistry(const CConfig* config, CFluidModel* fluid_model, const CVariable* flowNodes,
+                                    unsigned long iPoint);
 
   /*!
    * \brief Load a solution from a restart file.

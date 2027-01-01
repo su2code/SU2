@@ -727,29 +727,21 @@ CNumerics::ResidualType<> CUpwGeneralHLLC_Flow::ComputeResidual(const CConfig* c
 
   Rrho = ( sqrt(Density_i) + sqrt(Density_j) );
 
-  sq_velRoe        = 0.0;
   RoeProjVelocity  = 0.0;
 
   for (iDim = 0; iDim < nDim; iDim++) {
     RoeVelocity[iDim] = ( Velocity_i[iDim] * sqrt(Density_i) + Velocity_j[iDim] * sqrt(Density_j) ) / Rrho;
-    sq_velRoe        +=  RoeVelocity[iDim] * RoeVelocity[iDim];
     RoeProjVelocity  +=  RoeVelocity[iDim] * UnitNormal[iDim];
   }
 
-  /*--- Mean Roe variables iPoint and jPoint ---*/
+  /*--- Roe-averaged speed of sound. Averaging the speeds of sound of both sides keeps it real across composition
+   jumps, and it is equal to the Roe average for an ideal gas. ---*/
 
-  RoeKappa = 0.5 * ( Kappa_i + Kappa_j );
-  RoeChi   = 0.5 * ( Chi_i + Chi_j );
-  RoeDensity = sqrt( Density_i * Density_j );
-  RoeEnthalpy = ( sqrt(Density_j) * Enthalpy_j + sqrt(Density_i) * Enthalpy_i) / Rrho;
+  const su2double weight_i = sqrt(Density_i) / Rrho, weight_j = sqrt(Density_j) / Rrho;
+  const su2double sq_velJump = GeometryToolbox::SquaredDistance(nDim, Velocity_i, Velocity_j);
 
-  VinokurMontagne();
-
-  /*--- Roe-averaged speed of sound ---*/
-
-  //RoeSoundSpeed2 = RoeChi + RoeKappa * ( RoeEnthalpy - 0.5 * sq_velRoe );
-  RoeSoundSpeed  = sqrt( RoeChi + RoeKappa * ( RoeEnthalpy - 0.5 * sq_velRoe
-                        - ( sqrt(Density_j) * turb_ke_j + sqrt(Density_i) * turb_ke_i ) / Rrho ) );
+  RoeSoundSpeed = sqrt( weight_i * SoundSpeed_i * SoundSpeed_i + weight_j * SoundSpeed_j * SoundSpeed_j
+                        + 0.25 * ( Kappa_i + Kappa_j ) * weight_i * weight_j * sq_velJump );
 
   /*--- Speed of sound at L and R ---*/
 
@@ -1147,29 +1139,4 @@ CNumerics::ResidualType<> CUpwGeneralHLLC_Flow::ComputeResidual(const CConfig* c
     }
   }
   return ResidualType<>(Flux, Jacobian_i, Jacobian_j);
-}
-
-void CUpwGeneralHLLC_Flow::VinokurMontagne() {
-
-  su2double delta_rhoStaticEnergy, delta_rho, delta_p, err_P, s, D;
-
-  delta_rho = Density_j - Density_i;
-  delta_p   = Pressure_j - Pressure_i;
-
-  RoeKappaStaticEnthalpy = 0.5 * ( StaticEnthalpy_i * Kappa_i + StaticEnthalpy_j * Kappa_j );
-
-  s = RoeChi + RoeKappaStaticEnthalpy;
-
-  D = s*s * delta_rho * delta_rho + delta_p * delta_p;
-
-  delta_rhoStaticEnergy = Density_j * StaticEnergy_j - Density_i * StaticEnergy_i;
-
-  err_P = delta_p - RoeChi * delta_rho - RoeKappa * delta_rhoStaticEnergy;
-
-  if (abs((D - delta_p*err_P)/Density_i) > 1e-3 && abs(delta_rho/Density_i) > 1e-3 && s/Density_i > 1e-3) {
-
-    RoeKappa = ( D * RoeKappa ) / ( D - delta_p * err_P );
-    RoeChi   = ( D * RoeChi+ s*s * delta_rho * err_P ) / ( D - delta_p * err_P );
-
-  }
 }

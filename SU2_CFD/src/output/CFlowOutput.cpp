@@ -263,6 +263,7 @@ void CFlowOutput::SetAnalyzeSurface(const CSolver* const*solver, const CGeometry
                The total enthalpy is computed without the turbulent kinetic energy, as in the boundary
                conditions and the turbomachinery output. ---*/
               Temperature     = flow_nodes->GetTemperature(iPoint);
+              if (species) fluidModel->SetComposition(species_nodes->GetSolution()[iPoint]);
               fluidModel->SetTDState_Prho(Pressure, Density);
               const su2double Entropy = fluidModel->GetEntropy();
               const su2double TotalEnthalpy = fluidModel->GetStaticEnergy() + Pressure / Density + 0.5 * Velocity2;

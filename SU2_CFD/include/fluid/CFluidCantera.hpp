@@ -1,6 +1,6 @@
 /*!
  * \file CFluidCantera.hpp
- * \brief  Defines the multicomponent incompressible Ideal Gas model for reacting flows.
+ * \brief  Defines the multicomponent Ideal Gas model for reacting flows.
  * \author T. Economon, Cristopher Morales Ubal
  * \version 8.6.0 "Harrier"
  *
@@ -43,7 +43,7 @@ class ThermoPhase;
 
 /*!
  * \class CFluidCantera
- * \brief Child class for defining reacting incompressible ideal gas mixture model.
+ * \brief Child class for defining reacting ideal gas mixture model, for the incompressible and compressible solvers.
  * \author: T. Economon, Cristopher Morales Ubal
  */
 class CFluidCantera final : public CFluidModel {
@@ -52,7 +52,7 @@ class CFluidCantera final : public CFluidModel {
   const size_t n_species_mixture;           /*!< \brief Number of species in mixture. */
   const su2double Pressure_Thermodynamic; /*!< \brief Constant pressure thermodynamic. */
   const su2double Prandtl_Turb_Number;    /*!< \brief Prandlt turbulent number.*/
-  const bool turbulent_conductivity;      /*!< \brief Add the eddy conductivity (CONSTANT_PRANDTL_TURB). */
+  const bool turbulent_conductivity;      /*!< \brief Add the eddy conductivity (incompressible, CONSTANT_PRANDTL_TURB). */
   const su2double Schmidt_Turb_Number;    /*!< \brief Schmidt turbulent number.*/
   const string Transport_Model;           /*!< \brief Transport model used for computing mixture properties*/
   const string Chemical_MechanismFile;    /*!< \brief Chemical reaction mechanism used for in cantera*/
@@ -60,6 +60,7 @@ class CFluidCantera final : public CFluidModel {
   const bool Combustion;                  /*!< \brief Flag for problems involving combustion.*/
   const su2double Chemistry_Min_Temperature; /*!< \brief Temperature below which the chemistry is skipped. */
   const bool Correction_Velocity;            /*!< \brief The diffusive species fluxes are corrected to sum to zero. */
+  const bool Constant_Energy;                /*!< \brief The source Jacobian is at constant internal energy (compressible). */
   const bool Source_Jacobian;                /*!< \brief Compute the species block of the source Jacobian. */
 
   su2double Heat_Release{0.0};                 /*!< \brief heat release due to combustion */
@@ -72,7 +73,7 @@ class CFluidCantera final : public CFluidModel {
   std::vector<su2double> chemicalSourceJacobianBlock; /*!< \brief Row-major species block of the source Jacobian. */
   std::vector<double> netProductionRatesDdT;   /*!< \brief Temperature derivative of the net production rates. */
   std::vector<long> transportedIndex;          /*!< \brief Index of each mechanism species among the independent species, -1 if none. */
-  std::vector<double> enthalpyDifference;      /*!< \brief Mass enthalpy of each independent species minus that of the last. */
+  std::vector<double> energyDifference;        /*!< \brief Mass enthalpy or internal energy of each independent species minus that of the last. */
   std::vector<su2double> enthalpyFormation;    /*!< \brief Enthalpy of formation of the transported species. */
   const std::vector<double> molarMasses;             /*!< \brief Molar masses of all mechanism species. */
   std::vector<double> massFractions;           /*!< \brief Mass fractions of all mechanism species. */
@@ -105,6 +106,20 @@ class CFluidCantera final : public CFluidModel {
    * \brief Set the thermodynamic state at the given temperature and the current composition.
    */
   void SetThermoState(double val_temperature);
+
+  /*!
+   * \brief Copy the thermodynamic properties and their derivatives at frozen composition from the Cantera state.
+   */
+  void ReadThermoState();
+
+  /*!
+   * \brief Newton iteration on temperature for value(T) = target inside the temperature bounds.
+   * \note Without a positive initial temperature, the start is one Newton step from the reference temperature.
+   * \return Whether the iteration converged.
+   */
+  template <class SetState, class Value, class Slope>
+  bool SolveTemperature(double target, double& temperature, const SetState& setState, const Value& value,
+                        const Slope& slope) const;
 
   /*!
    * \brief Evaluate viscosity and conductivity of the current state when they are out of date.
@@ -163,7 +178,7 @@ class CFluidCantera final : public CFluidModel {
 
   /*!
    * \brief Get the row-major block of derivatives of the independent species sources with respect to their
-   *        density-weighted mass fractions, at constant enthalpy and density.
+   *        density-weighted mass fractions, at constant density and enthalpy (internal energy if compressible).
    */
   inline const su2double* GetChemicalSourceJacobianBlock() const override {
     return Source_Jacobian ? chemicalSourceJacobianBlock.data() : nullptr;
@@ -208,6 +223,53 @@ class CFluidCantera final : public CFluidModel {
    */
   bool SolveTDState_h(su2double val_enthalpy, su2double val_temperature_guess,
                       const su2double* val_scalars) override;
+
+  /*!
+   * \brief Set the mixture composition used by the state evaluations without scalar arguments.
+   * \param[in] val_scalars - Scalar mass fractions.
+   */
+  void SetComposition(const su2double* val_scalars) override;
+
+  /*!
+   * \brief Set the state from density and internal energy, starting the temperature iteration from the reference.
+   */
+  inline void SetTDState_rhoe(su2double rho, su2double e) override { SolveTDState_rhoe(rho, e, 0.0); }
+
+  /*!
+   * \brief Set the state from density and internal energy by Newton iteration on temperature.
+   * \return True if the iteration converged inside the range of the thermodynamic data.
+   */
+  bool SolveTDState_rhoe(su2double rho, su2double e, su2double val_temperature_guess) override;
+
+  /*!
+   * \brief Set the state from pressure and temperature.
+   */
+  void SetTDState_PT(su2double P, su2double T) override;
+
+  /*!
+   * \brief Set the state from pressure and density.
+   */
+  void SetTDState_Prho(su2double P, su2double rho) override;
+
+  /*!
+   * \brief Set the state from pressure and density.
+   */
+  inline void SetEnergy_Prho(su2double P, su2double rho) override { SetTDState_Prho(P, rho); }
+
+  /*!
+   * \brief Set the state from density and temperature.
+   */
+  void SetTDState_rhoT(su2double rho, su2double T) override;
+
+  /*!
+   * \brief Set the state from enthalpy and entropy, with the ideal gas pressure dependence of the entropy.
+   */
+  void SetTDState_hs(su2double h, su2double s) override;
+
+  /*!
+   * \brief Set the state from pressure and entropy.
+   */
+  void SetTDState_Ps(su2double P, su2double s) override;
 
   /*!
    * \brief Set the equilibrium state of the transported species at constant enthalpy and pressure.

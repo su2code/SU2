@@ -360,7 +360,7 @@ void CSpeciesSolver::Preprocessing(CGeometry* geometry, CSolver** solver_contain
   fluid_model->SetMassDiffusivityModel(config);
 
   /*--- The flow solver evaluates the Cantera mass diffusivities together with the enthalpy diffusion
-   *    (CIncNSSolver::ComputeEnthalpyDiffusionTerms) and stores them in its variables. ---*/
+   *    (CFVMFlowSolverBase::ComputeEnthalpyDiffusionTerms) and stores them in its variables. ---*/
   const bool diffusivity_from_flow = (config->GetKind_FluidModel() == FLUID_CANTERA) && config->GetEnergy_Equation();
   const CVariable* flowNodes = solver_container[FLOW_SOL]->GetNodes();
 
@@ -374,7 +374,7 @@ void CSpeciesSolver::Preprocessing(CGeometry* geometry, CSolver** solver_contain
     }
 
     if (chemistry) {
-      ComputeChemistry(fluid_model, flowNodes, iPoint);
+      ComputeChemistry(config, fluid_model, flowNodes, iPoint);
     } else {
       fluid_model->SetTDState_T(flowNodes->GetTemperature(iPoint), nodes->GetSolution(iPoint));
     }
@@ -776,7 +776,7 @@ void CSpeciesSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
 
     SU2_OMP_FOR_DYN(omp_chunk_size)
     for (auto iPoint = 0u; iPoint < nPointDomain; iPoint++) {
-      const su2double* block = ComputeChemistry(solver_container[FLOW_SOL]->GetFluidModel(), flowNodes, iPoint);
+      const su2double* block = ComputeChemistry(config, solver_container[FLOW_SOL]->GetFluidModel(), flowNodes, iPoint);
       numerics->SetChemicalSourceTerm(nodes->GetChemicalSourceTerm(iPoint));
       numerics->SetChemicalSourceJacobian(block);
 
@@ -800,9 +800,14 @@ void CSpeciesSolver::Source_Residual(CGeometry *geometry, CSolver **solver_conta
   }
 }
 
-const su2double* CSpeciesSolver::ComputeChemistry(CFluidModel* fluid_model, const CVariable* flowNodes,
-                                                 unsigned long iPoint) {
-  fluid_model->SetTDState_T(flowNodes->GetTemperature(iPoint), nodes->GetSolution(iPoint));
+const su2double* CSpeciesSolver::ComputeChemistry(const CConfig* config, CFluidModel* fluid_model,
+                                                 const CVariable* flowNodes, unsigned long iPoint) {
+  if (config->GetKind_Regime() == ENUM_REGIME::COMPRESSIBLE) {
+    fluid_model->SetComposition(nodes->GetSolution(iPoint));
+    fluid_model->SetTDState_rhoT(flowNodes->GetDensity(iPoint), flowNodes->GetTemperature(iPoint));
+  } else {
+    fluid_model->SetTDState_T(flowNodes->GetTemperature(iPoint), nodes->GetSolution(iPoint));
+  }
   fluid_model->ComputeChemicalSourceTerm();
   nodes->SetHeatRelease(iPoint, fluid_model->GetHeatRelease());
   for (auto iVar = 0u; iVar <= nVar; iVar++) {
