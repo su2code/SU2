@@ -328,7 +328,7 @@ def main():
     turb_flatplate.test_vals = [-5.325038, -6.483381, -0.187349, 0.003684, 10.000000, -2.140656]
     test_list.append(turb_flatplate)
 
-    # FLAT PLATE, SST, FULL MULTIGRID STARTUP, TURBULENCE SUB-ITERATIONS
+    # FLAT PLATE, SST, FULL MULTIGRID STARTUP
     turb_flatplate_sst_fullmg           = TestCase('turb_flatplate_sst_fullmg')
     turb_flatplate_sst_fullmg.cfg_dir   = "rans/flatplate"
     turb_flatplate_sst_fullmg.cfg_file  = "turb_SST_flatplate_fullmg.cfg"

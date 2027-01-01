@@ -2112,7 +2112,8 @@ void CSolver::AdaptCFLNumber(CGeometry **geometry,
     if (iMesh == MESH_0) {
       MGFactor[iMesh] = 1.0;
     } else {
-      MGFactor[iMesh] = MGFactor[iMesh-1]*config->GetMGOptions().MG_CflScaling[iMesh-1];
+      const su2double CFLRatio = config->GetCFL(iMesh)/config->GetCFL(iMesh-1);
+      MGFactor[iMesh] = MGFactor[iMesh-1]*CFLRatio;
     }
 
     /* Check whether we achieved the requested reduction in the linear
@@ -2258,12 +2259,12 @@ void CSolver::AdaptCFLNumber(CGeometry **geometry,
         CFLFactor = CFLFactorIncrease;
       }
 
-      /* Check if we are hitting the min or max and adjust, the limits scale with the level. */
+      /* Check if we are hitting the min or max and adjust. */
 
-      if (CFL*CFLFactor <= CFLMin*MGFactor[iMesh]) {
+      if (CFL*CFLFactor <= CFLMin) {
         CFL       = CFLMin;
         CFLFactor = MGFactor[iMesh];
-      } else if (CFL*CFLFactor >= CFLMax*MGFactor[iMesh]) {
+      } else if (CFL*CFLFactor >= CFLMax) {
         CFL       = CFLMax;
         CFLFactor = MGFactor[iMesh];
       }

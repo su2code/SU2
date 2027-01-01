@@ -160,13 +160,6 @@ private:
   void SetProlongated_Solution(unsigned short RunTime_EqSystem, CSolver *sol_fine, CSolver *sol_coarse,
                                CGeometry *geo_fine, CGeometry *geo_coarse, CConfig *config);
 
-  /*!
-   * \brief Set the solution of every fine child to the solution of its coarse parent.
-   * \param[in,out] sol_fine - Solver on the fine grid.
-   * \param[in] sol_coarse - Solver on the coarse grid.
-   * \param[in] geo_coarse - Geometrical definition of the coarse grid.
-   */
-  void InjectSolutionToChildren(CSolver *sol_fine, CSolver *sol_coarse, CGeometry *geo_coarse);
 
   /*!
    * \brief Apply post-smoothing iterations on the fine grid after prolongation.
@@ -214,18 +207,6 @@ private:
    */
   void GetProlongated_Correction(unsigned short RunTime_EqSystem, CSolver *sol_fine, CSolver *sol_coarse,
                                  CGeometry *geo_fine, CGeometry *geo_coarse, CConfig *config);
-
-  /*!
-   * \brief Pass the parent value to every child of the first nCoarse coarse CVs.
-   * \param[in] sol_coarse - Solver on the coarse grid.
-   * \param[in] geo_coarse - Geometrical definition of the coarse grid.
-   * \param[in] useSolution - Read Solution instead of Solution_Old.
-   * \param[in] nCoarse - Number of coarse CVs to visit.
-   * \param[in] store - Called with each fine point and its values.
-   */
-  template <class StoreFn>
-  void InjectAtChildren(CSolver *sol_coarse, CGeometry *geo_coarse, bool useSolution, unsigned long nCoarse,
-                        StoreFn&& store) const;
 
   /*!
    * \brief Do an implicit smoothing of the prolongated correction.
@@ -354,7 +335,8 @@ private:
                         passivedouble lastRMS[2], char& exitReason,
                         passivedouble& worstStepRatio, unsigned short& worstStep);
 
-  /*--- CConfig rejects a larger MGLEVEL, so the per-level arrays below always fit. ---*/
+  static constexpr int MAX_MG_LEVELS = 10;
+
   /*--- Bounds the fixed-size stack buffers in the restriction and prolongation kernels,
    *    independently of the CSysMatrix limit of the same name. ---*/
   static constexpr unsigned short MAXNVAR = MAX_SOLVER_VARS;
@@ -367,32 +349,25 @@ private:
   passivedouble mg_fine_rms_ema = 0.0;       /*!< \brief EMA of fine-grid pre-smooth RMS across cycles; cross-cycle trend signal. */
   passivedouble last_crossCycleRatio = 1.0;  /*!< \brief crossCycleRatio from the most recent cycle; stored for display only. */
 
-  unsigned short lastPreSmoothIters[MAX_MGLEVELS+1] = {};
-  unsigned short lastPostSmoothIters[MAX_MGLEVELS+1] = {};
-  unsigned short lastCorrecSmoothIters[MAX_MGLEVELS+1] = {};
+  /*--- Actual iteration counts per MG level, filled each cycle for the compact output summary. ---*/
+  unsigned short lastPreSmoothIters[MAX_MG_LEVELS+1] = {};
+  unsigned short lastPostSmoothIters[MAX_MG_LEVELS+1] = {};
+  unsigned short lastCorrecSmoothIters[MAX_MG_LEVELS+1] = {};
   /*--- Early-exit reason per level: 'T'=threshold, 'S'=stagnation, ' '=ran to completion. ---*/
-  char lastPreSmoothExitReason[MAX_MGLEVELS+1]  = {};
-  char lastPostSmoothExitReason[MAX_MGLEVELS+1] = {};
+  char lastPreSmoothExitReason[MAX_MG_LEVELS+1]  = {};
+  char lastPostSmoothExitReason[MAX_MG_LEVELS+1] = {};
 
   /*--- Per-level start/end RMS residual for adaptive damping. ---*/
-  passivedouble lastPreSmoothRMS[MAX_MGLEVELS+1][2] = {};
-  passivedouble lastPostSmoothRMS[MAX_MGLEVELS+1][2] = {};
-  passivedouble lastCorrecSmoothRMS[MAX_MGLEVELS+1][2] = {};
+  passivedouble lastPreSmoothRMS[MAX_MG_LEVELS+1][2] = {};
+  passivedouble lastPostSmoothRMS[MAX_MG_LEVELS+1][2] = {};
+  passivedouble lastCorrecSmoothRMS[MAX_MG_LEVELS+1][2] = {};
 
   /*--- Per-level worst step-to-step amplification seen inside a smoothing phase.
    *    step==0 means no intra-smoother ratio was available (fewer than 2 sweeps). ---*/
-  passivedouble lastPreSmoothWorstStepRatio[MAX_MGLEVELS+1] = {};
-  passivedouble lastPostSmoothWorstStepRatio[MAX_MGLEVELS+1] = {};
-  unsigned short lastPreSmoothWorstStep[MAX_MGLEVELS+1] = {};
-  unsigned short lastPostSmoothWorstStep[MAX_MGLEVELS+1] = {};
-
-  /*--- Linear solver iterations and final relative residual of each smoothing step, per level. ---*/
-  struct LinSolInfo {
-    unsigned long iters;
-    passivedouble res;
-  };
-  std::vector<LinSolInfo> lastPreLinSol[MAX_MGLEVELS+1];
-  std::vector<LinSolInfo> lastPostLinSol[MAX_MGLEVELS+1];
+  passivedouble lastPreSmoothWorstStepRatio[MAX_MG_LEVELS+1] = {};
+  passivedouble lastPostSmoothWorstStepRatio[MAX_MG_LEVELS+1] = {};
+  unsigned short lastPreSmoothWorstStep[MAX_MG_LEVELS+1] = {};
+  unsigned short lastPostSmoothWorstStep[MAX_MG_LEVELS+1] = {};
 
   /*! \brief FinestMesh observed on the previous call; 0 also serves as the sentinel forcing a
    *  reset on the first call, since a FULL cycle starts at FinestMesh == nMGLevels > 0. */

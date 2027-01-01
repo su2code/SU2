@@ -5487,6 +5487,11 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
 
   if (Restart || ((Kind_MGCycle == MG_CYCLE::FULL) && (ContinuousAdjoint || DiscreteAdjoint))) Kind_MGCycle = MG_CYCLE::V;
 
+  /*--- The multigrid arrays hold at most 10 coarse levels (CMultiGridIntegration::MAX_MG_LEVELS). ---*/
+  if (nMGLevels > 10) {
+    SU2_MPI::Error("MGLEVEL must be between 0 and 10; larger multigrid hierarchies are not supported.", CURRENT_FUNCTION);
+  }
+
   FinestMesh = MESH_0;
   if (Kind_MGCycle == MG_CYCLE::FULL) FinestMesh = nMGLevels;
 
@@ -5525,13 +5530,6 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   Kappa_4th_Flow = jst_coeff[1];
   Kappa_2nd_AdjFlow = jst_adj_coeff[0];
   Kappa_4th_AdjFlow = jst_adj_coeff[1];
-
-  /*--- The multigrid integration carries per-level arrays of this size. ---*/
-
-  if (nMGLevels > MAX_MGLEVELS) {
-    SU2_MPI::Error("MGLEVEL is larger than the supported maximum of " + std::to_string(MAX_MGLEVELS) + ".",
-                   CURRENT_FUNCTION);
-  }
 
   /*--- The default JST_SENSOR_COEFF values leave too much background dissipation for the LD2 scheme:
         use a smaller default unless set explicitly. ---*/
