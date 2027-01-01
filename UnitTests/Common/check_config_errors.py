@@ -16,6 +16,7 @@ CASES = (
         "NemoNavierStokesDiscreteAdjoint",
         "The discrete adjoint is not available for this solver",
     ),
+    ("CanteraFlameFront", "FLAME_FRONT is not available"),
 )
 
 
