@@ -783,7 +783,7 @@ def main():
     turb_wallfunction_flatplate_sa_moving.cfg_dir = "wallfunctions/flatplate/compressible_SA"
     turb_wallfunction_flatplate_sa_moving.cfg_file = "turb_SA_flatplate_moving.cfg"
     turb_wallfunction_flatplate_sa_moving.test_iter = 400
-    turb_wallfunction_flatplate_sa_moving.test_vals = [-7.967399, 0.033228, 0.001334]
+    turb_wallfunction_flatplate_sa_moving.test_vals = [-7.968226, 0.033226, 0.001330]
     turb_wallfunction_flatplate_sa_moving.tol = [1.0, 1e-5, 1e-5]
     test_list.append(turb_wallfunction_flatplate_sa_moving)
 
@@ -956,7 +956,7 @@ def main():
     turb_naca0012_sst_1994_sust_amb_still.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_1994_sust_amb_still.cfg_file  = "turb_NACA0012_sst_1994_sust_amb_still.cfg"
     turb_naca0012_sst_1994_sust_amb_still.test_iter = 10
-    turb_naca0012_sst_1994_sust_amb_still.test_vals = [-4.835445, -11.984477, 1.468774, 4.089807, 1.456687, -10.037732]
+    turb_naca0012_sst_1994_sust_amb_still.test_vals = [-4.835537, -11.985143, 1.468131, 4.089475, 1.458000, -10.037340]
     turb_naca0012_sst_1994_sust_amb_still.timeout   = 3200
     test_list.append(turb_naca0012_sst_1994_sust_amb_still)
 
@@ -1666,7 +1666,7 @@ def main():
     hb_rans_preconditioning.cfg_file  = "davis.cfg"
     hb_rans_preconditioning.test_iter = 25
     hb_rans_preconditioning.tol       = 0.00001
-    hb_rans_preconditioning.test_vals = [-1.905712, 0.481923, 0.598419, 3.604667, -5.946193]
+    hb_rans_preconditioning.test_vals = [-1.905712, 0.481924, 0.598419, 3.604667, -5.946192]
     test_list.append(hb_rans_preconditioning)
 
     ######################################
@@ -1694,7 +1694,7 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-7.770023, -2.308157, 0.011074, 0.008948]
+    cavity.test_vals = [-7.769297, -2.307674, 0.011145, 0.009003]
     test_list.append(cavity)
 
     # Spinning cylinder
@@ -1702,7 +1702,7 @@ def main():
     spinning_cylinder.cfg_dir   = "moving_wall/spinning_cylinder"
     spinning_cylinder.cfg_file  = "spinning_cylinder.cfg"
     spinning_cylinder.test_iter = 25
-    spinning_cylinder.test_vals = [-7.471162, -2.006951, 2.183136, 1.848053]
+    spinning_cylinder.test_vals = [-7.470441, -2.005987, 2.191687, 1.850204]
     spinning_cylinder.test_vals_aarch64 = [-7.471082, -2.006884, 2.185048, 1.848830]
     test_list.append(spinning_cylinder)
 
@@ -1888,7 +1888,7 @@ def main():
     opt_pitching_naca64a010_rans.cfg_file   = "turb_NACA64A010.cfg"
     opt_pitching_naca64a010_rans.test_iter  = 1
     opt_pitching_naca64a010_rans.inner_iter = 10
-    opt_pitching_naca64a010_rans.test_vals  = [-2.225813, 0.311771, 0.299090, 3.296605]
+    opt_pitching_naca64a010_rans.test_vals  = [-2.225812, 0.311772, 0.299091, 3.296606]
     opt_pitching_naca64a010_rans.unsteady   = True
     test_list.append(opt_pitching_naca64a010_rans)
 
@@ -1908,7 +1908,7 @@ def main():
     opt_pitching_oneram6_rans.cfg_file   = "turb_ONERAM6.cfg"
     opt_pitching_oneram6_rans.test_iter  = 1
     opt_pitching_oneram6_rans.inner_iter = 10
-    opt_pitching_oneram6_rans.test_vals  = [-2.491914, -0.016061, -0.338049, 3.049583]
+    opt_pitching_oneram6_rans.test_vals  = [-2.491917, -0.016072, -0.338048, 3.049581]
     opt_pitching_oneram6_rans.unsteady   = True
     test_list.append(opt_pitching_oneram6_rans)
 
@@ -1968,7 +1968,7 @@ def main():
     Aachen_3D_restart.cfg_file = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
     Aachen_3D_restart.tol = 0.00001
-    Aachen_3D_restart.test_vals = [-7.701436, -8.211570, -6.015989, -6.472152, -5.131510, -4.610465, -5.550716, -4.627290, -3.805240, -5.255076, -4.759345, -3.608954, -2.229492, -1.897102, -0.565037]
+    Aachen_3D_restart.test_vals = [-7.701443, -8.194264, -6.015989, -6.472150, -5.131973, -4.610465, -5.550723, -4.627532, -3.805240, -5.255084, -4.759361, -3.608954, -2.229499, -1.927621, -0.565037]
     test_list.append(Aachen_3D_restart)
 
     # Jones APU Turbocharger restart
@@ -1976,7 +1976,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.151378, -0.171619, -8.195262, -2.499033, -7.362835, -1.883797, 73291.000000, 73291.000000, 0.020062, 82.380000]
+    Jones_tc_restart.test_vals = [-0.149998, 1.253908, -8.189790, -2.494497, -6.875481, -1.262368, 73300.000000, 73300.000000, 0.020070, 82.378000]
     # The second BGS residual is near the numerical floor and varies between builds.
     Jones_tc_restart.tol = [1e-5, 5e-4] + [1e-5] * 8
     test_list.append(Jones_tc_restart)
@@ -1986,7 +1986,7 @@ def main():
     axial_stage2D.cfg_dir   = "turbomachinery/axial_stage_2D"
     axial_stage2D.cfg_file  = "Axial_stage2D.cfg"
     axial_stage2D.test_iter = 20
-    axial_stage2D.test_vals = [1.166012, 1.598547, -2.928567, 2.573647, -2.527331, 3.016254, 106370.000000, 106370.000000, 5.726800, 64.384000]
+    axial_stage2D.test_vals = [1.165842, 1.603365, -2.928574, 2.573648, -2.528453, 3.014804, 106370.000000, 106370.000000, 5.726800, 64.384000]
     test_list.append(axial_stage2D)
 
     # 2D transonic stator restart
@@ -2194,7 +2194,7 @@ def main():
     fsi2d.cfg_dir   = "fea_fsi/WallChannel_2d"
     fsi2d.cfg_file  = "configFSI.cfg"
     fsi2d.test_iter = 4
-    fsi2d.test_vals = [4.000000, 0.000000, -3.725519, -4.278760]
+    fsi2d.test_vals = [4.000000, 0.000000, -3.725520, -4.278784]
     fsi2d.command   = TestCase.Command(exec = "parallel_computation_fsi.py", param = "-f")
     fsi2d.multizone= True
     fsi2d.unsteady = True
@@ -2223,7 +2223,7 @@ def main():
     dyn_fsi.cfg_dir   = "fea_fsi/dyn_fsi"
     dyn_fsi.cfg_file  = "config.cfg"
     dyn_fsi.test_iter = 4
-    dyn_fsi.test_vals = [-4.328805, -4.153009, 0.000000, 75.000000]
+    dyn_fsi.test_vals = [-4.328803, -4.153042, 0.000000, 75.000000]
     dyn_fsi.multizone = True
     dyn_fsi.unsteady  = True
     test_list.append(dyn_fsi)

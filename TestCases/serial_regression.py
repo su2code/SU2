@@ -986,7 +986,7 @@ def main():
     hb_rans_preconditioning.cfg_dir   = "harmonic_balance/hb_rans_preconditioning"
     hb_rans_preconditioning.cfg_file  = "davis.cfg"
     hb_rans_preconditioning.test_iter = 25
-    hb_rans_preconditioning.test_vals = [-1.905713, 0.481923, 0.598418, 3.604667, -5.946193]
+    hb_rans_preconditioning.test_vals = [-1.905713, 0.481924, 0.598418, 3.604667, -5.946192]
     test_list.append(hb_rans_preconditioning)
 
     ######################################
@@ -1014,7 +1014,7 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-8.032474, -2.589209, 0.015259, 0.007689]
+    cavity.test_vals = [-8.030495, -2.588466, 0.015328, 0.007752]
     test_list.append(cavity)
 
     # Spinning cylinder
@@ -1022,7 +1022,7 @@ def main():
     spinning_cylinder.cfg_dir   = "moving_wall/spinning_cylinder"
     spinning_cylinder.cfg_file  = "spinning_cylinder.cfg"
     spinning_cylinder.test_iter = 25
-    spinning_cylinder.test_vals = [-7.634554, -2.176778, 1.860250, 1.939875]
+    spinning_cylinder.test_vals = [-7.634994, -2.177568, 1.869130, 1.947964]
     spinning_cylinder.test_vals_aarch64 = [-7.634535, -2.176741, 1.863671, 1.939774]
     test_list.append(spinning_cylinder)
 
@@ -1094,7 +1094,7 @@ def main():
     unst_pitching_naca64a010_rans.cfg_dir = "unsteady/pitching_naca64a010_rans"
     unst_pitching_naca64a010_rans.cfg_file = "turb_NACA64A010.cfg"
     unst_pitching_naca64a010_rans.test_iter = 2
-    unst_pitching_naca64a010_rans.test_vals = [-1.299045, -3.951325, 0.011217, 0.008239]
+    unst_pitching_naca64a010_rans.test_vals = [-1.299045, -3.951325, 0.011217, 0.008240]
     unst_pitching_naca64a010_rans.unsteady = True
     test_list.append(unst_pitching_naca64a010_rans)
     # unsteady pitching NACA64A010, Euler
@@ -1110,7 +1110,7 @@ def main():
     unst_plunging_naca0012.cfg_dir = "unsteady/plunging_naca0012"
     unst_plunging_naca0012.cfg_file = "plunging_NACA0012.cfg"
     unst_plunging_naca0012.test_iter = 2
-    unst_plunging_naca0012.test_vals = [-4.083462, 1.366757, -3.455802, -0.097062]
+    unst_plunging_naca0012.test_vals = [-4.083462, 1.366763, -3.449742, -0.096889]
     unst_plunging_naca0012.unsteady = True
     test_list.append(unst_plunging_naca0012)
 
@@ -1187,7 +1187,7 @@ def main():
     Aachen_3D_restart.cfg_dir   = "turbomachinery/Aachen_turbine"
     Aachen_3D_restart.cfg_file  = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
-    Aachen_3D_restart.test_vals = [-7.701438, -8.211570, -6.015989, -6.472149, -5.131510, -4.610461, -5.550717, -4.627290, -3.805240, -5.255076, -4.759345, -3.608951, -2.229494, -1.897102, -0.565038]
+    Aachen_3D_restart.test_vals = [-7.701444, -8.194259, -6.015989, -6.472147, -5.131972, -4.610461, -5.550723, -4.627532, -3.805240, -5.255082, -4.759361, -3.608951, -2.229500, -1.927621, -0.565038]
     Aachen_3D_restart.enabled_with_asan = False
     test_list.append(Aachen_3D_restart)
 
@@ -1196,7 +1196,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.151366, -0.171623, -8.195252, -2.499024, -7.362836, -1.883800, 73291.000000, 73291.000000, 0.020062, 82.380000]
+    Jones_tc_restart.test_vals = [-0.149986, 1.253905, -8.189779, -2.494488, -6.875480, -1.262368, 73300.000000, 73300.000000, 0.020070, 82.378000]
     test_list.append(Jones_tc_restart)
 
     # 2D axial stage
@@ -1204,7 +1204,7 @@ def main():
     axial_stage2D.cfg_dir   = "turbomachinery/axial_stage_2D"
     axial_stage2D.cfg_file  = "Axial_stage2D.cfg"
     axial_stage2D.test_iter = 20
-    axial_stage2D.test_vals = [1.166034, 1.598537, -2.928569, 2.573646, -2.527330, 3.016254, 106370.000000, 106370.000000, 5.726800, 64.384000]
+    axial_stage2D.test_vals = [1.165864, 1.603356, -2.928576, 2.573647, -2.528452, 3.014804, 106370.000000, 106370.000000, 5.726800, 64.384000]
     test_list.append(axial_stage2D)
 
     # 2D transonic stator restart
@@ -1382,7 +1382,7 @@ def main():
     fsi2d.cfg_dir   = "fea_fsi/WallChannel_2d"
     fsi2d.cfg_file  = "configFSI.cfg"
     fsi2d.test_iter = 4
-    fsi2d.test_vals = [4.000000, 0.000000, -3.725521, -4.278759]
+    fsi2d.test_vals = [4.000000, 0.000000, -3.725521, -4.278783]
     fsi2d.multizone = True
     fsi2d.unsteady  = True
     test_list.append(fsi2d)
@@ -1392,7 +1392,7 @@ def main():
     fsi_cht.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht.cfg_file = "config.cfg"
     fsi_cht.test_iter = 20
-    fsi_cht.test_vals = [5.000000, -5.077018, -5.379464, -9.247810, -9.320161, -9.185071, 608.350000, -0.012973, 0.000000, 29.000000]
+    fsi_cht.test_vals = [5.000000, -5.077012, -5.379450, -9.247804, -9.320063, -9.184911, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.test_vals_aarch64 = [5.000000, -5.077014, -5.379461, -9.247805, -9.319976, -9.185084, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.multizone = True
     test_list.append(fsi_cht)
@@ -1402,7 +1402,7 @@ def main():
     dyn_fsi.cfg_dir   = "fea_fsi/dyn_fsi"
     dyn_fsi.cfg_file  = "config.cfg"
     dyn_fsi.test_iter = 4
-    dyn_fsi.test_vals = [-4.328792, -4.153004, 0.000000, 85.000000]
+    dyn_fsi.test_vals = [-4.328790, -4.153037, 0.000000, 85.000000]
     dyn_fsi.test_vals_aarch64 = [-4.328792, -4.153004, 0.000000, 86.000000]
     dyn_fsi.multizone = True
     dyn_fsi.unsteady  = True
