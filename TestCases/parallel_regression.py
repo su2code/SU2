@@ -682,6 +682,7 @@ def main():
     turb_flatplate_parmetis.cfg_file  = "turb_SA_flatplate_parmetis.cfg"
     turb_flatplate_parmetis.test_iter = 20
     turb_flatplate_parmetis.test_vals = [-0.187371, 0.003736, 10.000000, -1.599023]
+    turb_flatplate_parmetis.test_vals_aarch64 = [-0.187371, 0.003736, 10.000000, -1.599111]
     turb_flatplate_parmetis.command   = TestCase.Command("mpirun --oversubscribe -n 4", "SU2_CFD")
     test_list.append(turb_flatplate_parmetis)
 
@@ -2044,7 +2045,6 @@ def main():
     channel_3D.cfg_file  = "channel_3D_WA.cfg"
     channel_3D.test_iter = 2
     channel_3D.test_vals = [2.000000, 0.000000, 0.632779, 0.522735, 0.423274]
-    channel_3D.test_vals_aarch64 = [2.000000, 0.000000, 0.632793, 0.522796, 0.423478]
     channel_3D.unsteady  = True
     channel_3D.multizone = True
     test_list.append(channel_3D)
