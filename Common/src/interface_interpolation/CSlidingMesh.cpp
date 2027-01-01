@@ -76,6 +76,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
   unsigned long nEdges_target, nNode_target;
 
   su2vector<unsigned long> Target_nLinkedNodes;
+  su2vector<unsigned long> Target_nLinkedEdges;
   su2vector<unsigned long> Target_StartLinkedNodes;
   unsigned long* target_segment;
   su2vector<unsigned long> Target_LinkedNodes;
@@ -92,6 +93,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
   unsigned long nDonorPoints, iDonor;
   unsigned long *Donor_Vect, *tmp_Donor_Vect;
   su2vector<unsigned long> Donor_nLinkedNodes;
+  su2vector<unsigned long> Donor_nLinkedEdges;
   su2vector<unsigned long> Donor_StartLinkedNodes;
   su2vector<unsigned long> Donor_LinkedNodes;
   su2vector<unsigned long> Donor_Proc;
@@ -150,6 +152,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
     TargetPoint_Coord = Buffer_Receive_Coord;
     Target_GlobalPoint = Buffer_Receive_GlobalPoint;
     Target_nLinkedNodes = Buffer_Receive_nLinkedNodes;
+    Target_nLinkedEdges = Buffer_Receive_nLinkedEdges;
     Target_StartLinkedNodes = Buffer_Receive_StartLinkedNodes;
     Target_LinkedNodes = Buffer_Receive_LinkedNodes;
 
@@ -161,6 +164,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
     DonorPoint_Coord = Buffer_Receive_Coord;
     Donor_GlobalPoint = Buffer_Receive_GlobalPoint;
     Donor_nLinkedNodes = Buffer_Receive_nLinkedNodes;
+    Donor_nLinkedEdges = Buffer_Receive_nLinkedEdges;
     Donor_StartLinkedNodes = Buffer_Receive_StartLinkedNodes;
     Donor_LinkedNodes = Buffer_Receive_LinkedNodes;
     Donor_Proc = Buffer_Receive_Proc;
@@ -454,7 +458,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
 
         /*--- Build local surface dual mesh for target element ---*/
 
-        nEdges_target = Target_nLinkedNodes[target_iPoint];
+        nEdges_target = Target_nLinkedEdges[target_iPoint];
 
         nNode_target = 2 * (nEdges_target + 1);
 
@@ -462,7 +466,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
         for (ii = 0; ii < nNode_target; ii++) target_element[ii] = new su2double[nDim];
 
         nNode_target = Build_3D_surface_element(Target_LinkedNodes, Target_StartLinkedNodes, Target_nLinkedNodes,
-                                                TargetPoint_Coord, target_iPoint, target_element);
+                                                Target_nLinkedEdges, TargetPoint_Coord, target_iPoint, target_element);
 
         /*--- Brute force to find the closest donor_node ---*/
 
@@ -487,13 +491,13 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
 
         donor_iPoint = donor_StartIndex;
 
-        nEdges_donor = Donor_nLinkedNodes[donor_iPoint];
+        nEdges_donor = Donor_nLinkedEdges[donor_iPoint];
 
         donor_element = new su2double*[2 * nEdges_donor + 2];
         for (ii = 0; ii < 2 * nEdges_donor + 2; ii++) donor_element[ii] = new su2double[nDim];
 
         nNode_donor = Build_3D_surface_element(Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes,
-                                               DonorPoint_Coord, donor_iPoint, donor_element);
+                                               Donor_nLinkedEdges, DonorPoint_Coord, donor_iPoint, donor_element);
 
         Area = 0;
         for (ii = 1; ii < nNode_target - 1; ii++) {
@@ -526,7 +530,17 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
 
         Area_old = -1;
 
-        while (Area > Area_old) {
+        /*--- Radius of the target element: the largest distance from the node to a corner. A donor element can only
+         *    overlap it if the distance between the two nodes is at most the sum of the two radii. ---*/
+        su2double targetRadius = 0.0;
+        for (ii = 1; ii < nNode_target; ii++)
+          targetRadius = max(targetRadius, GeometryToolbox::Distance(nDim, target_element[0], target_element[ii]));
+        bool closeDonor = true;
+
+        /*--- Expand while the overlap grows, and also while no overlap was found yet and the last layer added donors
+         *    close enough to overlap: near walls the closest donor node can be several thin cells away from the
+         *    overlapping ones. ---*/
+        while (Area > Area_old || (Area == 0.0 && closeDonor)) {
           /*
            * - Starting from the closest donor_point, it expands the supermesh by a countour search pattern.
            * - The closest donor element becomes the core, at each iteration a new layer of elements around the core is
@@ -534,6 +548,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
            */
 
           Area_old = Area;
+          closeDonor = false;
 
           ToVisit = nullptr;
           nToVisit = 0;
@@ -541,7 +556,7 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
           for (iNodeVisited = StartVisited; iNodeVisited < nAlreadyVisited; iNodeVisited++) {
             vPoint = alreadyVisitedDonor[iNodeVisited];
 
-            nEdgeVisited = Donor_nLinkedNodes[vPoint];
+            nEdgeVisited = Donor_nLinkedEdges[vPoint];
 
             for (iEdgeVisited = 0; iEdgeVisited < nEdgeVisited; iEdgeVisited++) {
               donor_iPoint = Donor_LinkedNodes[Donor_StartLinkedNodes[vPoint] + iEdgeVisited];
@@ -583,13 +598,20 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
                 /*--- Find the value of the intersection area between the current donor element and the target element
                  * --- */
 
-                nEdges_donor = Donor_nLinkedNodes[donor_iPoint];
+                nEdges_donor = Donor_nLinkedEdges[donor_iPoint];
 
                 donor_element = new su2double*[2 * nEdges_donor + 2];
                 for (ii = 0; ii < 2 * nEdges_donor + 2; ii++) donor_element[ii] = new su2double[nDim];
 
-                nNode_donor = Build_3D_surface_element(Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes,
-                                                       DonorPoint_Coord, donor_iPoint, donor_element);
+                nNode_donor =
+                    Build_3D_surface_element(Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes,
+                                             Donor_nLinkedEdges, DonorPoint_Coord, donor_iPoint, donor_element);
+
+                su2double donorRadius = 0.0;
+                for (jj = 1; jj < nNode_donor; jj++)
+                  donorRadius = max(donorRadius, GeometryToolbox::Distance(nDim, donor_element[0], donor_element[jj]));
+                if (GeometryToolbox::Distance(nDim, target_element[0], donor_element[0]) <= targetRadius + donorRadius)
+                  closeDonor = true;
 
                 tmp_Area = 0;
                 for (ii = 1; ii < nNode_target - 1; ii++)
@@ -658,6 +680,13 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
 
         delete[] alreadyVisitedDonor;
 
+        /*--- No donor element overlaps the target element: use the closest donor node. ---*/
+        if (Area == 0.0) {
+          nDonorPoints = 1;
+          Coeff_Vect[0] = 1.0;
+          Area = 1.0;
+        }
+
         /*--- Set the communication data structure and copy data from the auxiliary vectors ---*/
 
         targetVertices[markTarget][iVertex].resize(nDonorPoints);
@@ -691,26 +720,91 @@ void CSlidingMesh::SetTransferCoeff(CGeometry**** geometry, const CConfig* const
 
 int CSlidingMesh::Build_3D_surface_element(const su2vector<unsigned long>& map,
                                            const su2vector<unsigned long>& startIndex,
-                                           const su2vector<unsigned long>& nNeighbor, su2activematrix const& coord,
+                                           const su2vector<unsigned long>& nNeighbor,
+                                           const su2vector<unsigned long>& nEdge, su2activematrix const& coord,
                                            unsigned long centralNode, su2double** element) {
   /*--- Given a node "centralNode", this routines reconstruct the vertex centered
    *    surface element around the node and store it into "element" ---*/
 
   constexpr unsigned short nDim = 3;
 
-  const unsigned long* OuterNodes;
-
   /* --- Store central node as element first point --- */
 
   for (unsigned short iDim = 0; iDim < nDim; iDim++) element[0][iDim] = coord(centralNode, iDim);
 
-  unsigned long nOuterNodes = nNeighbor[centralNode];
+  /*--- The linked nodes of a vertex are its edge neighbors (the outer nodes), followed by 3 nodes per surface element
+   *    of the vertex: its previous, opposite and next corner, with the vertex itself as the opposite corner of a
+   *    triangle (see ReconstructBoundary). ---*/
+  const unsigned long nOuterNodes = nEdge[centralNode];
+  const unsigned long nElems = (nNeighbor[centralNode] - nOuterNodes) / 3;
 
-  OuterNodes = &map[startIndex[centralNode]];
+  const unsigned long* OuterNodes = &map[startIndex[centralNode]];
+  const unsigned long* ElemCorners = OuterNodes + nOuterNodes;
 
-  // For each neighbor n of centralNode, store <=2 neighbors of centralNode that are neighbors of n.
+  if (nOuterNodes == 0) SU2_MPI::Error("Sliding mesh: a vertex of the interface has no neighbors.", CURRENT_FUNCTION);
+
+  // For each neighbor n of centralNode, store <=2 neighbors of centralNode that share a surface element with
+  // centralNode and n: the previous and next corner of a triangle or quadrilateral of centralNode (the opposite corner
+  // of a quadrilateral is stored in OuterNodesDiagonal, -1 for a triangle).
   su2matrix<int> OuterNodesNeighbour(nOuterNodes, 2);
+  su2matrix<long> OuterNodesDiagonal(nOuterNodes, 2);
   OuterNodesNeighbour = -1;
+  OuterNodesDiagonal = -1;
+  su2vector<int> nLinks(nOuterNodes);
+  nLinks = 0;
+
+  auto Link = [&](unsigned long iNode, unsigned long kNode, long diagonal) {
+    if (nLinks[iNode] == 2)
+      SU2_MPI::Error("Sliding mesh: a neighbor of an interface vertex shares more than two surface elements with it.",
+                     CURRENT_FUNCTION);
+    OuterNodesNeighbour(iNode, nLinks[iNode]) = static_cast<int>(kNode);
+    OuterNodesDiagonal(iNode, nLinks[iNode]) = diagonal;
+    nLinks[iNode]++;
+  };
+
+  /*--- Triangles: two edge neighbors of centralNode that are edge neighbors of each other are linked only if they
+   *    are the previous and next corner of a triangle of centralNode (they can also be joined by an edge that is not
+   *    a side of such a triangle, e.g. next to a vertex with 3 neighbors). Taking the pairs in this order keeps the
+   *    order of the element points. ---*/
+  auto IsTriangle = [&](unsigned long iPoint, unsigned long jPoint) {
+    for (unsigned long iElem = 0; iElem < nElems; iElem++) {
+      const unsigned long* corners = ElemCorners + 3 * iElem;
+      if (corners[1] != centralNode) continue;
+      if ((corners[0] == iPoint && corners[2] == jPoint) || (corners[0] == jPoint && corners[2] == iPoint)) return true;
+    }
+    return false;
+  };
+  for (unsigned long iNode = 0; iNode < nOuterNodes; iNode++) {
+    const unsigned long iPoint = OuterNodes[iNode];
+    const unsigned long* ptr = &map[startIndex[iPoint]];
+
+    for (unsigned long jNode = 0; jNode < nEdge[iPoint]; jNode++) {
+      const unsigned long jPoint = ptr[jNode];
+      for (unsigned long kNode = 0; kNode < nOuterNodes; kNode++) {
+        if (jPoint == OuterNodes[kNode] && jPoint != centralNode) {
+          if (IsTriangle(iPoint, jPoint)) Link(iNode, kNode, -1);
+          break;
+        }
+      }
+    }
+  }
+
+  /*--- Quadrilaterals: the previous and the next corner, linked through the opposite corner. ---*/
+  auto FindOuterNode = [&](unsigned long iPoint) {
+    for (unsigned long kNode = 0; kNode < nOuterNodes; kNode++)
+      if (OuterNodes[kNode] == iPoint) return kNode;
+    SU2_MPI::Error("Sliding mesh: a corner of a surface element is not a neighbor of its vertex.", CURRENT_FUNCTION);
+    return nOuterNodes;
+  };
+  for (unsigned long iElem = 0; iElem < nElems; iElem++) {
+    const unsigned long* corners = ElemCorners + 3 * iElem;
+    if (corners[1] == centralNode) continue;
+    const auto prevNode = FindOuterNode(corners[0]);
+    const auto nextNode = FindOuterNode(corners[2]);
+    Link(prevNode, nextNode, static_cast<long>(corners[1]));
+    Link(nextNode, prevNode, static_cast<long>(corners[1]));
+  }
+
   // Typically there are exactly 2 such neighbors, and all the neighbors of centralNode can be
   // arranged into a closed chain. However at 1D boundaries of 2D markers, the neighbors might
   // be an open chain, with the two ends having only 1 such neighbor.
@@ -718,21 +812,10 @@ int CSlidingMesh::Build_3D_surface_element(const su2vector<unsigned long>& map,
   // case of a closed chain, or one of the two ends in case of an open chain.
   int StartNode = 0;
   for (unsigned long iNode = 0; iNode < nOuterNodes; iNode++) {
-    int count = 0;  // number of neighboring outer nodes already found
-    const unsigned long iPoint = OuterNodes[iNode];
-    const unsigned long* ptr = &map[startIndex[iPoint]];
-
-    for (unsigned long jNode = 0; jNode < nNeighbor[iPoint]; jNode++) {
-      const unsigned long jPoint = ptr[jNode];
-      for (unsigned long kNode = 0; kNode < nOuterNodes; kNode++) {
-        if (jPoint == OuterNodes[kNode] && jPoint != centralNode) {
-          OuterNodesNeighbour(iNode, count) = static_cast<int>(kNode);
-          count++;
-          break;
-        }
-      }
-    }
-    if (count == 1) StartNode = static_cast<int>(iNode);
+    if (nLinks[iNode] == 0)
+      SU2_MPI::Error("Sliding mesh: a neighbor of an interface vertex shares no surface element with it.",
+                     CURRENT_FUNCTION);
+    if (nLinks[iNode] == 1) StartNode = static_cast<int>(iNode);
   }
 
   /* --- Build element, starts from one outer node and loops along the external edges until the element is reconstructed
@@ -740,29 +823,42 @@ int CSlidingMesh::Build_3D_surface_element(const su2vector<unsigned long>& map,
 
   int CurrentNode = StartNode;
   int NextNode = OuterNodesNeighbour(CurrentNode, 0);
+  long Diagonal = OuterNodesDiagonal(CurrentNode, 0);
   unsigned long iElementNode = 1;
+  unsigned long nSteps = 0;
 
   while (NextNode !=
          -1) {  // We finished iterating through the chain if it is an open chain and we reached the other end.
+
+    /*--- The element has room for 2 points per neighbor; a longer walk means the chain is not a single one. ---*/
+    if (++nSteps > nOuterNodes)
+      SU2_MPI::Error("Sliding mesh: the neighbors of an interface vertex do not form a single chain.",
+                     CURRENT_FUNCTION);
 
     for (unsigned short iDim = 0; iDim < nDim; iDim++)
       element[iElementNode][iDim] = (element[0][iDim] + coord(OuterNodes[CurrentNode], iDim)) / 2.;
 
     iElementNode++;
 
-    for (unsigned short iDim = 0; iDim < nDim; iDim++)
-      element[iElementNode][iDim] =
-          (element[0][iDim] + coord[OuterNodes[CurrentNode]][iDim] + coord(OuterNodes[NextNode], iDim)) / 3.;
+    /*--- Centroid of the triangle or quadrilateral between the current and the next outer node. ---*/
+    if (Diagonal < 0) {
+      for (unsigned short iDim = 0; iDim < nDim; iDim++)
+        element[iElementNode][iDim] =
+            (element[0][iDim] + coord[OuterNodes[CurrentNode]][iDim] + coord(OuterNodes[NextNode], iDim)) / 3.;
+    } else {
+      for (unsigned short iDim = 0; iDim < nDim; iDim++)
+        element[iElementNode][iDim] = (element[0][iDim] + coord(OuterNodes[CurrentNode], iDim) + coord(Diagonal, iDim) +
+                                       coord(OuterNodes[NextNode], iDim)) /
+                                      4.;
+    }
     iElementNode++;
 
-    // "Place the next domino piece in the correct orientation."
-    if (OuterNodesNeighbour(NextNode, 0) == CurrentNode) {
-      CurrentNode = NextNode;
-      NextNode = OuterNodesNeighbour(NextNode, 1);
-    } else {
-      CurrentNode = NextNode;
-      NextNode = OuterNodesNeighbour(NextNode, 0);
-    }
+    // "Place the next domino piece in the correct orientation": leave the next node through its other surface element.
+    const bool cameFromFirst =
+        OuterNodesNeighbour(NextNode, 0) == CurrentNode && OuterNodesDiagonal(NextNode, 0) == Diagonal;
+    CurrentNode = NextNode;
+    NextNode = OuterNodesNeighbour(CurrentNode, cameFromFirst ? 1 : 0);
+    Diagonal = OuterNodesDiagonal(CurrentNode, cameFromFirst ? 1 : 0);
 
     // We finished iterating through the chain if it is closed and we reached the beginning again.
     if (CurrentNode == StartNode) break;
@@ -914,259 +1010,69 @@ su2double CSlidingMesh::Compute_Triangle_Intersection(const su2double* A1, const
 
 su2double CSlidingMesh::ComputeIntersectionArea(const su2double* P1, const su2double* P2, const su2double* P3,
                                                 const su2double* Q1, const su2double* Q2, const su2double* Q3) {
-  /* --- This routines computes the area of the polygonal element generated by the superimposition of 2 planar triangle
-   * --- */
-  /* --- The 2 triangle must lie on the same plane --- */
+  /*--- Sutherland-Hodgman clipping: triangle P is clipped by the three edges of triangle Q. Both are convex, so the
+   *    result is the convex intersection polygon; its area follows from the shoelace formula. The clipping edges are
+   *    taken counter-clockwise, so a point is on the inner side of an edge when its signed area is not negative. ---*/
 
-  unsigned short iDim, nPoints = 0, i, j, k;
-  unsigned short min_theta_index;
+  auto SignedArea = [](const su2double* A, const su2double* B, const su2double* C) -> su2double {
+    return (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]);
+  };
 
-  su2double points[16][2], IntersectionPoint[2], theta[6];
-  su2double TriangleP[4][2], TriangleQ[4][2];
-  su2double Area, det, dot1, dot2, dtmp, min_theta;
+  /*--- Coordinates relative to P1, so that round-off scales with the size of the triangles, not with their distance
+   *    from the origin. ---*/
+  const su2double q[3][2] = {
+      {Q1[0] - P1[0], Q1[1] - P1[1]}, {Q2[0] - P1[0], Q2[1] - P1[1]}, {Q3[0] - P1[0], Q3[1] - P1[1]}};
+  const su2double p[3][2] = {{0.0, 0.0}, {P2[0] - P1[0], P2[1] - P1[1]}, {P3[0] - P1[0], P3[1] - P1[1]}};
 
-  constexpr unsigned short nDim = 2;
+  const su2double areaQ = SignedArea(q[0], q[1], q[2]);
+  if (areaQ == 0.0 || SignedArea(p[0], p[1], p[2]) == 0.0) return 0.0;
 
-  for (iDim = 0; iDim < nDim; iDim++) {
-    TriangleP[0][iDim] = 0;
-    TriangleP[1][iDim] = P2[iDim] - P1[iDim];
-    TriangleP[2][iDim] = P3[iDim] - P1[iDim];
-    TriangleP[3][iDim] = 0;
+  const su2double* Q[3] = {q[0], q[1], q[2]};
+  if (areaQ < 0.0) std::swap(Q[1], Q[2]);
 
-    TriangleQ[0][iDim] = Q1[iDim] - P1[iDim];
-    TriangleQ[1][iDim] = Q2[iDim] - P1[iDim];
-    TriangleQ[2][iDim] = Q3[iDim] - P1[iDim];
-    TriangleQ[3][iDim] = Q1[iDim] - P1[iDim];
-  }
+  /*--- A triangle clipped by 3 half-planes has at most 6 vertices; since each pass can at most double the number of
+   *    points, the buffers also hold the worst case that round-off could produce near degenerate configurations. ---*/
+  constexpr unsigned short nMaxPoints = 24;
+  su2double polygon[nMaxPoints][2] = {{p[0][0], p[0][1]}, {p[1][0], p[1][1]}, {p[2][0], p[2][1]}};
+  su2double clipped[nMaxPoints][2];
+  unsigned short nPoints = 3;
 
-  for (j = 0; j < 3; j++) {
-    if (CheckPointInsideTriangle(TriangleP[j], TriangleQ[0], TriangleQ[1], TriangleQ[2])) {
-      // Then P1 is also inside triangle Q, so store it
-      for (iDim = 0; iDim < nDim; iDim++) points[nPoints][iDim] = TriangleP[j][iDim];
+  for (unsigned short iEdge = 0; iEdge < 3 && nPoints > 0; iEdge++) {
+    const su2double* A = Q[iEdge];
+    const su2double* B = Q[(iEdge + 1) % 3];
+    unsigned short nClipped = 0;
 
-      nPoints++;
-    }
-  }
+    for (unsigned short iPoint = 0; iPoint < nPoints; iPoint++) {
+      const su2double* S = polygon[iPoint];
+      const su2double* E = polygon[(iPoint + 1) % nPoints];
+      const su2double sideS = SignedArea(A, B, S);
+      const su2double sideE = SignedArea(A, B, E);
 
-  for (j = 0; j < 3; j++) {
-    if (CheckPointInsideTriangle(TriangleQ[j], TriangleP[0], TriangleP[1], TriangleP[2])) {
-      // Then Q1 is also inside triangle P, so store it
-      for (iDim = 0; iDim < nDim; iDim++) points[nPoints][iDim] = TriangleQ[j][iDim];
-
-      nPoints++;
-    }
-  }
-
-  // Compute all edge intersections
-
-  for (j = 0; j < 3; j++) {
-    for (i = 0; i < 3; i++) {
-      det = (TriangleP[j][0] - TriangleP[j + 1][0]) * (TriangleQ[i][1] - TriangleQ[i + 1][1]) -
-            (TriangleP[j][1] - TriangleP[j + 1][1]) * (TriangleQ[i][0] - TriangleQ[i + 1][0]);
-
-      if (det != 0.0) {
-        ComputeLineIntersectionPoint(TriangleP[j], TriangleP[j + 1], TriangleQ[i], TriangleQ[i + 1], IntersectionPoint);
-
-        dot1 = 0;
-        dot2 = 0;
-        for (iDim = 0; iDim < nDim; iDim++) {
-          dot1 += (TriangleP[j][iDim] - IntersectionPoint[iDim]) * (TriangleP[j + 1][iDim] - IntersectionPoint[iDim]);
-          dot2 += (TriangleQ[i][iDim] - IntersectionPoint[iDim]) * (TriangleQ[i + 1][iDim] - IntersectionPoint[iDim]);
-        }
-
-        if (dot1 <= 0 && dot2 <= 0) {  // It found one intersection
-
-          // Store temporarily the intersection point
-
-          for (iDim = 0; iDim < nDim; iDim++) points[nPoints][iDim] = IntersectionPoint[iDim];
-
-          nPoints++;
-        }
+      if (sideS >= 0.0) {
+        clipped[nClipped][0] = S[0];
+        clipped[nClipped][1] = S[1];
+        nClipped++;
       }
-    }
-  }
-
-  // Remove double points, if any
-
-  for (i = 0; i < nPoints; i++) {
-    for (j = i + 1; j < nPoints; j++) {
-      if (points[j][0] == points[i][0] && points[j][1] == points[i][1]) {
-        for (k = j; k < nPoints - 1; k++) {
-          points[k][0] = points[k + 1][0];
-          points[k][1] = points[k + 1][1];
-        }
-        nPoints--;
-        j--;
-      }
-    }
-  }
-
-  // Re-order nodes
-
-  for (i = 1; i < nPoints; i++) {  // Change again reference frame
-    for (iDim = 0; iDim < nDim; iDim++) points[i][iDim] -= points[0][iDim];
-
-    // Compute polar azimuth for each node but the first
-    theta[i] = atan2(points[i][1], points[i][0]);
-  }
-
-  for (iDim = 0; iDim < nDim; iDim++) points[0][iDim] = 0;
-
-  for (i = 1; i < nPoints; i++) {
-    min_theta = theta[i];
-    min_theta_index = 0;
-
-    for (j = i + 1; j < nPoints; j++) {
-      if (theta[j] < min_theta) {
-        min_theta = theta[j];
-        min_theta_index = j;
+      if ((sideS >= 0.0) != (sideE >= 0.0)) {
+        const su2double t = sideS / (sideS - sideE);
+        clipped[nClipped][0] = S[0] + t * (E[0] - S[0]);
+        clipped[nClipped][1] = S[1] + t * (E[1] - S[1]);
+        nClipped++;
       }
     }
 
-    if (min_theta_index != 0) {
-      dtmp = theta[i];
-      theta[i] = theta[min_theta_index];
-      theta[min_theta_index] = dtmp;
-
-      dtmp = points[i][0];
-      points[i][0] = points[min_theta_index][0];
-      points[min_theta_index][0] = dtmp;
-
-      dtmp = points[i][1];
-      points[i][1] = points[min_theta_index][1];
-      points[min_theta_index][1] = dtmp;
+    nPoints = nClipped;
+    for (unsigned short iPoint = 0; iPoint < nPoints; iPoint++) {
+      polygon[iPoint][0] = clipped[iPoint][0];
+      polygon[iPoint][1] = clipped[iPoint][1];
     }
   }
 
-  // compute area using cross product rule, points position are referred to the
-  // 2-dimensional, local, reference frame centered in points[0]
-
-  Area = 0;
-
-  if (nPoints > 2) {
-    for (i = 1; i < nPoints - 1; i++) {
-      // Ax*By
-      Area += (points[i][0] - points[0][0]) * (points[i + 1][1] - points[0][1]);
-
-      // Ay*Bx
-      Area -= (points[i][1] - points[0][1]) * (points[i + 1][0] - points[0][0]);
-    }
+  /*--- Shoelace formula, relative to the first point to avoid cancellation far from the origin. ---*/
+  su2double Area = 0.0;
+  for (unsigned short iPoint = 1; iPoint + 1 < nPoints; iPoint++) {
+    Area += SignedArea(polygon[0], polygon[iPoint], polygon[iPoint + 1]);
   }
 
   return fabs(Area) / 2;
-}
-
-void CSlidingMesh::ComputeLineIntersectionPoint(const su2double* A1, const su2double* A2, const su2double* B1,
-                                                const su2double* B2, su2double* IntersectionPoint) {
-  /* --- Uses determinant rule to compute the intersection point between 2 straight segments --- */
-  /* This works only for lines on a 2D plane, A1, A2 and B1, B2 are respectively the head and the tail points of each
-   * segment, since they're on a 2D plane they are defined by a 2-elements array containing their coordinates */
-
-  su2double det;
-
-  det = (A1[0] - A2[0]) * (B1[1] - B2[1]) - (A1[1] - A2[1]) * (B1[0] - B2[0]);
-
-  if (det != 0.0) {  // else there is no intersection point
-    IntersectionPoint[0] =
-        ((A1[0] * A2[1] - A1[1] * A2[0]) * (B1[0] - B2[0]) - (B1[0] * B2[1] - B1[1] * B2[0]) * (A1[0] - A2[0])) / det;
-    IntersectionPoint[1] =
-        ((A1[0] * A2[1] - A1[1] * A2[0]) * (B1[1] - B2[1]) - (B1[0] * B2[1] - B1[1] * B2[0]) * (A1[1] - A2[1])) / det;
-  }
-}
-
-bool CSlidingMesh::CheckPointInsideTriangle(const su2double* Point, const su2double* T1, const su2double* T2,
-                                            const su2double* T3) {
-  /* --- Check whether a point "Point" lies inside or outside a triangle defined by 3 points "T1", "T2", "T3" --- */
-  /* For each edge it checks on which side the point lies:
-   * - Computes the unit vector pointing at the internal side of the edge
-   * - Comutes the vector that connects the point to a point along the edge
-   * - If the dot product is positive it means that the point is on the internal side of the edge
-   * - If the check is positive for all the 3 edges, then the point lies within the triangle
-   */
-
-  unsigned short iDim, check = 0;
-
-  su2double vect1[2], vect2[2], r[2];
-  su2double dot;
-
-  constexpr unsigned short nDim = 2;
-
-  /* --- Check first edge --- */
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) {
-    vect1[iDim] = T3[iDim] - T1[iDim];  // vec 1 is aligned to the edge
-    vect2[iDim] = T2[iDim] - T1[iDim];  // vect 2 is the vector connecting one edge point to the third triangle vertex
-
-    r[iDim] = Point[iDim] - T1[iDim];  // Connects point to vertex T1
-
-    dot += vect2[iDim] * vect2[iDim];
-  }
-  dot = sqrt(dot);
-
-  for (iDim = 0; iDim < nDim; iDim++) vect2[iDim] /= dot;
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) dot += vect1[iDim] * vect2[iDim];
-
-  for (iDim = 0; iDim < nDim; iDim++)
-    vect1[iDim] = T3[iDim] - (T1[iDim] + dot * vect2[iDim]);  // Computes the inward unit vector
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++)  // Checs that the point lies on the internal plane
-    dot += vect1[iDim] * r[iDim];
-
-  if (dot >= 0) check++;
-
-  /* --- Check second edge --- */
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) {
-    vect1[iDim] = T1[iDim] - T2[iDim];
-    vect2[iDim] = T3[iDim] - T2[iDim];
-
-    r[iDim] = Point[iDim] - T2[iDim];
-
-    dot += vect2[iDim] * vect2[iDim];
-  }
-  dot = sqrt(dot);
-
-  for (iDim = 0; iDim < nDim; iDim++) vect2[iDim] /= dot;
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) dot += vect1[iDim] * vect2[iDim];
-
-  for (iDim = 0; iDim < nDim; iDim++) vect1[iDim] = T1[iDim] - (T2[iDim] + dot * vect2[iDim]);
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) dot += vect1[iDim] * r[iDim];
-
-  if (dot >= 0) check++;
-
-  /* --- Check third edge --- */
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) {
-    vect1[iDim] = T2[iDim] - T3[iDim];
-    vect2[iDim] = T1[iDim] - T3[iDim];
-
-    r[iDim] = Point[iDim] - T3[iDim];
-
-    dot += vect2[iDim] * vect2[iDim];
-  }
-  dot = sqrt(dot);
-
-  for (iDim = 0; iDim < nDim; iDim++) vect2[iDim] /= dot;
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) dot += vect1[iDim] * vect2[iDim];
-
-  for (iDim = 0; iDim < nDim; iDim++) vect1[iDim] = T2[iDim] - (T3[iDim] + dot * vect2[iDim]);
-
-  dot = 0;
-  for (iDim = 0; iDim < nDim; iDim++) dot += vect1[iDim] * r[iDim];
-
-  if (dot >= 0) check++;
-
-  return (check == 3);
 }

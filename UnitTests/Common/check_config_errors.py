@@ -16,6 +16,8 @@ CASES = (
         "NemoNavierStokesDiscreteAdjoint",
         "The discrete adjoint is not available for this solver",
     ),
+    ("CanteraFlameFront", "FLAME_FRONT is not available"),
+    ("CanteraSparkNoEnergy", "requires INC_ENERGY_EQUATION= YES"),
 )
 
 

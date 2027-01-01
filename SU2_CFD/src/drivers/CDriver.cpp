@@ -1850,25 +1850,28 @@ void CDriver::InitializeNumerics(CConfig *config, CGeometry **geometry, CSolver 
     if (compressible) {
       if (ideal_gas) {
 
-        /*--- Compressible flow Ideal gas ---*/
-        numerics[MESH_0][FLOW_SOL][visc_term] = new CAvgGrad_Flow(nDim, nVar_Flow, true, config);
-        for (iMGlevel = 1; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-          numerics[iMGlevel][FLOW_SOL][visc_term] = new CAvgGrad_Flow(nDim, nVar_Flow, false, config);
+        /*--- Compressible flow Ideal gas. Coarse levels do not use the primitive gradient, so the corrected
+         *    gradient there is the edge difference. ---*/
+        for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
+          numerics[iMGlevel][FLOW_SOL][visc_term] =
+              new CAvgGrad_Flow(nDim, nVar_Flow, true, config, iMGlevel == MESH_0);
 
         /*--- Definition of the boundary condition method ---*/
         for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-          numerics[iMGlevel][FLOW_SOL][visc_bound_term] = new CAvgGrad_Flow(nDim, nVar_Flow, false, config);
+          numerics[iMGlevel][FLOW_SOL][visc_bound_term] =
+              new CAvgGrad_Flow(nDim, nVar_Flow, false, config, iMGlevel == MESH_0);
 
       } else {
 
-        /*--- Compressible flow Real gas ---*/
-        numerics[MESH_0][FLOW_SOL][visc_term] = new CGeneralAvgGrad_Flow(nDim, nVar_Flow, true, config);
-        for (iMGlevel = 1; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-          numerics[iMGlevel][FLOW_SOL][visc_term] = new CGeneralAvgGrad_Flow(nDim, nVar_Flow, false, config);
+        /*--- Compressible flow Real gas, coarse levels as for the ideal gas. ---*/
+        for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
+          numerics[iMGlevel][FLOW_SOL][visc_term] =
+              new CGeneralAvgGrad_Flow(nDim, nVar_Flow, true, config, iMGlevel == MESH_0);
 
         /*--- Definition of the boundary condition method ---*/
         for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-          numerics[iMGlevel][FLOW_SOL][visc_bound_term] = new CGeneralAvgGrad_Flow(nDim, nVar_Flow, false, config);
+          numerics[iMGlevel][FLOW_SOL][visc_bound_term] =
+              new CGeneralAvgGrad_Flow(nDim, nVar_Flow, false, config, iMGlevel == MESH_0);
 
       }
     }
@@ -3146,8 +3149,7 @@ bool CFluidDriver::Monitor(unsigned long ExtIter) {
   /*--- Set StopCalc to true if max. number of iterations has been reached, the stop file was found, or an
    * interrupt signal was received ---*/
 
-  StopCalc = StopCalc || (ExtIter == Max_Iter - 1) || COutput::GetStopFileFound() ||
-             output_container[ZONE_0]->GetConvergenceInterrupted();
+  StopCalc = StopCalc || (ExtIter == Max_Iter - 1) || COutput::GetStopFileFound() || COutput::GetInterruptReceived();
 
   return StopCalc;
 

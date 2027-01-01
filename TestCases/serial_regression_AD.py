@@ -121,6 +121,17 @@ def main():
     discadj_incomp_NACA0012.test_vals = [20.000000, -3.134591, -2.294901, 0.000000]
     test_list.append(discadj_incomp_NACA0012)
 
+    # Adjoint Incompressible Inviscid NACA0012 with multigrid, only for the tape test
+    discadj_incomp_NACA0012_via_mz           = TestCase('discadj_incomp_NACA0012_via_mz')
+    discadj_incomp_NACA0012_via_mz.cfg_dir   = "disc_adj_incomp_euler/naca0012"
+    discadj_incomp_NACA0012_via_mz.cfg_file  = "incomp_NACA0012_disc_multizone.cfg"
+    discadj_incomp_NACA0012_via_mz.enabled_with_regular = False
+    discadj_incomp_NACA0012_via_mz.enabled_with_tsan = False
+    discadj_incomp_NACA0012_via_mz.enabled_with_asan = False
+    discadj_incomp_NACA0012_via_mz.enabled_with_tapetests = True
+    discadj_incomp_NACA0012_via_mz.tapetest_vals = [0]
+    test_list.append(discadj_incomp_NACA0012_via_mz)
+
     #####################################
     ### Disc. adj. incompressible N-S ###
     #####################################
@@ -130,7 +141,7 @@ def main():
     discadj_incomp_cylinder.cfg_dir   = "disc_adj_incomp_navierstokes/cylinder"
     discadj_incomp_cylinder.cfg_file  = "heated_cylinder.cfg"
     discadj_incomp_cylinder.test_iter = 20
-    discadj_incomp_cylinder.test_vals = [20.000000, -1.666057, -6.234535, 0.000000]
+    discadj_incomp_cylinder.test_vals = [20.000000, -1.756262, -6.390419, 0.000000]
     test_list.append(discadj_incomp_cylinder)
 
     #######################################################
