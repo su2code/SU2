@@ -358,9 +358,7 @@ void CSysMatrix<ScalarType>::Initialize(unsigned long npoint, unsigned long npoi
     /*--- The GPU triangular solves are level-scheduled (exact, one pass per level), so they need
      * levels_ilu unconditionally; the host/OMP path only needs it when both multi-threaded and
      * requested via config. ---*/
-    if (useCuda) {
-      levels_ilu = computeLevels(pat_ilu.l);
-    } else if (omp_get_max_threads() > 1 && config->GetIluOptions().LevelScheduling) {
+    if (useCuda || (omp_get_max_threads() > 1 && config->GetIluOptions().LevelScheduling)) {
       /*--- The levels only cover the domain points, like the thread partitions. ---*/
       const auto& pat_l = pat_ilu.l;
       su2vector<su2uint> outerPtr(nPointDomain + 1);
@@ -539,9 +537,11 @@ void CSysMatrix<ScalarType>::Initialize(unsigned long npoint, unsigned long npoi
     }
   }
 
-  if (ilu_needed && !levels_ilu.empty() && !useCuda && num_threads > 1) BuildLevelWaits();
+  if (ilu_needed && !levels_ilu.empty() && !useCuda && num_threads > 1) {
+    BuildLevelWaits();
+  }
 
-    /*--- Generate MKL Kernels ---*/
+  /*--- Generate MKL Kernels ---*/
 
 #ifdef USE_MKL
   using mkl = mkl_jit_wrapper<ScalarType>;

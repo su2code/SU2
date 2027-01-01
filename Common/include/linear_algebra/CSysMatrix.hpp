@@ -389,12 +389,6 @@ class CSysMatrix {
   /*!< \brief Per-thread progress counter, padded to a cache line. */
   struct alignas(64) LevelProgress {
     std::atomic<uint64_t> steps{0};
-    LevelProgress() = default;
-    LevelProgress(const LevelProgress& other) : steps(other.steps.load()) {}
-    LevelProgress& operator=(const LevelProgress& other) {
-      steps.store(other.steps.load());
-      return *this;
-    }
   };
 
   /*!< \brief Per (step, thread), the other threads to wait for and their required step counts.
