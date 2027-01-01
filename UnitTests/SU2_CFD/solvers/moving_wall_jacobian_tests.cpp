@@ -207,3 +207,49 @@ TEST_CASE("Uniform flow over a wall that moves with it on an irregular static me
     }
   }
 }
+
+/*--- A wall can slide over a mesh that deforms in time (fluid-structure). The velocity of the mesh is then part of the
+ * velocity of the wall. If the mesh only deforms to follow a steady shape, it has no velocity. ---*/
+
+TEST_CASE("Velocity of a wall that slides over a deforming mesh", "[MovingWall]") {
+  for (const bool unsteady : {false, true}) {
+    INFO((unsteady ? "unsteady" : "steady"));
+
+    UnitQuadTestCase test;
+    test.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
+    test.SetOption("MARKER_HEATFLUX= (y_minus, 0.0)");
+    test.SetOption("MARKER_CUSTOM= (x_minus, x_plus, y_plus, z_minus, z_plus)");
+    test.AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
+    test.AddOption("SURFACE_MOVEMENT= MOVING_WALL");
+    test.AddOption("MARKER_MOVING= ( y_minus )");
+    test.AddOption("SURFACE_ROTATION_RATE= 0.0 0.0 2.0");
+    test.AddOption("DEFORM_MESH= YES");
+    if (unsteady) {
+      test.AddOption("TIME_DOMAIN= YES");
+      test.AddOption("TIME_MARCHING= DUAL_TIME_STEPPING-2ND_ORDER");
+      test.AddOption("TIME_STEP= 0.1");
+      test.AddOption("TIME_ITER= 2");
+    }
+    test.InitConfig();
+    test.InitGeometry(true);
+    test.InitSolver();
+
+    auto* geometry = test.geometry.get();
+    auto* config = test.config.get();
+    const su2double meshVelocity[3] = {3.0, 4.0, 5.0};
+    for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); ++iPoint) geometry->nodes->SetGridVel(iPoint, meshVelocity);
+    geometry->SetWallVelocity(config);
+
+    for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); ++iMarker) {
+      if (config->GetMarker_All_TagBound(iMarker) != "y_minus") continue;
+      for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; ++iVertex) {
+        const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
+        const auto* coord = geometry->nodes->GetCoord(iPoint);
+        const su2double expected[3] = {-2.0 * coord[1], 2.0 * coord[0], 0.0};
+        for (auto iDim = 0u; iDim < 3; ++iDim)
+          CHECK(SU2_TYPE::GetValue(geometry->nodes->GetWallVel(iPoint)[iDim]) ==
+                Approx(SU2_TYPE::GetValue(expected[iDim] + (unsteady ? meshVelocity[iDim] : 0.0))));
+      }
+    }
+  }
+}

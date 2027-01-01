@@ -4270,8 +4270,9 @@ void CGeometry::SetWallVelocity(const CConfig* config, bool print) {
       su2double WallVel[MAXNDIM] = {0.0};
       GeometryToolbox::RigidBodyVelocity(nDim, xDot, Omega, Center, L_Ref, nodes->GetCoord(iPoint), WallVel);
 
-      /*--- A gust is a grid velocity on a static mesh, the velocity of the flow solution does not include it. ---*/
-      if (config->GetKind_GridMovement() == GUST) {
+      /*--- A gust is a grid velocity on a static mesh, the velocity of the flow solution does not include it.
+       On a mesh that deforms in time, the wall slides over points that can move themselves (fluid-structure). ---*/
+      if (config->GetKind_GridMovement() == GUST || (config->GetDeform_Mesh() && config->GetTime_Domain())) {
         for (auto iDim = 0u; iDim < nDim; iDim++) WallVel[iDim] += nodes->GetGridVel(iPoint)[iDim];
       }
       nodes->SetWallVel(iPoint, WallVel);

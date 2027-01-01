@@ -478,6 +478,13 @@ void CDiscAdjFluidIteration::SetDependencies(CSolver***** solver, CGeometry**** 
     CGeometry::UpdateGeometry(geometry[iZone][iInst], config[iZone]);
     END_SU2_OMP_PARALLEL
 
+    /*--- The velocity of walls that rotate also depends on the coordinates. ---*/
+
+    if (config[iZone]->GetSurface_Movement(MOVING_WALL)) {
+      for (auto iMGlevel = 0u; iMGlevel <= config[iZone]->GetnMGLevels(); iMGlevel++)
+        geometry[iZone][iInst][iMGlevel]->SetWallVelocity(config[iZone]);
+    }
+
     solvers0[FLOW_SOL]->CommunicatePeriodicVolume(geometry0, config[iZone]);
 
     CGeometry::ComputeWallDistance(config, geometry, iZone);

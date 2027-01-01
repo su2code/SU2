@@ -537,6 +537,12 @@ void CMeshSolver::DeformMesh(CGeometry **geometry, CNumerics **numerics, CConfig
     ComputeGridVelocity_FromBoundary(geometry, numerics, config);
   }
 
+  /*--- The velocity of walls that slide over the mesh depends on the new coordinates and grid velocities. ---*/
+  if (config->GetSurface_Movement(MOVING_WALL)) {
+    for (auto iMGlevel = 0u; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
+      geometry[iMGlevel]->SetWallVelocity(config);
+  }
+
 }
 
 void CMeshSolver::UpdateGridCoord(CGeometry *geometry, const CConfig *config){

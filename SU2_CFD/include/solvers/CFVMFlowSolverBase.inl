@@ -1123,6 +1123,13 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
           geometry[MESH_0]->CompleteComms(geometry[MESH_0], config, MPI_QUANTITIES::GRID_VELOCITY);
         }
       }
+
+      /*--- The velocity of moving walls depends on the coordinates and grid velocities that were just loaded. ---*/
+      if (config->GetSurface_Movement(MOVING_WALL)) {
+        BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
+        for (auto iMesh = 0u; iMesh <= config->GetnMGLevels(); iMesh++) geometry[iMesh]->SetWallVelocity(config);
+        END_SU2_OMP_SAFE_GLOBAL_ACCESS
+      }
     }
   }
 
