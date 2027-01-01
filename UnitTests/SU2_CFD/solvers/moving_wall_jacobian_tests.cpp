@@ -126,6 +126,120 @@ TEST_CASE("Energy residual of moving no-slip walls in a rigid motion", "[MovingW
   }
 }
 
+/*--- The strong no-slip rows: on a moving wall the momentum of a wall node follows its density (m = rho v_g), so the
+ * update of the implicit system keeps the node at its wall velocity. Checked on the system as it is solved, after the
+ * pseudo-time term has been added to the diagonal. ---*/
+
+TEST_CASE("Momentum rows of moving no-slip walls keep the wall velocity", "[MovingWall]") {
+  for (const auto nDim : {2u, 3u}) {
+    for (const bool rotation : {false, true}) {
+      INFO("nDim = " << nDim << ", rotation = " << rotation);
+      const std::string other = nDim == 2 ? "(x_plus, y_plus)" : "(x_plus, y_plus, z_minus, z_plus)";
+
+      UnitQuadTestCase test;
+      test.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
+      test.SetOption(std::string("MESH_FORMAT= ") + (nDim == 2 ? "RECTANGLE" : "BOX"));
+      test.SetOption("MARKER_HEATFLUX= (x_minus, 0.0, y_minus, 0.0)");
+      test.SetOption("MARKER_CUSTOM= " + other);
+      test.SetOption("VISCOSITY_MODEL= CONSTANT_VISCOSITY");
+      test.AddOption("MU_CONSTANT= 1e-3");
+      test.AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
+      test.AddOption("CONV_NUM_METHOD_FLOW= ROE");
+      test.AddOption("MUSCL_FLOW= NO");
+      test.AddOption("TIME_DISCRE_FLOW= EULER_IMPLICIT");
+      if (rotation) {
+        test.AddOption("GRID_MOVEMENT= ROTATING_FRAME");
+        test.AddOption("MOTION_ORIGIN= -1.0 0.2 0.5");
+        test.AddOption("ROTATION_RATE= 0.0 0.0 100.0");
+      } else {
+        test.AddOption("GRID_MOVEMENT= STEADY_TRANSLATION");
+        test.AddOption("TRANSLATION_RATE= 30.0 80.0 -50.0");
+      }
+      test.InitConfig();
+      test.InitGeometry(true);
+      test.InitSolver();
+
+      auto* solver = test.solver[FLOW_SOL];
+      auto* geometry = test.geometry.get();
+      auto* config = test.config.get();
+      auto* nodes = solver->GetNodes();
+      const su2double gamma = config->GetGamma();
+
+      /*--- Rigid-motion grid velocity, a smooth non-uniform state, the wall nodes moving with the wall. ---*/
+      for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); ++iPoint) {
+        const auto* x = geometry->nodes->GetCoord(iPoint);
+        su2double gridVel[3] = {30.0, 80.0, -50.0};
+        if (rotation) {
+          gridVel[0] = -100.0 * (x[1] - 0.2);
+          gridVel[1] = 100.0 * (x[0] + 1.0);
+          gridVel[2] = 0.0;
+        }
+        const bool onWall = fabs(x[0]) < 1e-6 || fabs(x[1]) < 1e-6;
+        const su2double z = nDim == 3 ? x[2] : 0.0;
+        const su2double rho = solver->GetDensity_Inf() * (1.0 + 0.1 * x[0] + 0.05 * x[1] - 0.03 * z);
+        const su2double p = solver->GetPressure_Inf() * (1.0 + 0.05 * x[0] - 0.04 * x[1] + 0.02 * z);
+        su2double vel2 = 0.0;
+        nodes->SetSolution(iPoint, 0, rho);
+        for (auto iDim = 0u; iDim < nDim; ++iDim) {
+          geometry->nodes->SetGridVel(iPoint, iDim, gridVel[iDim]);
+          const su2double vel = onWall ? gridVel[iDim] : gridVel[iDim] + 40.0 * x[0] * (iDim + 1.0) - 25.0 * x[1];
+          nodes->SetSolution(iPoint, iDim + 1, rho * vel);
+          vel2 += vel * vel;
+        }
+        nodes->SetSolution(iPoint, nDim + 1, p / (gamma - 1.0) + 0.5 * rho * vel2);
+        nodes->SetDelta_Time(iPoint, 1e-4);
+      }
+
+      solver->Preprocessing(geometry, test.solver, config, MESH_0, NO_RK_ITER, RUNTIME_FLOW_SYS, false);
+      for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); ++iPoint) nodes->SetDelta_Time(iPoint, 1e-4);
+      solver->LinSysRes.SetValZero();
+      solver->Jacobian.SetValZero();
+      solver->Upwind_Residual(geometry, test.solver, nullptr, config, MESH_0);
+      for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); ++iMarker) {
+        if (config->GetMarker_All_KindBC(iMarker) == HEAT_FLUX)
+          solver->BC_HeatFlux_Wall(geometry, test.solver, nullptr, nullptr, config, iMarker);
+      }
+      solver->PrepareImplicitIteration(geometry, test.solver, config);
+
+      /*--- Each momentum row of each wall node: dm_d = (v_g)_d drho, nothing else. ---*/
+      const auto nVar = nDim + 2;
+      double maxRatioError = 0.0, maxOther = 0.0;
+      int rows = 0;
+      for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); ++iMarker) {
+        if (config->GetMarker_All_KindBC(iMarker) != HEAT_FLUX) continue;
+        for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; ++iVertex) {
+          const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
+          if (!geometry->nodes->GetDomain(iPoint)) continue;
+          const auto* gridVel = geometry->nodes->GetGridVel(iPoint);
+          const double speed = SU2_TYPE::GetValue(GeometryToolbox::Norm(nDim, gridVel));
+          const auto* diag = solver->Jacobian.GetBlock(iPoint, iPoint);
+          for (auto iDim = 0u; iDim < nDim; ++iDim) {
+            const auto row = iDim + 1;
+            const double d = diag[row * nVar + row];
+            const double ratio = diag[row * nVar] / d;
+            maxRatioError = std::max(maxRatioError, fabs(ratio + SU2_TYPE::GetValue(gridVel[iDim])) / speed);
+            for (auto v = 1u; v < nVar; ++v)
+              if (v != row) maxOther = std::max(maxOther, fabs(double(diag[row * nVar + v])) / d);
+            for (const auto jPoint : geometry->nodes->GetPoints(iPoint)) {
+              const auto* block = solver->Jacobian.GetBlock(iPoint, jPoint);
+              for (auto v = 0u; v < nVar; ++v) maxOther = std::max(maxOther, fabs(double(block[row * nVar + v])) / d);
+            }
+            rows++;
+          }
+        }
+      }
+      int rowsAll = 0;
+      double errAll = 0.0, otherAll = 0.0;
+      SU2_MPI::Allreduce(&rows, &rowsAll, 1, MPI_INT, MPI_SUM, SU2_MPI::GetComm());
+      SU2_MPI::Allreduce(&maxRatioError, &errAll, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+      SU2_MPI::Allreduce(&maxOther, &otherAll, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+      CHECK(rowsAll > 0);
+      CHECK(errAll <= 1e-12);
+      CHECK(otherAll == 0.0);
+    }
+  }
+}
+
 /*--- The energy equation of a moving wall node after the full assembly of the edge fluxes (convective and viscous)
  * and of the wall boundary condition. The rows of the node and of all its neighbours in the Jacobian are compared with
  * central finite differences of the residual. The rows density, momentum and energy before the boundary condition are

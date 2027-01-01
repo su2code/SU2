@@ -397,6 +397,23 @@ void CNSSolver::SetWallFrameEnergyEquation(const CGeometry* geometry, const CCon
   for (const auto jPoint : geometry->nodes->GetPoints(iPoint)) RowOperation(jPoint);
 }
 
+void CNSSolver::SetNoSlipMomentumRows(const CGeometry* geometry, unsigned long iPoint) {
+
+  for (auto iVar = 1u; iVar <= nDim; iVar++) Jacobian.DeleteValsRowi(iPoint, iVar);
+
+  /*--- On a moving wall the momentum of the node follows its density, m = rho v_g. With dm = 0 the update would move
+   *    the node off the wall velocity (by v_g drho / rho) and change its internal energy by about |v_g|^2 drho until
+   *    the velocity is set again, after the next fluxes have been computed. ---*/
+
+  if (!dynamic_grid || (nodes->GetDelta_Time(iPoint) == 0.0)) return;
+
+  const su2double Vol = geometry->nodes->GetVolume(iPoint) + geometry->nodes->GetPeriodicVolume(iPoint);
+  const su2double Scale = 1.0 + Vol / nodes->GetDelta_Time(iPoint);
+  const auto* GridVel = geometry->nodes->GetGridVel(iPoint);
+  auto* Block = Jacobian.GetBlock(iPoint, iPoint);
+  for (auto iDim = 0u; iDim < nDim; iDim++) Block[(iDim + 1) * nVar] = SU2_TYPE::GetValue(-GridVel[iDim] * Scale);
+}
+
 void CNSSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver**, CNumerics*,
                                  CNumerics*, CConfig *config, unsigned short val_marker) {
   SU2_ZONE_SCOPED
@@ -528,9 +545,7 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
         Jacobian.AddBlock2Diag(iPoint, Jacobian_i);
       }
 
-      for (auto iVar = 1u; iVar <= nDim; iVar++) {
-        Jacobian.DeleteValsRowi(iPoint, iVar);
-      }
+      SetNoSlipMomentumRows(geometry, iPoint);
     }
   }
   END_SU2_OMP_FOR
@@ -712,9 +727,7 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
     if (implicit) {
       Jacobian.AddBlock2Diag(iPoint, Jacobian_i);
 
-      for (auto iVar = 1u; iVar <= nDim; iVar++) {
-        Jacobian.DeleteValsRowi(iPoint, iVar);
-      }
+      SetNoSlipMomentumRows(geometry, iPoint);
     }
   }
   END_SU2_OMP_FOR
