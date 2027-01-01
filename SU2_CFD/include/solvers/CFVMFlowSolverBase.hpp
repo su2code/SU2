@@ -176,11 +176,13 @@ class CFVMFlowSolverBase : public CSolver {
   vector<su2double> MaxHF_Visc;          /*!< \brief Maximum heat flux (viscous contribution) for each boundary. */
   su2double AllBound_HF_Visc = 0.0;      /*!< \brief Heat load (viscous contribution) for all the boundaries. */
   su2double AllBound_MaxHF_Visc = 0.0;   /*!< \brief Maximum heat flux (viscous contribution) for all boundaries. */
+  const CRadP1Solver* RadSolver = nullptr;    /*!< \brief Radiation solver, whose wall heat flux is added to HeatFlux. */
 
   vector<vector<su2double> > Inlet_Ptotal;      /*!< \brief Value of the Total P. */
   vector<vector<su2double> > Inlet_Ttotal;      /*!< \brief Value of the Total T. */
   vector<su2activematrix> Inlet_FlowDir;        /*!< \brief Value of the Flow Direction. */
   vector<vector<su2double> > HeatFlux;          /*!< \brief Heat transfer coefficient for each boundary and vertex. */
+  vector<vector<WallHeatFluxComponents>> HeatFluxComponents;  /*!< \brief Optional NEMO wall fluxes by marker and vertex. */
   vector<vector<su2double> > HeatFluxTarget;    /*!< \brief Heat transfer coefficient for each boundary and vertex. */
   vector<su2activematrix> CharacPrimVar;        /*!< \brief Value of the characteristic variables at each boundary. */
   vector<su2activematrix> CSkinFriction;        /*!< \brief Skin friction coefficient for each boundary and vertex. */
@@ -243,7 +245,9 @@ class CFVMFlowSolverBase : public CSolver {
    * \brief Protected constructor, this class is not directly instantiable.
    */
   CFVMFlowSolverBase(const CGeometry& geometry, const CConfig& config)
-    : CSolver(), prim_idx(geometry.GetnDim(), config.GetnSpecies()) {}
+      : CSolver(),
+        prim_idx(geometry.GetnDim(), config.GetnSpecies()),
+        omp_chunk_size(computeStaticChunkSize(geometry.GetnPoint(), omp_get_max_threads(), OMP_MAX_SIZE)) {}
 
   /*!
    * \brief Set reference values for pressure, forces, etc., e.g. "AeroCoeffForceRef".
@@ -335,160 +339,6 @@ class CFVMFlowSolverBase : public CSolver {
   void ComputeAxisymmetricAuxGradients(CGeometry *geometry, const CConfig* config);
 
   /*!
-   * \brief How the velocity of a no-slip wall is known, see GetWallMotion.
-   */
-  enum class WallVelocitySource {
-    AT_REST,                /*!< \brief Static grid, the wall does not move. */
-    RIGID_RATES,            /*!< \brief Rigid motion given by rates: xDot + Omega x (x - Center). */
-    GRID_VELOCITY_OFF_WALL, /*!< \brief Rigid mesh motion, the grid velocity of any point is that of the wall motion. */
-    GRID_VELOCITY_AT_WALL,  /*!< \brief Only the grid velocity of the wall node is a wall velocity (deforming,
-                                         aeroelastic or externally driven surfaces, shrouds of a rotating frame). */
-  };
-
-  /*!
-   * \brief Motion of a no-slip wall marker, evaluated once per marker.
-   */
-  struct WallMotion {
-    WallVelocitySource source = WallVelocitySource::AT_REST;
-    bool uniformTranslation = true; /*!< \brief The wall velocity is the same at all its points (or zero). */
-    su2double xDot[MAXNDIM] = {0.0};   /*!< \brief Non-dimensional translation velocity (RIGID_RATES). */
-    su2double Omega[MAXNDIM] = {0.0};  /*!< \brief Non-dimensional angular velocity (RIGID_RATES). */
-    su2double Center[MAXNDIM] = {0.0}; /*!< \brief Center of rotation, in mesh units (RIGID_RATES). */
-    su2double LengthRef = 1.0;         /*!< \brief Reference length of the coordinates (RIGID_RATES). */
-  };
-
-  /*!
-   * \brief Describe the motion of a no-slip wall marker (dimensional config values non-dimensionalized as in
-   *        CGeometry::SetRotationalVelocity and CGeometry::SetWallVelocity).
-   * \param[in] config - Definition of the particular problem.
-   * \param[in] iMarker - Wall marker.
-   */
-  WallMotion GetWallMotion(const CConfig* config, unsigned short iMarker) const {
-    WallMotion motion;
-    if (!dynamic_grid) return motion;
-
-    const auto SetRigidRates = [&](const su2double* xDot, const su2double* Omega, const su2double* Center) {
-      motion.source = WallVelocitySource::RIGID_RATES;
-      motion.LengthRef = config->GetLength_Ref();
-      for (auto iDim = 0u; iDim < MAXNDIM; iDim++) {
-        motion.xDot[iDim] = xDot[iDim] / config->GetVelocity_Ref();
-        motion.Omega[iDim] = Omega[iDim] / config->GetOmega_Ref();
-        motion.Center[iDim] = Center[iDim];
-        if (Omega[iDim] != 0.0) motion.uniformTranslation = false;
-      }
-    };
-    su2double xDot[MAXNDIM] = {0.0}, Omega[MAXNDIM] = {0.0}, Center[MAXNDIM] = {0.0};
-    const auto& tag = config->GetMarker_All_TagBound(iMarker);
-
-    /*--- Walls with a prescribed surface motion (MARKER_MOVING). Only MOVING_WALL is a rigid motion given by rates,
-     *    the other kinds of surface movement deform the wall or are driven by an external solver. ---*/
-
-    if (config->GetMarker_All_Moving(iMarker) == YES) {
-      const auto jMarker = config->GetMarker_Moving(tag);
-      if (config->GetKind_SurfaceMovement(jMarker) == MOVING_WALL) {
-        for (auto iDim = 0u; iDim < MAXNDIM; iDim++) {
-          xDot[iDim] = config->GetMarkerTranslationRate(jMarker, iDim);
-          Omega[iDim] = config->GetMarkerRotationRate(jMarker, iDim);
-          Center[iDim] = config->GetMarkerMotion_Origin(jMarker, iDim);
-        }
-        SetRigidRates(xDot, Omega, Center);
-      } else {
-        motion.source = WallVelocitySource::GRID_VELOCITY_AT_WALL;
-        motion.uniformTranslation = false;
-      }
-      return motion;
-    }
-
-    /*--- Shrouds of a rotating frame are at rest (their grid velocity is zero). ---*/
-
-    for (auto iShroud = 0u; iShroud < config->GetnMarker_Shroud(); iShroud++) {
-      if (config->GetMarker_Shroud(iShroud) == tag) {
-        motion.source = WallVelocitySource::GRID_VELOCITY_AT_WALL;
-        return motion;
-      }
-    }
-
-    /*--- On deforming meshes the grid velocity off the wall is not a physical velocity. ---*/
-
-    const auto kind = config->GetKind_GridMovement();
-    bool deforming = config->GetDeform_Mesh();
-    for (auto kindSurf : {DEFORMING, AEROELASTIC, AEROELASTIC_RIGID_MOTION, EXTERNAL, EXTERNAL_ROTATION})
-      deforming = deforming || config->GetSurface_Movement(kindSurf);
-
-    /*--- If the mesh does not move (only MOVING_WALL markers move), the other walls are at rest. ---*/
-
-    if ((kind == NO_MOVEMENT) && !deforming) return motion;
-
-    const bool rigidMesh = (kind == ROTATING_FRAME || kind == RIGID_MOTION || kind == STEADY_TRANSLATION) && !deforming;
-
-    if (!rigidMesh) {
-      motion.source = WallVelocitySource::GRID_VELOCITY_AT_WALL;
-      motion.uniformTranslation = false;
-      return motion;
-    }
-
-    /*--- Rotating frame: the rates of the frame. They are used rather than the grid velocity off the wall, which is
-     *    zero where that point lies on a shroud. ---*/
-
-    if (kind == ROTATING_FRAME) {
-      for (auto iDim = 0u; iDim < MAXNDIM; iDim++) {
-        xDot[iDim] = config->GetTranslation_Rate(iDim);
-        Omega[iDim] = config->GetRotation_Rate(iDim);
-        Center[iDim] = config->GetMotion_Origin(iDim);
-      }
-      SetRigidRates(xDot, Omega, Center);
-      return motion;
-    }
-
-    /*--- Rigid mesh motion: the grid velocity of any point is the rigid-body velocity of the wall there. ---*/
-
-    motion.source = WallVelocitySource::GRID_VELOCITY_OFF_WALL;
-    if (kind == RIGID_MOTION) {
-      for (auto iDim = 0u; iDim < MAXNDIM; iDim++) {
-        if ((config->GetRotation_Rate(iDim) != 0.0) || (config->GetPitching_Ampl(iDim) != 0.0))
-          motion.uniformTranslation = false;
-      }
-    }
-    return motion;
-  }
-
-  /*!
-   * \brief Velocity of the motion of a wall evaluated at a point off the wall, used by the wall functions to form the
-   *        velocity relative to the wall. For a rigid motion this is the rigid-body velocity of the wall at that point,
-   *        so that fluid moving rigidly with the wall has no velocity relative to it.
-   * \param[in] motion - Motion of the wall marker, from GetWallMotion.
-   * \param[in] geometry - Geometrical definition.
-   * \param[in] iPoint - Wall node.
-   * \param[in] jPoint - Point off the wall.
-   * \param[out] WallVel - Velocity of the wall motion at jPoint.
-   */
-  void GetWallVelocityAtPoint(const WallMotion& motion, const CGeometry* geometry, unsigned long iPoint,
-                              unsigned long jPoint, su2double* WallVel) const {
-    for (auto iDim = 0u; iDim < MAXNDIM; iDim++) WallVel[iDim] = 0.0;
-
-    switch (motion.source) {
-      case WallVelocitySource::AT_REST:
-        break;
-
-      case WallVelocitySource::RIGID_RATES: {
-        su2double r[MAXNDIM] = {0.0}, OmegaCrossR[MAXNDIM] = {0.0};
-        for (auto iDim = 0u; iDim < nDim; iDim++)
-          r[iDim] = (geometry->nodes->GetCoord(jPoint, iDim) - motion.Center[iDim]) / motion.LengthRef;
-        GeometryToolbox::CrossProduct(motion.Omega, r, OmegaCrossR);
-        for (auto iDim = 0u; iDim < nDim; iDim++) WallVel[iDim] = motion.xDot[iDim] + OmegaCrossR[iDim];
-        break;
-      }
-      case WallVelocitySource::GRID_VELOCITY_OFF_WALL:
-      case WallVelocitySource::GRID_VELOCITY_AT_WALL: {
-        const auto kPoint = (motion.source == WallVelocitySource::GRID_VELOCITY_OFF_WALL) ? jPoint : iPoint;
-        const auto* GridVel = geometry->nodes->GetGridVel(kPoint);
-        for (auto iDim = 0u; iDim < nDim; iDim++) WallVel[iDim] = GridVel[iDim];
-        break;
-      }
-    }
-  }
-
-  /*!
    * \brief Instantiate a SIMD numerics object.
    */
   inline virtual void InstantiateEdgeNumerics(const CSolver* const* solvers, const CConfig* config) {}
@@ -566,12 +416,11 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] config - Definition of the particular problem.
    * \param[in] iter - Current external iteration number.
    * \param[in] update_geo - Flag for updating coords and grid velocity.
-   * \param[in] RestartSolution - Optional buffer to load restart vars into,
-   *            this allows default values to be given when nVar > nVar_Restart.
-   * \param[in] nVar_Restart - Number of restart variables, if 0 defaults to nVar.
+   * \param[in] SolutionRestart - Optional buffer with defaults for fields absent from the flow solution.
+   * \param[in] nVar_Flow - Number of columns after the coordinates to copy into the flow solution. Defaults to nVar.
    */
   void LoadRestart_impl(CGeometry **geometry, CSolver ***solver, CConfig *config, int iter, bool update_geo,
-                        su2double* RestartSolution = nullptr, unsigned short nVar_Restart = 0);
+                        su2double* SolutionRestart = nullptr, unsigned short nVar_Flow = 0);
 
   /*!
    * \brief Compute the reference values and the non-dimensional free-stream values that are common
@@ -1250,7 +1099,7 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] config - Definition of the particular problem.
    * \param[in] reconstruction - indicator that the gradient being computed is for upwind reconstruction.
    */
-  void SetPrimitive_Gradient_GG(CGeometry* geometry, const CConfig* config, bool reconstruction = false) override;
+  void SetPrimitive_Gradient_GG(CGeometry* geometry, const CConfig* config, bool reconstruction = false) final;
 
   /*!
    * \brief Compute the gradient of the primitive variables using a Least-Squares method,
@@ -1260,6 +1109,16 @@ class CFVMFlowSolverBase : public CSolver {
    * \param[in] reconstruction - indicator that the gradient being computed is for upwind reconstruction.
    */
   void SetPrimitive_Gradient_LS(CGeometry* geometry, const CConfig* config, bool reconstruction = false) final;
+
+  /*!
+   * \brief Compute the primitive gradient needed by centered schemes in inviscid runs
+   *        (LD2 extrapolation, Ducros sensor of KEEP), on the finest grid only.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iMesh - Multigrid level.
+   * \param[in] Output - Whether this is an output (post-processing) call, which skips the computation.
+   */
+  void SetCenteredScheme_Gradient(CGeometry* geometry, const CConfig* config, unsigned short iMesh, bool Output);
 
   /*!
    * \brief Compute the limiter of the primitive variables.
@@ -2194,6 +2053,14 @@ class CFVMFlowSolverBase : public CSolver {
   inline su2double GetSurface_HF_Visc(unsigned short val_marker) const final { return Surface_HF_Visc[val_marker]; }
 
   /*!
+   * \brief Get the radiation solver whose wall heat flux is added to HeatFlux.
+   */
+  inline const CRadP1Solver* GetRadSolver() const final { return RadSolver; }
+
+  /*!\brief Set the radiation solver for the finest mesh. */
+  inline void SetRadSolver(const CRadP1Solver* solver) { RadSolver = solver; }
+
+  /*!
    * \brief Get the maximum (per surface) heat flux.
    * \param[in] val_marker - Surface marker where the heat flux is computed.
    * \return Value of the maximum heat flux (viscous contribution) on the surface <i>val_marker</i>.
@@ -2590,6 +2457,12 @@ class CFVMFlowSolverBase : public CSolver {
    */
   inline su2double GetHeatFlux(unsigned short val_marker, unsigned long val_vertex) const final {
     return HeatFlux[val_marker][val_vertex];
+  }
+
+  /*! \brief Access the optional contributions at the same marker and vertex as GetHeatFlux. */
+  const WallHeatFluxComponents* GetHeatFluxComponents(unsigned short iMarker, unsigned long iVertex) const final {
+    if (HeatFluxComponents.empty() || HeatFluxComponents[iMarker].empty()) return nullptr;
+    return &HeatFluxComponents[iMarker][iVertex];
   }
 
   /*!

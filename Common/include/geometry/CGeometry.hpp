@@ -217,6 +217,12 @@ class CGeometry {
   unsigned long edgeColorGroupSize{1};     /*!< \brief Size of the edge groups within each color. */
   unsigned long elemColorGroupSize{1};     /*!< \brief Size of the element groups within each color. */
 
+  /*--- Cached least-squares gradient metric terms (see computeGradientsLeastSquares.hpp). ---*/
+
+  su2activematrix LSQMetricCache[2];            /*!< \brief Cached LSQ metrics S = inv(A), upper triangle stored
+                                                            row-wise, [0] unweighted, [1] inverse-distance weighted. */
+  bool LSQMetricCacheValid[2] = {false, false}; /*!< \brief Validity of the cached LSQ metrics per weighting. */
+
   ColMajorMatrix<uint8_t> CoarseGridColor_; /*!< \brief Coarse grid levels, colorized. */
 
  public:
@@ -917,10 +923,10 @@ class CGeometry {
                                            unsigned short donorZone){};
 
   /*!
-   * \brief Set max length.
+   * \brief Set the maximum cell-center to cell-center distance for CVs, on the finest and the coarse grids.
    * \param[in] config - Definition of the particular problem.
    */
-  inline virtual void SetMaxLength(CConfig* config) {}
+  void SetMaxLength(CConfig* config);
 
   /*!
    * \brief  Sets control volume.
@@ -1130,6 +1136,50 @@ class CGeometry {
   void SetWallVelocity(const CConfig* config, bool print = false);
 
   /*!
+   * \brief How the velocity of a no-slip wall is known, see GetWallMotion.
+   */
+  enum class WallVelocitySource {
+    AT_REST,                /*!< \brief The wall does not move. */
+    RIGID_RATES,            /*!< \brief Rigid motion given by rates: xDot + Omega x (x - Center). */
+    GRID_VELOCITY_OFF_WALL, /*!< \brief Rigid mesh motion, the grid velocity of any point is that of the wall motion. */
+    GRID_VELOCITY_AT_WALL,  /*!< \brief Only the grid velocity of the wall node is a wall velocity (shrouds, gusts,
+                                         deforming, aeroelastic or externally driven surfaces). */
+  };
+
+  /*!
+   * \brief Motion of a no-slip wall marker, evaluated once per marker.
+   */
+  struct WallMotion {
+    WallVelocitySource source = WallVelocitySource::AT_REST;
+    bool uniformTranslation = true;    /*!< \brief The wall velocity is the same at all its points (or zero). */
+    su2double xDot[MAXNDIM] = {0.0};   /*!< \brief Non-dimensional translation velocity (RIGID_RATES). */
+    su2double Omega[MAXNDIM] = {0.0};  /*!< \brief Non-dimensional angular velocity (RIGID_RATES). */
+    su2double Center[MAXNDIM] = {0.0}; /*!< \brief Center of rotation, in mesh units (RIGID_RATES). */
+    su2double LengthRef = 1.0;         /*!< \brief Reference length of the coordinates (RIGID_RATES). */
+  };
+
+  /*!
+   * \brief Describe the motion of a no-slip wall marker (config values non-dimensionalized as in
+   *        SetRotationalVelocity and SetWallVelocity).
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iMarker - Wall marker.
+   * \return Motion of the wall marker.
+   */
+  WallMotion GetWallMotion(const CConfig* config, unsigned short iMarker) const;
+
+  /*!
+   * \brief Velocity of the motion of a wall evaluated at a point off the wall, used by the wall functions to form the
+   *        velocity relative to the wall. For a rigid motion this is the rigid-body velocity of the wall at that point,
+   *        so that fluid moving rigidly with the wall has no velocity relative to it.
+   * \param[in] motion - Motion of the wall marker, from GetWallMotion.
+   * \param[in] iPoint - Wall node.
+   * \param[in] jPoint - Point off the wall.
+   * \param[out] WallVel - Velocity of the wall motion at jPoint.
+   */
+  void GetWallVelocityAtPoint(const WallMotion& motion, unsigned long iPoint, unsigned long jPoint,
+                              su2double* WallVel) const;
+
+  /*!
    * \brief Set the grid velocity via finite differencing at each node.
    * \param[in] config - Definition of the particular problem.
    */
@@ -1146,6 +1196,14 @@ class CGeometry {
    * \param[in] config - Definition of the particular problem.
    */
   void ComputeSurfaceAreaCfgFile(const CConfig* config);
+
+  /*!
+   * \brief Compute the surface area of all global markers on the finest grid and copy it to the coarse grids.
+   * \note The area is not computed on each grid because the coarse normals cancel out in part on curved walls.
+   * \param[in] geometry_container - Geometry of all multigrid levels.
+   * \param[in] config - Definition of the particular problem.
+   */
+  static void ComputeSurfaceAreaAllGrids(CGeometry** geometry_container, const CConfig* config);
 
   /*!
    * \brief Get global Surface Area to a local marker.
@@ -1764,6 +1822,14 @@ class CGeometry {
   }
 
   /*!
+   * \brief Check if a marker has customized normal heat fluxes, i.e. if they were allocated by SetCustomBoundary.
+   * \param[in] val_marker - Marker value
+   */
+  inline bool HasCustomBoundaryHeatFlux(unsigned short val_marker) const {
+    return CustomBoundaryHeatFlux != nullptr && CustomBoundaryHeatFlux[val_marker] != nullptr;
+  }
+
+  /*!
    * \brief Get the value of the customized normal heat flux at a specified vertex on a specified marker.
    * \param[in] val_marker - Marker value
    * \param[in] val_vertex - Boundary vertex value
@@ -1917,6 +1983,11 @@ class CGeometry {
   const su2vector<su2uint>& GetUToLTransposeSparsePatternMap(ConnectivityType type);
 
   /*!
+   * \brief Whether the edge coloring was already built (by a solver or on first use).
+   */
+  bool HasEdgeColoring() const { return !edgeColoring.empty(); }
+
+  /*!
    * \brief Get the edge coloring.
    * \note This method computes the coloring if that has not been done yet.
    * \note Can be instructed to determine and use the maximum edge color group size between 1 and
@@ -1932,6 +2003,28 @@ class CGeometry {
    * \brief Force the natural (sequential) edge coloring.
    */
   void SetNaturalEdgeColoring();
+
+  /*!
+   * \brief Get the cached least-squares metric terms (S = inv(A), upper triangle row-wise).
+   * \param[in] weighted - False for unweighted, true for inverse-distance weighting.
+   */
+  inline su2activematrix& GetLSQMetricCache(bool weighted) { return LSQMetricCache[weighted]; }
+  inline const su2activematrix& GetLSQMetricCache(bool weighted) const { return LSQMetricCache[weighted]; }
+
+  /*!
+   * \brief Check whether the cached least-squares metric terms are valid for a weighting.
+   */
+  inline bool LSQMetricCacheIsValid(bool weighted) const { return LSQMetricCacheValid[weighted]; }
+
+  /*!
+   * \brief Declare the cached least-squares metric terms valid for a weighting.
+   */
+  inline void SetLSQMetricCacheValid(bool weighted) { LSQMetricCacheValid[weighted] = true; }
+
+  /*!
+   * \brief Invalidate the cached least-squares metric terms (e.g. if node coordinates change).
+   */
+  inline void InvalidateLSQMetricCache() { LSQMetricCacheValid[0] = LSQMetricCacheValid[1] = false; }
 
   /*!
    * \brief Get the group size used in edge coloring.
@@ -1989,7 +2082,7 @@ class CGeometry {
 
   /*!
    * \brief Compute the distances to the closest vertex on viscous walls over the entire domain.
-   * \note Without viscous walls, all points get a distance of 1e15.
+   * \note Without viscous walls, all points get a distance of 1e15. The Full-MG cycle also sets the coarse grids.
    * \param[in] config_container - Definition of the particular problem.
    * \param[in] geometry_container - Geometrical definition of the problem.
    */

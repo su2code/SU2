@@ -92,7 +92,6 @@ def main():
     discadj_rans_naca0012_sst.cfg_file  = "turb_NACA0012_sst.cfg"
     discadj_rans_naca0012_sst.test_iter = 10
     discadj_rans_naca0012_sst.test_vals         = [-2.226827, -0.253089, -2.299100, -0.003174]
-    discadj_rans_naca0012_sst.test_vals_aarch64 = [-2.226852, -0.253100, -2.299300, -0.003164]
     test_list.append(discadj_rans_naca0012_sst)
 
     #######################################
@@ -104,7 +103,7 @@ def main():
     discadj_incomp_NACA0012.cfg_dir   = "disc_adj_incomp_euler/naca0012"
     discadj_incomp_NACA0012.cfg_file  = "incomp_NACA0012_disc.cfg"
     discadj_incomp_NACA0012.test_iter = 20
-    discadj_incomp_NACA0012.test_vals = [20.000000, -3.126844, -2.284292, 0.000000]
+    discadj_incomp_NACA0012.test_vals = [20.000000, -3.126694, -2.284263, 0.000000]
     test_list.append(discadj_incomp_NACA0012)
 
     #####################################
@@ -116,7 +115,7 @@ def main():
     discadj_incomp_cylinder.cfg_dir   = "disc_adj_incomp_navierstokes/cylinder"
     discadj_incomp_cylinder.cfg_file  = "heated_cylinder.cfg"
     discadj_incomp_cylinder.test_iter = 20
-    discadj_incomp_cylinder.test_vals = [20.000000, -1.658160, -6.215433, 0.000000]
+    discadj_incomp_cylinder.test_vals = [20.000000, -1.749849, -6.382845, 0.000000]
     test_list.append(discadj_incomp_cylinder)
 
     ######################################
@@ -129,7 +128,6 @@ def main():
     discadj_incomp_turb_NACA0012_sa.cfg_file  = "turb_naca0012_sa.cfg"
     discadj_incomp_turb_NACA0012_sa.test_iter = 10
     discadj_incomp_turb_NACA0012_sa.test_vals         = [10.000000, -3.846020, -1.023517, 0.000000]
-    discadj_incomp_turb_NACA0012_sa.test_vals_aarch64 = [10.000000, -3.846020, -1.023517, 0.000000]
     test_list.append(discadj_incomp_turb_NACA0012_sa)
 
     # Adjoint Incompressible Turbulent NACA 0012 SST
@@ -138,7 +136,6 @@ def main():
     discadj_incomp_turb_NACA0012_sst.cfg_file  = "turb_naca0012_sst.cfg"
     discadj_incomp_turb_NACA0012_sst.test_iter = 10
     discadj_incomp_turb_NACA0012_sst.test_vals         = [-4.294502, -3.069650, -7.086569, 0.000000, -1.151213]
-    discadj_incomp_turb_NACA0012_sst.test_vals_aarch64 = [-4.294502, -3.069650, -7.086569, 0.000000, -1.151213]
     test_list.append(discadj_incomp_turb_NACA0012_sst)
 
     # Adjoint Incompressible Turbulent Morse swirling jet, SA, one-cell periodic wedge
@@ -146,7 +143,8 @@ def main():
     discadj_incomp_turb_morse_swirl_jet.cfg_dir   = "incomp_rans/morse_swirl_jet"
     discadj_incomp_turb_morse_swirl_jet.cfg_file  = "morse_sa_adjoint.cfg"
     discadj_incomp_turb_morse_swirl_jet.test_iter = 10
-    discadj_incomp_turb_morse_swirl_jet.test_vals = [10.000000, -5.548813, -3.649165, -1.128723]
+    discadj_incomp_turb_morse_swirl_jet.test_vals = [10.000000, -5.548801, -3.649226, -1.128723]
+    discadj_incomp_turb_morse_swirl_jet.test_vals_aarch64 = [10.000000, -5.548813, -3.649165, -1.128723]
     test_list.append(discadj_incomp_turb_morse_swirl_jet)
 
     ####################################################################
@@ -225,10 +223,29 @@ def main():
     discadj_pitchingNACA0012.cfg_dir   = "disc_adj_euler/naca0012_pitching"
     discadj_pitchingNACA0012.cfg_file  = "inv_NACA0012_pitching.cfg"
     discadj_pitchingNACA0012.test_iter = 4
-    discadj_pitchingNACA0012.test_vals = [-1.115587, -1.573317, -0.006474, 0.000010]
+    discadj_pitchingNACA0012.test_vals = [-1.081610, -1.545200, -0.006287, 0.000011]
     discadj_pitchingNACA0012.tol = 0.01
     discadj_pitchingNACA0012.unsteady  = True
     test_list.append(discadj_pitchingNACA0012)
+
+    # Aeroelastic NACA64A010, writes the flow files for the adjoint case below
+    aeroelastic_primal           = TestCase('aeroelastic_NACA64A010_primal')
+    aeroelastic_primal.cfg_dir   = "aeroelastic"
+    aeroelastic_primal.cfg_file  = "aeroelastic_NACA64A010_primal.cfg"
+    aeroelastic_primal.test_iter = 4
+    aeroelastic_primal.test_vals = [-1.731729, 4.191910, 0.098672, 0.025428, -0.006316, -0.000907]
+    aeroelastic_primal.command   = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    aeroelastic_primal.unsteady  = True
+    test_list.append(aeroelastic_primal)
+
+    # Adjoint of the aeroelastic NACA64A010, the grid deforms in time (test depends on "aeroelastic_NACA64A010_primal")
+    discadj_aeroelastic           = TestCase('discadj_aeroelastic_NACA64A010')
+    discadj_aeroelastic.cfg_dir   = "aeroelastic"
+    discadj_aeroelastic.cfg_file  = "aeroelastic_NACA64A010_ad.cfg"
+    discadj_aeroelastic.test_iter = 2
+    discadj_aeroelastic.test_vals = [-3.326583, -8.873864, 2.234100]
+    discadj_aeroelastic.unsteady  = True
+    test_list.append(discadj_aeroelastic)
 
     #######################################################
     ### Disc. adj. multizone interfaces                 ###
@@ -260,7 +277,6 @@ def main():
     discadj_trans_stator.cfg_file  = "transonic_stator.cfg"
     discadj_trans_stator.test_iter = 79
     discadj_trans_stator.test_vals = [79.000000, -5.943370, -8.884298, -8.579467, -12.057806]
-    discadj_trans_stator.test_vals_aarch64 = [79.000000, -5.943370, -8.884298, -8.579467, -12.057806]
     test_list.append(discadj_trans_stator)
 
     # Axial stage 2D
@@ -268,8 +284,7 @@ def main():
     discadj_axial_stage.cfg_dir   = "disc_adj_turbomachinery/axial_stage_2D"
     discadj_axial_stage.cfg_file  = "Axial_stage2D.cfg"
     discadj_axial_stage.test_iter = 79
-    discadj_axial_stage.test_vals = [79.000000, -5.989953, -5.836300]
-    discadj_axial_stage.test_vals_aarch64 = [79.000000, -6.606356, -7.139726]
+    discadj_axial_stage.test_vals = [79.000000, -6.500066, -6.635655]
     test_list.append(discadj_axial_stage)
 
     ###################################
@@ -282,7 +297,7 @@ def main():
     discadj_fea.cfg_file  = "configAD_fem.cfg"
     discadj_fea.test_iter = 4
     discadj_fea.test_vals         = [-2.849677, -3.238583, -0.000364, -8.708700]
-    discadj_fea.test_vals_aarch64 = [-2.849646, -3.238577, -0.000364, -8.708700] #last 4 columns
+    discadj_fea.test_vals_aarch64 = [-2.849661, -3.238538, -0.000364, -8.708700] #last 4 columns
     test_list.append(discadj_fea)
 
     # Thermoelastic problem
@@ -323,8 +338,8 @@ def main():
     discadj_fsi2.cfg_dir   = "disc_adj_fsi/Airfoil_2d"
     discadj_fsi2.cfg_file  = "config.cfg"
     discadj_fsi2.test_iter = 8
-    discadj_fsi2.test_vals         = [-4.139888, 1.366019, -3.864241, 0.295450, 3.839800]
-    discadj_fsi2.test_vals_aarch64 = [-3.824870, 1.979160, -3.863368, 0.295450, 3.839800]
+    discadj_fsi2.test_vals         = [-4.139885, 1.365904, -3.864241, 0.295450, 3.839800]
+    discadj_fsi2.test_vals_aarch64 = [-4.139883, 1.366024, -3.864241, 0.295450, 3.839800]
     discadj_fsi2.tol       = 0.00001
     test_list.append(discadj_fsi2)
 
@@ -366,7 +381,6 @@ def main():
     da_unsteadyCHT_cylinder.test_iter = 2
     da_unsteadyCHT_cylinder.tol = 2e-5
     da_unsteadyCHT_cylinder.test_vals         = [-8.479629, -9.239920, -9.234868, -15.934511, -13.662008, 0.000000, 10.627000, 0.295190]
-    da_unsteadyCHT_cylinder.test_vals_aarch64 = [-8.479629, -9.239920, -9.234868, -15.934511, -13.662012, 0.000000, 89.932000, 0.295190]
     da_unsteadyCHT_cylinder.unsteady  = True
     da_unsteadyCHT_cylinder.multizone = True
     test_list.append(da_unsteadyCHT_cylinder)
@@ -596,7 +610,6 @@ def main():
     dyn_discadj_fsi.command = TestCase.Command("mpirun -n 2", "SU2_CFD_AD")
     dyn_discadj_fsi.timeout   = 1600
     dyn_discadj_fsi.reference_file = "grad_dv.opt.ref"
-    dyn_discadj_fsi.reference_file_aarch64 = "grad_dv_aarch64.opt.ref"
     dyn_discadj_fsi.test_file = "grad_young.opt"
     dyn_discadj_fsi.comp_threshold = 1e-6
     dyn_discadj_fsi.tol_file_percent = 0.1

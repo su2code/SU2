@@ -31,6 +31,7 @@
 #include "../limiters/computeLimiters.hpp"
 #include "../numerics_simd/CNumericsSIMD.hpp"
 #include "CFVMFlowSolverBase.hpp"
+#include "CRadP1Solver.hpp"
 
 template <class V, ENUM_REGIME R>
 void CFVMFlowSolverBase<V, R>::AeroCoeffsArray::allocate(int size) {
@@ -393,6 +394,20 @@ void CFVMFlowSolverBase<V, R>::SetPrimitive_Gradient_GG(CGeometry* geometry, con
 }
 
 template <class V, ENUM_REGIME R>
+void CFVMFlowSolverBase<V, R>::SetCenteredScheme_Gradient(CGeometry* geometry, const CConfig* config,
+                                                          unsigned short iMesh, bool Output) {
+  if (Output || !config->GetCentered_Gradient() || iMesh != MESH_0) return;
+
+  switch (config->GetKind_Gradient_Method()) {
+    case GREEN_GAUSS:
+      SetPrimitive_Gradient_GG(geometry, config); break;
+    case WEIGHTED_LEAST_SQUARES:
+      SetPrimitive_Gradient_LS(geometry, config); break;
+    default: break;
+  }
+}
+
+template <class V, ENUM_REGIME R>
 void CFVMFlowSolverBase<V, R>::SetPrimitive_Gradient_LS(CGeometry* geometry, const CConfig* config,
                                                         bool reconstruction) {
   SU2_ZONE_SCOPED
@@ -416,7 +431,8 @@ void CFVMFlowSolverBase<V, R>::SetPrimitive_Gradient_LS(CGeometry* geometry, con
   const auto comm = reconstruction? MPI_QUANTITIES::PRIMITIVE_GRAD_REC : MPI_QUANTITIES::PRIMITIVE_GRADIENT;
 
   computeGradientsLeastSquares(this, comm, commPer, *geometry, *config, weighted,
-                               primitives, 0, nPrimVarGrad, prim_idx.Velocity(), gradient, rmatrix);
+                               primitives, 0, nPrimVarGrad, prim_idx.Velocity(), gradient, rmatrix,
+                               config->GetLSQMetricCaching());
 }
 
 template <class V, ENUM_REGIME R>
@@ -964,7 +980,7 @@ void CFVMFlowSolverBase<V, R>::SetCompressibleNonDimValues(CConfig *config, su2d
 template <class V, ENUM_REGIME R>
 void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver ***solver, CConfig *config, int iter,
                                                 bool update_geo, su2double* SolutionRestart,
-                                                unsigned short nVar_Restart) {
+                                                unsigned short nVar_Flow) {
   SU2_ZONE_SCOPED
 
   /*--- Restart the solution from file information ---*/
@@ -975,7 +991,7 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
   /*--- To make this routine safe to call in parallel most of it can only be executed by one thread. ---*/
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
 
-    if (nVar_Restart == 0) nVar_Restart = nVar;
+    if (nVar_Flow == 0) nVar_Flow = nVar;
 
     /*--- Skip coordinates ---*/
 
@@ -991,13 +1007,11 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
     }
 
     bool steady_restart = config->GetSteadyRestart();
-    if (update_geo && dynamic_grid) {
-      auto notFound = fields.end();
-      if (find(fields.begin(), notFound, string("\"Grid_Velocity_x\"")) == notFound) {
-        if (rank == MASTER_NODE)
-          cout << "\nWARNING: The restart file does not contain grid velocities, these will be set to zero.\n" << endl;
-        steady_restart = true;
-      }
+    const auto gridVelIndex = GetRestartGridVelIndex();
+    if (update_geo && dynamic_grid && gridVelIndex < 0) {
+      if (rank == MASTER_NODE)
+        cout << "\nWARNING: The restart file does not contain grid velocities, these will be set to zero.\n" << endl;
+      steady_restart = true;
     }
 
     /*--- Load data from the restart into correct containers. ---*/
@@ -1018,12 +1032,12 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
         auto index = counter * Restart_Vars[1] + skipVars;
 
         if (SolutionRestart == nullptr) {
-          for (auto iVar = 0u; iVar < nVar_Restart; iVar++)
+          for (auto iVar = 0u; iVar < nVar_Flow; iVar++)
             nodes->SetSolution(iPoint_Local, iVar, Restart_Data[index+iVar]);
         }
         else {
-          /*--- Used as buffer, allows defaults for nVar > nVar_Restart. ---*/
-          for (auto iVar = 0u; iVar < nVar_Restart; iVar++)
+          /*--- Preserve defaults for any remaining flow variables. ---*/
+          for (auto iVar = 0u; iVar < nVar_Flow; iVar++)
             SolutionRestart[iVar] = Restart_Data[index + iVar];
           nodes->SetSolution(iPoint_Local, SolutionRestart);
         }
@@ -1044,7 +1058,7 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
           su2double GridVel[MAXNDIM] = {0.0};
           if (!steady_restart) {
             /*--- Move the index forward to get the grid velocities. ---*/
-            index += skipVars + nVar_Restart + config->GetnTurbVar();
+            index += gridVelIndex;
             for (auto iDim = 0u; iDim < nDim; iDim++) { GridVel[iDim] = Restart_Data[index+iDim]; }
           }
 
@@ -1130,14 +1144,6 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
     }
   }
 
-  /*--- Update the old geometry (coordinates n and n-1) in dual time-stepping strategy. ---*/
-  const bool dual_time = ((config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_1ST) ||
-                          (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND));
-  if (dual_time && config->GetGrid_Movement() && !config->GetDeform_Mesh() &&
-      (config->GetKind_GridMovement() != RIGID_MOTION)) {
-    Restart_OldGeometry(geometry[MESH_0], config);
-  }
-
   /*--- Go back to single threaded execution. ---*/
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
   {
@@ -1216,12 +1222,18 @@ void CFVMFlowSolverBase<V, R>::PushSolutionBackInTime(unsigned long TimeIter, bo
   /*--- Push back the initial condition to previous solution containers
    for a 1st-order restart or when simply initializing to freestream. ---*/
 
+  const bool trans = rans && (config->GetKind_Trans_Model() != TURB_TRANS_MODEL::NONE);
+
   for (unsigned short iMesh = 0; iMesh <= config->GetnMGLevels(); iMesh++) {
     solver_container[iMesh][FLOW_SOL]->GetNodes()->Set_Solution_time_n();
     solver_container[iMesh][FLOW_SOL]->GetNodes()->Set_Solution_time_n1();
     if (rans) {
       solver_container[iMesh][TURB_SOL]->GetNodes()->Set_Solution_time_n();
       solver_container[iMesh][TURB_SOL]->GetNodes()->Set_Solution_time_n1();
+    }
+    if (trans) {
+      solver_container[iMesh][TRANS_SOL]->GetNodes()->Set_Solution_time_n();
+      solver_container[iMesh][TRANS_SOL]->GetNodes()->Set_Solution_time_n1();
     }
 
     if (dynamic_grid) {
@@ -1245,11 +1257,16 @@ void CFVMFlowSolverBase<V, R>::PushSolutionBackInTime(unsigned long TimeIter, bo
     if (rans)
       solver_container[MESH_0][TURB_SOL]->LoadRestart(geometry, solver_container, config, TimeIter-1, false);
 
+    /*--- Load an additional restart file for the transition model. ---*/
+    if (trans)
+      solver_container[MESH_0][TRANS_SOL]->LoadRestart(geometry, solver_container, config, TimeIter-1, false);
+
     /*--- Push back this new solution to time level N. ---*/
 
     for (unsigned short iMesh = 0; iMesh <= config->GetnMGLevels(); iMesh++) {
       solver_container[iMesh][FLOW_SOL]->GetNodes()->Set_Solution_time_n();
       if (rans) solver_container[iMesh][TURB_SOL]->GetNodes()->Set_Solution_time_n();
+      if (trans) solver_container[iMesh][TRANS_SOL]->GetNodes()->Set_Solution_time_n();
 
       geometry[iMesh]->nodes->SetVolume_n();
       if (config->GetGrid_Movement()) geometry[iMesh]->nodes->SetCoord_n();
@@ -2300,6 +2317,13 @@ void AccumulateMoment(unsigned short nDim, su2double RefLength, const su2double*
   MomentZ_Force[1] += (Force[1] * Coord[0]);
 }
 
+/*--- Keep the diagnostic products separate so the compiler can still fuse a multiply-add
+ * in the original total heat flux expression, even when the components are requested. ---*/
+NEVERINLINE CSolver::WallHeatFluxComponents NEMOHeatFluxComponents(su2double ktr, su2double dTdn, su2double kve,
+                                                                  su2double dTvedn, su2double sumJhs) {
+  return {-(ktr * dTdn), -(kve * dTvedn), sumJhs};
+}
+
 } // namespace
 
 template <class V, ENUM_REGIME FlowRegime>
@@ -2692,6 +2716,11 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
     }
     const bool catalytic = nemo && config->GetCatalytic_Wall(iMarker);
 
+    /*--- With a radiation model, walls also absorb the radiative heat flux of the Marshak condition,
+     *    computed by the radiation solver with the wall temperature of its boundary conditions. ---*/
+    const bool radiative_wall = (RadSolver != nullptr) && (KindBC == BC_TYPE::ISOTHERMAL ||
+                                KindBC == BC_TYPE::HEAT_FLUX || KindBC == BC_TYPE::CHT_WALL_INTERFACE);
+
     /*--- Loop over the vertices to compute the forces (work-shared across threads, see
      *    Pressure_Forces for why the chunk size is computed and the barrier skipped). ---*/
 
@@ -2773,7 +2802,7 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
       const su2double FrictionVel = sqrt(fabs(WallShearStress[iMarker][iVertex]) / Density);
 
       if (!wallfunctions && MGLevel == MESH_0 && geometry->nodes->GetDomain(iPoint)) {
-        // for CMultiGridGeometry and halos, the nearest neighbor distance is not set
+        // y+ is only evaluated on the owned points of the finest grid
         const su2double WallDistMod = geometry->vertex[iMarker][iVertex]->GetNearestNeighborDistance();
         YPlus[iMarker][iVertex] = WallDistMod * FrictionVel * Density / Viscosity;
       }
@@ -2802,6 +2831,10 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
           if (FlowRegime == ENUM_REGIME::INCOMPRESSIBLE && !energy) dTdn = 0.0;
           HeatFlux[iMarker][iVertex] = thermal_conductivity * dTdn * RefHeatFlux;
         }
+
+        if (radiative_wall) {
+          HeatFlux[iMarker][iVertex] += RadSolver->GetBoundaryHeatFlux_Rad(geometry, config, nodes, iMarker, iVertex);
+        }
       } else {
 
         const auto& thermal_conductivity_tr = nodes->GetThermalConductivity(iPoint);
@@ -2814,6 +2847,7 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
         HeatFlux[iMarker][iVertex] = -(thermal_conductivity_tr*dTdn + thermal_conductivity_ve*dTvedn);
 
         /*--- Compute enthalpy transport to surface due to mass diffusion ---*/
+        su2double sumJhs = 0.0;
         if (catalytic) {
 
           const auto nSpecies = config->GetnSpecies();
@@ -2823,7 +2857,6 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
           const auto& hs = nodes->GetEnthalpys(iPoint);
           const su2double rho = PrimVar[prim_idx.Density()];
 
-          su2double sumJhs = 0.0;
           for (auto iSpecies = 0u; iSpecies < nSpecies; iSpecies++) {
             for (auto iDim = 0u; iDim < nDim; iDim++) {
               su2double dYdn = 1.0/rho*(Grad_PrimVar[iSpecies][iDim] - PrimVar[iSpecies]*Grad_PrimVar[prim_idx.Density()][iDim]/rho);
@@ -2832,7 +2865,12 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
           }
           /*--- Surface energy balance: mass diffusion ---*/
           HeatFlux[iMarker][iVertex] += sumJhs;
+        }
 
+        /*--- Use the same sign convention as HeatFlux, including zero diffusion on non-catalytic walls. ---*/
+        if (!HeatFluxComponents.empty()) {
+          HeatFluxComponents[iMarker][iVertex] =
+              NEMOHeatFluxComponents(thermal_conductivity_tr, dTdn, thermal_conductivity_ve, dTvedn, sumJhs);
         }
       }
 

@@ -65,7 +65,7 @@ CNSSolver::CNSSolver(CGeometry *geometry, CConfig *config, unsigned short iMesh)
    *    other than by a uniform translation (see SetWallFrameEnergyEquation). ---*/
 
   for (auto iMarker = 0u; iMarker < nMarker; iMarker++) {
-    if (IsNoSlipWall(config->GetMarker_All_KindBC(iMarker)) && !GetWallMotion(config, iMarker).uniformTranslation)
+    if (IsNoSlipWall(config->GetMarker_All_KindBC(iMarker)) && !geometry->GetWallMotion(config, iMarker).uniformTranslation)
       StoreEdgeConvMomentumFluxes = true;
   }
   if (StoreEdgeConvMomentumFluxes)
@@ -327,7 +327,8 @@ void CNSSolver::SetRoe_Dissipation(CGeometry *geometry, CConfig *config, CSolver
 
     if (kind_roe_dissipation == FD || kind_roe_dissipation == FD_DUCROS){
 
-      su2double wall_distance = geometry->nodes->GetWall_Distance(iPoint);
+      /*--- A zero distance gives full upwinding, which the coarse grids keep. ---*/
+      const su2double wall_distance = (MGLevel == MESH_0) ? geometry->nodes->GetWall_Distance(iPoint) : 0.0;
 
       nodes->SetRoe_Dissipation_FD(iPoint, wall_distance);
 
@@ -474,7 +475,7 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
   /*--- On moving walls whose velocity varies along the wall, the energy equation of the wall nodes takes the work of
    *    the wall traction (see SetWallFrameEnergyEquation). ---*/
 
-  const bool tractionWork = StoreEdgeConvMomentumFluxes && !GetWallMotion(config, val_marker).uniformTranslation;
+  const bool tractionWork = StoreEdgeConvMomentumFluxes && !geometry->GetWallMotion(config, val_marker).uniformTranslation;
 
   /*--- Loop over all of the vertices on this boundary marker ---*/
 
@@ -640,7 +641,7 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
   /*--- On moving walls whose velocity varies along the wall, the energy equation of the wall nodes takes the work of
    *    the wall traction (see SetWallFrameEnergyEquation). ---*/
 
-  const bool tractionWork = StoreEdgeConvMomentumFluxes && !GetWallMotion(config, val_marker).uniformTranslation;
+  const bool tractionWork = StoreEdgeConvMomentumFluxes && !geometry->GetWallMotion(config, val_marker).uniformTranslation;
 
   /*--- Loop over boundary points ---*/
 
@@ -810,7 +811,27 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
 
     /*--- Motion of the wall, for the velocity relative to the wall. ---*/
 
-    const auto wallMotion = GetWallMotion(config, iMarker);
+    const auto wallMotion = geometry->GetWallMotion(config, iMarker);
+
+    /*--- Get the specified wall heat flux, temperature or heat transfer coefficient from config,
+     *    as in BC_HeatFlux_Wall_Generic. ---*/
+
+    const auto KindBC = config->GetMarker_All_KindBC(iMarker);
+    su2double Wall_HeatFlux = 0.0, Tinfinity = 0.0, Transfer_Coefficient = 0.0;
+
+    if (KindBC == HEAT_FLUX) {
+      Wall_HeatFlux = config->GetWall_HeatFlux(Marker_Tag) / config->GetHeat_Flux_Ref();
+      if (config->GetIntegrated_HeatFlux()) {
+        Wall_HeatFlux /= geometry->GetSurfaceArea(config, iMarker);
+      }
+    } else if (KindBC == HEAT_TRANSFER) {
+      Transfer_Coefficient = config->GetWall_HeatTransfer_Coefficient(Marker_Tag) * config->GetTemperature_Ref() /
+                             config->GetHeat_Flux_Ref();
+      Tinfinity = config->GetWall_HeatTransfer_Temperature(Marker_Tag) / config->GetTemperature_Ref();
+    }
+
+    /*--- The custom heat fluxes do not exist yet when this function is called to initialize the solvers. ---*/
+    const bool py_custom = geometry->HasCustomBoundaryHeatFlux(iMarker);
 
     /*--- Loop over all of the vertices on this boundary marker ---*/
 
@@ -838,14 +859,12 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
       for (auto iDim = 0u; iDim < nDim; iDim++)
         UnitNormal[iDim] = -Normal[iDim]/Area;
 
-      /*--- Get the velocity, pressure, and temperature at the nearest
-       (normal) interior point. ---*/
-
-      /*--- On a moving wall the wall function must use the velocity of the interior point relative to the wall (as in
-       the law of the wall), i.e. minus the velocity of the wall motion evaluated at that point. ---*/
+      /*--- Get the velocity, pressure, and temperature at the nearest (normal) interior point. On a moving wall
+       the velocity is taken relative to the wall (as in the law of the wall), i.e. minus the velocity of the wall
+       motion evaluated at that point. ---*/
 
       su2double WallVel[MAXNDIM] = {0.0};
-      GetWallVelocityAtPoint(wallMotion, geometry, iPoint, Point_Normal, WallVel);
+      geometry->GetWallVelocityAtPoint(wallMotion, iPoint, Point_Normal, WallVel);
 
       su2double Vel[MAXNDIM] = {0.0};
       for (auto iDim = 0u; iDim < nDim; iDim++)
@@ -867,13 +886,16 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
       su2double T_Wall = nodes->GetTemperature(iPoint);
       const su2double Conductivity_Wall = nodes->GetThermalConductivity(iPoint);
 
-      /*--- If a wall temperature was given, we compute the local heat flux using k*dT/dn ---*/
-
-      su2double q_w = 0.0;
-
-      if (config->GetMarker_All_KindBC(iMarker) == HEAT_FLUX) {
-        q_w = config->GetWall_HeatFlux(Marker_Tag) / config->GetHeat_Flux_Ref();
+      if (py_custom) {
+        Wall_HeatFlux = geometry->GetCustomBoundaryHeatFlux(iMarker, iVertex) / config->GetHeat_Flux_Ref();
+      } else if (KindBC == HEAT_TRANSFER) {
+        Wall_HeatFlux = Transfer_Coefficient * (Tinfinity - T_Wall);
       }
+
+      /*--- Heat flux from the fluid to the wall, as defined by Nichols & Nelson (2004). Wall_HeatFlux is
+       *    positive when it heats the fluid, hence the minus sign. ---*/
+
+      const su2double q_w = -Wall_HeatFlux;
 
       /*--- Extrapolate the pressure from the interior & compute the
        wall density using the equation of state ---*/
@@ -917,12 +939,14 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
 
       if (Y_Plus_Start < config->GetwallModel_MinYPlus()) {
         smallYPlusCounter++;
+        YPlus[iMarker][iVertex] = Y_Plus_Start;
+        nodes->SetTau_Wall(iPoint, -1.0);
         continue;
       }
 
-      /*--- Convergence criterium for the Newton solver, note that 1e-10 is too large ---*/
+      /*--- Newton convergence criterion, relative to y+ because the round-off of diff grows with y+. ---*/
       const su2double tol = 1e-12;
-      while (fabs(diff) > tol) {
+      while (fabs(diff) > tol * max(su2double(1.0), Y_Plus)) {
 
         /*--- Friction velocity and u+ ---*/
 
@@ -936,20 +960,19 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
         const su2double Phi  = asin(-1.0*Beta/Q);
 
         /*--- Crocco-Busemann equation for wall temperature (eq. 11 of Nichols and Nelson) ---*/
-        /*--- update T_Wall due to aerodynamic heating, unless the wall is isothermal      ---*/
+        /*--- update T_Wall due to aerodynamic heating, unless the wall is isothermal. It is only an input of  ---*/
+        /*--- the wall model, the state of the wall node comes from the flow solution.                         ---*/
 
-        if (config->GetMarker_All_KindBC(iMarker) != ISOTHERMAL) {
+        if (KindBC != ISOTHERMAL) {
           const su2double denum = (1.0 + Beta*U_Plus - Gam*U_Plus*U_Plus);
           if (denum > EPS){
             T_Wall = T_Normal / denum;
-            nodes->SetTemperature(iPoint,T_Wall);
           }
           else {
-            SU2_OMP_CRITICAL
-            {
-              cout << "Warning: T_Wall < 0 " << endl;
-            }
-            END_SU2_OMP_CRITICAL
+            /*--- T_Wall would be negative. With a strong heat flux to the fluid, this happens when U_Tau is too low,
+             *    so try again with a larger one. ---*/
+            U_Tau *= 2.0;
+            if (++counter <= max_iter) continue;
           }
         }
 
@@ -992,8 +1015,8 @@ void CNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_container, 
           notConvergedCounter++;
           // use some safe values for convergence
           Y_Plus = 30.0;
-          Eddy_Visc_Wall = 1.0;
-          U_Tau = 1.0;
+          U_Tau = Y_Plus * Lam_Visc_Wall / (Density_Wall * WallDistMod);
+          Eddy_Visc_Wall = kappa * Y_Plus * Lam_Visc_Wall;
           break;
         }
       }

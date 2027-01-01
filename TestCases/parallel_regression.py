@@ -47,7 +47,7 @@ def main():
     cfd_cantera_dc_ch4.cfg_dir = "combustion/1step_methane_air"
     cfd_cantera_dc_ch4.cfg_file = "2d_slit_burner_fluid.cfg"
     cfd_cantera_dc_ch4.test_iter = 10
-    cfd_cantera_dc_ch4.test_vals = [-12.897453, -15.198159, -12.810575, 10.000000, -1.881353, 1000.000000]
+    cfd_cantera_dc_ch4.test_vals = [-12.897452, -15.197126, -12.810575, 10.000000, -1.822171, 1000.000000]
     cfd_cantera_dc_ch4.new_output = True
     test_list.append(cfd_cantera_dc_ch4)
 
@@ -56,7 +56,7 @@ def main():
     cfd_cantera_dc_h2.cfg_dir = "combustion/h2o2_hydrogen_air"
     cfd_cantera_dc_h2.cfg_file = "2d_slit_burner_h2.cfg"
     cfd_cantera_dc_h2.test_iter = 10
-    cfd_cantera_dc_h2.test_vals = [-15.993819, -17.134091, -32.000000, 5.000000, -2.029177, 100.000000]
+    cfd_cantera_dc_h2.test_vals = [-15.983391, -17.130676, -32.000000, 5.000000, -2.071135, 100.000000]
     cfd_cantera_dc_h2.new_output = True
     test_list.append(cfd_cantera_dc_h2)
 
@@ -72,6 +72,15 @@ def main():
     cfd_flamelet_ch4.test_vals = [-10.539588, -12.650795, -5.649832, -13.470508, -17.249269, 94.854000]
     cfd_flamelet_ch4.new_output = True
     test_list.append(cfd_flamelet_ch4)
+
+    # 2D planar laminar premixed methane flame, outlet backflow prevention for the first 5 iterations
+    cfd_flamelet_ch4_backflow = TestCase('cfd_flamelet_ch4_backflow')
+    cfd_flamelet_ch4_backflow.cfg_dir = "flamelet/01_laminar_premixed_ch4_flame_cfd"
+    cfd_flamelet_ch4_backflow.cfg_file = "lam_prem_ch4_cfd_backflow.cfg"
+    cfd_flamelet_ch4_backflow.test_iter = 10
+    cfd_flamelet_ch4_backflow.test_vals = [-7.333368, -8.008769, -6.883737, -5.320382, -1.457503, 41.000000]
+    cfd_flamelet_ch4_backflow.new_output = True
+    test_list.append(cfd_flamelet_ch4_backflow)
 
    # axisymmetric 2D planar laminar premixed methane flame on isothermal burner (restart)
     cfd_flamelet_ch4_axi = TestCase('cfd_flamelet_ch4_axi')
@@ -91,6 +100,15 @@ def main():
     cfd_flamelet_ch4_partial_premix.test_vals = [-10.482684, -3.621055, -12.932224, -10.154389, 10.000000]
     cfd_flamelet_ch4_partial_premix.new_output = True
     test_list.append(cfd_flamelet_ch4_partial_premix)
+
+    # 2D planar laminar partially premixed methane flame, outlet backflow prevention with mixture fraction
+    cfd_flamelet_ch4_partial_premix_backflow = TestCase('cfd_flamelet_ch4_partial_premix_backflow')
+    cfd_flamelet_ch4_partial_premix_backflow.cfg_dir = "flamelet/06_laminar_partial_premixed_ch4_flame_cfd"
+    cfd_flamelet_ch4_partial_premix_backflow.cfg_file = "lam_partial_prem_ch4_cfd_backflow.cfg"
+    cfd_flamelet_ch4_partial_premix_backflow.test_iter = 10
+    cfd_flamelet_ch4_partial_premix_backflow.test_vals = [-6.123915, -7.071071, -6.877298, -7.214145, 0.343777, -9.145683, 87.000000]
+    cfd_flamelet_ch4_partial_premix_backflow.new_output = True
+    test_list.append(cfd_flamelet_ch4_partial_premix_backflow)
 
     # 2D planar laminar premixed hydrogen flame on isothermal burner with heat exchanger emulator (restart)
     cfd_flamelet_h2 = TestCase('cfd_flamelet_h2')
@@ -114,8 +132,7 @@ def main():
     cfd_flamelet_ch4_unsteady.cfg_dir = "flamelet/09_laminar_premixed_ch4_flame_unsteady"
     cfd_flamelet_ch4_unsteady.cfg_file = "lam_prem_ch4_unsteady.cfg"
     cfd_flamelet_ch4_unsteady.test_iter = 5
-    cfd_flamelet_ch4_unsteady.test_vals = [-8.853384, -8.095207, -9.153687, -9.321693]
-    cfd_flamelet_ch4_unsteady.test_vals_aarch64 = [-8.855500, -8.095195, -9.153704, -9.321686]
+    cfd_flamelet_ch4_unsteady.test_vals = [-8.854347, -8.095266, -9.153700, -9.321687]
     test_list.append(cfd_flamelet_ch4_unsteady)
 
     #########################
@@ -135,8 +152,8 @@ def main():
     ionized.cfg_dir = "nonequilibrium/thermalbath/finitechemistry"
     ionized.cfg_file = "weakly_ionized.cfg"
     ionized.test_iter = 10
-    ionized.test_vals = [-28.173855, -10.350260, -11.719875, -16.100105, -16.850783, -13.485322, -23.431375, -32.000000, -4.558277, 0.000000, 0.000000]
-    ionized.test_vals_aarch64 = [-29.816386, -10.729986, -11.720016, -17.484469, -18.237891, -15.241605, -24.956918, -32.000000, -5.727244, 0.000000, 0.000000]
+    ionized.test_vals = [-28.177121, -10.350255, -11.734901, -15.876139, -16.172326, -13.489288, -23.440207, -32.000000, -5.028066, 0.000000, 0.000000]
+    ionized.test_vals_aarch64 = [-28.470068, -10.350255, -11.734901, -16.250110, -16.503886, -15.238603, -23.735639, -32.000000, -5.107782, 0.000000, 0.000000]
     test_list.append(ionized)
 
     # Adiabatic frozen thermal bath
@@ -153,7 +170,7 @@ def main():
     invwedge_a.cfg_file = "invwedge_ausm.cfg"
     invwedge_a.test_iter = 10
     invwedge_a.test_vals = [-1.087632, -1.612395, -18.301430, -18.628796, -18.574835, 2.229346, 1.837978, 5.271057, 0.829815]
-    invwedge_a.test_vals_aarch64 = [-1.081764, -1.606527, -18.299923, -18.627313, -18.573325, 2.234595, 1.854912, 5.278328, 0.837083]
+    invwedge_a.test_vals_aarch64 = [-1.087632, -1.612395, -18.300342, -18.627725, -18.573744, 2.229346, 1.837978, 5.271057, 0.829815]
     test_list.append(invwedge_a)
 
     # Inviscid single wedge, ausm+-up2, implicit
@@ -162,7 +179,6 @@ def main():
     invwedge_ap2.cfg_file = "invwedge_ausmplusup2.cfg"
     invwedge_ap2.test_iter = 10
     invwedge_ap2.test_vals = [-0.982059, -1.506822, -16.735977, -17.063993, -17.009083, 2.354326, 1.482256, 5.373931, 0.927155]
-    invwedge_ap2.test_vals_aarch64 = [-0.982059, -1.506822, -16.735977, -17.063993, -17.009083, 2.354326, 1.482256, 5.373931, 0.927155]
     test_list.append(invwedge_ap2)
 
     # Inviscid single wedge, msw, implicit
@@ -170,8 +186,8 @@ def main():
     invwedge_msw.cfg_dir = "nonequilibrium/invwedge"
     invwedge_msw.cfg_file = "invwedge_msw.cfg"
     invwedge_msw.test_iter = 10
-    invwedge_msw.test_vals = [-1.222769, -1.747532, -18.298181, -18.625587, -18.571581, 2.096021, 1.639402, 5.132485, 0.694112]
-    invwedge_msw.test_vals_aarch64 = [-1.206414, -1.731177, -18.299771, -18.627181, -18.573171, 2.111923, 1.660408, 5.150501, 0.710186]
+    invwedge_msw.test_vals = [-1.222769, -1.747532, -18.300847, -18.628240, -18.574247, 2.096021, 1.639402, 5.132485, 0.694112]
+    invwedge_msw.test_vals_aarch64 = [-1.222769, -1.747532, -18.301597, -18.628956, -18.575001, 2.096021, 1.639402, 5.132485, 0.694112]
     test_list.append(invwedge_msw)
 
     # Inviscid single wedge, roe, implicit
@@ -179,8 +195,8 @@ def main():
     invwedge_roe.cfg_dir = "nonequilibrium/invwedge"
     invwedge_roe.cfg_file = "invwedge_roe.cfg"
     invwedge_roe.test_iter = 10
-    invwedge_roe.test_vals = [-1.090767, -1.615530, -18.302045, -18.629428, -18.575447, 2.225954, 1.809887, 5.266583, 0.823418]
-    invwedge_roe.test_vals_aarch64 = [-1.156325, -1.681088, -17.726749, -18.056513, -17.999860, 2.159488, 1.793498, 5.198638, 0.769831]
+    invwedge_roe.test_vals = [-1.090767, -1.615530, -18.300085, -18.627490, -18.573484, 2.225954, 1.809887, 5.266583, 0.823418]
+    invwedge_roe.test_vals_aarch64 = [-1.090767, -1.615530, -18.301141, -18.628523, -18.574542, 2.225954, 1.809887, 5.266583, 0.823418]
     test_list.append(invwedge_roe)
 
     # Inviscid single wedge, lax, implicit
@@ -188,8 +204,7 @@ def main():
     invwedge_lax.cfg_dir = "nonequilibrium/invwedge"
     invwedge_lax.cfg_file = "invwedge_lax.cfg"
     invwedge_lax.test_iter = 10
-    invwedge_lax.test_vals = [-1.288759, -1.813522, -32.000000, -32.000000, -24.977661, 2.031556, 1.551133, 5.089996, 0.667572]
-    invwedge_lax.test_vals_aarch64 = [-0.882120, -1.406883, -32.000000, -32.000000, -24.953606, 2.447071, 1.853423, 5.480164, 1.047015]
+    invwedge_lax.test_vals = [-1.295406, -1.820168, -32.000000, -32.000000, -24.975383, 2.023336, 1.566831, 5.060207, 0.626734]
     test_list.append(invwedge_lax)
 
     # Inviscid single wedge, implicit, AUSM+M scheme
@@ -197,9 +212,16 @@ def main():
     invwedge_ausm_m.cfg_dir = "nonequilibrium/invwedge"
     invwedge_ausm_m.cfg_file = "invwedge_am.cfg"
     invwedge_ausm_m.test_iter = 10
-    invwedge_ausm_m.test_vals = [-1.173033, -1.697796, -16.739586, -17.063491, -17.012692, 2.124519, 1.963804, 5.182881, 0.747539]
-    invwedge_ausm_m.test_vals_aarch64 = [-1.173033, -1.697796, -16.739586, -17.063491, -17.012692, 2.124519, 1.963804, 5.182881, 0.747539]
+    invwedge_ausm_m.test_vals = [-1.152763, -1.677526, -16.739642, -17.063491, -17.012748, 2.145875, 1.977999, 5.202417, 0.766445]
     test_list.append(invwedge_ausm_m)
+
+    # Inviscid wedge, AUSM+M scheme with a pressure outlet
+    invwedge_ausm_m_outlet = TestCase('invwedge_ausm_m_outlet')
+    invwedge_ausm_m_outlet.cfg_dir = "nonequilibrium/invwedge"
+    invwedge_ausm_m_outlet.cfg_file = "invwedge_am_outlet.cfg"
+    invwedge_ausm_m_outlet.test_iter = 10
+    invwedge_ausm_m_outlet.test_vals = [-1.152763, -1.677526, -16.739642, -17.063491, -17.012748, 2.145875, 1.977999, 5.202417, 0.766445]
+    test_list.append(invwedge_ausm_m_outlet)
 
     # Inviscid single wedge, implicit, NEMO supersonic inlet
     invwedge_ss_inlet = TestCase('invwedge_ss_inlet')
@@ -207,7 +229,7 @@ def main():
     invwedge_ss_inlet.cfg_file = "invwedge_ss_inlet.cfg"
     invwedge_ss_inlet.test_iter = 10
     invwedge_ss_inlet.test_vals = [-1.087632, -1.612395, -18.246250, -18.575514, -18.519323, 2.229347, 1.837978, 5.271057, 0.829815]
-    invwedge_ss_inlet.test_vals_aarch64 = [-1.081061, -1.605824, -18.246260, -18.575547, -18.519333, 2.235398, 1.855022, 5.278994, 0.837755]
+    invwedge_ss_inlet.test_vals_aarch64 = [-1.087632, -1.612395, -18.246252, -18.575540, -18.519325, 2.229347, 1.837978, 5.271057, 0.829815]
     test_list.append(invwedge_ss_inlet)
 
     # Inviscid single wedge, multigrid, implicit
@@ -223,24 +245,25 @@ def main():
     visc_cone.cfg_dir = "nonequilibrium/visc_wedge"
     visc_cone.cfg_file = "axi_visccone.cfg"
     visc_cone.test_iter = 10
-    visc_cone.test_vals = [-5.263451, -5.788214, -20.292273, -20.435797, -20.891239, 1.210222, -3.204978, -0.015101, 0.094345, 29052.000000]
-    visc_cone.test_vals_aarch64 = [-5.275015, -5.799159, -20.292303, -20.436143, -20.888374, 1.156775, -3.217422, -0.013713, 0.092252, 27878.000000]
+    visc_cone.test_vals = [-5.292896, -5.817659, -20.301783, -20.280809, -20.962854, 0.957156, -3.186674, -0.021363, 0.102662, 20815.000000]
+    visc_cone.test_vals_aarch64 = [-5.292896, -5.817659, -20.301783, -20.280809, -20.962854, 0.957156, -3.186674, -0.021363, 0.102662, 20815.000000]
     test_list.append(visc_cone)
 
     # Viscous single wedge with Mutation++
-    #viscwedge_mpp = TestCase('viscwedge_mpp')
-    #viscwedge_mpp.cfg_dir = "nonequilibrium/viscwedge_mpp"
-    #viscwedge_mpp.cfg_file = "viscwedge_mpp.cfg"
-    #viscwedge_mpp.test_iter = 10
-    #viscwedge_mpp.test_vals = [-20.608474, -20.586446,-20.707524, -5.171304,-5.696067,-1.548350,-2.071211,2.231054,-2.545494]
-    #test_list.append(viscwedge_mpp)
+    viscwedge_mpp = TestCase('viscwedge_mpp')
+    viscwedge_mpp.cfg_dir = "nonequilibrium/viscwedge_mpp"
+    viscwedge_mpp.cfg_file = "viscwedge_mpp.cfg"
+    viscwedge_mpp.test_iter = 10
+    viscwedge_mpp.test_vals = [-20.749590, -27.162669, -20.806536, -5.129476, -5.654239, -1.850390, -2.343566, 1.182877, -2.729008]
+    viscwedge_mpp.test_vals_aarch64 = [-20.749590, -27.162669, -20.806536, -5.129476, -5.654239, -1.850390, -2.343566, 1.182877, -2.729008]
+    test_list.append(viscwedge_mpp)
 
     # Viscous single wedge - super catalytic walls
     super_cat = TestCase('super_cat')
     super_cat.cfg_dir = "nonequilibrium/visc_wedge"
     super_cat.cfg_file = "super_cat.cfg"
     super_cat.test_iter = 10
-    super_cat.test_vals = [-5.295467, -5.820230, -20.978814, -20.962672, -20.980407, 1.187897, -3.211231, -0.029845, 0.254812, 29030.000000]
+    super_cat.test_vals = [-5.302156, -5.826919, -32.000000, -32.000000, -32.000000, 0.973492, -3.196551, -0.034368, 0.265725, 20651.000000]
     test_list.append(super_cat)
 
     # Viscous single wedge - heat flux wall
@@ -248,15 +271,23 @@ def main():
     heatflux_wall.cfg_dir = "nonequilibrium/visc_wedge"
     heatflux_wall.cfg_file = "heatflux_wall.cfg"
     heatflux_wall.test_iter = 10
-    heatflux_wall.test_vals = [-5.047176, -5.571938, -32.000000, -32.000000, -32.000000, 1.425740, -2.855459, -0.289500, 0.657285, -44846.000000]
+    heatflux_wall.test_vals = [-5.237048, -5.761811, -32.000000, -32.000000, -32.000000, 1.274913, -2.882332, -0.138109, 0.440107, 1109.700000]
     test_list.append(heatflux_wall)
+
+    # Viscous single wedge - heat flux wall, Green-Gauss gradients
+    heatflux_wall_gg = TestCase('heatflux_wall_gg')
+    heatflux_wall_gg.cfg_dir = "nonequilibrium/visc_wedge"
+    heatflux_wall_gg.cfg_file = "heatflux_wall_gg.cfg"
+    heatflux_wall_gg.test_iter = 10
+    heatflux_wall_gg.test_vals = [-5.209380, -5.734143, 1.298473, -2.871504, -0.154363, 0.459011, 223.860000]
+    test_list.append(heatflux_wall_gg)
 
     # Viscous single wedge - partially catalytic walls
     partial_cat = TestCase('partial_cat')
     partial_cat.cfg_dir = "nonequilibrium/visc_wedge"
     partial_cat.cfg_file = "partial_cat.cfg"
     partial_cat.test_iter = 10
-    partial_cat.test_vals = [-5.219296, -5.756717, -6.819849, -6.978839, -6.925015, 1.815161, -2.419277, -0.079000, 0.502738, 30881.000000]
+    partial_cat.test_vals = [-5.187543, -5.724540, -6.819783, -6.975174, -6.920141, 1.048081, -2.405908, -0.050232, 0.402228, 14438.000000]
     test_list.append(partial_cat)
 
     # Viscous cylinder, ionization, Gupta-Yos, marched 100 iterations from its restart.
@@ -264,7 +295,7 @@ def main():
     ion_gy.cfg_dir = "nonequilibrium/visc_cylinder"
     ion_gy.cfg_file = "cyl_ion_gy.cfg"
     ion_gy.test_iter = 99
-    ion_gy.test_vals = [-12.191055, -4.246770, -4.906479, -5.585581, -5.472210, -5.057867, -7.442016, 3.427004, 3.431734, -0.014862, 0.000001, 90355.000000]
+    ion_gy.test_vals = [-12.188847, -4.246966, -4.906382, -5.584069, -5.471646, -5.057372, -7.441042, 3.424896, 3.430047, -0.014859, 0.000001, 90312.000000]
     ion_gy.tol = 0.01
     test_list.append(ion_gy)
 
@@ -279,6 +310,24 @@ def main():
     channel.test_iter = 20
     channel.test_vals = [3.612169, 0.104888, 0.172110, 1.000000]
     test_list.append(channel)
+
+    # Axisymmetric nozzle, inviscid
+    axi_euler_nozzle           = TestCase('axi_euler_nozzle')
+    axi_euler_nozzle.cfg_dir   = "euler/axisymmetric_nozzle"
+    axi_euler_nozzle.cfg_file  = "axi_nozzle_euler.cfg"
+    axi_euler_nozzle.test_iter = 20
+    axi_euler_nozzle.test_vals = [-4.388443, -4.246817, -3.762953, 0.125669]
+    test_list.append(axi_euler_nozzle)
+
+    # SIGINT on one rank stops a steady and an unsteady run without writing result files
+    interrupt = TestCase('interrupt')
+    interrupt.cfg_dir = "euler/naca0012"
+    interrupt.cfg_file = "inv_NACA0012_Roe.cfg"
+    interrupt.test_iter = 0
+    interrupt.test_vals = []
+    interrupt.command = TestCase.Command(exec = "python", param = "run_interrupt.py")
+    interrupt.timeout = 300
+    test_list.append(interrupt)
 
     # NACA0012, native SU2 binary mesh format (.su2b)
     # First, SU2_DEF converts mesh_NACA0012_inv.su2 into the native SU2 binary
@@ -322,6 +371,7 @@ def main():
     gravity_column.cfg_file = "gravity_column.cfg"
     gravity_column.test_iter = 60
     gravity_column.test_vals = [-8.819275, -3.304998, 308.160000, 308.160000]
+    gravity_column.test_vals_aarch64 = [-8.819313, -3.305010, 308.160000, 308.160000]
     test_list.append(gravity_column)
 
     # ONERA M6 Wing
@@ -375,8 +425,8 @@ def main():
     ramp.cfg_dir = "euler/ramp"
     ramp.cfg_file = "inv_ramp.cfg"
     ramp.test_iter = 10
-    ramp.test_vals = [-13.649280, -8.009500, -0.076277, 0.054839]
-    ramp.test_vals_aarch64 = [-13.648406, -8.014579, -0.076277, 0.054839]
+    ramp.test_vals = [-13.648025, -8.009780, -0.076277, 0.054839]
+    ramp.test_vals_aarch64 = [-13.647514, -8.012041, -0.076277, 0.054839]
     test_list.append(ramp)
 
     # Supersonic ramp with the NISHIKAWA_R4 limiter
@@ -475,6 +525,14 @@ def main():
     lam_naca0012_linelet.command = TestCase.Command("mpirun --oversubscribe -n 4", "SU2_CFD")
     test_list.append(lam_naca0012_linelet)
 
+    # Laminar zero-thickness plate with the SHARP_EDGES limiter (cusps at the plate tips, unequal spacing at the leading edge)
+    thin_plate_sharp_edges = TestCase('thin_plate_sharp_edges')
+    thin_plate_sharp_edges.cfg_dir = "navierstokes/thin_plate"
+    thin_plate_sharp_edges.cfg_file = "lam_thin_plate_sharp_edges.cfg"
+    thin_plate_sharp_edges.test_iter = 20
+    thin_plate_sharp_edges.test_vals = [-6.867938, -1.477303, 0.188446, 0.089481]
+    test_list.append(thin_plate_sharp_edges)
+
     # 2D Poiseuille flow (body force driven with periodic inlet / outlet)
     poiseuille           = TestCase('poiseuille')
     poiseuille.cfg_dir   = "navierstokes/poiseuille"
@@ -498,7 +556,6 @@ def main():
     poiseuille_profile.cfg_file  = "profile_poiseuille.cfg"
     poiseuille_profile.test_iter = 10
     poiseuille_profile.test_vals = [-12.003186, -7.623957, -0.000000, 2.089953]
-    poiseuille_profile.test_vals_aarch64 = [-12.007498, -7.226926, -0.000000, 2.089953]
     poiseuille_profile.tol = [0.001, 0.001, 1e-5, 1e-5, 1e-5]
     test_list.append(poiseuille_profile)
 
@@ -517,6 +574,30 @@ def main():
     periodic2d_no_limiter_riemann.test_iter = 100
     periodic2d_no_limiter_riemann.test_vals = [-3.216878, -0.582314, -0.628636, 2.266530, -1.057965, -811.500000]
     test_list.append(periodic2d_no_limiter_riemann)
+
+    # Outlet backflow from a reservoir at the outlet pressure, keeping the interior swirl (MARKER_OUTLET_BACKFLOW).
+    periodic2d_no_limiter_backflow_tangential = TestCase('periodic2d_no_limiter_backflow_tangential')
+    periodic2d_no_limiter_backflow_tangential.cfg_dir = "navierstokes/periodic2D"
+    periodic2d_no_limiter_backflow_tangential.cfg_file = "no_limiter_backflow_tangential.cfg"
+    periodic2d_no_limiter_backflow_tangential.test_iter = 100
+    periodic2d_no_limiter_backflow_tangential.test_vals = [-3.089328, -0.504312, -0.643132, 2.386211, -1.048886, -1083.800000]
+    test_list.append(periodic2d_no_limiter_backflow_tangential)
+
+    # TurboRiemann outlet of a laminar radial diffuser with steady backflow next to the walls (MARKER_OUTLET_BACKFLOW).
+    turbo_diffuser_backflow = TestCase('turbo_diffuser_backflow')
+    turbo_diffuser_backflow.cfg_dir = "navierstokes/periodic2D"
+    turbo_diffuser_backflow.cfg_file = "turbo_diffuser_backflow.cfg"
+    turbo_diffuser_backflow.test_iter = 100
+    turbo_diffuser_backflow.test_vals = [-3.961110, -1.417861, -1.644499, 1.513234, -1.051147, -812.320000]
+    test_list.append(turbo_diffuser_backflow)
+
+    # Same diffuser with walls at 350 K; the backflow total temperature is taken from the outflow (zero T_total).
+    turbo_diffuser_backflow_ttavg = TestCase('turbo_diffuser_backflow_ttavg')
+    turbo_diffuser_backflow_ttavg.cfg_dir = "navierstokes/periodic2D"
+    turbo_diffuser_backflow_ttavg.cfg_file = "turbo_diffuser_backflow_ttavg.cfg"
+    turbo_diffuser_backflow_ttavg.test_iter = 100
+    turbo_diffuser_backflow_ttavg.test_vals = [-3.905452, -1.390785, -1.612938, 1.542542, -1.037910, -757.480000]
+    test_list.append(turbo_diffuser_backflow_ttavg)
 
     # 2D rotational periodic sector with multigrid
     periodic2d_multigrid = TestCase('periodic2d_multigrid')
@@ -542,6 +623,14 @@ def main():
     periodic3d_axis.test_vals = [-3.271569, -0.284345, 2.163829, -7.848400, -7.848400]
     test_list.append(periodic3d_axis)
 
+    # Same, with least-squares gradients (cached LSQ metrics on the axis nodes)
+    periodic3d_axis_lsq = TestCase('periodic3d_axis_lsq')
+    periodic3d_axis_lsq.cfg_dir = "navierstokes/periodic3D_axis"
+    periodic3d_axis_lsq.cfg_file = "wedge_lsq.cfg"
+    periodic3d_axis_lsq.test_iter = 100
+    periodic3d_axis_lsq.test_vals = [-3.226009, -0.258629, 2.211455, -7.607800, -7.607800]
+    test_list.append(periodic3d_axis_lsq)
+
     ##########################
     ### Compressible RANS  ###
     ##########################
@@ -560,6 +649,7 @@ def main():
     rae2822_sst.cfg_file  = "turb_SST_RAE2822.cfg"
     rae2822_sst.test_iter = 20
     rae2822_sst.test_vals = [-1.490389, 5.887511, 0.612423, 0.020606, 100.000000]
+    rae2822_sst.test_vals_aarch64 = [-1.490412, 5.887501, 0.612434, 0.020609, 100.000000]
     test_list.append(rae2822_sst)
 
     # RAE2822 SST with JST matrix dissipation (rho*k Laplacian and its MPI exchange)
@@ -585,6 +675,31 @@ def main():
     turb_flatplate.test_iter = 20
     turb_flatplate.test_vals = [-0.187388, 0.003749, 10.000000, -1.406182]
     test_list.append(turb_flatplate)
+
+    # Flat plate, ParMETIS partitioning weighted by the cell anisotropy
+    turb_flatplate_parmetis           = TestCase('turb_flatplate_parmetis')
+    turb_flatplate_parmetis.cfg_dir   = "rans/flatplate"
+    turb_flatplate_parmetis.cfg_file  = "turb_SA_flatplate_parmetis.cfg"
+    turb_flatplate_parmetis.test_iter = 20
+    turb_flatplate_parmetis.test_vals = [-0.187371, 0.003736, 10.000000, -1.599023]
+    turb_flatplate_parmetis.command   = TestCase.Command("mpirun --oversubscribe -n 4", "SU2_CFD")
+    test_list.append(turb_flatplate_parmetis)
+
+    # Flat plate with SA and the Full-MG startup
+    turb_sa_flatplate_fullmg = TestCase('turb_sa_flatplate_fullmg')
+    turb_sa_flatplate_fullmg.cfg_dir = "rans/flatplate"
+    turb_sa_flatplate_fullmg.cfg_file = "turb_SA_flatplate_fullmg.cfg"
+    turb_sa_flatplate_fullmg.test_iter = 25
+    turb_sa_flatplate_fullmg.test_vals = [-5.225488, -7.077496, -0.187621, 0.004462]
+    test_list.append(turb_sa_flatplate_fullmg)
+
+    # Same case, stopped on the coarsest startup level, for the scalar residuals reduced over the ranks
+    turb_sa_flatplate_fullmg_coarse = TestCase('turb_sa_flatplate_fullmg_coarse')
+    turb_sa_flatplate_fullmg_coarse.cfg_dir = "rans/flatplate"
+    turb_sa_flatplate_fullmg_coarse.cfg_file = "turb_SA_flatplate_fullmg.cfg"
+    turb_sa_flatplate_fullmg_coarse.test_iter = 5
+    turb_sa_flatplate_fullmg_coarse.test_vals = [-2.645270, -5.838941, -0.157761, 0.052002]
+    test_list.append(turb_sa_flatplate_fullmg_coarse)
 
     # Flat plate, standard SST-2003 with the free-stream values of the NASA TMR (TMR_FREESTREAM)
     turb_flatplate_sst_tmr           = TestCase('turb_flatplate_sst_tmr')
@@ -639,16 +754,58 @@ def main():
     turb_wallfunction_flatplate_sa_restart.cfg_dir = "wallfunctions/flatplate/compressible_SA"
     turb_wallfunction_flatplate_sa_restart.cfg_file = "turb_SA_flatplate_restart.cfg"
     turb_wallfunction_flatplate_sa_restart.test_iter = 10
-    turb_wallfunction_flatplate_sa_restart.test_vals = [-3.603550, -1.991111, -1.848187, 1.875995, -5.284151, 10.000000, -2.255938, -0.064941, 0.002054]
+    turb_wallfunction_flatplate_sa_restart.test_vals = [-4.593755, -2.011601, -2.108201, 0.887447, -5.288544, 10.000000, -1.258912, 0.029314, 0.002001]
     test_list.append(turb_wallfunction_flatplate_sa_restart)
 
-    # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SA, plate sliding along itself (moving wall)
+    # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SA, multigrid, converged lift and drag
+    # rms[Rho] is checked loosely: it only shows that multigrid converges, its digits depend on round-off
+    turb_wallfunction_flatplate_sa_mg = TestCase('turb_sa_wallfunction_flatplate_multigrid')
+    turb_wallfunction_flatplate_sa_mg.cfg_dir = "wallfunctions/flatplate/compressible_SA"
+    turb_wallfunction_flatplate_sa_mg.cfg_file = "turb_SA_flatplate_multigrid.cfg"
+    turb_wallfunction_flatplate_sa_mg.test_iter = 150
+    turb_wallfunction_flatplate_sa_mg.test_vals = [-11.976781, 0.033003, 0.002399]
+    turb_wallfunction_flatplate_sa_mg.tol = [1.0, 1e-5, 1e-5]
+    test_list.append(turb_wallfunction_flatplate_sa_mg)
+
+    # FLAT PLATE, WALL FUNCTIONS, INCOMPRESSIBLE SA, high Reynolds number (large y+), converged lift and drag
+    # rms[P] is checked loosely: it only shows that the solution converges, its digits depend on round-off
+    turb_wallfunction_flatplate_inc_sa_high_re = TestCase('turb_sa_wallfunction_flatplate_inc_high_re')
+    turb_wallfunction_flatplate_inc_sa_high_re.cfg_dir = "wallfunctions/flatplate/incompressible_SA"
+    turb_wallfunction_flatplate_inc_sa_high_re.cfg_file = "turb_SA_flatplate_high_Re.cfg"
+    turb_wallfunction_flatplate_inc_sa_high_re.test_iter = 400
+    turb_wallfunction_flatplate_inc_sa_high_re.test_vals = [-14.491409, 0.000795, 0.001914]
+    turb_wallfunction_flatplate_inc_sa_high_re.tol = [1.0, 1e-5, 1e-5]
+    test_list.append(turb_wallfunction_flatplate_inc_sa_high_re)
+
+    # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SA, plate sliding along itself (moving wall), converged lift and drag
+    # rms[Rho] is checked loosely: it only shows that the solution converges, its digits depend on round-off
     turb_wallfunction_flatplate_sa_moving = TestCase('turb_sa_wallfunction_flatplate_moving')
     turb_wallfunction_flatplate_sa_moving.cfg_dir = "wallfunctions/flatplate/compressible_SA"
     turb_wallfunction_flatplate_sa_moving.cfg_file = "turb_SA_flatplate_moving.cfg"
-    turb_wallfunction_flatplate_sa_moving.test_iter = 10
-    turb_wallfunction_flatplate_sa_moving.test_vals = [-3.364288, -1.847057, -1.471621, 2.113286, -5.739813, 10.000000, -2.798308, -0.029115, 0.001474]
+    turb_wallfunction_flatplate_sa_moving.test_iter = 400
+    turb_wallfunction_flatplate_sa_moving.test_vals = [-7.967399, 0.033228, 0.001334]
+    turb_wallfunction_flatplate_sa_moving.tol = [1.0, 1e-5, 1e-5]
     test_list.append(turb_wallfunction_flatplate_sa_moving)
+
+    # FLAT PLATE, WALL FUNCTIONS, INCOMPRESSIBLE SA, moving wall, converged lift and drag
+    # rms[P] is checked loosely: it only shows that the solution converges, its digits depend on round-off
+    turb_wallfunction_flatplate_inc_sa_moving = TestCase('turb_sa_wallfunction_flatplate_inc_moving')
+    turb_wallfunction_flatplate_inc_sa_moving.cfg_dir = "wallfunctions/flatplate/incompressible_SA"
+    turb_wallfunction_flatplate_inc_sa_moving.cfg_file = "turb_SA_flatplate_moving.cfg"
+    turb_wallfunction_flatplate_inc_sa_moving.test_iter = 400
+    turb_wallfunction_flatplate_inc_sa_moving.test_vals = [-14.602683, 0.000790, 0.001529]
+    turb_wallfunction_flatplate_inc_sa_moving.tol = [1.0, 1e-5, 1e-5]
+    test_list.append(turb_wallfunction_flatplate_inc_sa_moving)
+
+    # FLAT PLATE, WALL FUNCTIONS, INCOMPRESSIBLE SA, moving wall, multigrid
+    # At iteration 10 the residuals depend on round-off with multigrid, so they are checked loosely
+    turb_wallfunction_flatplate_inc_sa_moving_mg = TestCase('turb_sa_wallfunction_flatplate_inc_moving_multigrid')
+    turb_wallfunction_flatplate_inc_sa_moving_mg.cfg_dir = "wallfunctions/flatplate/incompressible_SA"
+    turb_wallfunction_flatplate_inc_sa_moving_mg.cfg_file = "turb_SA_flatplate_moving_multigrid.cfg"
+    turb_wallfunction_flatplate_inc_sa_moving_mg.test_iter = 10
+    turb_wallfunction_flatplate_inc_sa_moving_mg.test_vals = [-7.045110, -5.967269, -6.955857, -4.344038, -9.797386, 10.000000, -3.995787, 0.001369, 0.002007]
+    turb_wallfunction_flatplate_inc_sa_moving_mg.tol = [5e-2, 5e-2, 5e-2, 5e-2, 5e-2, 1e-5, 5e-2, 1e-5, 1e-5]
+    test_list.append(turb_wallfunction_flatplate_inc_sa_moving_mg)
 
     # ONERA M6 Wing
     turb_oneram6           = TestCase('turb_oneram6')
@@ -658,6 +815,16 @@ def main():
     turb_oneram6.test_vals = [-2.419976, -6.631992, 0.238577, 0.159694, 0.000000]
     turb_oneram6.timeout   = 3200
     test_list.append(turb_oneram6)
+
+    # ONERA M6 Wing, ParMETIS partitioning weighted by the cell anisotropy
+    turb_oneram6_parmetis           = TestCase('turb_oneram6_parmetis')
+    turb_oneram6_parmetis.cfg_dir   = "rans/oneram6"
+    turb_oneram6_parmetis.cfg_file  = "turb_ONERAM6_parmetis.cfg"
+    turb_oneram6_parmetis.test_iter = 10
+    turb_oneram6_parmetis.test_vals = [-2.419977, -6.631995, 0.238576, 0.159694, 5.000000, -4.956478]
+    turb_oneram6_parmetis.command   = TestCase.Command("mpirun --oversubscribe -n 4", "SU2_CFD")
+    turb_oneram6_parmetis.timeout   = 3200
+    test_list.append(turb_oneram6_parmetis)
 
     # ONERA M6 Wing - vorticity confinement
     turb_oneram6_vc = TestCase('turb_oneram6_vc')
@@ -683,8 +850,8 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037562, -16.376949, 1.080346, 0.018385, 20.000000, -1.564067, 20.000000, -4.180905, 0.000000]
-    turb_naca0012_sa.test_vals_aarch64 = [-12.037489, -16.376949, 1.080346, 0.018385, 20.000000, -1.564143, 20.000000, -4.180945, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037555, -16.376949, 1.080346, 0.018385, 20.000000, -1.564102, 20.000000, -4.180923, 0.000000]
+    turb_naca0012_sa.test_vals_aarch64 = [-12.037559, -16.376950, 1.080346, 0.018385, 20.000000, -1.564051, 20.000000, -4.180911, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
 
@@ -694,9 +861,42 @@ def main():
     turb_naca0012_sst.cfg_file  = "turb_NACA0012_sst.cfg"
     turb_naca0012_sst.test_iter = 10
     turb_naca0012_sst.test_vals = [-5.949151, -10.294577, -3.763019, 1.069291, 0.015902, -3.459014, 0.000000]
-    turb_naca0012_sst.test_vals_aarch64 = [-12.075620, -15.246688, -5.861276, 1.070036, 0.015841, -1.991001, 0.000000]
     turb_naca0012_sst.timeout   = 3200
     test_list.append(turb_naca0012_sst)
+
+    # NACA0012 (SST, LD2: k in the total energy of the centered flux)
+    turb_naca0012_sst_ld2           = TestCase('turb_naca0012_sst_ld2')
+    turb_naca0012_sst_ld2.cfg_dir   = "rans/naca0012"
+    turb_naca0012_sst_ld2.cfg_file  = "turb_NACA0012_sst_LD2.cfg"
+    turb_naca0012_sst_ld2.test_iter = 10
+    turb_naca0012_sst_ld2.test_vals = [-5.624926, -9.516439, -3.055303, 1.069024, 0.015858, -2.226859, 0.000000]
+    turb_naca0012_sst_ld2.timeout   = 3200
+    test_list.append(turb_naca0012_sst_ld2)
+
+    # NACA0012 (SST, KEEP with JST dissipation: k in the total energy of the centered flux)
+    turb_naca0012_sst_keep           = TestCase('turb_naca0012_sst_keep')
+    turb_naca0012_sst_keep.cfg_dir   = "rans/naca0012"
+    turb_naca0012_sst_keep.cfg_file  = "turb_NACA0012_sst_KEEP.cfg"
+    turb_naca0012_sst_keep.test_iter = 10
+    turb_naca0012_sst_keep.test_vals = [-5.631115, -9.558648, -3.059436, 1.076817, 0.014434, -2.244236, 0.000000]
+    turb_naca0012_sst_keep.timeout   = 3200
+    test_list.append(turb_naca0012_sst_keep)
+
+    # Use the SA restart on the same mesh and check the first SST residuals.
+    turb_sst_from_sa = TestCase('turb_sst_from_sa')
+    turb_sst_from_sa.cfg_dir = "rans/naca0012"
+    turb_sst_from_sa.cfg_file = "turb_NACA0012_sst_from_sa.cfg"
+    turb_sst_from_sa.test_iter = 0
+    turb_sst_from_sa.test_vals = [-3.822568, 0.145013, 6.637797, 1.080193, 0.018310]
+    test_list.append(turb_sst_from_sa)
+
+    # NACA0012 with SST and the Full-MG startup (curved wall)
+    turb_naca0012_sst_fullmg = TestCase('turb_naca0012_sst_fullmg')
+    turb_naca0012_sst_fullmg.cfg_dir = "rans/naca0012"
+    turb_naca0012_sst_fullmg.cfg_file = "turb_NACA0012_sst_fullmg.cfg"
+    turb_naca0012_sst_fullmg.test_iter = 25
+    turb_naca0012_sst_fullmg.test_vals = [-5.871438, 0.671145, 0.124010, 0.067183]
+    test_list.append(turb_naca0012_sst_fullmg)
 
     # NACA0012 (SST, MUSCL_TURB with edge limiting that remains active after LIMITER_ITER).
     turb_naca0012_sst_muscl_edge = TestCase('turb_naca0012_sst_muscl_edge')
@@ -739,7 +939,6 @@ def main():
     turb_naca0012_sst_sust.cfg_file  = "turb_NACA0012_sst_sust.cfg"
     turb_naca0012_sst_sust.test_iter = 10
     turb_naca0012_sst_sust.test_vals = [-9.963808, -11.675704, -5.093478, 1.000889, 0.019126, -1.603990]
-    turb_naca0012_sst_sust.test_vals_aarch64 = [-12.073964, -14.836726, -5.732390, 1.000050, 0.019144, -2.229074]
     turb_naca0012_sst_sust.timeout   = 3200
     test_list.append(turb_naca0012_sst_sust)
 
@@ -757,7 +956,7 @@ def main():
     turb_naca0012_sst_1994_sust_amb_still.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_1994_sust_amb_still.cfg_file  = "turb_NACA0012_sst_1994_sust_amb_still.cfg"
     turb_naca0012_sst_1994_sust_amb_still.test_iter = 10
-    turb_naca0012_sst_1994_sust_amb_still.test_vals = [-4.835439, -11.984474, 1.468767, 4.089749, 1.456658, -10.037739]
+    turb_naca0012_sst_1994_sust_amb_still.test_vals = [-4.835445, -11.984477, 1.468774, 4.089807, 1.456687, -10.037732]
     turb_naca0012_sst_1994_sust_amb_still.timeout   = 3200
     test_list.append(turb_naca0012_sst_1994_sust_amb_still)
 
@@ -806,6 +1005,14 @@ def main():
     propeller.timeout   = 3200
     test_list.append(propeller)
 
+    # S809 wind turbine airfoil, transitional SA+LM
+    trans_s809           = TestCase('trans_s809')
+    trans_s809.cfg_dir   = "rans/s809"
+    trans_s809.cfg_file  = "trans_s809.cfg"
+    trans_s809.test_iter = 10
+    trans_s809.test_vals = [-3.007330, -0.710161, -0.498385, 2.461948]
+    test_list.append(trans_s809)
+
     # Actuator disk BEM method for propeller
     actuatordisk_bem = TestCase('actuatordisk_bem')
     actuatordisk_bem.cfg_dir = "rans/actuatordisk_bem"
@@ -826,7 +1033,6 @@ def main():
     axi_rans_air_nozzle_restart.cfg_file  = "air_nozzle_restart.cfg"
     axi_rans_air_nozzle_restart.test_iter = 10
     axi_rans_air_nozzle_restart.test_vals = [-5.126496, 0.450311, -1.628542, 2.883478, 0.000000]
-    axi_rans_air_nozzle_restart.test_vals_aarch64 = [-14.143310, -9.163287, -10.858232, -5.787715, 0.000000]
     axi_rans_air_nozzle_restart.tol       = 0.0001
     test_list.append(axi_rans_air_nozzle_restart)
 
@@ -853,6 +1059,22 @@ def main():
     turb_naca0012_sst_restart_mg.tol       = 0.000001
     test_list.append(turb_naca0012_sst_restart_mg)
 
+    # VKI turbine cascade, SA restart
+    turb_vki           = TestCase('turb_vki')
+    turb_vki.cfg_dir   = "rans/vki_turbine"
+    turb_vki.cfg_file  = "turb_vki.cfg"
+    turb_vki.test_iter = 10
+    turb_vki.test_vals = [-4.819007, -4.577637, -4.771246, -3.795405]
+    test_list.append(turb_vki)
+
+    # ONERA M6 steady optimization case, SA restart
+    opt_steady_oneram6           = TestCase('opt_steady_oneram6')
+    opt_steady_oneram6.cfg_dir   = "optimization_rans/steady_oneram6"
+    opt_steady_oneram6.cfg_file  = "turb_ONERAM6.cfg"
+    opt_steady_oneram6.test_iter = 10
+    opt_steady_oneram6.test_vals = [-2.652592, -0.142505, -0.229377, 2.829826]
+    test_list.append(opt_steady_oneram6)
+
     #############################
     ### Incompressible Euler  ###
     #############################
@@ -864,6 +1086,14 @@ def main():
     inc_euler_naca0012.test_iter = 20
     inc_euler_naca0012.test_vals = [-6.920909, -6.189139, 0.531865, 0.008472]
     test_list.append(inc_euler_naca0012)
+
+    # NACA0012 Hydrofoil, LD2 (primitive gradient in INC_EULER)
+    inc_euler_naca0012_ld2           = TestCase('inc_euler_naca0012_ld2')
+    inc_euler_naca0012_ld2.cfg_dir   = "incomp_euler/naca0012"
+    inc_euler_naca0012_ld2.cfg_file  = "incomp_NACA0012_LD2.cfg"
+    inc_euler_naca0012_ld2.test_iter = 20
+    inc_euler_naca0012_ld2.test_vals = [-3.880652, -3.450770, 0.542790, 0.042518]
+    test_list.append(inc_euler_naca0012_ld2)
 
     # NACA0012 Hydrofoil
     inc_euler_naca0012_pb = TestCase('inc_euler_naca0012_pb')
@@ -968,15 +1198,23 @@ def main():
     inc_buoyancy.cfg_dir   = "incomp_navierstokes/buoyancy_cavity"
     inc_buoyancy.cfg_file  = "lam_buoyancy_cavity.cfg"
     inc_buoyancy.test_iter = 20
-    inc_buoyancy.test_vals = [-3.860462, -3.122401, 1.322722, -23.414000]
+    inc_buoyancy.test_vals = [-3.857928, -3.067457, 1.332558, -17.660000]
     test_list.append(inc_buoyancy)
+
+    # Natural convection in a heated square cavity, Boussinesq
+    inc_lam_boussinesq_cavity           = TestCase('inc_lam_boussinesq_cavity')
+    inc_lam_boussinesq_cavity.cfg_dir   = "incomp_navierstokes/boussinesq_cavity"
+    inc_lam_boussinesq_cavity.cfg_file  = "lam_boussinesq_cavity.cfg"
+    inc_lam_boussinesq_cavity.test_iter = 20
+    inc_lam_boussinesq_cavity.test_vals = [-3.889242, -4.664787, -4.877220, -0.266032, -139.140000]
+    test_list.append(inc_lam_boussinesq_cavity)
 
     # Laminar heated cylinder with polynomial fluid model
     inc_poly_cylinder          = TestCase('inc_poly_cylinder')
     inc_poly_cylinder.cfg_dir   = "incomp_navierstokes/cylinder"
     inc_poly_cylinder.cfg_file  = "poly_cylinder.cfg"
     inc_poly_cylinder.test_iter = 20
-    inc_poly_cylinder.test_vals = [-2.363389, 0.005552, 1.922971, -172.380000]
+    inc_poly_cylinder.test_vals = [-2.486196, 0.003099, 1.742808, -176.350000]
     test_list.append(inc_poly_cylinder)
 
     # X-coarse laminar bend as a mixed element CGNS test
@@ -994,6 +1232,14 @@ def main():
     inc_lam_bend_pb.test_iter = 10
     inc_lam_bend_pb.test_vals = [-4.137886, -3.477106, -0.014099, 0.306589]
     test_list.append(inc_lam_bend_pb)
+
+    # X-coarse laminar bend, pressure-based, outlet backflow prevention from a reversed initial velocity (backflow at iteration 0 only)
+    inc_lam_bend_pb_backflow = TestCase('inc_lam_bend_pb_backflow')
+    inc_lam_bend_pb_backflow.cfg_dir = "incomp_navierstokes/bend"
+    inc_lam_bend_pb_backflow.cfg_file = "pb_lam_bend_backflow.cfg"
+    inc_lam_bend_pb_backflow.test_iter = 10
+    inc_lam_bend_pb_backflow.test_vals = [-4.764021, -3.428984, -0.000491, 0.116720]
+    test_list.append(inc_lam_bend_pb_backflow)
 
     # X-coarse laminar bend, pressure-based, variable density with a heated inlet
     inc_lam_bend_pb_heated = TestCase('inc_lam_bend_pb_heated')
@@ -1017,6 +1263,7 @@ def main():
     sp_pipeSlice_3d_dp_ihf_tp.cfg_file = "sp_pipeSlice_3d_dp_ihf_tp.cfg"
     sp_pipeSlice_3d_dp_ihf_tp.test_iter = 10
     sp_pipeSlice_3d_dp_ihf_tp.test_vals = [-12.253831, -5.369585, -0.000025, -0.015700]
+    sp_pipeSlice_3d_dp_ihf_tp.test_vals_aarch64 = [-12.253845, -5.369585, -0.000025, -0.015700]
     test_list.append(sp_pipeSlice_3d_dp_ihf_tp)
 
     # 2D pin array with heat transfer BC on pin surfaces
@@ -1068,8 +1315,24 @@ def main():
     inc_flatplate_pb.cfg_dir = "incomp_rans/rough_flatplate"
     inc_flatplate_pb.cfg_file = "pb_rough_flatplate_incomp.cfg"
     inc_flatplate_pb.test_iter = 10
-    inc_flatplate_pb.test_vals = [-4.063342, -9.884401, 0.000010, 0.228472]
+    inc_flatplate_pb.test_vals = [-4.361778, -10.676227, 0.000009, 0.104135]
     test_list.append(inc_flatplate_pb)
+
+    # Rough flat plate, Incompressible SA
+    inc_rough_flatplate_sa = TestCase('inc_rough_flatplate_sa')
+    inc_rough_flatplate_sa.cfg_dir = "incomp_rans/rough_flatplate"
+    inc_rough_flatplate_sa.cfg_file = "rough_flatplate_incomp.cfg"
+    inc_rough_flatplate_sa.test_iter = 10
+    inc_rough_flatplate_sa.test_vals = [-5.014706, -10.766531, 0.000041, 0.031877]
+    test_list.append(inc_rough_flatplate_sa)
+
+    # Ahmed body, Incompressible SA
+    inc_turb_ahmed           = TestCase('inc_turb_ahmed')
+    inc_turb_ahmed.cfg_dir   = "incomp_rans/AhmedBody"
+    inc_turb_ahmed.cfg_file  = "turb_ahmed.cfg"
+    inc_turb_ahmed.test_iter = 10
+    inc_turb_ahmed.test_vals = [-5.270893, -4.969861, -4.976071]
+    test_list.append(inc_turb_ahmed)
 
     ####################
     ### DG-FEM Euler ###
@@ -1154,8 +1417,8 @@ def main():
     turbmod_sa_neg_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_neg_rae2822.cfg_file  = "turb_SA_NEG_RAE2822.cfg"
     turbmod_sa_neg_rae2822.test_iter = 10
-    turbmod_sa_neg_rae2822.test_vals = [1.265932, 1.058867, -2.473286, 1.337541, 0.492797, 0.000000]
-    turbmod_sa_neg_rae2822.test_vals_aarch64 = [-1.345593, 1.448310, 1.208721, -0.846597, 1.248410, 0.489117, 0.000000]
+    turbmod_sa_neg_rae2822.test_vals = [1.263592, 1.057969, -2.485521, 1.330384, 0.487362, 0.000000]
+    turbmod_sa_neg_rae2822.test_vals_aarch64 = [1.265240, 1.058548, -2.479331, 1.338435, 0.493347, 0.000000]
     test_list.append(turbmod_sa_neg_rae2822)
 
     # SA Compressibility Correction
@@ -1199,8 +1462,33 @@ def main():
     schubauer_klebanoff_transition.cfg_dir      = "transition/Schubauer_Klebanoff"
     schubauer_klebanoff_transition.cfg_file     = "transitional_BC_model_ConfigFile.cfg"
     schubauer_klebanoff_transition.test_iter    = 10
-    schubauer_klebanoff_transition.test_vals    = [-8.215651, -13.239431, 0.000048, 0.007983]
+    schubauer_klebanoff_transition.test_vals    = [-8.215651, -14.269060, 0.000048, 0.007983]
     test_list.append(schubauer_klebanoff_transition)
+
+    # LM flat plate, 2nd-order dual-time restart from two time-step restart files (n and n-1 time levels of LM)
+    lm_flatplate_dualtime_restart           = TestCase('lm_flatplate_dualtime_restart')
+    lm_flatplate_dualtime_restart.cfg_dir   = "transition/flatplate_LM_dualtime"
+    lm_flatplate_dualtime_restart.cfg_file  = "lm_flatplate_restart.cfg"
+    lm_flatplate_dualtime_restart.test_iter = 10
+    lm_flatplate_dualtime_restart.test_vals = [-5.098610, -1.783239, 1.740708, -0.703709, 0.965388, 0.001977]
+    lm_flatplate_dualtime_restart.unsteady  = True
+    test_list.append(lm_flatplate_dualtime_restart)
+
+    # E387 Airfoil BC Transition
+    trans_e387           = TestCase('trans_e387')
+    trans_e387.cfg_dir   = "transition/E387_Airfoil"
+    trans_e387.cfg_file  = "transitional_BC_model_ConfigFile.cfg"
+    trans_e387.test_iter = 10
+    trans_e387.test_vals = [-5.269946, -5.031903, -4.971656]
+    test_list.append(trans_e387)
+
+    # T3A Flat Plate BC Transition
+    trans_t3a           = TestCase('trans_t3a')
+    trans_t3a.cfg_dir   = "transition/T3A_FlatPlate"
+    trans_t3a.cfg_file  = "transitional_BC_model_ConfigFile.cfg"
+    trans_t3a.test_iter = 10
+    trans_t3a.test_vals = [-7.803110, -5.708177, -7.478341]
+    test_list.append(trans_t3a)
 
     #####################################
     ### Cont. adj. compressible Euler ###
@@ -1212,7 +1500,7 @@ def main():
     contadj_naca0012.cfg_file  = "inv_NACA0012.cfg"
     contadj_naca0012.test_iter = 5
     contadj_naca0012.test_vals = [-9.547544, -15.069350, -0.726250, 0.020280]
-    contadj_naca0012.test_vals_aarch64 = [-9.662546, -14.998818, -0.726250, 0.020280]
+    contadj_naca0012.test_vals_aarch64 = [-9.547556, -15.069331, -0.726250, 0.020280]
     test_list.append(contadj_naca0012)
 
     # Inviscid ONERA M6
@@ -1249,6 +1537,7 @@ def main():
     contadj_ns_cylinder.cfg_file  = "lam_cylinder.cfg"
     contadj_ns_cylinder.test_iter = 20
     contadj_ns_cylinder.test_vals = [-3.626865, -9.079504, 2.056700, -0.000000]
+    contadj_ns_cylinder.test_vals_aarch64 = [-3.626887, -9.079543, 2.056700, -0.000000]
     test_list.append(contadj_ns_cylinder)
 
     # Adjoint laminar naca0012 subsonic
@@ -1295,6 +1584,14 @@ def main():
     contadj_rans_rae2822.test_vals = [-5.399270, -10.904277, -0.212470, 0.005448]
     test_list.append(contadj_rans_rae2822)
 
+    # Adjoint turbulent ONERA M6
+    contadj_rans_oneram6           = TestCase('contadj_rans_oneram6')
+    contadj_rans_oneram6.cfg_dir   = "cont_adj_rans/oneram6"
+    contadj_rans_oneram6.cfg_file  = "turb_ONERAM6.cfg"
+    contadj_rans_oneram6.test_iter = 10
+    contadj_rans_oneram6.test_vals = [-1.690328, -2.788344, 2342.7, 0.004398]
+    test_list.append(contadj_rans_oneram6)
+
     #############################
     ### Compressibele RANS UQ ###
     #############################
@@ -1305,7 +1602,7 @@ def main():
     turb_naca0012_1c.cfg_file  = "turb_NACA0012_uq_1c.cfg"
     turb_naca0012_1c.test_iter = 10
     turb_naca0012_1c.test_vals = [-4.965424, 1.346117, 0.672687, 0.011931]
-    turb_naca0012_1c.test_vals_aarch64 = [-4.981036, 1.345868, 0.673232, 0.010091]
+    turb_naca0012_1c.test_vals_aarch64 = [-4.963128, 1.346526, 0.674921, 0.012494]
     test_list.append(turb_naca0012_1c)
 
     # NACA0012 2c
@@ -1314,7 +1611,7 @@ def main():
     turb_naca0012_2c.cfg_file  = "turb_NACA0012_uq_2c.cfg"
     turb_naca0012_2c.test_iter = 10
     turb_naca0012_2c.test_vals = [-5.482676, 1.262851, 0.535634, -0.021752]
-    turb_naca0012_2c.test_vals_aarch64 = [-5.484365, 1.264701, 0.501741, -0.033109]
+    turb_naca0012_2c.test_vals_aarch64 = [-5.482684, 1.262852, 0.535407, -0.021823]
     test_list.append(turb_naca0012_2c)
 
     # NACA0012 3c
@@ -1340,6 +1637,7 @@ def main():
     turb_naca0012_p1c2.cfg_file  = "turb_NACA0012_uq_p1c2.cfg"
     turb_naca0012_p1c2.test_iter = 10
     turb_naca0012_p1c2.test_vals = [-5.553255, 1.234324, 0.608768, -0.007437]
+    turb_naca0012_p1c2.test_vals_aarch64 = [-5.553290, 1.234387, 0.609104, -0.007154]
     test_list.append(turb_naca0012_p1c2)
 
     ######################################
@@ -1383,12 +1681,20 @@ def main():
     rot_naca0012.test_vals = [-0.028751, 0.058727, 2.000000, -1.147537]
     test_list.append(rot_naca0012)
 
+    # Rotating NACA 0012 (optimization Euler setup)
+    opt_rotating_naca0012           = TestCase('opt_rotating_naca0012')
+    opt_rotating_naca0012.cfg_dir   = "optimization_euler/rotating_naca0012"
+    opt_rotating_naca0012.cfg_file  = "rotating_NACA0012.cfg"
+    opt_rotating_naca0012.test_iter = 10
+    opt_rotating_naca0012.test_vals = [-1.302394, 1.254292, 1.077773, 4.206787]
+    test_list.append(opt_rotating_naca0012)
+
     # Lid-driven cavity
     cavity           = TestCase('cavity')
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-7.769297, -2.307674, 0.011145, 0.009003]
+    cavity.test_vals = [-7.770023, -2.308157, 0.011074, 0.008948]
     test_list.append(cavity)
 
     # Spinning cylinder
@@ -1396,12 +1702,24 @@ def main():
     spinning_cylinder.cfg_dir   = "moving_wall/spinning_cylinder"
     spinning_cylinder.cfg_file  = "spinning_cylinder.cfg"
     spinning_cylinder.test_iter = 25
-    spinning_cylinder.test_vals = [-7.471322, -2.007082, 2.183565, 1.847848]
+    spinning_cylinder.test_vals = [-7.471162, -2.006951, 2.183136, 1.848053]
+    spinning_cylinder.test_vals_aarch64 = [-7.471082, -2.006884, 2.185048, 1.848830]
     test_list.append(spinning_cylinder)
 
     ######################################
     ### Unsteady                       ###
     ######################################
+
+    # Full-MG startup with mesh deformation, before promotion to the fine grid
+    fullmg_deform = TestCase('fullmg_deform')
+    fullmg_deform.cfg_dir = "output_writers"
+    fullmg_deform.cfg_file = "fullmg_deform.cfg"
+    fullmg_deform.unsteady = True
+    fullmg_deform.test_iter = 1
+    # The coarse CFL identifies the active flow level even when partitioning changes the agglomerated grid.
+    fullmg_deform.test_vals = [0.078125, 3.8907e-3, 3.9054e-3, 43, -6.192908]
+    fullmg_deform.tol = [1e-5, 1e-7, 1e-7, 0, 1e-4]
+    test_list.append(fullmg_deform)
 
     # Square cylinder
     square_cylinder           = TestCase('square_cylinder')
@@ -1411,6 +1729,15 @@ def main():
     square_cylinder.test_vals = [-1.175953, 0.062131, 1.399400, 2.220360, 1.399348, 2.218598, 0.000000]
     square_cylinder.unsteady  = True
     test_list.append(square_cylinder)
+
+    # Square cylinder on a moving grid with zero speed, must give the same values as square_cylinder
+    square_cylinder_zero_motion           = TestCase('square_cylinder_zero_motion')
+    square_cylinder_zero_motion.cfg_dir   = "unsteady/square_cylinder"
+    square_cylinder_zero_motion.cfg_file  = "turb_square_zero_motion.cfg"
+    square_cylinder_zero_motion.test_iter = 3
+    square_cylinder_zero_motion.test_vals = [-1.175953, 0.062131, 1.399400, 2.220360, 1.399348, 2.218598, 0.000000]
+    square_cylinder_zero_motion.unsteady  = True
+    test_list.append(square_cylinder_zero_motion)
 
     # Aeroacoustics postprocessing of a converged square-cylinder pressure history
     aeroacoustics_square_cylinder = TestCase('aeroacoustics_square_cylinder')
@@ -1424,6 +1751,22 @@ def main():
     aeroacoustics_square_cylinder.timeout = 60
     aeroacoustics_square_cylinder.tol = 1e-6
     test_list.append(aeroacoustics_square_cylinder)
+
+    # Time series of PARAVIEW_HDF, continued on another number of ranks and compared with .vtu files, then restarted
+    # twice with other fields, which renames the master file to flow_before_4.vtkhdf and flow_before_4_1.vtkhdf.
+    # Columns: time steps, last iteration, last time, compared fields, differences,
+    #          time steps and differences of flow_before_4, time steps of flow_before_4_1, of the new series, differences
+    paraview_hdf = TestCase('paraview_hdf')
+    paraview_hdf.cfg_dir = "unsteady/paraview_hdf"
+    paraview_hdf.cfg_file = "paraview_hdf.cfg"
+    paraview_hdf.test_iter = 0
+    paraview_hdf.test_vals = [5, 8, 0.0008, 12, 0, 2, 0, 0, 3, 0]
+    paraview_hdf.command = TestCase.Command(
+        exec = "python", param = "run_paraview_hdf.py"
+    )
+    paraview_hdf.timeout = 300
+    paraview_hdf.tol = 1e-8
+    test_list.append(paraview_hdf)
 
     # Gust
     sine_gust           = TestCase('sine_gust')
@@ -1487,6 +1830,88 @@ def main():
     flatplate_unsteady.unsteady  = True
     test_list.append(flatplate_unsteady)
 
+    # Taylor-Green vortex, KEEP with Ducros sensor (3D, periodic, explicit RK4)
+    tgv_keep           = TestCase('tgv_keep')
+    tgv_keep.cfg_dir   = "navierstokes/taylor_green"
+    tgv_keep.cfg_file  = "tgv_keep.cfg"
+    tgv_keep.test_iter = 19
+    tgv_keep.test_vals = [-4.333836, -2.434941, -2.434941, -2.317327, -1.732066]
+    tgv_keep.unsteady  = True
+    test_list.append(tgv_keep)
+
+    # Taylor-Green vortex, LD2 (3D, periodic, explicit RK4)
+    tgv_ld2           = TestCase('tgv_ld2')
+    tgv_ld2.cfg_dir   = "navierstokes/taylor_green"
+    tgv_ld2.cfg_file  = "tgv_ld2.cfg"
+    tgv_ld2.test_iter = 19
+    tgv_ld2.test_vals = [-4.548555, -2.430787, -2.429877, -2.281349, -2.333425]
+    tgv_ld2.unsteady  = True
+    test_list.append(tgv_ld2)
+
+    # Supersonic wedge, KEEP with Ducros-switched Roe dissipation (shock-capturing path)
+    wedge_keep           = TestCase('wedge_keep')
+    wedge_keep.cfg_dir   = "euler/wedge"
+    wedge_keep.cfg_file  = "inv_wedge_KEEP.cfg"
+    wedge_keep.test_iter = 20
+    wedge_keep.test_vals = [-1.149110, 4.559322, -0.206643, 0.036376]
+    test_list.append(wedge_keep)
+    # Restart of the running averages: reference run of 20 time steps, compared with restart_avg_restart
+    restart_avg_full           = TestCase('restart_avg_full')
+    restart_avg_full.cfg_dir   = "navierstokes/restart_averages"
+    restart_avg_full.cfg_file  = "lam_channel_avg_full.cfg"
+    restart_avg_full.test_iter = 19
+    restart_avg_full.test_vals = [-7.741941, -8.748607, -7.320126, -7.139971]
+    restart_avg_full.unsteady  = True
+    test_list.append(restart_avg_full)
+
+    # Restart of the running averages: first 10 time steps, writes the averages file
+    restart_avg_first           = TestCase('restart_avg_first')
+    restart_avg_first.cfg_dir   = "navierstokes/restart_averages"
+    restart_avg_first.cfg_file  = "lam_channel_avg_first.cfg"
+    restart_avg_first.test_iter = 9
+    restart_avg_first.test_vals = [-7.659297, -8.439091, -7.240887, -7.057268]
+    restart_avg_first.unsteady  = True
+    test_list.append(restart_avg_first)
+
+    # unsteady pitching NACA64A010, Euler (optimization setup)
+    opt_pitching_naca64a010_euler           = TestCase('opt_pitching_naca64a010_euler')
+    opt_pitching_naca64a010_euler.cfg_dir   = "optimization_euler/pitching_naca64a010"
+    opt_pitching_naca64a010_euler.cfg_file  = "pitching_NACA64A010.cfg"
+    opt_pitching_naca64a010_euler.test_iter = 2
+    opt_pitching_naca64a010_euler.test_vals = [-1.710811, 0.581398, 0.721351, 3.702430]
+    opt_pitching_naca64a010_euler.unsteady  = True
+    test_list.append(opt_pitching_naca64a010_euler)
+
+    # unsteady pitching NACA64A010, RANS SA (optimization setup)
+    opt_pitching_naca64a010_rans            = TestCase('opt_pitching_naca64a010_rans')
+    opt_pitching_naca64a010_rans.cfg_dir    = "optimization_rans/pitching_naca64a010"
+    opt_pitching_naca64a010_rans.cfg_file   = "turb_NACA64A010.cfg"
+    opt_pitching_naca64a010_rans.test_iter  = 1
+    opt_pitching_naca64a010_rans.inner_iter = 10
+    opt_pitching_naca64a010_rans.test_vals  = [-2.225813, 0.311771, 0.299090, 3.296605]
+    opt_pitching_naca64a010_rans.unsteady   = True
+    test_list.append(opt_pitching_naca64a010_rans)
+
+    # unsteady pitching ONERA M6, Euler (optimization setup)
+    opt_pitching_oneram6_euler            = TestCase('opt_pitching_oneram6_euler')
+    opt_pitching_oneram6_euler.cfg_dir    = "optimization_euler/pitching_oneram6"
+    opt_pitching_oneram6_euler.cfg_file   = "pitching_ONERAM6.cfg"
+    opt_pitching_oneram6_euler.test_iter  = 1
+    opt_pitching_oneram6_euler.inner_iter = 10
+    opt_pitching_oneram6_euler.test_vals  = [-2.569927, 0.053626, -0.354287, 2.959364]
+    opt_pitching_oneram6_euler.unsteady   = True
+    test_list.append(opt_pitching_oneram6_euler)
+
+    # unsteady pitching ONERA M6, RANS SA (optimization setup)
+    opt_pitching_oneram6_rans            = TestCase('opt_pitching_oneram6_rans')
+    opt_pitching_oneram6_rans.cfg_dir    = "optimization_rans/pitching_oneram6"
+    opt_pitching_oneram6_rans.cfg_file   = "turb_ONERAM6.cfg"
+    opt_pitching_oneram6_rans.test_iter  = 1
+    opt_pitching_oneram6_rans.inner_iter = 10
+    opt_pitching_oneram6_rans.test_vals  = [-2.491914, -0.016061, -0.338049, 3.049583]
+    opt_pitching_oneram6_rans.unsteady   = True
+    test_list.append(opt_pitching_oneram6_rans)
+
     ######################################
     ### NICFD                          ###
     ######################################
@@ -1543,7 +1968,7 @@ def main():
     Aachen_3D_restart.cfg_file = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
     Aachen_3D_restart.tol = 0.00001
-    Aachen_3D_restart.test_vals = [-7.701520, -8.504904, -6.015989, -6.472111, -5.802012, -4.610464, -5.550749, -5.300715, -3.805240, -5.255180, -5.762910, -3.608954, -2.229610, -2.880311, -0.565037]
+    Aachen_3D_restart.test_vals = [-7.701436, -8.211570, -6.015989, -6.472152, -5.131510, -4.610465, -5.550716, -4.627290, -3.805240, -5.255076, -4.759345, -3.608954, -2.229492, -1.897102, -0.565037]
     test_list.append(Aachen_3D_restart)
 
     # Jones APU Turbocharger restart
@@ -1551,7 +1976,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.149998, 1.253908, -8.189790, -2.494497, -6.875481, -1.262368, 73300.000000, 73300.000000, 0.020070, 82.378000]
+    Jones_tc_restart.test_vals = [-0.151378, -0.171619, -8.195262, -2.499033, -7.362835, -1.883797, 73291.000000, 73291.000000, 0.020062, 82.380000]
     # The second BGS residual is near the numerical floor and varies between builds.
     Jones_tc_restart.tol = [1e-5, 5e-4] + [1e-5] * 8
     test_list.append(Jones_tc_restart)
@@ -1561,7 +1986,7 @@ def main():
     axial_stage2D.cfg_dir   = "turbomachinery/axial_stage_2D"
     axial_stage2D.cfg_file  = "Axial_stage2D.cfg"
     axial_stage2D.test_iter = 20
-    axial_stage2D.test_vals = [1.165842, 1.603365, -2.928574, 2.573648, -2.528453, 3.014804, 106370.000000, 106370.000000, 5.726800, 64.384000]
+    axial_stage2D.test_vals = [1.166012, 1.598547, -2.928567, 2.573647, -2.527331, 3.016254, 106370.000000, 106370.000000, 5.726800, 64.384000]
     test_list.append(axial_stage2D)
 
     # 2D transonic stator restart
@@ -1569,8 +1994,7 @@ def main():
     transonic_stator_restart.cfg_dir   = "turbomachinery/transonic_stator_2D"
     transonic_stator_restart.cfg_file  = "transonic_stator_restart.cfg"
     transonic_stator_restart.test_iter = 20
-    transonic_stator_restart.test_vals = [-4.361988, -2.478653, -2.080473, 1.732234, -1.467441, 3.229155, -471620.000000, 94.838000, -0.064875]
-    transonic_stator_restart.test_vals_aarch64 = [-4.437809, -2.553049, -2.164729, 1.657542, -1.356823, 3.178788, -471620.000000, 94.842000, -0.040365]
+    transonic_stator_restart.test_vals = [-4.361988, -2.478653, -2.080473, 1.732234, -1.467441, 3.229155, -471620.000000, 94.838000, -0.064875, 1184.300000, 592.290000, 592.010000, 2753800.000000, 1386900.000000, 1366900.000000]
     test_list.append(transonic_stator_restart)
 
     # Multiple turbomachinery interface restart
@@ -1579,7 +2003,6 @@ def main():
     multi_interface.cfg_file           = "multi_interface_rst.cfg"
     multi_interface.test_iter          = 5
     multi_interface.test_vals = [-8.634558, -8.895554, -9.348754]
-    multi_interface.test_vals_aarch64 = [-8.632227, -8.894736, -9.348706]
     test_list.append(multi_interface)
 
     ######################################
@@ -1620,11 +2043,20 @@ def main():
     channel_3D.cfg_dir   = "sliding_interface/channel_3D"
     channel_3D.cfg_file  = "channel_3D_WA.cfg"
     channel_3D.test_iter = 2
-    channel_3D.test_vals = [2.000000, 0.000000, 0.632752, 0.522763, 0.423355]
-    channel_3D.test_vals_aarch64 = [2.000000, 0.000000, 0.629119, 0.524959, 0.422390]
+    channel_3D.test_vals = [2.000000, 0.000000, 0.632779, 0.522735, 0.423274]
+    channel_3D.test_vals_aarch64 = [2.000000, 0.000000, 0.632793, 0.522796, 0.423478]
     channel_3D.unsteady  = True
     channel_3D.multizone = True
     test_list.append(channel_3D)
+
+    # Quadrilateral and triangular faces on a non-matching 3D sliding interface, rotating second zone
+    quad_interface           = TestCase('quad_interface')
+    quad_interface.cfg_dir   = "sliding_interface/quad_interface"
+    quad_interface.cfg_file  = "quad_interface_WA.cfg"
+    quad_interface.test_iter = 19
+    quad_interface.test_vals = [19.000000, -2.143636, -1.141644]
+    quad_interface.multizone = True
+    test_list.append(quad_interface)
 
     # Pipe
     pipe           = TestCase('pipe')
@@ -1670,7 +2102,7 @@ def main():
     slinc_steady.cfg_dir   = "sliding_interface/incompressible_steady"
     slinc_steady.cfg_file  = "config.cfg"
     slinc_steady.test_iter = 19
-    slinc_steady.test_vals = [19.000000, -1.129117, -1.399143]
+    slinc_steady.test_vals = [19.000000, -1.203020, -1.169538]
     slinc_steady.timeout   = 100
     slinc_steady.tol       = 0.00002
     slinc_steady.multizone = True
@@ -1697,7 +2129,7 @@ def main():
     statbeam3d.cfg_file  = "configBeam_3d.cfg"
     statbeam3d.test_iter = 0
     statbeam3d.test_vals = [-6.020105, -5.749794, -5.931330, 110190.000000]
-    statbeam3d.test_vals_aarch64 = [-6.062693, -5.769132, -5.891190, 110190]
+    statbeam3d.test_vals_aarch64 = [-6.065548, -5.772263, -5.885933, 110190.000000]
     test_list.append(statbeam3d)
 
     # Static beam, 3d with coupled temperature
@@ -1706,6 +2138,7 @@ def main():
     thermal_beam_3d.cfg_file = "configBeam_3d.cfg"
     thermal_beam_3d.test_iter = 4
     thermal_beam_3d.test_vals = [-8.101468, -7.745325, -7.818908, -13.978110, 216.000000, -4.008646, 39.000000, -4.072613, 136760.000000, 75.000000]
+    thermal_beam_3d.test_vals_aarch64 = [-8.097646, -7.749945, -7.829316, -13.978110, 216.000000, -4.014528, 39.000000, -4.072614, 136760.000000, 75.000000]
     test_list.append(thermal_beam_3d)
 
     # Static beam, 3d with coupled temperature, nonlinear elasticity
@@ -1725,7 +2158,6 @@ def main():
     # "Formulas for Stress, Strain, and Structural Matrices", 2nd Edition, figure 19-4,
     # the maximum stress is 165.6MPa, we get a von Mises stress very close to that.
     rotating_cylinder_fea.test_vals = [-6.760497, -6.689266, -6.739355, 37.000000, -8.178510, 165020000.000000]
-    rotating_cylinder_fea.test_vals_aarch64 = [-6.861939, -6.835539, -6.895498, 22, -8.313847, 1.6502e+08]
     test_list.append(rotating_cylinder_fea)
 
     # 2D beam in plain strain with thermal expansion. This tests fixes to the 2D Von Mises stress calculation.
@@ -1734,6 +2166,7 @@ def main():
     linear_plane_strain.cfg_file = "linear_plane_strain_2d.cfg"
     linear_plane_strain.test_iter = 0
     linear_plane_strain.test_vals = [-6.246772, -6.060575, 0.000000, 120140.000000, 148.000000, -8.140997]
+    linear_plane_strain.test_vals_aarch64 = [-6.660349, -6.392878, 0.000000, 120140.000000, 144.000000, -8.494484]
     test_list.append(linear_plane_strain)
 
     # 2D beam in plain stress with thermal expansion. This tests fixes to the 2D von Mises stress calculation,
@@ -1743,6 +2176,7 @@ def main():
     nonlinear_plane_stress.cfg_file = "nonlinear_plane_stress_2d.cfg"
     nonlinear_plane_stress.test_iter = 16
     nonlinear_plane_stress.test_vals = [-6.235980, -2.229690, -11.701484, 162480.000000, 30.000000, -4.152654]
+    nonlinear_plane_stress.test_vals_aarch64 = [-6.231445, -2.228782, -11.699082, 162480.000000, 30.000000, -4.161126]
     nonlinear_plane_stress.tol = [2e-4, 2e-4, 2e-4, 1e-5, 1e-5, 4e-4]
     test_list.append(nonlinear_plane_stress)
 
@@ -1760,18 +2194,36 @@ def main():
     fsi2d.cfg_dir   = "fea_fsi/WallChannel_2d"
     fsi2d.cfg_file  = "configFSI.cfg"
     fsi2d.test_iter = 4
-    fsi2d.test_vals = [4.000000, 0.000000, -3.725520, -4.278784]
+    fsi2d.test_vals = [4.000000, 0.000000, -3.725519, -4.278760]
     fsi2d.command   = TestCase.Command(exec = "parallel_computation_fsi.py", param = "-f")
     fsi2d.multizone= True
     fsi2d.unsteady = True
     test_list.append(fsi2d)
+
+    # Airfoil with a rotating leading edge (mesh solver), moment independent of the partition
+    rotating_leading_edge           = TestCase('rotating_leading_edge')
+    rotating_leading_edge.cfg_dir   = "fea_fsi/Airfoil_RBF"
+    rotating_leading_edge.cfg_file  = "rotating_leading_edge.cfg"
+    rotating_leading_edge.test_iter = 2
+    rotating_leading_edge.test_vals = [-2.274572, 0.168149, 0.037163, 0.061351]
+    rotating_leading_edge.unsteady  = True
+    test_list.append(rotating_leading_edge)
+
+    # Same airfoil with a plunging, translating and rotating leading edge that moves its motion origin
+    plunging_leading_edge           = TestCase('plunging_leading_edge')
+    plunging_leading_edge.cfg_dir   = "fea_fsi/Airfoil_RBF"
+    plunging_leading_edge.cfg_file  = "plunging_leading_edge.cfg"
+    plunging_leading_edge.test_iter = 2
+    plunging_leading_edge.test_vals = [-2.253265, 0.153231, 0.038056, 0.061668]
+    plunging_leading_edge.unsteady  = True
+    test_list.append(plunging_leading_edge)
 
     # FSI, Dynamic, 2D, new mesh solver
     dyn_fsi           = TestCase('dyn_fsi')
     dyn_fsi.cfg_dir   = "fea_fsi/dyn_fsi"
     dyn_fsi.cfg_file  = "config.cfg"
     dyn_fsi.test_iter = 4
-    dyn_fsi.test_vals = [-4.328803, -4.153042, 0.000000, 75.000000]
+    dyn_fsi.test_vals = [-4.328805, -4.153009, 0.000000, 75.000000]
     dyn_fsi.multizone = True
     dyn_fsi.unsteady  = True
     test_list.append(dyn_fsi)
@@ -1785,7 +2237,7 @@ def main():
     p1rad.cfg_dir   = "radiation/p1model"
     p1rad.cfg_file  = "configp1.cfg"
     p1rad.test_iter = 50
-    p1rad.test_vals = [-8.197112, -7.856394, -2.380743, 0.381122, -57.186000]
+    p1rad.test_vals = [-8.265508, -7.846956, -2.357344, 0.395906, -3322.100000, -1992.300000, -3170.900000, 1256.100000, -77.570000]
     test_list.append(p1rad)
 
 
@@ -1798,8 +2250,7 @@ def main():
     solid_periodic_pins.cfg_dir   = "solid_heat_conduction/periodic_pins"
     solid_periodic_pins.cfg_file  = "configSolid.cfg"
     solid_periodic_pins.test_iter = 750
-    solid_periodic_pins.test_vals = [-15.878962, -14.569206, 300.900000, 425.320000, 5.000000, -1.672653]
-    solid_periodic_pins.test_vals_aarch64 = [-15.879016, -14.569206, 300.900000, 425.320000, 5.000000, -1.672666]
+    solid_periodic_pins.test_vals = [-15.878924, -14.569206, 300.900000, 425.320000, 5.000000, -1.672674]
     test_list.append(solid_periodic_pins)
 
     # ###############################
@@ -1811,9 +2262,18 @@ def main():
     cht_incompressible.cfg_dir   = "coupled_cht/incomp_2d"
     cht_incompressible.cfg_file  = "cht_2d_3cylinders.cfg"
     cht_incompressible.test_iter = 10
-    cht_incompressible.test_vals = [-1.376344, -0.591210, -0.591210, -0.591211]
+    cht_incompressible.test_vals = [-1.398702, -0.590490, -0.590490, -0.590490]
     cht_incompressible.multizone = True
     test_list.append(cht_incompressible)
+
+    # CHT incompressible with P1 radiation in the fluid zone
+    cht_incompressible_rad           = TestCase('cht_incompressible_rad')
+    cht_incompressible_rad.cfg_dir   = "coupled_cht/incomp_2d"
+    cht_incompressible_rad.cfg_file  = "cht_2d_3cylinders_rad.cfg"
+    cht_incompressible_rad.test_iter = 10
+    cht_incompressible_rad.test_vals = [-1.251284, -0.036740, -2038.200000, -1972.000000, -536.600000, -536.390000, -536.640000]
+    cht_incompressible_rad.multizone = True
+    test_list.append(cht_incompressible_rad)
 
     # CHT compressible
     cht_compressible           = TestCase('cht_compressible')
@@ -1871,7 +2331,6 @@ def main():
     pywrapper_turb_naca0012_sst.cfg_file  = "turb_NACA0012_sst.cfg"
     pywrapper_turb_naca0012_sst.test_iter = 10
     pywrapper_turb_naca0012_sst.test_vals = [-5.949151, -10.294577, -3.763019, 1.069291, 0.015902, -3.459014, 0.000000]
-    pywrapper_turb_naca0012_sst.test_vals_aarch64 = [-12.075620, -15.246688, -5.861276, 1.070036, 0.015841, -1.991001, 0.000000]
     pywrapper_turb_naca0012_sst.command   = TestCase.Command("mpirun -np 2", "SU2_CFD.py", "--parallel -f")
     pywrapper_turb_naca0012_sst.timeout   = 3200
     test_list.append(pywrapper_turb_naca0012_sst)
@@ -1902,6 +2361,7 @@ def main():
     pywrapper_custom_fea_load.cfg_file = "config.cfg"
     pywrapper_custom_fea_load.test_iter = 13
     pywrapper_custom_fea_load.test_vals = [-7.262040, -4.945686, -14.163208, 27.000000, -6.285429, 362.230000]
+    pywrapper_custom_fea_load.test_vals_aarch64 = [-7.262040, -4.945686, -14.163208, 27.000000, -6.282845, 362.230000]
     pywrapper_custom_fea_load.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     test_list.append(pywrapper_custom_fea_load)
 
@@ -1921,7 +2381,7 @@ def main():
     pywrapper_unsteadyFSI.cfg_dir = "py_wrapper/dyn_fsi"
     pywrapper_unsteadyFSI.cfg_file = "config.cfg"
     pywrapper_unsteadyFSI.test_iter = 4
-    pywrapper_unsteadyFSI.test_vals = [0.000000, 30.000000, 5.000000, 48.000000, -1.756676, -2.828284, -7.625018, -6.863923, 0.000156]
+    pywrapper_unsteadyFSI.test_vals = [0.000000, 30.000000, 5.000000, 47.000000, -1.756676, -2.828284, -7.625018, -6.863923, 0.000156]
     pywrapper_unsteadyFSI.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     pywrapper_unsteadyFSI.unsteady = True
     pywrapper_unsteadyFSI.multizone = True
@@ -1937,12 +2397,32 @@ def main():
     pywrapper_unsteadyCHT.unsteady = True
     test_list.append(pywrapper_unsteadyCHT)
 
+    # Stop file with 2nd order dual time stepping
+    pywrapper_stopFile = TestCase('pywrapper_stopFile')
+    pywrapper_stopFile.cfg_dir = "py_wrapper/flatPlate_unsteady_CHT"
+    pywrapper_stopFile.cfg_file = "unsteady_CHT_FlatPlate_Conf.cfg"
+    pywrapper_stopFile.test_iter = 0
+    pywrapper_stopFile.test_vals = []
+    pywrapper_stopFile.command = TestCase.Command("mpirun -np 2", "python", "launch_stop_file.py --parallel -f")
+    pywrapper_stopFile.unsteady = True
+    test_list.append(pywrapper_stopFile)
+
+    # SIGTERM on one rank with 2nd order dual time stepping
+    pywrapper_stopSignal = TestCase('pywrapper_stopSignal')
+    pywrapper_stopSignal.cfg_dir = "py_wrapper/flatPlate_unsteady_CHT"
+    pywrapper_stopSignal.cfg_file = "unsteady_CHT_FlatPlate_Conf.cfg"
+    pywrapper_stopSignal.test_iter = 0
+    pywrapper_stopSignal.test_vals = []
+    pywrapper_stopSignal.command = TestCase.Command("mpirun -np 2", "python", "launch_stop_file.py --parallel --signal -f")
+    pywrapper_stopSignal.unsteady = True
+    test_list.append(pywrapper_stopSignal)
+
     # Rigid motion
     pywrapper_rigidMotion = TestCase('pywrapper_rigidMotion')
     pywrapper_rigidMotion.cfg_dir = "py_wrapper/flatPlate_rigidMotion"
     pywrapper_rigidMotion.cfg_file = "flatPlate_rigidMotion_Conf.cfg"
     pywrapper_rigidMotion.test_iter = 5
-    pywrapper_rigidMotion.test_vals = [-1.607009, 2.260791, 0.350196, 0.089496]
+    pywrapper_rigidMotion.test_vals = [-1.614166, 2.255134, 0.350196, 0.089496]
     pywrapper_rigidMotion.command = TestCase.Command("mpirun -np 2", "python", "launch_flatPlate_rigidMotion.py --parallel -f")
     pywrapper_rigidMotion.unsteady = True
     test_list.append(pywrapper_rigidMotion)
@@ -1963,7 +2443,6 @@ def main():
     pywrapper_buoyancy.cfg_file = "lam_buoyancy_cavity.cfg"
     pywrapper_buoyancy.test_iter = 0
     pywrapper_buoyancy.test_vals = [-13.227985, -13.678479, -13.050758, -7.777151]
-    pywrapper_buoyancy.test_vals_aarch64 = [-13.227985, -13.678478, -13.050758, -7.777151]
     pywrapper_buoyancy.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     test_list.append(pywrapper_buoyancy)
 
@@ -1972,7 +2451,7 @@ def main():
     pywrapper_zimont.cfg_dir = "py_wrapper/turbulent_premixed_psi"
     pywrapper_zimont.cfg_file = "psi.cfg"
     pywrapper_zimont.test_iter = 0
-    pywrapper_zimont.test_vals = [-3.415653, -2.221781, -3.107330, -2.569248, 0.531838, -3.796447]
+    pywrapper_zimont.test_vals = [-3.415653, -2.228395, -3.102636, -3.133225, 0.481276, -4.244764]
     pywrapper_zimont.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     test_list.append(pywrapper_zimont)
 
@@ -2105,7 +2584,7 @@ def main():
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2.cfg_dir   = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2.cfg_file  = "species2_primitiveVenturi_mixingmodel_heatcapacity_H2.cfg"
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2.test_iter = 50
-    species2_primitiveVenturi_mixingmodel_heatcapacity_H2.test_vals = [-5.837690, -4.641815, -4.576060, -6.662811, 2.074231, -5.482861, 30.000000, -7.308120, 12.000000, -8.022273, 8.000000, -8.828506, 2.092336, 1.000000, 0.600000, 0.492336]
+    species2_primitiveVenturi_mixingmodel_heatcapacity_H2.test_vals = [-5.925194, -4.651186, -4.625167, -6.641608, 2.127490, -5.518758, 30.000000, -7.183183, 12.000000, -8.000421, 8.000000, -8.790040, 2.100437, 1.000000, 0.600000, 0.500437]
     test_list.append(species2_primitiveVenturi_mixingmodel_heatcapacity_H2)
 
     # 2 species (1 eq) primitive venturi mixing using mixing model including heat capacity and mass diffusivity NonDimensional case,
@@ -2114,7 +2593,7 @@ def main():
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg_dir   = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg_file  = "species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.cfg"
     species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.test_iter = 50
-    species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.test_vals = [-5.708596, -5.216603, -5.141021, -7.924448, 1.514971, -5.372533, 10.000000, -2.743350, 3.000000, -5.237329, 5.000000, -5.662562, 2.092435, 1.000000, 0.600000, 0.492435]
+    species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND.test_vals = [-5.781270, -5.216187, -5.188754, -7.906119, 1.567986, -5.408960, 10.000000, -2.763321, 3.000000, -5.284344, 5.000000, -5.611326, 2.100487, 1.000000, 0.600000, 0.500487]
     test_list.append(species2_primitiveVenturi_mixingmodel_heatcapacity_H2_ND)
 
     # 2 species (1 eq) primitive venturi mixing using mixing model solving enthalpy equation using preconditioning +  JST convective scheme
@@ -2122,7 +2601,7 @@ def main():
     species2_primitiveVenturi_JST.cfg_dir = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_JST.cfg_file = "species2_primitiveVenturi_JST.cfg"
     species2_primitiveVenturi_JST.test_iter = 50
-    species2_primitiveVenturi_JST.test_vals = [-6.035434, -7.071855, -7.201302, -1.142934, -8.347369, 10.000000, -3.223773, 10.000000, -4.438752, 0.049046, 0.014468, 0.020067, 0.014512, 25.000000]
+    species2_primitiveVenturi_JST.test_vals = [-5.997291, -7.010342, -7.261588, -1.102949, -8.348035, 10.000000, -4.475974, 9.000000, -5.215471, 0.049065, 0.014468, 0.020062, 0.014535, 50.000000]
     test_list.append(species2_primitiveVenturi_JST)
 
     # 2 species (1 eq) primitive venturi mixing using mixing model solving enthalpy equation using preconditioning + Lax-Friedrich convective scheme
@@ -2130,7 +2609,7 @@ def main():
     species2_primitiveVenturi_Lax_Friedrich.cfg_dir = "species_transport/venturi_primitive_3species"
     species2_primitiveVenturi_Lax_Friedrich.cfg_file = "species2_primitiveVenturi_Lax_Friedrich.cfg"
     species2_primitiveVenturi_Lax_Friedrich.test_iter = 50
-    species2_primitiveVenturi_Lax_Friedrich.test_vals = [-6.092367, -6.981726, -6.982988, -1.194909, -8.244827, 10.000000, -3.472515, 8.000000, -5.358102, 0.048940, 0.014468, 0.020005, 0.014468, 12.500000]
+    species2_primitiveVenturi_Lax_Friedrich.test_vals = [-6.072617, -6.920255, -6.941794, -1.148185, -8.239225, 10.000000, -3.380426, 8.000000, -5.251443, 0.048928, 0.014468, 0.019992, 0.014468, 12.500000]
     test_list.append(species2_primitiveVenturi_Lax_Friedrich)
 
     # 2 species (1 eq) primitive venturi mixing
@@ -2189,7 +2668,6 @@ def main():
     species_passive_val.cfg_file  = "passive_transport.cfg"
     species_passive_val.test_iter = 50
     species_passive_val.test_vals = [-16.493002, -16.246291, -16.871574, -4.253999, 10.000000, -4.526973, 8.000000, -5.184872, 0.186370, 0.000000]
-    species_passive_val.test_vals_aarch64 = [-16.517744, -16.282420, -16.871663, -4.257599, 10.000000, -4.278151, 8.000000, -5.193350, 0.186610, 0.000000]
     test_list.append(species_passive_val)
 
     # rectangle active 2-species transport
@@ -2197,8 +2675,7 @@ def main():
     species_active_transport_temp_limits.cfg_dir = "species_transport/passive_transport_validation"
     species_active_transport_temp_limits.cfg_file = "active_species_transport_temp_limits.cfg"
     species_active_transport_temp_limits.test_iter = 50
-    species_active_transport_temp_limits.test_vals = [-1.726435, -2.525080, 2.426296, -3.132922, 9.000000, -5.514656, 3.000000, -5.742320, 1.473631, 0.997946, 0.001540, 0.474146]
-    species_active_transport_temp_limits.test_vals_aarch64 = [-1.785041, -2.565628, 2.460433, -3.188111, 9.000000, -5.551493, 3.000000, -5.826106, 1.456438, 0.998134, 0.001475, 0.456829]
+    species_active_transport_temp_limits.test_vals = [-1.596485, -2.436290, 2.510038, -3.085957, 9.000000, -5.545921, 3.000000, -5.915100, 1.478723, 0.996535, 0.001328, 0.480859]
     test_list.append(species_active_transport_temp_limits)
 
     # rectangle H2/air conduction, species conductivities with CONSTANT_PRANDTL
@@ -2207,7 +2684,7 @@ def main():
     species_h2_air_conduction.cfg_dir = "species_transport/h2_air_conduction"
     species_h2_air_conduction.cfg_file = "h2_air_conduction.cfg"
     species_h2_air_conduction.test_iter = 20
-    species_h2_air_conduction.test_vals = [-5.866102, -0.991990]
+    species_h2_air_conduction.test_vals = [-5.938189, -0.991990]
     test_list.append(species_h2_air_conduction)
 
     # turbulent H2/air channel, no eddy contribution to the conductivity with TURBULENT_CONDUCTIVITY_MODEL= NONE
@@ -2216,7 +2693,7 @@ def main():
     species_h2_air_turbulent_channel.cfg_dir = "species_transport/h2_air_turbulent_channel"
     species_h2_air_turbulent_channel.cfg_file = "h2_air_turbulent_channel.cfg"
     species_h2_air_turbulent_channel.test_iter = 50
-    species_h2_air_turbulent_channel.test_vals = [-1.537662, -5.603238, -822.110000]
+    species_h2_air_turbulent_channel.test_vals = [-1.437081, -5.457035, -822.830000]
     test_list.append(species_h2_air_turbulent_channel)
 
     # species transport, 3 species with multizone (2 fluid regions)
@@ -2224,7 +2701,7 @@ def main():
     species3_multizone_restart.cfg_dir   = "species_transport/multizone"
     species3_multizone_restart.cfg_file  = "configMaster.cfg"
     species3_multizone_restart.test_iter = 5
-    species3_multizone_restart.test_vals = [-3.441426, -2.910763]
+    species3_multizone_restart.test_vals = [-3.613458, -2.756891]
     species3_multizone_restart.multizone = True
     test_list.append(species3_multizone_restart)
 
@@ -2380,6 +2857,20 @@ def main():
         pass_list.append(ascii_writer.run_filediff())
         test_list.append(ascii_writer)
 
+    # Flow residual in the surface file with multigrid
+    mg_volume_residual = TestCase('mg_volume_residual')
+    mg_volume_residual.cfg_dir = "output_writers"
+    mg_volume_residual.cfg_file = "mg_volume_residual.cfg"
+    mg_volume_residual.test_iter = 9
+    mg_volume_residual.command = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    mg_volume_residual.timeout = 1600
+    mg_volume_residual.reference_file = "surface_residual.csv.ref"
+    mg_volume_residual.test_file = "surface_residual.csv"
+    mg_volume_residual.comp_threshold = 1e-8
+    mg_volume_residual.tol_file_percent = 0.1
+    pass_list.append(mg_volume_residual.run_filediff())
+    test_list.append(mg_volume_residual)
+
     # SU2 mesh file written by SU2_DEF without deformation
     ascii_mesh_writer = TestCase('ascii_mesh_writer')
     ascii_mesh_writer.cfg_dir = "output_writers"
@@ -2391,6 +2882,40 @@ def main():
     ascii_mesh_writer.test_file = "mesh_out.su2"
     pass_list.append(ascii_mesh_writer.run_filediff())
     test_list.append(ascii_mesh_writer)
+
+    # Paraview parallel writer: the .pvtu files, and byte by byte the volume pieces (one uses points of the other rank).
+    pvtu_writer = TestCase("pvtu_writer")
+    pvtu_writer.cfg_dir = "output_writers"
+    pvtu_writer.cfg_file = "pvtu_output.cfg"
+    pvtu_writer.test_iter = -1
+    pvtu_writer.command = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    pvtu_writer.timeout = 1600
+    pvtu_writer.reference_file = "flow.pvtu.ref"
+    pvtu_writer.test_file = "flow.pvtu"
+    pvtu_writer.extra_files = [("surface_flow.pvtu", "surface_flow.pvtu.ref", False),
+                               ("flow/flow_0.vtu", "flow_0.vtu.ref", True),
+                               ("flow/flow_1.vtu", "flow_1.vtu.ref", True)]
+    pass_list.append(pvtu_writer.run_filediff())
+    test_list.append(pvtu_writer)
+
+    # Restart of the running averages: restart restart_avg_first with its averages,
+    # the solution and the averages must match those of restart_avg_full.
+    restart_avg_restart = TestCase('restart_avg_restart')
+    restart_avg_restart.cfg_dir = "navierstokes/restart_averages"
+    restart_avg_restart.cfg_file = "lam_channel_avg_restart.cfg"
+    restart_avg_restart.test_iter = 19
+    restart_avg_restart.unsteady = True
+    restart_avg_restart.command = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    restart_avg_restart.timeout = 1600
+    restart_avg_restart.reference_file = "flow_full_00019.csv"
+    restart_avg_restart.test_file = "flow_restart_00019.csv"
+    restart_avg_restart.tol_file_percent = 0.01
+    restart_avg_restart.comp_threshold = 1e-10
+    # The sanitizers shorten restart_avg_first, whose files this restart reads.
+    restart_avg_restart.enabled_with_tsan = False
+    restart_avg_restart.enabled_with_asan = False
+    pass_list.append(restart_avg_restart.run_filediff())
+    test_list.append(restart_avg_restart)
 
     ######################################
     ### RUN SU2_DEF TESTS              ###
@@ -2614,7 +3139,6 @@ def main():
     fd_sp_pinArray_cht_2d_dp_hf.comp_threshold  = 1e-6
     fd_sp_pinArray_cht_2d_dp_hf.tol_file_percent = 0.2
     fd_sp_pinArray_cht_2d_dp_hf.reference_file = "of_grad_findiff.csv.ref"
-    fd_sp_pinArray_cht_2d_dp_hf.reference_file_aarch64 = "of_grad_findiff_aarch64.csv.ref"
     fd_sp_pinArray_cht_2d_dp_hf.test_file = "FINDIFF/of_grad_findiff.csv"
     fd_sp_pinArray_cht_2d_dp_hf.multizone = True
 

@@ -44,9 +44,13 @@ class CIsoparametric final : public CInterpolator {
     su2double distance = 0.0;       /*!< \brief Distance from target to final mapped point on donor plane. */
     unsigned iElem = 0;             /*!< \brief Identification of the element. */
     int error = 0;                  /*!< \brief If the mapped point is "outside" of the donor. */
+    bool outside = true;            /*!< \brief If the target is extrapolated from the donor. */
 
-    /*--- Best donor is one for which the mapped point is closest to target. ---*/
-    bool operator<(const DonorInfo& other) const { return distance < other.distance; }
+    /*--- Interpolation is preferred over extrapolation, then the mapped point that is closest to target. ---*/
+    bool operator<(const DonorInfo& other) const {
+      if (outside != other.outside) return other.outside;
+      return distance < other.distance;
+    }
   };
 
  public:
@@ -71,7 +75,6 @@ class CIsoparametric final : public CInterpolator {
    */
   void PrintStatistics(void) const override;
 
- private:
   /*!
    * \brief Compute the isoparametric interpolation coefficients for a 2D line element.
    * \param[in] X - Coordinate matrix defining the line.
@@ -90,6 +93,7 @@ class CIsoparametric final : public CInterpolator {
    */
   static int TriangleIsoparameters(const su2double X[][3], const su2double* xj, su2double* isoparams);
 
+ private:
   /*!
    * \brief Compute the isoparametric interpolation coefficients for a 3D quadrilateral element.
    * \param[in] X - Coordinate matrix defining the quadrilateral.

@@ -50,7 +50,7 @@ class CFluidScalar final : public CFluidModel {
   const bool wilke;
   const bool davidson;
 
-  static constexpr int ARRAYSIZE = 16;
+  static constexpr int ARRAYSIZE = MAX_TRANSPORTED_SPECIES + 1; /*!< \brief Transported species plus the last one. */
 
   std::array<su2double, ARRAYSIZE> massFractions;              /*!< \brief Mass fractions of all species. */
   std::array<su2double, ARRAYSIZE> moleFractions;              /*!< \brief Mole fractions of all species. */
