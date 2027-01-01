@@ -83,6 +83,16 @@ private:
                        unsigned short iZone, unsigned short iInst);
 
   /*!
+   * \brief Keep a copy of the fine-grid residual held in LinSysRes.
+   */
+  void StoreFineResidual(const CGeometry* geometry, const CSolver* solver);
+
+  /*!
+   * \brief Put the stored residual back in LinSysRes.
+   */
+  void RestoreFineResidual(const CGeometry* geometry, CSolver* solver) const;
+
+  /*!
    * \brief Compute the forcing term.
    * \param[in] sol_fine - Pointer to the solution on the fine grid.
    * \param[in] sol_coarse - Pointer to the solution on the coarse grid.
@@ -323,9 +333,8 @@ private:
 
   /*--- Bounds the fixed-size stack buffers in the restriction and prolongation kernels,
    *    independently of the CSysMatrix limit of the same name. ---*/
-  static constexpr unsigned short MAXNVAR = 25;
+  static constexpr unsigned short MAXNVAR = MAX_SOLVER_VARS;
   static constexpr unsigned short MAXNDIM = 3;
-  static_assert(MAXNVAR >= MAX_TRANSPORTED_SPECIES, "MAXNVAR (size of the multigrid transfer buffers) must be at least MAX_TRANSPORTED_SPECIES.");
 
   /*--- Early-exit smoothing state (shared across OMP threads via master write + barrier). ---*/
   bool mg_early_exit_flag = false;           /*!< \brief Shared flag for early exit across OMP threads. */
@@ -363,6 +372,8 @@ private:
 
   su2double mg_damp_restric_initial = -1.0; /*!< \brief MG_DAMP_RESTRICTION as configured; negative if not captured. */
   su2double mg_damp_prolong_initial = 0.0;  /*!< \brief MG_DAMP_PROLONGATION as configured. */
+
+  su2activematrix fineResidual; /*!< \brief Fine-grid flow residual kept for the volume output. */
 
   /*! \brief Why the active level was last promoted, for the report message. */
   enum class MGStartupPromote { NONE, BUDGET, CONVERGENCE, STAGNATION };

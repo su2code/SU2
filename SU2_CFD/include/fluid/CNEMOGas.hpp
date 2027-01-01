@@ -238,7 +238,7 @@ public:
   inline su2double ComputerhoCvtr() {
     rhoCvtr = 0.0;
     for (iSpecies = nEl; iSpecies < nSpecies; iSpecies++)
-      rhoCvtr += rhos[iSpecies]*Cvtrs[iSpecies];
+      rhoCvtr += rhos[iSpecies] * Cvtrs[iSpecies];
     return rhoCvtr;
   }
 

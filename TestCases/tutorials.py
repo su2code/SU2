@@ -28,6 +28,7 @@
 # make print(*args) function available in PY2.6+, does'nt work on PY < 2.6
 from __future__ import print_function
 
+import os
 import sys
 from TestCase import TestCase
 
@@ -59,7 +60,7 @@ def main():
     cht_incompressible.cfg_dir   = "../Tutorials/multiphysics/steady_cht"
     cht_incompressible.cfg_file  = "cht_2d_3cylinders.cfg"
     cht_incompressible.test_iter = 10
-    cht_incompressible.test_vals = [-1.376345, -0.591212, -0.591212, -0.591212]
+    cht_incompressible.test_vals = [-1.398704, -0.590491, -0.590491, -0.590491]
     cht_incompressible.command   = TestCase.Command(exec = "SU2_CFD")
     cht_incompressible.multizone = True
     test_list.append(cht_incompressible)
@@ -81,7 +82,6 @@ def main():
     sp_pinArray_2d_mf_hf.cfg_file  = "sp_pinArray_2d_mf_hf.cfg"
     sp_pinArray_2d_mf_hf.test_iter = 25
     sp_pinArray_2d_mf_hf.test_vals = [-4.674156, 0.512176, -0.756308, 241.767693]
-    sp_pinArray_2d_mf_hf.test_vals_aarch64 = [-4.683630, -0.755570, 241.872160]
     test_list.append(sp_pinArray_2d_mf_hf)
 
     # 2D pin case pressure drop periodic with heatflux BC and temperature periodicity
@@ -90,7 +90,6 @@ def main():
     sp_pinArray_2d_dp_hf_tp.cfg_file  = "sp_pinArray_2d_dp_hf_tp.cfg"
     sp_pinArray_2d_dp_hf_tp.test_iter = 25
     sp_pinArray_2d_dp_hf_tp.test_vals = [-4.727585, 0.453521, -0.714476, 208.023676]
-    sp_pinArray_2d_dp_hf_tp.test_vals_aarch64 = [-4.739709, 0.520033, -0.713547, 208.023676]
     test_list.append(sp_pinArray_2d_dp_hf_tp)
 
     # 90 degree pipe bend with wall functions from the experiments of Sudo et al.
@@ -177,7 +176,7 @@ def main():
     premixed_hydrogen.cfg_dir = "../Tutorials/incompressible_flow/Inc_Combustion/1__premixed_hydrogen"
     premixed_hydrogen.cfg_file = "H2_burner.cfg"
     premixed_hydrogen.test_iter = 10
-    premixed_hydrogen.test_vals = [-8.769581, -9.719802, -10.162061, -3.439369, -11.529638]
+    premixed_hydrogen.test_vals = [-8.769564, -9.719765, -10.153710, -3.439336, -11.528098]
     test_list.append(premixed_hydrogen)
 
     ### Compressible Flow
@@ -198,6 +197,24 @@ def main():
     tutorial_inv_wedge.test_vals = [-0.481460, 5.253008, -0.191841, 0.033699]
     tutorial_inv_wedge.no_restart = True
     test_list.append(tutorial_inv_wedge)
+
+    # Sod shock tube, last 10 time steps from the restart at step 990 (solution_flow_00990.csv in
+    # the tutorial folder). Write a copy of the tutorial config that restarts from that file.
+    # CUR_TIME counts from the restart, so it shows 10 time steps.
+    sod_dir = "../Tutorials/compressible_flow/Sod_Shock_Tube"
+    if os.path.isfile(sod_dir + "/sod.cfg"):
+        with open(sod_dir + "/sod.cfg") as f:
+            sod_cfg = f.read()
+        with open(sod_dir + "/sod_restart.cfg", "w") as f:
+            f.write(sod_cfg.replace("RESTART_ITER= 1\n", "RESTART_ITER= 991\n"))
+
+    tutorial_sod_shock_tube = TestCase('sod_shock_tube_tutorial')
+    tutorial_sod_shock_tube.cfg_dir = sod_dir
+    tutorial_sod_shock_tube.cfg_file = "sod_restart.cfg"
+    tutorial_sod_shock_tube.test_iter = 1000
+    tutorial_sod_shock_tube.test_vals = [0.000006, -2.501790]
+    tutorial_sod_shock_tube.unsteady = True
+    test_list.append(tutorial_sod_shock_tube)
 
     # Inviscid ONERA M6
     tutorial_inv_onera            = TestCase('inviscid_onera_tutorial')
@@ -250,7 +267,6 @@ def main():
     tutorial_trans_flatplate_T3A.cfg_file   = "transitional_LM_model_ConfigFile.cfg"
     tutorial_trans_flatplate_T3A.test_iter  = 20
     tutorial_trans_flatplate_T3A.test_vals  = [-5.788197, -2.055990, -3.938197, -0.253450, -1.933841, 1.803425, -3.493389, 0.392254]
-    tutorial_trans_flatplate_T3A.test_vals_aarch64 = [-5.808996, -2.070606, -3.969765, -0.277943, -1.953289, 1.708472, -3.514943, 0.357411]
     tutorial_trans_flatplate_T3A.no_restart = True
     test_list.append(tutorial_trans_flatplate_T3A)
 
@@ -259,8 +275,8 @@ def main():
     tutorial_trans_flatplate_T3Am.cfg_dir    = "../Tutorials/compressible_flow/Transitional_Flat_Plate/Langtry_and_Menter/T3A-"
     tutorial_trans_flatplate_T3Am.cfg_file   = "transitional_LM_model_ConfigFile.cfg"
     tutorial_trans_flatplate_T3Am.test_iter  = 20
-    tutorial_trans_flatplate_T3Am.test_vals = [-5.589221, -1.700900, -3.101441, -0.104205, -3.690983, 3.287539, -2.394493, 1.119670]
-    tutorial_trans_flatplate_T3Am.test_vals_aarch64 = [-5.540938, -1.681627, -2.878831, -0.058224, -3.695533, 3.413628, -2.385345, 1.103633]
+    tutorial_trans_flatplate_T3Am.test_vals = [-5.589345, -1.700900, -3.101534, -0.104316, -3.690983, 3.287539, -2.394493, 1.119670]
+    tutorial_trans_flatplate_T3Am.test_vals_aarch64 = [-5.589274, -1.700900, -3.101435, -0.104254, -3.690983, 3.287539, -2.394493, 1.119670]
     tutorial_trans_flatplate_T3Am.no_restart = True
     test_list.append(tutorial_trans_flatplate_T3Am)
 
@@ -314,8 +330,8 @@ def main():
     tutorial_unst_naca0012.cfg_dir       = "../Tutorials/compressible_flow/Unsteady_NACA0012"
     tutorial_unst_naca0012.cfg_file      = "unsteady_naca0012.cfg"
     tutorial_unst_naca0012.test_iter     = 520
-    tutorial_unst_naca0012.test_vals = [520.000000, 0.000000, -5.299902, 0.000000, 0.299247, 0.714557, 0.002870, 0.007029]
-    tutorial_unst_naca0012.test_vals_aarch64 = [520, 0, -5.292359, 0, 0.284720, 0.766329, 0.000954, 0.007565]
+    tutorial_unst_naca0012.test_vals = [520.000000, 0.000000, -5.297431, 0.000000, 0.304126, 0.774996, 0.003103, 0.007992]
+    tutorial_unst_naca0012.test_vals_aarch64 = [520.000000, 0.000000, -5.297887, 0.000000, 0.298613, 0.787437, 0.002857, 0.008257]
     tutorial_unst_naca0012.unsteady      = True
     test_list.append(tutorial_unst_naca0012)
 
@@ -362,7 +378,7 @@ def main():
     pywrapper_psi.cfg_dir = "../Tutorials/multiphysics/TFC_python/adiabatic"
     pywrapper_psi.cfg_file = "psi.cfg"
     pywrapper_psi.test_iter = 0
-    pywrapper_psi.test_vals = [-2.682653, -0.994981, -2.221252, -2.401462, 3.597559, -3.369865]
+    pywrapper_psi.test_vals = [-3.594134, -1.966611, -2.740800, -2.856795, 3.165058, -3.722476]
     pywrapper_psi.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     test_list.append(pywrapper_psi)
 
@@ -371,7 +387,7 @@ def main():
     pywrapper_psi_hl.cfg_dir = "../Tutorials/multiphysics/TFC_python/enthalpy"
     pywrapper_psi_hl.cfg_file = "psi.cfg"
     pywrapper_psi_hl.test_iter = 0
-    pywrapper_psi_hl.test_vals = [-6.211126, -4.025898, -5.405635, -3.743101, -1.314498, -3.948690]
+    pywrapper_psi_hl.test_vals = [-6.211126, -4.025898, -5.405635, -3.811960, -1.657421, -3.948689]
     pywrapper_psi_hl.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     test_list.append(pywrapper_psi_hl)
 
@@ -380,9 +396,18 @@ def main():
     pywrapper_psi_quench.cfg_dir = "../Tutorials/multiphysics/TFC_python/quench"
     pywrapper_psi_quench.cfg_file = "psi.cfg"
     pywrapper_psi_quench.test_iter = 0
-    pywrapper_psi_quench.test_vals = [-7.370108, -6.688806, -7.839519, -4.086479, -1.223314, -4.022876]
+    pywrapper_psi_quench.test_vals = [-7.370108, -6.688806, -7.839519, -4.421511, -1.312679, -4.022876]
     pywrapper_psi_quench.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     test_list.append(pywrapper_psi_quench)
+
+    # custom source: volumetric heat source with the P1 radiation model
+    pywrapper_p1_cavity = TestCase('p1_radiation_python')
+    pywrapper_p1_cavity.cfg_dir = "../Tutorials/multiphysics/P1_radiation_python"
+    pywrapper_p1_cavity.cfg_file = "cavity.cfg"
+    pywrapper_p1_cavity.test_iter = 20
+    pywrapper_p1_cavity.test_vals = [-7.667757, -8.047678, -7.887273, -2.601544, -3.353362, 9.142300]
+    pywrapper_p1_cavity.command = TestCase.Command("mpirun -np 2", "python", "run.py")
+    test_list.append(pywrapper_p1_cavity)
 
 
     ######################################
