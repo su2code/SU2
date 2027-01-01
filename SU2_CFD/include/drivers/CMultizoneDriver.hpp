@@ -63,6 +63,11 @@ protected:
   void DynamicMeshUpdate(unsigned short val_iZone, unsigned long TimeIter);
 
   /*!
+   * \brief In time-domain problems, renew the interface maps between zones when one of the two zones moves.
+   */
+  void UpdateInterfaceMaps();
+
+  /*!
    * \brief Use a corrector step to prevent convergence issues.
    */
   void Corrector(unsigned short val_iZone);

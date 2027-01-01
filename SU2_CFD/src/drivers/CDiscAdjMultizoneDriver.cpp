@@ -180,6 +180,16 @@ void CDiscAdjMultizoneDriver::Preprocess(unsigned long TimeIter) {
                                                    grid_movement, FFDBox, iZone, INST_0);
   }
 
+  /*--- The coordinates are now the ones of the direct time step that is solved, but the last geometry update was for
+   *    the files that were loaded last (older time levels). Update it, and then renew the interface maps. ---*/
+
+  if (time_domain) {
+    for (iZone = 0; iZone < nZone; iZone++) {
+      if (prefixed_motion[iZone]) CGeometry::UpdateGeometry(geometry_container[iZone][INST_0], config_container[iZone]);
+    }
+  }
+  UpdateInterfaceMaps();
+
   if (TimeIter) {
     /*--- Reset cross-terms before new time iterations. ---*/
     for (auto& matOfMat : Cross_Terms)

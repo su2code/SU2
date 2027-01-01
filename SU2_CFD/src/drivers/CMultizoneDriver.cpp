@@ -275,20 +275,38 @@ void CMultizoneDriver::Preprocess(unsigned long TimeIter) {
 
   DynamicMeshUpdate(TimeIter);
 
-  /*--- Updating zone interface communication patterns for unsteady problems with pre-fixed motion in the config file.
-   *    The map from iZone (donor) to jZone (target) depends on the position of both zones, e.g. a static zone that
-   *    gives data to a moving zone also needs a new map. Not for FSI, where the structural mesh stays undeformed and
-   *    the map of the start keeps the matching points together. ---*/
-  if (driver_config->GetTime_Domain()) {
-    for (iZone = 0; iZone < nZone; iZone++) {
-      for (unsigned short jZone = 0; jZone < nZone; jZone++){
-        if (jZone != iZone && interpolator_container[iZone][jZone] != nullptr &&
-            (prefixed_motion[iZone] || (prefixed_motion[jZone] && !fsi)))
-          interpolator_container[iZone][jZone]->SetTransferCoeff(geometry_container, config_container);
+  /*--- Updating zone interface communication patterns for unsteady problems with pre-fixed motion in the config file ---*/
+
+  UpdateInterfaceMaps();
+
+}
+
+void CMultizoneDriver::UpdateInterfaceMaps() {
+  SU2_ZONE_SCOPED
+
+  if (!driver_config->GetTime_Domain()) return;
+
+  /*--- Some zones keep the mesh of the start of the run although the surface they share with another zone moves:
+   *    structural zones (the deformation is stored apart) and moving heat zones in the discrete adjoint. Then the
+   *    map of the start is the one that pairs the right points. ---*/
+  auto KeepsStartMesh = [&](unsigned short zone) {
+    const auto* config = config_container[zone];
+    return config->GetStructuralProblem() ||
+           (config->GetHeatProblem() && config->GetDiscrete_Adjoint() && prefixed_motion[zone]);
+  };
+
+  for (auto iDonor = 0u; iDonor < nZone; iDonor++) {
+    for (auto iTarget = 0u; iTarget < nZone; iTarget++) {
+      if (iDonor == iTarget || interpolator_container[iDonor][iTarget] == nullptr) continue;
+      if (KeepsStartMesh(iDonor) || KeepsStartMesh(iTarget)) continue;
+
+      /*--- The map depends on the position of both zones, e.g. a static zone that gives data to a moving zone also
+       *    needs a new map. ---*/
+      if (prefixed_motion[iDonor] || prefixed_motion[iTarget]) {
+        interpolator_container[iDonor][iTarget]->SetTransferCoeff(geometry_container, config_container);
       }
     }
   }
-
 }
 
 void CMultizoneDriver::RunGaussSeidel() {
