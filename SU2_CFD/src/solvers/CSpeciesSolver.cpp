@@ -109,8 +109,8 @@ void CSpeciesSolver::Initialize(CGeometry* geometry, CConfig* config, unsigned s
   nPrimVar = nVar;
 
   if (nVar > MAXNVAR)
-    SU2_MPI::Error("The number of species equations exceeds MAX_TRANSPORTED_SPECIES. Increase it in\n"
-                     "Common/include/option_structure.hpp and recompile.", CURRENT_FUNCTION);
+    SU2_MPI::Error("The number of species equations exceeds MAX_TRANSPORTED_SPECIES. Reconfigure with\n"
+                     "-Dmax-species=N in your meson string and recompile.", CURRENT_FUNCTION);
 
   nPoint = geometry->GetnPoint();
   nPointDomain = geometry->GetnPointDomain();
@@ -214,6 +214,8 @@ void CSpeciesSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfi
 
   /*--- To make this routine safe to call in parallel most of it can only be executed by one thread. ---*/
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+    config->SetLoadingRestart(true);
+
     /*--- Read the restart data from either an ASCII or binary SU2 file. ---*/
 
     if (config->GetRead_Binary_Restart()) {
@@ -310,6 +312,7 @@ void CSpeciesSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfi
 
     Restart_Vars = decltype(Restart_Vars){};
     Restart_Data = decltype(Restart_Data){};
+    config->SetLoadingRestart(false);
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
 }

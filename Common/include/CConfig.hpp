@@ -433,6 +433,7 @@ private:
   unsigned long OuterIter;          /*!< \brief Current Outer iterations for multizone problems. */
   unsigned long InnerIter;          /*!< \brief Current inner iterations for multizone problems. */
   unsigned long TimeIter;           /*!< \brief Current time iterations for multizone problems. */
+  bool LoadingRestart = false;      /*!< \brief True while a solver loads a restart file. */
   long Unst_AdjointIter;            /*!< \brief Iteration number to begin the reverse time integration in the direct solver for the unsteady adjoint. */
   long Iter_Avg_Objective;          /*!< \brief Iteration the number of time steps to be averaged, counting from the back */
   su2double PhysicalTime;           /*!< \brief Physical time at the current iteration in the solver for unsteady problems. */
@@ -3456,11 +3457,22 @@ public:
 
   /*!
    * \brief Get the iteration counter that times a spark ignition.
-   * \return Outer iteration (multizone), time iteration (unsteady) or inner iteration.
+   * \return Time iteration (unsteady), outer iteration (multizone) or inner iteration.
    */
   unsigned long GetIgnitionIter() const {
-    return Multizone_Problem ? OuterIter : (Time_Domain ? TimeIter : InnerIter);
+    return Time_Domain ? TimeIter : (Multizone_Problem ? OuterIter : InnerIter);
   }
+
+  /*!
+   * \brief Set whether a solver is loading a restart file, which disables the spark ignition.
+   * \param[in] val_loading - True while the restart files are being read.
+   */
+  void SetLoadingRestart(bool val_loading) { LoadingRestart = val_loading; }
+
+  /*!
+   * \brief Whether a solver is loading a restart file.
+   */
+  bool GetLoadingRestart() const { return LoadingRestart; }
 
   /*!
    * \brief Set the current physical time.
@@ -7461,12 +7473,12 @@ public:
 
   /*!
    * \brief Get a bool for whether the marker is deformed. <i>val_marker</i>.
+   * \note DEFORM_MESH_SYM_PLANE markers are not included because they only slide in their own plane.
    * \param[in] val_marker - Name of the marker to test.
    * \return True if the marker is a deforming boundary <i>val_marker</i>.
    */
   inline bool GetMarker_Deform_Mesh_Bool(const string& val_marker) const {
-    return GetMarker_Deform_Mesh(val_marker) < nMarker_Deform_Mesh ||
-        GetMarker_Deform_Mesh_Sym_Plane(val_marker) < nMarker_Deform_Mesh_Sym_Plane;
+    return GetMarker_Deform_Mesh(val_marker) < nMarker_Deform_Mesh;
   }
 
   /*!

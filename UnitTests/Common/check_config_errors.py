@@ -28,6 +28,7 @@ CASES = (
         "TurbConversionRough",
         "RESTART_TURB_CONVERSION is not available with SA and WALL_ROUGHNESS",
     ),
+    ("CanteraFlameFront", "FLAME_FRONT is not available"),
 )
 
 
