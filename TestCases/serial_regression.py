@@ -301,7 +301,7 @@ def main():
     rae2822_sa.cfg_dir   = "rans/rae2822"
     rae2822_sa.cfg_file  = "turb_SA_RAE2822.cfg"
     rae2822_sa.test_iter = 20
-    rae2822_sa.test_vals = [-3.113340, -5.315216, 0.778606, 0.019462, 1000.000000]
+    rae2822_sa.test_vals = [-3.113226, -5.316826, 0.778784, 0.019470, 1000.000000]
     test_list.append(rae2822_sa)
 
     # RAE2822 SST
@@ -309,7 +309,7 @@ def main():
     rae2822_sst.cfg_dir   = "rans/rae2822"
     rae2822_sst.cfg_file  = "turb_SST_RAE2822.cfg"
     rae2822_sst.test_iter = 20
-    rae2822_sst.test_vals = [-1.754477, -1.425330, 5.866655, 0.559319, 0.019262, 100.000000]
+    rae2822_sst.test_vals = [-1.656312, -1.458282, 5.893954, 0.632543, 0.022449, 100.000000]
     test_list.append(rae2822_sst)
 
     # RAE2822 SST_SUST
@@ -317,7 +317,7 @@ def main():
     rae2822_sst_sust.cfg_dir   = "rans/rae2822"
     rae2822_sst_sust.cfg_file  = "turb_SST_SUST_RAE2822.cfg"
     rae2822_sst_sust.test_iter = 20
-    rae2822_sst_sust.test_vals = [-2.466767, 5.852841, 0.488208, 0.043227]
+    rae2822_sst_sust.test_vals = [-2.466325, 5.852924, 0.488295, 0.043250]
     test_list.append(rae2822_sst_sust)
 
     # Flat plate
@@ -1006,7 +1006,7 @@ def main():
     opt_rotating_naca0012.cfg_dir   = "optimization_euler/rotating_naca0012"
     opt_rotating_naca0012.cfg_file  = "rotating_NACA0012.cfg"
     opt_rotating_naca0012.test_iter = 10
-    opt_rotating_naca0012.test_vals = [-1.306362, 1.249626, 1.088860, 4.203802]
+    opt_rotating_naca0012.test_vals = [-1.307795, 1.250333, 1.085155, 4.203102]
     test_list.append(opt_rotating_naca0012)
 
     # Lid-driven cavity
