@@ -953,9 +953,9 @@ public:
                                     unsigned short val_marker) { }
 
   /*!
-   * \brief Enforce Euler wall BC on a restricted or prolongated multigrid solution by
-   *        projecting the momentum to the tangent plane of the wall.
-   * \param[in] geometry - Coarse grid geometry.
+   * \brief Enforce the Euler wall / symmetry plane BC on a restricted or prolongated multigrid solution by
+   *        projecting the momentum to the tangent plane of the boundary.
+   * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] config - Definition of the particular problem.
    * \param[in] use_solution_old - If true, project Solution_Old (corrections); if false, project Solution.
    */

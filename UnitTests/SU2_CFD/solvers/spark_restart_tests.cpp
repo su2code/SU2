@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include "../../UnitQuadTestCase.hpp"
 
@@ -110,6 +111,20 @@ TEST_CASE("Loading an unsteady restart does not apply the spark", "[Restart]") {
     const bool ignited = SU2_TYPE::GetValue(nodes->GetTemperature(p)) > 900.0;
     CHECK(ignited == (spark_iter == restart_iter));
   }
+
+  /*--- Points where the equilibrium fails are reported once, and only while the spark is active. ---*/
+  auto spark_output = [&]() {
+    for (auto p = 0ul; p < geometry->GetnPoint(); ++p) nodes->SetSolution(p, 3, 1e12);
+    std::stringstream output;
+    auto* orig_buf = std::cout.rdbuf(output.rdbuf());
+    flow->Preprocessing(geometry, test.solver, config, MESH_0, NO_RK_ITER, RUNTIME_FLOW_SYS, false);
+    std::cout.rdbuf(orig_buf);
+    return output.str();
+  };
+  const auto expected = "equilibrium failed at " + std::to_string(geometry->GetGlobal_nPointDomain()) + " points";
+  const bool reported = spark_output().find(expected) != std::string::npos;
+  CHECK(reported == (master && spark_iter == restart_iter));
+  CHECK(spark_output().find("equilibrium failed") == std::string::npos);
 
   SU2_MPI::Barrier(SU2_MPI::GetComm());
   if (master) {

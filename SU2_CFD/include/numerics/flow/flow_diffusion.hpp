@@ -45,6 +45,7 @@ class CAvgGrad_Base : public CNumerics {
 protected:
   const unsigned short nPrimVar;          /*!< \brief The size of the primitive variable array used in the numerics class. */
   const bool correct_gradient;            /*!< \brief Apply a correction to the gradient term */
+  const bool use_gradient;                /*!< \brief Use the nodal gradients, otherwise their mean is zero. */
   bool implicit = false;                  /*!< \brief Implicit calculus. */
   su2double
   heat_flux_vector[MAXNDIM] = {0.0},      /*!< \brief Flux of total energy due to molecular and turbulent diffusion */
@@ -180,10 +181,11 @@ public:
    * \param[in] val_nPrimVar - Number of primitive variables to use.
    * \param[in] val_correct_grad - Apply a correction to the gradient
    * \param[in] config - Definition of the particular problem.
+   * \param[in] val_use_grad - Use the nodal gradients.
    */
   CAvgGrad_Base(unsigned short val_nDim, unsigned short val_nVar,
                 unsigned short val_nPrimVar,
-                bool val_correct_grad, const CConfig* config);
+                bool val_correct_grad, const CConfig* config, bool val_use_grad = true);
 
   /*!
    * \brief Destructor of the class.
@@ -264,9 +266,10 @@ public:
    * \param[in] val_nVar - Number of variables of the problem.
    * \param[in] val_correct_grad - Apply a correction to the gradient
    * \param[in] config - Definition of the particular problem.
+   * \param[in] val_use_grad - Use the nodal gradients.
    */
   CAvgGrad_Flow(unsigned short val_nDim, unsigned short val_nVar,
-                bool val_correct_grad, const CConfig* config);
+                bool val_correct_grad, const CConfig* config, bool val_use_grad = true);
 
   /*!
    * \brief Compute the viscous flow residual using an average of gradients.
@@ -404,8 +407,10 @@ public:
    * \param[in] val_nVar - Number of variables of the problem.
    * \param[in] val_correct_grad - Apply a correction to the gradient
    * \param[in] config - Definition of the particular problem.
+   * \param[in] val_use_grad - Use the nodal gradients.
    */
-  CGeneralAvgGrad_Flow(unsigned short val_nDim, unsigned short val_nVar, bool val_correct_grad, const CConfig* config);
+  CGeneralAvgGrad_Flow(unsigned short val_nDim, unsigned short val_nVar, bool val_correct_grad, const CConfig* config,
+                       bool val_use_grad = true);
 
   /*!
    * \brief Compute the viscous flow residual using an average of gradients.

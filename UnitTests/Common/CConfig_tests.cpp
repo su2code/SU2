@@ -159,6 +159,12 @@ TEST_CASE("Compressible Cantera rejects fluid interfaces", "[.CanteraFluidInterf
   SUCCEED("MARKER_FLUID_INTERFACE was not rejected");
 }
 
+TEST_CASE("Compressible Cantera rejects the spark", "[.CanteraCompressibleSpark]") {
+  BuildConfig(compressible_cantera_options +
+              "MARKER_SYM= (x_minus, x_plus)\nCANTERA_COMBUSTION= YES\nFLAME_INIT_METHOD= SPARK\n");
+  SUCCEED("FLAME_INIT_METHOD= SPARK was not rejected");
+}
+
 TEST_CASE("Compressible Cantera rejects wall functions", "[.CanteraWallFunctions]") {
   auto options = compressible_cantera_options;
   const std::string solver = "SOLVER= NAVIER_STOKES";
@@ -172,6 +178,13 @@ TEST_CASE("Cantera combustion rejects the flame front ignition", "[.CanteraFlame
               "INC_DENSITY_MODEL= VARIABLE\nFLUID_MODEL= FLUID_CANTERA\nCANTERA_COMBUSTION= YES\n"
               "KIND_SCALAR_MODEL= SPECIES_TRANSPORT\nSPECIES_INIT= 1.0\nFLAME_INIT_METHOD= FLAME_FRONT\n");
   SUCCEED("FLAME_FRONT was not rejected");
+}
+
+TEST_CASE("Cantera spark requires the energy equation", "[.CanteraSparkNoEnergy]") {
+  BuildConfig(base_options +
+              "INC_DENSITY_MODEL= VARIABLE\nFLUID_MODEL= FLUID_CANTERA\nCANTERA_COMBUSTION= YES\n"
+              "KIND_SCALAR_MODEL= SPECIES_TRANSPORT\nSPECIES_INIT= 1.0\nFLAME_INIT_METHOD= SPARK\n");
+  SUCCEED("The spark without energy equation was not rejected");
 }
 
 TEST_CASE("Iteration counter of the spark ignition", "[Config]") {

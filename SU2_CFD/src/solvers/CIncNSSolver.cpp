@@ -62,15 +62,23 @@ CIncNSSolver::CIncNSSolver(CGeometry *geometry, CConfig *config, unsigned short 
     SPvals.Streamwise_Periodic_PressureDrop = config->GetStreamwise_Periodic_PressureDrop();
 }
 
-void CIncNSSolver::ApplySpark(CGeometry* geometry, CSolver** solver_container, const CConfig* config) {
+void CIncNSSolver::ApplySpark(CGeometry* geometry, CSolver** solver_container, const CConfig* config,
+                              unsigned short iMesh) {
   CFluidModel* fluid_model_local = solver_container[FLOW_SOL]->GetFluidModel();
+  CVariable* species_nodes = solver_container[SPECIES_SOL]->GetNodes();
+  const auto n_species = solver_container[SPECIES_SOL]->GetnVar();
+  unsigned long n_failed = 0;
   SU2_OMP_FOR_STAT(omp_chunk_size)
   for (auto i_point = 0u; i_point < nPoint; i_point++) {
     if (!InSpark(config, geometry->nodes->GetCoord(i_point))) continue;
-    const su2double* scalars = solver_container[SPECIES_SOL]->GetNodes()->GetSolution(i_point);
-    nodes->SetTemperature(i_point, config->GetSpark_Temperature(), TemperatureLimits);
-    fluid_model_local->SetTDState_T(config->GetSpark_Temperature(), scalars);
-    nodes->SetSolution(i_point, nDim + 1, fluid_model_local->GetEnthalpy());
+    su2double scalars[MAX_TRANSPORTED_SPECIES] = {};
+    for (auto i_var = 0u; i_var < n_species; i_var++) scalars[i_var] = species_nodes->GetSolution(i_point, i_var);
+    if (!fluid_model_local->SetTDState_Equilibrium_h(nodes->GetSolution(i_point, nDim + 1), scalars)) {
+      if (i_point < nPointDomain) n_failed++;
+      continue;
+    }
+    for (auto i_var = 0u; i_var < n_species; i_var++) species_nodes->SetSolution(i_point, i_var, scalars[i_var]);
+    nodes->SetTemperature(i_point, fluid_model_local->GetTemperature(), TemperatureLimits);
     nodes->SetDensity(i_point, fluid_model_local->GetDensity());
     nodes->SetSpecificHeatCp(i_point, fluid_model_local->GetCp());
     nodes->SetSpecificHeatCv(i_point, fluid_model_local->GetCv());
@@ -78,6 +86,25 @@ void CIncNSSolver::ApplySpark(CGeometry* geometry, CSolver** solver_container, c
     nodes->SetLaminarViscosity(i_point, fluid_model_local->GetLaminarViscosity());
   }
   END_SU2_OMP_FOR
+
+  if (iMesh != MESH_0 || SparkErrorReported) return;
+
+  SU2_OMP_ATOMIC
+  SparkErrorCounter += n_failed;
+
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+    unsigned long n_failed_global = 0;
+    SU2_MPI::Allreduce(&SparkErrorCounter, &n_failed_global, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
+    SparkErrorCounter = 0;
+    if (n_failed_global > 0) {
+      SparkErrorReported = true;
+      if (rank == MASTER_NODE) {
+        cout << "WARNING: The chemical equilibrium failed at " << n_failed_global
+             << " points inside the spark, they are not ignited. This is reported only once." << endl;
+      }
+    }
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
 }
 
 void CIncNSSolver::Preprocessing(CGeometry *geometry, CSolver **solver_container, CConfig *config, unsigned short iMesh,
@@ -95,7 +122,7 @@ void CIncNSSolver::Preprocessing(CGeometry *geometry, CSolver **solver_container
 
   if (energy && combustion) {
     SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetGlobalParam(config->GetKind_Solver(), RunTime_EqSystem);)
-    if (SparkActive(config)) ApplySpark(geometry, solver_container, config);
+    if (SparkActive(config)) ApplySpark(geometry, solver_container, config, iMesh);
   }
 
   /*--- Common preprocessing steps (implemented by CEulerSolver) ---*/

@@ -20,8 +20,10 @@ CASES = (
         "CanteraFluidInterface",
         "The compressible FLUID_CANTERA model supports the markers",
     ),
+    ("CanteraCompressibleSpark", "does not support FLAME_INIT_METHOD= SPARK"),
     ("CanteraWallFunctions", "does not support MARKER_WALL_FUNCTIONS"),
     ("CanteraFlameFront", "FLAME_FRONT is not available"),
+    ("CanteraSparkNoEnergy", "requires INC_ENERGY_EQUATION= YES"),
 )
 
 
