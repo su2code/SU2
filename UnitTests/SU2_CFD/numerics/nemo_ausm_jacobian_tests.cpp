@@ -113,3 +113,77 @@ TEST_CASE("The NEMO AUSM+-up2 Jacobians include the pressure of faces along the 
     }
   }
 }
+
+TEST_CASE("The NEMO AUSM+-up2 Jacobians treat the three directions in the same way", "[NEMO][Jacobian]") {
+  const unsigned short nDim = 3;
+  NEMOConvectionFixture fixture(nDim, "5.0");
+  CUpwAUSMPLUSUP2_NEMO ausmPlusUp2(nDim, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
+  const auto nVar = fixture.nVar;
+  const auto nSpecies = fixture.nSpecies;
+
+  /*--- Move the components of a vector to the next axes. ---*/
+  auto shift = [&](const std::vector<su2double>& vec, unsigned short nShift) {
+    std::vector<su2double> shifted(nDim);
+    for (auto iDim = 0u; iDim < nDim; iDim++) shifted[(iDim + nShift) % nDim] = vec[iDim];
+    return shifted;
+  };
+  /*--- New position of a conservative variable. ---*/
+  auto index = [&](unsigned short iVar, unsigned short nShift) -> unsigned short {
+    const bool momentum = iVar >= nSpecies && iVar < nSpecies + nDim;
+    return momentum ? nSpecies + (iVar - nSpecies + nShift) % nDim : iVar;
+  };
+
+  /*--- Faces along an axis and one that is not. The velocities have three different components. ---*/
+  const std::vector<su2double> normals[] = {{0.5, 0.0, 0.0}, {0.2, 0.3, 0.6}};
+  const std::pair<NEMOFaceState, NEMOFaceState> faces[] = {
+      /*--- Supersonic normal to both faces, in the same direction: the Jacobians are exact. ---*/
+      {{5000.0, 900.0, 1200.0, {2000.0, 1500.0, 1800.0}}, {5600.0, 950.0, 1150.0, {2100.0, 1400.0, 1700.0}}},
+      /*--- Two streams that meet. ---*/
+      {{10000.0, 1200.0, 1950.0, {500.0, 650.0, 300.0}}, {6000.0, 2050.0, 1250.0, {-250.0, 350.0, -400.0}}}};
+
+  for (const auto& normal : normals) {
+    for (const auto& face : faces) {
+      const bool exact = &face == &faces[0];
+      std::vector<su2double> reference;
+
+      for (const unsigned short nShift : {0, 1, 2}) {
+        INFO("normal = " << normal[0] << " " << normal[1] << " " << normal[2] << ", shift = " << nShift
+                         << ", supersonic = " << exact);
+        NEMOFaceState state_i = face.first, state_j = face.second;
+        state_i.velocity = shift(state_i.velocity, nShift);
+        state_j.velocity = shift(state_j.velocity, nShift);
+        fixture.normal = shift(normal, nShift);
+        if (exact) CHECK(fixture.JacobianError(ausmPlusUp2, state_i, state_j, 1e-4) < 5e-5);
+
+        fixture.Tve_start[0] = state_i.temperature_ve;
+        fixture.Tve_start[1] = state_j.temperature_ve;
+        const auto residual =
+            fixture.Evaluate(ausmPlusUp2, fixture.Conservatives(state_i), fixture.Conservatives(state_j));
+        std::vector<su2double> jacobian;
+        for (const auto* block : {residual.jacobian_i, residual.jacobian_j})
+          for (auto iVar = 0u; iVar < nVar; iVar++)
+            for (auto jVar = 0u; jVar < nVar; jVar++)
+              jacobian.push_back(block[index(iVar, nShift)][index(jVar, nShift)]);
+
+        if (nShift == 0) {
+          reference = jacobian;
+          continue;
+        }
+        /*--- Compare each row with its largest entry. ---*/
+        su2double error = 0.0;
+        for (auto iRow = 0u; iRow < 2u * nVar; iRow++) {
+          su2double rowScale = 0.0, rowError = 0.0;
+          for (auto jVar = 0u; jVar < nVar; jVar++) {
+            rowScale = std::max(rowScale, std::fabs(reference[iRow * nVar + jVar]));
+            rowError = std::max(rowError, std::fabs(jacobian[iRow * nVar + jVar] - reference[iRow * nVar + jVar]));
+          }
+          if (rowScale > 0.0)
+            error = std::max(error, rowError / rowScale);
+          else
+            CHECK(rowError == 0.0);
+        }
+        CHECK(error < 1e-10);
+      }
+    }
+  }
+}
