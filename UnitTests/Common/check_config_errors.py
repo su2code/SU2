@@ -22,6 +22,7 @@ CASES = (
         "HeatTransferWallPressureBased",
         "PRESSURE_BASED does not support MARKER_HEATTRANSFER",
     ),
+    ("CanteraFlameFront", "FLAME_FRONT is not available"),
 )
 
 

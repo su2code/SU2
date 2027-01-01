@@ -253,6 +253,8 @@ public:
    * \param[in] config - Definition of the particular problem.
    */
   static bool SparkActive(const CConfig* config) {
+    /*--- The spark must not overwrite a solution while it is read from file. ---*/
+    if (config->GetLoadingRestart()) return false;
     return config->GetFlameletParsedOptions().SparkActive(config->GetIgnitionIter());
   }
 

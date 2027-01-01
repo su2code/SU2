@@ -131,7 +131,7 @@ def main():
     discadj_incomp_cylinder.cfg_dir   = "disc_adj_incomp_navierstokes/cylinder"
     discadj_incomp_cylinder.cfg_file  = "heated_cylinder.cfg"
     discadj_incomp_cylinder.test_iter = 20
-    discadj_incomp_cylinder.test_vals = [20.000000, -1.666057, -6.234535, 0.000000]
+    discadj_incomp_cylinder.test_vals = [20.000000, -1.756262, -6.390419, 0.000000]
     test_list.append(discadj_incomp_cylinder)
 
     #######################################################

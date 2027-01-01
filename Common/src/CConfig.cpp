@@ -4803,10 +4803,9 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
           CURRENT_FUNCTION);
     }
 
-    if ((flamelet_ParsedOptions.ignition_method != FLAMELET_INIT_TYPE::SPARK) && cantera_ParsedOptions.combustion) {
+    if ((flamelet_ParsedOptions.ignition_method == FLAMELET_INIT_TYPE::FLAME_FRONT) && cantera_ParsedOptions.combustion) {
       SU2_MPI::Error(
-          "The use of CANTERA_COMBUSTION=YES requires the use of FLAME_INIT_METHOD=SPARK,\n"
-          "Other ignition methods are not currently available",
+          "CANTERA_COMBUSTION=YES requires FLAME_INIT_METHOD= SPARK or NONE, FLAME_FRONT is not available.",
           CURRENT_FUNCTION);
     }
 
@@ -6608,9 +6607,7 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
           "The species model supports at most " + to_string(MAX_TRANSPORTED_SPECIES) +
               " transported species equations (the number of SPECIES_INIT entries, one less than the species of a\n"
               "mixture), but " + to_string(nSpecies) + " were given.\n"
-              "To run more species, increase MAX_TRANSPORTED_SPECIES in Common/include/option_structure.hpp and\n"
-              "recompile. If the compiler then reports a failed static_assert, raise the limit it names as well\n"
-              "(for example MAXNVAR of CSysMatrix in Common/include/linear_algebra/CSysMatrix.hpp).",
+              "To run more species, reconfigure with -Dmax-species=N in your meson string and recompile.",
           CURRENT_FUNCTION);
     }
 
