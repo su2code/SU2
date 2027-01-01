@@ -138,6 +138,15 @@ def main():
     cfd_cantera_pipe_axisymmetric.new_output = True
     test_list.append(cfd_cantera_pipe_axisymmetric)
 
+    # Same pipe with the HLLC scheme
+    cfd_cantera_pipe_axisymmetric_hllc = TestCase('cfd_cantera_pipe_axisymmetric_hllc')
+    cfd_cantera_pipe_axisymmetric_hllc.cfg_dir = "combustion/channel_heat_transfer"
+    cfd_cantera_pipe_axisymmetric_hllc.cfg_file = "pipe_h2_axisymmetric_hllc.cfg"
+    cfd_cantera_pipe_axisymmetric_hllc.test_iter = 100
+    cfd_cantera_pipe_axisymmetric_hllc.test_vals = [-8.102477, -3.080337, -10.424651, -1.751210, 399.660000, 399.660000]
+    cfd_cantera_pipe_axisymmetric_hllc.new_output = True
+    test_list.append(cfd_cantera_pipe_axisymmetric_hllc)
+
     # Conjugate heat transfer, laminar channel (compressible solver) and solid wall
     cfd_cantera_channel_cht = TestCase('cfd_cantera_channel_cht')
     cfd_cantera_channel_cht.cfg_dir = "combustion/channel_heat_transfer"

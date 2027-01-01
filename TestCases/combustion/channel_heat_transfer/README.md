@@ -10,7 +10,7 @@ mixture from `h2o2.yaml`. The inlet and outlet are Riemann boundaries (total con
 | Isothermal wall, M = 0.01, `LOW_MACH_CORR` | `channel_lowmach.cfg` | `compare_solvers.py` with `channel_lowmach_inc.cfg` |
 | Conjugate heat transfer with a solid wall | `cht_channel.cfg` | `energy_balance.py` |
 | Isothermal wall with SST, inlet richer in O2 than the initial state | `channel_isothermal_sst.cfg` | regression test only |
-| Axisymmetric pipe with a core of H2/N2 in N2, adiabatic wall | `pipe_h2_axisymmetric.cfg` | `pipe_energy_balance.py`, the mixed total temperature is 400 K at every section |
+| Axisymmetric pipe with a core of H2/N2 in N2, adiabatic wall | `pipe_h2_axisymmetric.cfg` (Roe), `pipe_h2_axisymmetric_hllc.cfg` (HLLC) | `pipe_energy_balance.py`, the mixed total temperature is 400 K at every section |
 
 The Nusselt numbers are those of Shah & London, *Laminar Flow Forced Convection in Ducts* (1978), for
 parallel plates with a fully developed velocity and temperature profile. The post-processing scripts read
