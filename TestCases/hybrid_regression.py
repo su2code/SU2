@@ -102,7 +102,7 @@ def main():
     wedge.cfg_dir   = "euler/wedge"
     wedge.cfg_file  = "inv_wedge_HLLC.cfg"
     wedge.test_iter = 20
-    wedge.test_vals = [-4.164782, 1.562573, -0.249526, 0.043953]
+    wedge.test_vals = [-4.286768, 1.443233, -0.249526, 0.043953]
     test_list.append(wedge)
 
     # ONERA M6 Wing
@@ -141,6 +141,24 @@ def main():
     flatplate.test_vals = [-8.237049, -2.763841, 0.001084, 0.036278, 2.361500, -2.325300, 0.000000, 0.000000]
     flatplate.test_vals_aarch64 = [-8.265382, -2.790578, 0.001084, 0.036280, 2.361500, -2.325300, 0.000000, 0.000000]
     test_list.append(flatplate)
+
+    # Laminar flat plate with level-scheduled ILU
+    flatplate_ilu_levels           = TestCase('flatplate_ilu_levels')
+    flatplate_ilu_levels.cfg_dir   = "navierstokes/flatplate"
+    flatplate_ilu_levels.cfg_file  = "lam_flatplate_ilu_levels.cfg"
+    flatplate_ilu_levels.test_iter = 20
+    flatplate_ilu_levels.test_vals = [-5.088985, 0.389237, 0.001151, 0.029938, 2.361000, -2.331000, 0.000000, 0.000000]
+    test_list.append(flatplate_ilu_levels)
+
+    # Same case on two ranks, for the level-scheduled ILU with halo points
+    flatplate_ilu_levels_mpi           = TestCase('flatplate_ilu_levels_mpi')
+    flatplate_ilu_levels_mpi.cfg_dir   = "navierstokes/flatplate"
+    flatplate_ilu_levels_mpi.cfg_file  = "lam_flatplate_ilu_levels.cfg"
+    flatplate_ilu_levels_mpi.test_iter = 20
+    flatplate_ilu_levels_mpi.test_vals = [-5.335171, 0.143048, 0.001147, 0.029444, 2.361100, -2.331700, 0.000000, 0.000000]
+    flatplate_ilu_levels_mpi.command   = TestCase.Command("mpirun --bind-to none -n 2", "SU2_CFD", "-t 2")
+    flatplate_ilu_levels_mpi.enabled_with_tsan = False
+    test_list.append(flatplate_ilu_levels_mpi)
 
     # Laminar cylinder (steady)
     cylinder           = TestCase('cylinder')
@@ -241,7 +259,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037988, -16.332088, 1.080346, 0.018385, 20.000000, -2.873809, 0.000000, -14.250270, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.038060, -16.332088, 1.080346, 0.018385, 20.000000, -2.873440, 0.000000, -14.250270, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.038021, -16.332088, 1.080346, 0.018385, 20.000000, -2.873614, 0.000000, -14.250270, 0.000000]
     test_list.append(turb_naca0012_sa)
 
@@ -802,7 +820,7 @@ def main():
     dyn_fsi.cfg_dir   = "fea_fsi/dyn_fsi"
     dyn_fsi.cfg_file  = "config.cfg"
     dyn_fsi.test_iter = 4
-    dyn_fsi.test_vals = [-4.328791, -4.152991, 0.000000, 103.000000]
+    dyn_fsi.test_vals = [-4.328791, -4.152991, 0.000000, 102.000000]
     dyn_fsi.multizone = True
     dyn_fsi.unsteady  = True
     test_list.append(dyn_fsi)
@@ -812,7 +830,7 @@ def main():
     fsi_cht_restart.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht_restart.cfg_file = "config_restart.cfg"
     fsi_cht_restart.test_iter = 0
-    fsi_cht_restart.test_vals = [5.000000, 0.006352, -1.960362, -9.327033, -9.637805, -9.318878, 608.380000, -0.012974, 0.000000, 20.000000]
+    fsi_cht_restart.test_vals = [5.000000, 0.006352, -1.960362, -9.327033, -9.655433, -9.318698, 608.380000, -0.012974, 0.000000, 20.000000]
     fsi_cht_restart.test_vals_aarch64 = [5.000000, 0.006352, -1.960362, -9.327033, -9.651105, -9.318697, 608.380000, -0.012974, 0.000000, 20.000000]
     fsi_cht_restart.multizone = True
     test_list.append(fsi_cht_restart)
