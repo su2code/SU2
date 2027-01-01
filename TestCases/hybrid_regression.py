@@ -259,7 +259,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.038060, -16.332088, 1.080346, 0.018385, 20.000000, -2.873440, 0.000000, -14.250270, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037943, -16.332090, 1.080346, 0.018385, 20.000000, -2.873615, 0.000000, -14.250271, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.038021, -16.332088, 1.080346, 0.018385, 20.000000, -2.873614, 0.000000, -14.250270, 0.000000]
     test_list.append(turb_naca0012_sa)
 

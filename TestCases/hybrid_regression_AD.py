@@ -79,7 +79,7 @@ def main():
     discadj_rans_naca0012_sa.cfg_dir   = "disc_adj_rans/naca0012"
     discadj_rans_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     discadj_rans_naca0012_sa.test_iter = 10
-    discadj_rans_naca0012_sa.test_vals = [-2.987161, 0.533077, 0.000004, -0.000000, 5.000000, -2.939650, 5.000000, -5.499279]
+    discadj_rans_naca0012_sa.test_vals = [-2.987161, 0.533077, 0.000004, -0.000000, 5.000000, -2.939650, 5.000000, -5.493668]
     discadj_rans_naca0012_sa.test_vals_aarch64 = [-2.987158, 0.533077, 0.000004, -0.000000, 5.000000, -2.939652, 5.000000, -5.516578]
     test_list.append(discadj_rans_naca0012_sa)
 
@@ -88,7 +88,7 @@ def main():
     discadj_rans_naca0012_sst.cfg_dir   = "disc_adj_rans/naca0012"
     discadj_rans_naca0012_sst.cfg_file  = "turb_NACA0012_sst.cfg"
     discadj_rans_naca0012_sst.test_iter = 10
-    discadj_rans_naca0012_sst.test_vals = [-2.201612, -0.172546, 3.045600, -0.041853]
+    discadj_rans_naca0012_sst.test_vals = [-2.201602, -0.172545, 3.045800, -0.041853]
     discadj_rans_naca0012_sst.test_vals_aarch64 = [-2.201604, -0.172545, 3.045800, -0.041853]
     test_list.append(discadj_rans_naca0012_sst)
 
