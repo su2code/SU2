@@ -93,7 +93,12 @@ protected:
   curOuterIter,                   /*!< \brief Current value of the outer iteration index */
   curInnerIter;                   /*!< \brief Current value of the inner iteration index */
 
-  su2double PrevStopTime;         /*!< \brief Previous stop time for iteration timing. */
+  unsigned long priorAvgSamples = 0;          /*!< \brief Number of samples of the averages restored on restart. */
+  bool averagedFieldsRestoreAttempted = false; /*!< \brief The averages are restored once, before the first data load. */
+  TIME_AVG_METHOD timeAvgMethod = TIME_AVG_METHOD::CUMULATIVE; /*!< \brief Running-average method (TIME_AVG_METHOD). */
+  su2double timeAvgExpConst = 0.0;            /*!< \brief Weight of a new sample with the EXPONENTIAL method. */
+
+  su2double PrevStopTime;        /*!< \brief Previous stop time for iteration timing. */
 
   string historyFilename;   /*!< \brief The history filename*/
   ofstream histFile;        /*!< \brief Output file stream for the history */
@@ -218,12 +223,14 @@ protected:
      is passed to a functor that returns the value associated with the symbol. This functor is an input to "eval()"
      and needs to be generated on-the-fly for each point. The functor approach is more generic than a pointer, for
      example it allows wrapping the access to multiple solvers. The interpretation of these indices is dictated by
-     the functor used in eval, for example indices may be established as 32 * solver_idx + variable_idx.
-     The parts of the code that assign and interpret indices need to be in sync. ---*/
+     the functor used in eval, for example indices may be established as
+     MAX_VARS_PER_SOLVER * solver_idx + variable_idx. The parts of the code that assign and interpret indices need
+     to be in sync. ---*/
     std::vector<unsigned long> varIndices;
 
     /*--- Offset between varIndices of different solvers (see above). Power of 2 to make decoding faster. ---*/
-    static constexpr unsigned long MAX_VARS_PER_SOLVER = 32;
+    static constexpr unsigned long MAX_VARS_PER_SOLVER = 128;
+    static_assert(MAX_VARS_PER_SOLVER >= MAX_SOLVER_VARS, "The indices of different solvers would overlap.");
 
     /*--- Arbitrary number to indicate that a string did not match a variable. ---*/
     static constexpr unsigned long NOT_A_VARIABLE = MAX_SOLS * MAX_VARS_PER_SOLVER;
@@ -251,6 +258,7 @@ protected:
 
   CParallelDataSorter* volumeDataSorter;        //!< Volume data sorter.
   CParallelDataSorter* volumeDataSorterCompact; //!< Volume data sorter for compact files.
+  CParallelDataSorter* volumeDataSorterAvg = nullptr; //!< Volume data sorter for the averages file (RESTART_AVERAGES).
   CParallelDataSorter* surfaceDataSorter;       //!< Surface data sorter.
 
   vector<string> volumeFieldNames;          //!< Vector containing the volume field names.
@@ -604,6 +612,47 @@ public:
    * \return Boolean indicating whether an interrupt signal forced the exit.
    */
   bool GetConvergenceInterrupted() const {return convergenceInterrupted;}
+
+  /*!
+   * \brief Catch SIGINT (Ctrl-C) to stop at the end of the iteration without writing result files.
+   *        Call it after the mesh partitioning, it also installs the SIGTERM handler again.
+   */
+  static void InstallInterruptHandler();
+
+  /*!
+   * \brief Get whether a SIGINT on any rank disabled the writing of result files.
+   */
+  static bool GetResultFilesSkipped();
+
+  /*!
+   * \brief Get whether a SIGINT or SIGTERM was received on any rank.
+   */
+  static bool GetInterruptReceived();
+
+  /*!
+   * \brief Check whether a stop file ("su2_stop") exists in the working directory. If found, the file
+   *        is removed and the request is remembered, i.e. subsequent calls also return true.
+   * \note Collective call, must be called by all ranks.
+   * \param[in] delayOneStep - Postpone the stop by one call after the file is found. Used for second order
+   *            dual time stepping, whose restart needs the solutions of two consecutive time steps: the step
+   *            at which the file is found is written as restart (see GetStopFileDelayed) and the solver
+   *            stops after the next one.
+   *            An interrupt signal received on any rank is handled in the same way, but a SIGINT,
+   *            which skips the result files, stops without delay.
+   * \return Boolean indicating whether the solver should stop now because of the stop file or a signal.
+   */
+  static bool CheckStopFile(bool delayOneStep = false);
+
+  /*!
+   * \brief Get whether a stop file was found by a previous check (no file system access, not collective).
+   */
+  static bool GetStopFileFound();
+
+  /*!
+   * \brief Get whether a stop file was found and the stop was postponed by one time step, in which case
+   *        the restart files of the current time step must be written (no file system access, not collective).
+   */
+  static bool GetStopFileDelayed();
 
   /*!
    * \brief Set the value of the convergence flag.
@@ -1087,6 +1136,26 @@ protected:
    * \param[in] solver_container - The container holding all solution data.
    */
   inline virtual void WriteAdditionalFiles(CConfig *config, CGeometry* geometry, CSolver** solver_container){}
+
+  /*!
+   * \brief Restore the running averages from the companion file of the restart (RESTART_AVERAGE).
+   * \param[in] config - Definition of the particular problem per zone.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] solver_container - The container holding all solution data, used to read the file.
+   */
+  inline virtual void RestoreAveragedFields(CConfig *config, CGeometry* geometry, CSolver** solver_container){}
+
+  /*!
+   * \brief Check that the active time-averaged fields have the averages they are computed from.
+   */
+  inline virtual void CheckTimeAveragedFields() const {}
+
+  /*!
+   * \brief Write the running averages to the companion file of the restart (OUTPUT_FILES= RESTART_AVERAGES).
+   * \param[in] config - Definition of the particular problem per zone.
+   * \param[in] geometry - Geometrical definition of the problem.
+   */
+  inline virtual void WriteAveragedFields(CConfig *config, CGeometry* geometry){}
 
   /*!
    * \brief Write any additional output defined for the current solver.

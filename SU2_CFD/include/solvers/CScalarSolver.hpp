@@ -605,6 +605,18 @@ class CScalarSolver : public CSolver {
   void ImplicitEuler_Iteration(CGeometry* geometry, CSolver** solver_container, CConfig* config) override;
 
   /*!
+   * \brief Solve the linear system of the implicit iteration for LinSysSol.
+   * \param[out] residual - Residual of the linear solver.
+   * \return Number of linear iterations.
+   */
+  virtual unsigned long SolveLinearSystem(CGeometry* geometry, const CConfig* config, su2double& residual) {
+    const auto iter = System.Solve(Jacobian, LinSysRes, LinSysSol, geometry, config, nullptr,
+                                   config->GetMG_LinSolIter(geometry->GetMGLevel()));
+    residual = System.GetResidual();
+    return iter;
+  }
+
+  /*!
    * \brief Set the total residual adding the term that comes from the Dual Time-Stepping Strategy.
    * \param[in] geometry - Geometric definition of the problem.
    * \param[in] solver_container - Container vector with all the solutions.

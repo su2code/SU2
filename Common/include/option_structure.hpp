@@ -99,13 +99,19 @@ constexpr passivedouble AVOGAD_CONSTANT = 6.0221415E26;       /*!< \brief Avogad
 constexpr passivedouble FUND_ELEC_CHARGE_CGS = 4.8032047E-10; /*!< \brief Fundamental electric charge in CGS units, cm^(3/2) g^(1/2) s^(-1). */
 constexpr passivedouble STD_REF_TEMP = 298.15;  /*!< \brief Standard reference temperature for enthalpy in Kelvin. */
 
+#ifndef SU2_MAX_TRANSPORTED_SPECIES
+#define SU2_MAX_TRANSPORTED_SPECIES 20
+#endif
 /*!
  * \brief Maximum number of transported species (scalar equations of the species model).
- * \note Sizes the stack storage of the species edge-flux kernel and the static arrays of the species solver. It
- *       must not exceed the limits of the linear algebra (CSysMatrix::MAXNVAR), the multigrid and the limiters;
- *       static_asserts at those places fail to compile when it does, and name the limit to raise.
+ * \note Set with the Meson option -Dmax-species. The static arrays of the linear algebra, gradients, limiters,
+ *       multigrid and adjoint are sized from it.
  */
-constexpr unsigned short MAX_TRANSPORTED_SPECIES = 20;
+constexpr unsigned short MAX_TRANSPORTED_SPECIES = SU2_MAX_TRANSPORTED_SPECIES;
+/*! \brief Maximum number of primitive variables of the NEMO solver, which include its species. */
+constexpr unsigned short MAX_NEMO_VARS = 25;
+/*! \brief Maximum number of variables of any solver, set by NEMO or by the transported species. */
+constexpr unsigned short MAX_SOLVER_VARS = std::max(MAX_NEMO_VARS, MAX_TRANSPORTED_SPECIES);
 constexpr passivedouble EPS = 1.0E-16;        /*!< \brief Error scale. */
 constexpr passivedouble TURB_EPS = 1.0E-16;   /*!< \brief Turbulent Error scale. */
 
@@ -951,6 +957,7 @@ enum class CENTERED {
   JST_MAT,        /*!< \brief JST with matrix dissipation. */
   JST_KE,         /*!< \brief Kinetic Energy preserving Jameson-Smith-Turkel centered numerical method. */
   LD2,            /*!< \brief Low-Dissipation Low-Dispersion (LD2) centered scheme. */
+  KEEP,           /*!< \brief Kinetic Energy and Entropy Preserving centered scheme (Kuya et al., JCP 2023). */
   CDS             /*!< \brief Central Difference Scheme used for pressure based solver. */
 };
 static const MapType<std::string, CENTERED> Centered_Map = {
@@ -960,6 +967,7 @@ static const MapType<std::string, CENTERED> Centered_Map = {
   MakePair("JST_MAT", CENTERED::JST_MAT)
   MakePair("LAX-FRIEDRICH", CENTERED::LAX)
   MakePair("LD2", CENTERED::LD2)
+  MakePair("KEEP", CENTERED::KEEP)
   MakePair("CDS", CENTERED::CDS)
 };
 
@@ -1254,9 +1262,6 @@ struct CMGOptions {
   bool MG_Smooth_Output{false};           /*!< \brief Output compact per-cycle smoothing summary. */
   su2double MG_Smooth_StagnationTol{0.0}; /*!< \brief Stagnation early exit: stop if current_rms >= prev_rms * tol. 0 = disabled. */
   bool MG_Implicit_Lines{false};          /*!< \brief Enable implicit-lines agglomeration from walls. */
-  bool MG_Galerkin_Viscous{true};         /*!< \brief Coarse viscous fluxes from the summed |n|/d of the fine edges
-                                                 crossing each face instead of the coarse centroid distance. */
-  su2double MG_Galerkin_Viscous_Scale{0.75}; /*!< \brief Factor applied per level to the summed |n|/d. */
   unsigned long MG_Startup_Iter{100};     /*!< \brief Iterations per mesh during FMG startup, and the length of each level's CFL ramp. 0 = no iteration budget. */
   su2double MG_Startup_Convergence{-2.0}; /*!< \brief FMG: orders of magnitude (log10) that CONV_FIELD must drop on the
                                                  active level before promoting to the next finer one. Negative is a
@@ -1665,10 +1670,9 @@ struct CanteraOptions {
   unsigned short n_species_names = 0;              /*!< \brief Number of species names. */
   std::string* species_names = nullptr;            /*!< \brief Names of the species, the last one is the remainder. */
   bool combustion = false;                         /*!< \brief Add the chemical source terms to the species equations. */
-  su2double spark_temperature = 1000.0;            /*!< \brief Temperature inside the spark region while it is active. */
-  bool source_jacobian = true;                     /*!< \brief Diagonal chemical sink Jacobian in the implicit species equations. */
   su2double min_temperature = 500.0;               /*!< \brief Temperature below which the chemistry is skipped. */
   bool correction_velocity = true;                 /*!< \brief Correction velocity of the species diffusion fluxes. */
+  bool block_preconditioner = false;               /*!< \brief Precondition the species with full blocks. */
 };
 
 /*!
@@ -1687,6 +1691,18 @@ static const MapType<std::string, TURB_SGS_MODEL> SGS_Model_Map = {
   MakePair("SMAGORINSKY",  TURB_SGS_MODEL::SMAGORINSKY)
   MakePair("WALE",         TURB_SGS_MODEL::WALE)
   MakePair("VREMAN",       TURB_SGS_MODEL::VREMAN)
+};
+
+/*!
+ * \brief Running-average methods for the TIME_AVERAGE volume output fields (see COutput::SetAvgVolumeOutputValue).
+ */
+enum class TIME_AVG_METHOD {
+  CUMULATIVE,   /*!< \brief Every sample has the same weight 1/N. */
+  EXPONENTIAL   /*!< \brief Exponential moving average, every new sample has the fixed weight TIME_AVG_EXP_CONST. */
+};
+static const MapType<std::string, TIME_AVG_METHOD> TimeAvgMethod_Map = {
+  MakePair("CUMULATIVE",  TIME_AVG_METHOD::CUMULATIVE)
+  MakePair("EXPONENTIAL", TIME_AVG_METHOD::EXPONENTIAL)
 };
 
 /*!
@@ -2230,6 +2246,18 @@ static const MapType<std::string, INLET_TYPE> Inlet_Map = {
 };
 
 /*!
+ * \brief Velocity of the backflow that enters a static-pressure outlet from its reservoir (MARKER_OUTLET_BACKFLOW).
+ */
+enum class OUTLET_BACKFLOW_TYPE {
+  DIRECTION,           /*!< \brief Along the given direction (zero: inward normal), no other velocity. */
+  INTERIOR_TANGENTIAL, /*!< \brief Along the inward normal, plus the tangential velocity of the interior. */
+};
+static const MapType<std::string, OUTLET_BACKFLOW_TYPE> OutletBackflow_Map = {
+  MakePair("DIRECTION", OUTLET_BACKFLOW_TYPE::DIRECTION)
+  MakePair("INTERIOR_TANGENTIAL", OUTLET_BACKFLOW_TYPE::INTERIOR_TANGENTIAL)
+};
+
+/*!
  * \brief Types outlet boundary treatments
  */
 enum class INC_OUTLET_TYPE {
@@ -2446,6 +2474,7 @@ enum class OUTPUT_TYPE {
   SURFACE_CGNS,            /*!< \brief CGNS format. */
   STL_ASCII,               /*!< \brief STL ASCII format for surface solution output. */
   STL_BINARY,              /*!< \brief STL binary format for surface solution output. Not implemented yet. */
+  RESTART_AVERAGES,        /*!< \brief SU2 binary file of the running averages, to continue them on restart. */
 };
 static const MapType<std::string, OUTPUT_TYPE> Output_Map = {
   MakePair("TECPLOT_ASCII", OUTPUT_TYPE::TECPLOT_ASCII)
@@ -2472,6 +2501,7 @@ static const MapType<std::string, OUTPUT_TYPE> Output_Map = {
   MakePair("SURFACE_CGNS", OUTPUT_TYPE::SURFACE_CGNS)
   MakePair("STL_ASCII", OUTPUT_TYPE::STL_ASCII)
   MakePair("STL_BINARY", OUTPUT_TYPE::STL_BINARY)
+  MakePair("RESTART_AVERAGES", OUTPUT_TYPE::RESTART_AVERAGES)
 };
 
 /*!
@@ -2982,7 +3012,6 @@ enum class MPI_QUANTITIES {
   SENSOR               ,  /*!< \brief Dissipation sensor communication. */
   AUXVAR_GRADIENT      ,  /*!< \brief Auxiliary variable gradient communication. */
   COORDINATES          ,  /*!< \brief Vertex coordinates communication. */
-  COORDINATES_OLD      ,  /*!< \brief Old vertex coordinates communication. */
   MAX_LENGTH           ,  /*!< \brief Maximum length communication. */
   WALL_DISTANCE        ,  /*!< \brief Wall distance and roughness of the nearest wall communication. */
   GRID_VELOCITY        ,  /*!< \brief Grid velocity communication. */

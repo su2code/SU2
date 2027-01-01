@@ -32,6 +32,8 @@
 #include "../../../Common/include/geometry/CPhysicalGeometry.hpp"
 #include "../../../Common/include/geometry/CMultiGridGeometry.hpp"
 
+#include "../../include/gradients/computeGradientsLeastSquares.hpp"
+
 #include "../../include/solvers/CSolverFactory.hpp"
 #include "../../include/solvers/CEulerSolver.hpp"
 #include "../../include/solvers/CFEM_DG_EulerSolver.hpp"
@@ -668,6 +670,34 @@ void CDriver::InitializeGeometry(CConfig* config, CGeometry **&geometry, bool du
     }
   }
 
+  /*--- Precompute the least-squares gradient metric terms (S = inv(A)) required by the
+   *    numerical settings, they depend only on the grid coordinates and the weighting.
+   *    Combinations not covered here (e.g. auxiliary variable gradients) are computed on
+   *    first use, and on moving/deforming grids the terms are recomputed after each mesh
+   *    update. With periodic boundaries the terms include the contributions of the periodic
+   *    neighbors (the periodic comms of the geometry were prepared above). ---*/
+
+  if (!dummy && !fem_solver && config->GetLSQMetricCaching()) {
+
+    const auto kindGrad = config->GetKind_Gradient_Method();
+    const bool lsqGrad = (kindGrad == LEAST_SQUARES) || (kindGrad == WEIGHTED_LEAST_SQUARES);
+
+    const auto kindGradRecon = config->GetKind_Gradient_Method_Recon();
+    const bool lsqGradRecon = config->GetReconstructionGradientRequired() &&
+                              ((kindGradRecon == LEAST_SQUARES) || (kindGradRecon == WEIGHTED_LEAST_SQUARES));
+
+    if (lsqGrad) computeLSQGradientMetrics(*geometry[MESH_0], *config, kindGrad == WEIGHTED_LEAST_SQUARES);
+    if (lsqGradRecon) computeLSQGradientMetrics(*geometry[MESH_0], *config, kindGradRecon == WEIGHTED_LEAST_SQUARES);
+
+    /*--- The coarse multigrid levels only compute gradients for the viscous fluxes. ---*/
+
+    if (lsqGrad && config->GetViscous()) {
+      for (iMesh = 1; iMesh <= config->GetnMGLevels(); iMesh++) {
+        computeLSQGradientMetrics(*geometry[iMesh], *config, kindGrad == WEIGHTED_LEAST_SQUARES);
+      }
+    }
+  }
+
   /*--- If activated by the compile directive, perform a partition analysis. ---*/
 #if PARTITION
   if (!dummy){
@@ -787,10 +817,6 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
     geometry[MESH_0]->ComputeSurf_Curvature(config);
   }
 
-  /*--- Compute the global surface areas for all markers. ---*/
-
-  geometry[MESH_0]->ComputeSurfaceAreaCfgFile(config);
-
   /*--- Compute mesh quality statistics on the fine grid. ---*/
 
   if (!fea) {
@@ -891,6 +917,10 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
     geometry[iMGlevel]->SetMGLevel(iMGlevel);
 
   }
+
+  /*--- Compute the global surface areas for all markers. ---*/
+
+  CGeometry::ComputeSurfaceAreaAllGrids(geometry, config);
 
   if (rank == MASTER_NODE) cout << levelReports << volRatioReport;
 
@@ -1818,24 +1848,28 @@ void CDriver::InitializeNumerics(CConfig *config, CGeometry **geometry, CSolver 
     if (compressible) {
       if (ideal_gas) {
 
-        /*--- Compressible flow Ideal gas. Coarse levels have no primitive gradient, so the corrected
+        /*--- Compressible flow Ideal gas. Coarse levels do not use the primitive gradient, so the corrected
          *    gradient there is the edge difference. ---*/
         for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-          numerics[iMGlevel][FLOW_SOL][visc_term] = new CAvgGrad_Flow(nDim, nVar_Flow, true, config);
+          numerics[iMGlevel][FLOW_SOL][visc_term] =
+              new CAvgGrad_Flow(nDim, nVar_Flow, true, config, iMGlevel == MESH_0);
 
         /*--- Definition of the boundary condition method ---*/
         for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-          numerics[iMGlevel][FLOW_SOL][visc_bound_term] = new CAvgGrad_Flow(nDim, nVar_Flow, false, config);
+          numerics[iMGlevel][FLOW_SOL][visc_bound_term] =
+              new CAvgGrad_Flow(nDim, nVar_Flow, false, config, iMGlevel == MESH_0);
 
       } else {
 
         /*--- Compressible flow Real gas, coarse levels as for the ideal gas. ---*/
         for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-          numerics[iMGlevel][FLOW_SOL][visc_term] = new CGeneralAvgGrad_Flow(nDim, nVar_Flow, true, config);
+          numerics[iMGlevel][FLOW_SOL][visc_term] =
+              new CGeneralAvgGrad_Flow(nDim, nVar_Flow, true, config, iMGlevel == MESH_0);
 
         /*--- Definition of the boundary condition method ---*/
         for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
-          numerics[iMGlevel][FLOW_SOL][visc_bound_term] = new CGeneralAvgGrad_Flow(nDim, nVar_Flow, false, config);
+          numerics[iMGlevel][FLOW_SOL][visc_bound_term] =
+              new CGeneralAvgGrad_Flow(nDim, nVar_Flow, false, config, iMGlevel == MESH_0);
 
       }
     }
@@ -2907,7 +2941,8 @@ void CDriver::CheckPressureOutletFallbacks() const {
         "limited to sonic inflow, or the interior state) at " +
             std::to_string(fallbacks) +
             " vertex evaluations. This is not a solution of the outlet condition: reach a state without full "
-            "backflow (e.g. with a lower or adaptive CFL), or check the outlet pressure and the EOS range.",
+            "backflow (e.g. with a lower or adaptive CFL), set MARKER_OUTLET_BACKFLOW, or check the outlet pressure "
+            "and the EOS range.",
         CURRENT_FUNCTION);
 }
 
@@ -3111,9 +3146,10 @@ bool CFluidDriver::Monitor(unsigned long ExtIter) {
 
   /// TODO: Get convergence from the output class
 
-  /*--- Set StopCalc to true if max. number of iterations has been reached ---*/
+  /*--- Set StopCalc to true if max. number of iterations has been reached, the stop file was found, or an
+   * interrupt signal was received ---*/
 
-  StopCalc = StopCalc || (ExtIter == Max_Iter - 1);
+  StopCalc = StopCalc || (ExtIter == Max_Iter - 1) || COutput::GetStopFileFound() || COutput::GetInterruptReceived();
 
   return StopCalc;
 

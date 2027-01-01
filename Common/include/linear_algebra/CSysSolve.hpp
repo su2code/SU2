@@ -456,10 +456,12 @@ class CSysSolve {
    * \param[in,out] LinSysSol - Linear system solution
    * \param[in] geometry -  Geometrical definition of the problem.
    * \param[in] config - Definition of the particular problem.
+   * \param[in] precond_override - Built and used instead of the preconditioner of the config; not deleted.
    * \param[in] maxIter - Iteration cap replacing LINEAR_SOLVER_ITER in standard mode, 0 keeps the config value.
    */
   unsigned long Solve(MatrixType& Jacobian, const CSysVector<su2double>& LinSysRes, CSysVector<su2double>& LinSysSol,
-                      CGeometry* geometry, const CConfig* config, unsigned long maxIter = 0);
+                      CGeometry* geometry, const CConfig* config,
+                      CPreconditioner<ScalarType>* precond_override = nullptr, unsigned long maxIter = 0);
 
   /*!
    * \brief Solve the adjoint linear system using a Krylov subspace method

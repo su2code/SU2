@@ -1406,6 +1406,7 @@ bool CSysSolve<ScalarType>::SetupInnerSolver(unsigned short kind_solver, const C
 template <class ScalarType>
 unsigned long CSysSolve<ScalarType>::Solve(CSysMatrix<ScalarType>& Jacobian, const CSysVector<su2double>& LinSysRes,
                                            CSysVector<su2double>& LinSysSol, CGeometry* geometry, const CConfig* config,
+                                           CPreconditioner<ScalarType>* precond_override,
                                            unsigned long maxIter) {
   SU2_ZONE_SCOPED
   /*---
@@ -1504,7 +1505,8 @@ unsigned long CSysSolve<ScalarType>::Solve(CSysMatrix<ScalarType>& Jacobian, con
     /*--- Build preconditioner. ---*/
 
     const auto kindPrec = static_cast<ENUM_LINEAR_SOLVER_PREC>(KindPrecond);
-    auto* normal_prec = CPreconditioner<ScalarType>::Create(kindPrec, Jacobian, geometry, config);
+    auto* normal_prec =
+        precond_override ? precond_override : CPreconditioner<ScalarType>::Create(kindPrec, Jacobian, geometry, config);
     normal_prec->Build();
 
     CPreconditioner<ScalarType>* nested_prec = nullptr;
@@ -1574,7 +1576,7 @@ unsigned long CSysSolve<ScalarType>::Solve(CSysMatrix<ScalarType>& Jacobian, con
 
     HandleTemporariesOut(LinSysSol, config->GetCUDA());
 
-    delete normal_prec;
+    if (!precond_override) delete normal_prec;
     delete nested_prec;
 
     if (TapeActive) {

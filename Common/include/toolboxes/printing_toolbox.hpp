@@ -133,6 +133,12 @@ class CTablePrinter {
   void AddColumn(const std::string& header_name, int column_width);
 
   /*!
+   * \brief Get the width of a column, e.g. to truncate a long entry before printing it.
+   * \param[in] i - Index of the column.
+   */
+  int GetColumnWidth(int i) const { return column_widths_.at(i); }
+
+  /*!
    * \brief Print the header.
    */
   void PrintHeader();

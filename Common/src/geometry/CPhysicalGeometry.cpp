@@ -56,8 +56,11 @@
 
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <array>
 #include <iterator>
 #include <limits>
+#include <map>
+#include <numeric>
 #include <unordered_set>
 #include <queue>
 #ifdef _MSC_VER
@@ -6720,6 +6723,9 @@ void CPhysicalGeometry::SetControlVolume(CConfig* config, unsigned short action)
 
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS { /*--- The following is difficult to parallelize with threads. ---*/
 
+    /*--- Node coordinates changed, any cached LSQ gradient metrics are stale. ---*/
+    if (action != ALLOCATE) InvalidateLSQMetricCache();
+
     su2double my_DomainVolume = 0.0;
     for (auto iElem = 0ul; iElem < nElem; iElem++) {
       const auto nNodes = elem[iElem]->GetnNodes();
@@ -7381,22 +7387,36 @@ vector<unsigned long> CPhysicalGeometry::LinkAnisotropicLines(const vector<idx_t
   const unsigned long firstIndex = CLinearPartitioner(Global_nPointDomain, 0).GetFirstIndexOnRank(rank);
   const vector<unsigned long> neighbor(adjacency.begin(), adjacency.end());
 
-  vector<unsigned long> strongest(nPoint, 0);
-  for (auto iPoint = 0ul; iPoint < nPoint; iPoint++)
-    for (auto k = xadj[iPoint]; k < xadj[iPoint + 1]; k++)
-      strongest[iPoint] = max(strongest[iPoint], static_cast<unsigned long>(adjwgt[k]));
-  const auto neighborStrongest = FetchFromOwners(neighbor, strongest, MPI_UNSIGNED_LONG);
+  /*--- Each point chooses its two strongest edges, if each is at least twice as strong as the
+   *    third strongest. Ties go to the lower global index. ---*/
+  constexpr unsigned long NO_CHOICE = numeric_limits<unsigned long>::max();
+  vector<unsigned long> choice(2 * nPoint, NO_CHOICE);
+  for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
+    std::array<idx_t, 3> w = {0, 0, 0};
+    std::array<unsigned long, 3> j = {NO_CHOICE, NO_CHOICE, NO_CHOICE};
+    for (auto k = xadj[iPoint]; k < xadj[iPoint + 1]; k++) {
+      idx_t wk = adjwgt[k];
+      unsigned long jk = neighbor[k];
+      for (auto r = 0u; r < 3; r++) {
+        if ((wk > w[r]) || ((wk == w[r]) && (jk < j[r]))) {
+          swap(wk, w[r]);
+          swap(jk, j[r]);
+        }
+      }
+    }
+    for (auto r = 0u; r < 2; r++)
+      if ((w[r] >= LINE_WEIGHT) && (w[r] >= 2 * w[2])) choice[2 * iPoint + r] = j[r];
+  }
+  const auto neighborChoice = FetchFromOwners(neighbor, choice, MPI_UNSIGNED_LONG, 2);
 
-  /*--- An edge joins a line if it is the strongest at one end, or nearly so at both. Equal or
-   *    slowly varying spacing then keeps a line whole instead of splitting it where weights tie. ---*/
+  /*--- An edge joins a line only if both of its points chose it, so a line never branches. ---*/
   lineEdge.assign(adjacency.size(), 0);
   for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) {
+    const auto iGlobal = firstIndex + iPoint;
     for (auto k = xadj[iPoint]; k < xadj[iPoint + 1]; k++) {
-      const auto w = static_cast<unsigned long>(adjwgt[k]);
-      if (w < static_cast<unsigned long>(LINE_WEIGHT)) continue;
-      const bool strongestAtEnd = (w == strongest[iPoint]) || (w == neighborStrongest[k]);
-      const bool strongAtBoth = (2 * w >= strongest[iPoint]) && (2 * w >= neighborStrongest[k]);
-      lineEdge[k] = strongestAtEnd || strongAtBoth;
+      const bool iChoseJ = (choice[2 * iPoint] == neighbor[k]) || (choice[2 * iPoint + 1] == neighbor[k]);
+      const bool jChoseI = (neighborChoice[2 * k] == iGlobal) || (neighborChoice[2 * k + 1] == iGlobal);
+      lineEdge[k] = iChoseJ && jChoseI;
     }
   }
 

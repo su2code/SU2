@@ -15,6 +15,7 @@
 *Put an X by all that apply. You can fill this out after submitting the PR. If you have any questions, don't hesitate to ask! We want to help. These are a guide for you to know what the reviewers will be looking for in your contribution.*
 
 - [ ] I am submitting my contribution to the develop branch.
+- [ ] I have no other open pull request, or I have write access to this repository (otherwise this PR is closed automatically).
 - [ ] My contribution generates no new compiler warnings (try with --warnlevel=3 when using meson).
 - [ ] My contribution is commented and consistent with SU2 style (https://su2code.github.io/docs_v7/Style-Guide/).
 - [ ] I used the pre-commit hook to prevent dirty commits and used `pre-commit run --all` to format old commits.

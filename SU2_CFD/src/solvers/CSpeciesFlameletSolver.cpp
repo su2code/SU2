@@ -52,6 +52,10 @@ CSpeciesFlameletSolver::CSpeciesFlameletSolver(CGeometry* geometry, CConfig* con
 
   Initialize(geometry, config, iMesh, nVar);
 
+  if (config->GetInc_Outlet_BackflowPrevention())
+    GetEnthFromTemp(flow_solver->GetFluidModel(), config->GetInc_Temperature_Init(), config->GetSpecies_Init(),
+                    &enth_backflow);
+
   /*--- Initialize the solution to the far-field state everywhere. ---*/
 
   nodes = new CSpeciesFlameletVariable(Solution_Inf, nPoint, nDim, nVar, config);
@@ -424,6 +428,8 @@ void CSpeciesFlameletSolver::Source_Residual(CGeometry* geometry, CSolver** solv
   SU2_ZONE_SCOPED
 
   const bool implicit = (config->GetKind_TimeIntScheme_Species() == EULER_IMPLICIT);
+  const bool dual_time = (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_1ST) ||
+                         (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND);
   const auto n_CV = flamelet_config_options.n_control_vars;
   const auto n_aux = flamelet_config_options.n_user_scalars;
   const auto* fn = static_cast<const CSpeciesFlameletVariable*>(nodes);
@@ -441,11 +447,13 @@ void CSpeciesFlameletSolver::Source_Residual(CGeometry* geometry, CSolver** solv
      *   S_aux_i = source_prod_i + source_cons_i * Y_aux_i
      *   dS_aux_i/dY_aux_i = source_cons_i
      *   J_ii += -source_cons_i / rho * V
-     *   Progress variable: only the decreasing part of its source. ---*/
+     *   Progress variable: bounded below by -0.5 V/dt with dual time stepping, by zero otherwise. ---*/
     if (implicit) {
       const su2double density = solver_container[FLOW_SOL]->GetNodes()->GetDensity(i_point);
       const su2double dsource_dpv = nodes->GetChemicalSourceJacobian(i_point)[I_PROGVAR];
-      Jacobian.AddVal2Diag(i_point, I_PROGVAR, fmax(0.0, -dsource_dpv) / density * volume);
+      su2double jac_min = 0.0;
+      if (dual_time) jac_min = -0.5 * volume / config->GetDelta_UnstTimeND();
+      Jacobian.AddVal2Diag(i_point, I_PROGVAR, fmax(jac_min, -dsource_dpv / density * volume));
       for (auto i_aux = 0u; i_aux < n_aux; i_aux++) {
         Jacobian.AddVal2Diag(i_point, n_CV + i_aux, -fn->GetAuxSourceCons(i_point, i_aux) / density * volume);
       }
@@ -526,6 +534,56 @@ void CSpeciesFlameletSolver::BC_Inlet(CGeometry* geometry, CSolver** solver_cont
 
   /*--- Call the general inlet boundary condition implementation. ---*/
   CSpeciesSolver::BC_Inlet(geometry, solver_container, conv_numerics, visc_numerics, config, val_marker);
+}
+
+void CSpeciesFlameletSolver::BC_Outlet(CGeometry* geometry, CSolver** solver_container, CNumerics* conv_numerics,
+                                       CNumerics* visc_numerics, CConfig* config, unsigned short val_marker) {
+  SU2_ZONE_SCOPED
+
+  /*--- On weak outlets the mirrored flow velocity alone blocks scalar inflow on backflow faces. ---*/
+  CSpeciesSolver::BC_Outlet(geometry, solver_container, conv_numerics, visc_numerics, config, val_marker);
+
+  if (!config->GetInc_Outlet_BackflowPrevention_Active() ||
+      !config->GetMarker_StrongBC(config->GetMarker_All_TagBound(val_marker)))
+    return;
+
+  auto* flow_solver = solver_container[FLOW_SOL];
+
+  const su2double vel_ref = GeometryToolbox::Norm(nDim, flow_solver->GetVelocity_Inf());
+  const su2double temp_unburnt = config->GetInc_Temperature_Init();
+  const su2double prog_unburnt = config->GetSpecies_Init()[I_PROGVAR];
+
+  /*--- With controlling variables beyond progress variable and enthalpy, the unburnt enthalpy depends on the node. ---*/
+  const bool enth_per_node = flamelet_config_options.n_control_vars > 2;
+
+  SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
+  for (auto iVertex = 0u; iVertex < geometry->nVertex[val_marker]; iVertex++) {
+    const auto iPoint = geometry->vertex[val_marker][iVertex]->GetNode();
+
+    if (!geometry->nodes->GetDomain(iPoint)) continue;
+
+    const auto* Normal = geometry->vertex[val_marker][iVertex]->GetNormal();
+    const auto V_domain = flow_solver->GetNodes()->GetPrimitive(iPoint);
+    const su2double Area = GeometryToolbox::Norm(nDim, Normal);
+    su2double Vn = -GeometryToolbox::DotProduct(nDim, &V_domain[prim_idx.Velocity()], Normal) / Area;
+    if (dynamic_grid) Vn += GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), Normal) / Area;
+
+    if (Vn >= 0.0) continue;
+
+    /*--- Interior scalars from the base strong BC, unburnt progress variable, enthalpy blended to unburnt. ---*/
+    su2double scalar_backflow[MAXNVAR];
+    for (auto iVar = 0u; iVar < nVar; iVar++) scalar_backflow[iVar] = nodes->GetSolution_Old(iPoint, iVar);
+    scalar_backflow[I_PROGVAR] = prog_unburnt;
+
+    su2double enth_unburnt = enth_backflow;
+    if (enth_per_node) GetEnthFromTemp(flow_solver->GetFluidModel(), temp_unburnt, scalar_backflow, &enth_unburnt);
+
+    const su2double alpha = (vel_ref > EPS) ? min(-Vn / vel_ref, su2double(1.0)) : su2double(1.0);
+    scalar_backflow[I_ENTH] = (1.0 - alpha) * scalar_backflow[I_ENTH] + alpha * enth_unburnt;
+
+    nodes->SetSolution_Old(iPoint, scalar_backflow);
+  }
+  END_SU2_OMP_FOR
 }
 
 void CSpeciesFlameletSolver::BC_Isothermal_Wall_Generic(CGeometry* geometry, CSolver** solver_container,
