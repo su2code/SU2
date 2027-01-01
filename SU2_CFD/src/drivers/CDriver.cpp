@@ -817,10 +817,6 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
     geometry[MESH_0]->ComputeSurf_Curvature(config);
   }
 
-  /*--- Compute the global surface areas for all markers. ---*/
-
-  geometry[MESH_0]->ComputeSurfaceAreaCfgFile(config);
-
   /*--- Compute mesh quality statistics on the fine grid. ---*/
 
   if (!fea) {
@@ -925,6 +921,10 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
     geometry[iMGlevel]->SetMGLevel(iMGlevel);
 
   }
+
+  /*--- Compute the global surface areas for all markers. ---*/
+
+  CGeometry::ComputeSurfaceAreaAllGrids(geometry, config);
 
   if (rank == MASTER_NODE) cout << levelReports << volRatioReport;
 
@@ -3134,9 +3134,10 @@ bool CFluidDriver::Monitor(unsigned long ExtIter) {
 
   /// TODO: Get convergence from the output class
 
-  /*--- Set StopCalc to true if max. number of iterations has been reached ---*/
+  /*--- Set StopCalc to true if max. number of iterations has been reached, the stop file was found, or an
+   * interrupt signal was received ---*/
 
-  StopCalc = StopCalc || (ExtIter == Max_Iter - 1);
+  StopCalc = StopCalc || (ExtIter == Max_Iter - 1) || COutput::GetStopFileFound() || COutput::GetInterruptReceived();
 
   return StopCalc;
 

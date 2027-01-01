@@ -111,6 +111,17 @@ def main():
     discadj_incomp_NACA0012.test_vals = [20.000000, -3.134591, -2.294901, 0.000000]
     test_list.append(discadj_incomp_NACA0012)
 
+    # Adjoint Incompressible Inviscid NACA0012 with multigrid, only for the tape test
+    discadj_incomp_NACA0012_via_mz           = TestCase('discadj_incomp_NACA0012_via_mz')
+    discadj_incomp_NACA0012_via_mz.cfg_dir   = "disc_adj_incomp_euler/naca0012"
+    discadj_incomp_NACA0012_via_mz.cfg_file  = "incomp_NACA0012_disc_multizone.cfg"
+    discadj_incomp_NACA0012_via_mz.enabled_with_regular = False
+    discadj_incomp_NACA0012_via_mz.enabled_with_tsan = False
+    discadj_incomp_NACA0012_via_mz.enabled_with_asan = False
+    discadj_incomp_NACA0012_via_mz.enabled_with_tapetests = True
+    discadj_incomp_NACA0012_via_mz.tapetest_vals = [0]
+    test_list.append(discadj_incomp_NACA0012_via_mz)
+
     #####################################
     ### Disc. adj. incompressible N-S ###
     #####################################
@@ -120,7 +131,7 @@ def main():
     discadj_incomp_cylinder.cfg_dir   = "disc_adj_incomp_navierstokes/cylinder"
     discadj_incomp_cylinder.cfg_file  = "heated_cylinder.cfg"
     discadj_incomp_cylinder.test_iter = 20
-    discadj_incomp_cylinder.test_vals = [20.000000, -1.666057, -6.234535, 0.000000]
+    discadj_incomp_cylinder.test_vals = [20.000000, -1.756262, -6.390419, 0.000000]
     test_list.append(discadj_incomp_cylinder)
 
     #######################################################
@@ -201,7 +212,6 @@ def main():
     discadj_trans_stator.cfg_file  = "transonic_stator.cfg"
     discadj_trans_stator.test_iter = 79
     discadj_trans_stator.test_vals = [79.000000, -5.696470, -8.530050, -8.456571, -11.791459]
-    discadj_trans_stator.test_vals_aarch64 = [79.000000, -5.696470, -8.530050, -8.456571, -11.791459]
     test_list.append(discadj_trans_stator)
 
     # Axial stage 2D
@@ -210,7 +220,6 @@ def main():
     discadj_axial_stage.cfg_file  = "Axial_stage2D.cfg"
     discadj_axial_stage.test_iter = 79
     discadj_axial_stage.test_vals = [79.000000, -6.499484, -6.634634]
-    discadj_axial_stage.test_vals_aarch64 = [79.000000, -6.605593, -7.138207]
     test_list.append(discadj_axial_stage)
 
     ###################################
@@ -223,7 +232,7 @@ def main():
     discadj_fea.cfg_file  = "configAD_fem.cfg"
     discadj_fea.test_iter = 4
     discadj_fea.test_vals = [-2.849715, -3.238627, -0.000364, -8.708700]
-    discadj_fea.test_vals_aarch64 = [-2.849588, -3.238523, -0.000364, -8.708700]
+    discadj_fea.test_vals_aarch64 = [-2.849289, -3.238312, -0.000364, -8.708700]
     discadj_fea.tol               = 0.00007
     test_list.append(discadj_fea)
 
@@ -249,7 +258,6 @@ def main():
     discadj_fsi.cfg_file  = "config.cfg"
     discadj_fsi.test_iter = 6
     discadj_fsi.test_vals = [6.000000, -1.956662, -3.071318, 0.000440, -1.062800]
-    discadj_fsi.test_vals_aarch64 = [6.000000, -1.956662, -3.071318, 0.000440, -1.062800]
     test_list.append(discadj_fsi)
 
     ###################################
@@ -294,7 +302,6 @@ def main():
     discadj_rht.command        = TestCase.Command(exec = "discrete_adjoint.py", param = "-f")
     discadj_rht.timeout        = 1600
     discadj_rht.reference_file = "of_grad_cd.csv.ref"
-    discadj_rht.reference_file_aarch64 = "of_grad_cd_aarch64.csv.ref"
     discadj_rht.test_file      = "of_grad_cd.csv"
     discadj_rht.enabled_with_asan = False
     pass_list.append(discadj_rht.run_filediff(args.tsan, args.asan, args.tapetests))
@@ -340,7 +347,6 @@ def main():
     discadj_euler_py.command   = TestCase.Command(exec = "discrete_adjoint.py", param = "-f")
     discadj_euler_py.timeout   = 1600
     discadj_euler_py.reference_file = "of_grad_cd_disc.dat.ref"
-    discadj_euler_py.reference_file_aarch64 = "of_grad_cd_disc_aarch64.dat.ref"
     discadj_euler_py.test_file = "of_grad_cd.dat"
     discadj_euler_py.enabled_with_asan = False
     pass_list.append(discadj_euler_py.run_filediff(args.tsan, args.asan, args.tapetests))
@@ -368,7 +374,6 @@ def main():
     discadj_multiple_ffd_py.command   = TestCase.Command(exec = "discrete_adjoint.py", param = "-f")
     discadj_multiple_ffd_py.timeout   = 1600
     discadj_multiple_ffd_py.reference_file = "of_grad_cd.dat.ref"
-    discadj_multiple_ffd_py.reference_file_aarch64 = "of_grad_cd_aarch64.dat.ref"
     discadj_multiple_ffd_py.test_file = "of_grad_cd.dat"
     discadj_multiple_ffd_py.enabled_with_asan = False
     pass_list.append(discadj_multiple_ffd_py.run_filediff(args.tsan, args.asan, args.tapetests))
@@ -382,7 +387,6 @@ def main():
     directdiff_euler_py.command   = TestCase.Command(exec = "direct_differentiation.py", param = "-f")
     directdiff_euler_py.timeout   = 1600
     directdiff_euler_py.reference_file = "of_grad_directdiff.dat.ref"
-    directdiff_euler_py.reference_file_aarch64 = "of_grad_directdiff_aarch64.dat.ref"
     directdiff_euler_py.test_file = "DIRECTDIFF/of_grad_directdiff.dat"
     directdiff_euler_py.enabled_with_asan = False
     pass_list.append(directdiff_euler_py.run_filediff(args.tsan, args.asan, args.tapetests))
@@ -396,7 +400,6 @@ def main():
     directdiff_multiple_ffd_py.command   = TestCase.Command(exec = "direct_differentiation.py", param = "-f")
     directdiff_multiple_ffd_py.timeout   = 1600
     directdiff_multiple_ffd_py.reference_file = "of_grad_directdiff.dat.ref"
-    directdiff_multiple_ffd_py.reference_file_aarch64 = "of_grad_directdiff_aarch64.dat.ref"
     directdiff_multiple_ffd_py.test_file = "DIRECTDIFF/of_grad_directdiff.dat"
     directdiff_multiple_ffd_py.enabled_with_asan = False
     pass_list.append(directdiff_multiple_ffd_py.run_filediff(args.tsan, args.asan, args.tapetests))

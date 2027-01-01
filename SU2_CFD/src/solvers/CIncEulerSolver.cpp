@@ -130,6 +130,8 @@ CIncEulerSolver::CIncEulerSolver(CGeometry *geometry, CConfig *config, unsigned 
   for (iMarker = 0; iMarker < nMarker; iMarker++)
     nVertex[iMarker] = geometry->nVertex[iMarker];
 
+  nBackflowFaces.resize(nMarker, 0);
+
   /*--- Perform the non-dimensionalization for the flow equations using the
    specified reference values. ---*/
 
@@ -1712,10 +1714,9 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
     SU2_OMP_FOR_STAT(omp_chunk_size)
     for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++) {
 
-      /*--- Load the conservative variables ---*/
+      /*--- Load the primitive variables ---*/
 
-      numerics->SetConservative(nodes->GetSolution(iPoint),
-                                nodes->GetSolution(iPoint));
+      numerics->SetPrimitive(nodes->GetPrimitive(iPoint), nullptr);
 
       /*--- Set incompressible density  ---*/
 
@@ -1733,6 +1734,10 @@ void CIncEulerSolver::Source_Residual(CGeometry *geometry, CSolver **solver_cont
       /*--- Add the source residual to the total ---*/
 
       LinSysRes.AddBlock(iPoint, residual);
+
+      /*--- Add the implicit Jacobian contribution ---*/
+
+      if (implicit) Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
 
     }
     END_SU2_OMP_FOR
@@ -2350,6 +2355,7 @@ void CIncEulerSolver::SetPreconditioner(const CConfig *config, unsigned long iPo
   su2double  Velocity[MAXNDIM] = {0.0};
 
   bool variable_density = (config->GetVariable_Density_Model());
+  bool time_stepping    = (config->GetTime_Marching() == TIME_MARCHING::TIME_STEPPING);
   bool implicit         = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
   bool energy           = config->GetEnergy_Equation();
 
@@ -2368,7 +2374,9 @@ void CIncEulerSolver::SetPreconditioner(const CConfig *config, unsigned long iPo
    preconditioning matrix. For now, the only option is the ideal gas
    law, but in the future, dRhodh should be in the fluid model. ---*/
 
-  if (variable_density) {
+  /*--- Only pressure stores mass in pseudo-time, physical time steps also need the density change. ---*/
+
+  if (variable_density && time_stepping) {
     dRhodh = -Density / (Cp * Temperature);
   } else {
     dRhodh = 0.0;
@@ -2975,7 +2983,9 @@ void CIncEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container,
   string Marker_Tag  = config->GetMarker_All_TagBound(val_marker);
 
   su2double Normal[MAXNDIM] = {0.0};
+  unsigned long nBackflow_loc = 0;
 
+  const bool backflow_prevention = config->GetInc_Outlet_BackflowPrevention_Active();
   INC_OUTLET_TYPE Kind_Outlet = config->GetKind_Inc_Outlet(Marker_Tag);
 
   /*--- Loop over all the vertices on this boundary marker ---*/
@@ -3009,6 +3019,14 @@ void CIncEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container,
     /*--- Store the current static pressure for clarity. ---*/
 
     P_domain = nodes->GetPressure(iPoint);
+
+    /*--- Compute the face area and normal velocity relative to the grid (positive = outflow, negative = backflow). ---*/
+
+    const su2double Area = GeometryToolbox::Norm(nDim, Normal);
+    su2double Vn = GeometryToolbox::DotProduct(nDim, &V_domain[prim_idx.Velocity()], Normal) / Area;
+    if (dynamic_grid) Vn -= GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), Normal) / Area;
+
+    nBackflow_loc += (Vn < 0.0);
 
     /*--- Compute a boundary value for the pressure depending on whether
      we are prescribing a back pressure or a mass flow target. ---*/
@@ -3083,6 +3101,13 @@ void CIncEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container,
 
     }
 
+    /*--- On backflow faces, reflect the normal velocity of the ghost state so that it points outward. ---*/
+
+    if (Vn < 0.0 && backflow_prevention) {
+      for (iDim = 0; iDim < nDim; iDim++)
+        V_outlet[iDim + prim_idx.Velocity()] -= 2.0 * Vn * Normal[iDim] / Area;
+    }
+
     /*--- Neumann condition for the temperature. ---*/
 
     V_outlet[prim_idx.Temperature()] = nodes->GetTemperature(iPoint);
@@ -3112,16 +3137,16 @@ void CIncEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container,
       conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint),
                                 geometry->nodes->GetGridVel(iPoint));
 
-    /*--- Set the edge mass flux ---*/
+    /*--- Set the edge mass flux from the ghost velocity, which equals the interior one unless mirrored. ---*/
 
     if (pressure_based) {
       su2double ProjVelocity = 0.0;
       if (dynamic_grid)
         for (iDim = 0; iDim < nDim; iDim++)
-          ProjVelocity += (V_domain[iDim+prim_idx.Velocity()] - geometry->nodes->GetGridVel(iPoint)[iDim]) * Normal[iDim];
+          ProjVelocity += (V_outlet[iDim+prim_idx.Velocity()] - geometry->nodes->GetGridVel(iPoint)[iDim]) * Normal[iDim];
       else
         for (iDim = 0; iDim < nDim; iDim++)
-          ProjVelocity += V_domain[iDim+prim_idx.Velocity()] * Normal[iDim];
+          ProjVelocity += V_outlet[iDim+prim_idx.Velocity()] * Normal[iDim];
       su2double MeanDensity = 0.5 * (V_domain[prim_idx.Density()] + V_outlet[prim_idx.Density()]);
       su2double MassFlux = MeanDensity * ProjVelocity;
       conv_numerics->SetMassFlux(MassFlux);
@@ -3183,6 +3208,12 @@ void CIncEulerSolver::BC_Outlet(CGeometry *geometry, CSolver **solver_container,
 
   }
   END_SU2_OMP_FOR
+
+  /*--- Store the backflow face count of the finest grid, summed over threads. ---*/
+  if (geometry->GetMGLevel() == MESH_0) {
+    SU2_OMP_SAFE_GLOBAL_ACCESS(nBackflowFaces[val_marker] = 0;)
+    atomicAdd(nBackflow_loc, nBackflowFaces[val_marker]);
+  }
 
 }
 
@@ -3680,16 +3711,14 @@ void CIncEulerSolver::PrintVerificationError(const CConfig *config) const {
 void CIncEulerSolver::LoadRestart(CGeometry **geometry, CSolver ***solver, CConfig *config, int val_iter, bool val_update_geo) {
   SU2_ZONE_SCOPED
 
-  /*--- With energy disabled the flow keeps its initial enthalpy. A weakly coupled
-   heat solver writes its own temperature column before the remaining fields. ---*/
+  /*--- With energy disabled the flow keeps its initial enthalpy. ---*/
 
   const bool energy = config->GetEnergy_Equation();
   const unsigned short nVar_Flow = energy ? nVar : nVar - 1;
-  const unsigned short nVar_Restart = config->GetWeakly_Coupled_Heat() ? nVar : nVar_Flow;
   su2double Solution[MAXNVAR] = {0.0};
   if (!energy) Solution[nVar-1] = Enthalpy_Inf;
 
-  LoadRestart_impl(geometry, solver, config, val_iter, val_update_geo, Solution, nVar_Restart, nVar_Flow);
+  LoadRestart_impl(geometry, solver, config, val_iter, val_update_geo, Solution, nVar_Flow);
 
   if (pressure_based) {
 
@@ -3795,7 +3824,7 @@ void CIncEulerSolver::ComputeEdgeMassFluxesRhieChow(CGeometry *geometry, CSolver
 
   unsigned short iDim;
   unsigned long iPoint, jPoint;
-  const su2double *Normal = nullptr, *Coord_i, *Coord_j, *GridVel_i,*GridVel_j;
+  const su2double *Normal = nullptr, *Coord_i, *Coord_j, *GridVel_i = nullptr, *GridVel_j = nullptr;
   su2double GradPressure_f[MAXNDIM], GradPressure_avg[MAXNDIM], Edge_Vector[MAXNDIM], dist_ij_2, Coeff_Mom;
 
   CSolver* poisson_solver = solver_container[POISSON_SOL];
