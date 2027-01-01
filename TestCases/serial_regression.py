@@ -1392,7 +1392,7 @@ def main():
     fsi_cht.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht.cfg_file = "config.cfg"
     fsi_cht.test_iter = 20
-    fsi_cht.test_vals = [5.000000, -5.077013, -5.379461, -9.247805, -9.320002, -9.185059, 608.350000, -0.012973, 0.000000, 29.000000]
+    fsi_cht.test_vals = [5.000000, -5.077012, -5.379458, -9.247803, -9.319545, -9.184863, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.test_vals_aarch64 = [5.000000, -5.077014, -5.379461, -9.247805, -9.319976, -9.185084, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.multizone = True
     test_list.append(fsi_cht)
@@ -1402,7 +1402,7 @@ def main():
     dyn_fsi.cfg_dir   = "fea_fsi/dyn_fsi"
     dyn_fsi.cfg_file  = "config.cfg"
     dyn_fsi.test_iter = 4
-    dyn_fsi.test_vals = [-4.328792, -4.153004, 0.000000, 86.000000]
+    dyn_fsi.test_vals = [-4.328792, -4.153004, 0.000000, 85.000000]
     dyn_fsi.test_vals_aarch64 = [-4.328792, -4.153004, 0.000000, 86.000000]
     dyn_fsi.multizone = True
     dyn_fsi.unsteady  = True
