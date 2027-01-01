@@ -180,8 +180,9 @@ void CDiscAdjMultizoneDriver::Preprocess(unsigned long TimeIter) {
                                                    grid_movement, FFDBox, iZone, INST_0);
   }
 
-  /*--- The coordinates are now the ones of the direct time step that is solved, but the last geometry update was for
-   *    the files that were loaded last (older time levels). Update it, and then renew the interface maps. ---*/
+  /*--- The coordinates are now the ones of the direct time step that is solved, but the normals still belong to the
+   *    file that was loaded last (an older time level). In 3D the sliding mesh uses the normals of the interface, so
+   *    update the geometry before the interface maps. ---*/
 
   if (time_domain) {
     for (iZone = 0; iZone < nZone; iZone++) {

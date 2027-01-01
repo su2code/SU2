@@ -2053,7 +2053,6 @@ def main():
     channel_3D.cfg_file  = "channel_3D_WA.cfg"
     channel_3D.test_iter = 2
     channel_3D.test_vals = [2.000000, 0.000000, 0.633463, 0.525179, 0.431829]
-    channel_3D.test_vals_aarch64 = [2.000000, 0.000000, 0.632793, 0.522796, 0.423478]
     channel_3D.unsteady  = True
     channel_3D.multizone = True
     test_list.append(channel_3D)
@@ -2237,7 +2236,7 @@ def main():
     dyn_fsi.unsteady  = True
     test_list.append(dyn_fsi)
 
-    # FSI, 2d, unsteady, with a prescribed motion of zero rate in the fluid zone
+    # FSI, 2d, unsteady, with a prescribed mesh motion of zero rate
     dyn_fsi_motion           = TestCase('dyn_fsi_motion')
     dyn_fsi_motion.cfg_dir   = "fea_fsi/dyn_fsi"
     dyn_fsi_motion.cfg_file  = "fluid_motion.cfg"

@@ -275,10 +275,7 @@ void CMultizoneDriver::Preprocess(unsigned long TimeIter) {
 
   DynamicMeshUpdate(TimeIter);
 
-  /*--- Updating zone interface communication patterns for unsteady problems with pre-fixed motion in the config file ---*/
-
   UpdateInterfaceMaps();
-
 }
 
 void CMultizoneDriver::UpdateInterfaceMaps() {
