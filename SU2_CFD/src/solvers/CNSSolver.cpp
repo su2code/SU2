@@ -99,13 +99,19 @@ void CNSSolver::Preprocessing(CGeometry *geometry, CSolver **solver_container, C
     }
   }
 
-  /*--- Compute gradient of the primitive variables ---*/
+  /*--- The viscous fluxes of the coarse levels do not use the primitive gradient. It is computed there only for
+   *    the terms below, and in the output call for the turbulence model during the full-multigrid startup. ---*/
 
-  if (config->GetKind_Gradient_Method() == GREEN_GAUSS) {
-    SetPrimitive_Gradient_GG(geometry, config);
-  }
-  else if (config->GetKind_Gradient_Method() == WEIGHTED_LEAST_SQUARES) {
-    SetPrimitive_Gradient_LS(geometry, config);
+  const bool coarseGradient = wall_functions || config->GetAxisymmetric() || config->GetDynamic_Grid() ||
+                              config->GetVorticityConfinement();
+
+  if (iMesh == MESH_0 || Output || coarseGradient) {
+    if (config->GetKind_Gradient_Method() == GREEN_GAUSS) {
+      SetPrimitive_Gradient_GG(geometry, config);
+    }
+    else if (config->GetKind_Gradient_Method() == WEIGHTED_LEAST_SQUARES) {
+      SetPrimitive_Gradient_LS(geometry, config);
+    }
   }
 
   if (Output) ompMasterAssignBarrier(nPrimVarGrad, nPrimVarGrad_bak);
@@ -566,7 +572,7 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
         const su2double oneOnRho = 1.0 / nodes->GetDensity(iPoint);
         const su2double oneOnCv = (Gamma - 1.0) / config->GetGas_ConstantND();
         const su2double Vel2 = nodes->GetVelocity2(iPoint);
-        const su2double dTdrho = oneOnRho * ( -Tinfinity + oneOnCv * 0.5 * Vel2);
+        const su2double dTdrho = oneOnRho * (-nodes->GetTemperature(iPoint) + oneOnCv * 0.5 * Vel2);
         const su2double dTdrhoe = oneOnCv * oneOnRho;
 
         /*--- Total specific energy: e=c_v*T+1/2*v^2 => T=1/c_v(rho*e/rho - 1/2||rho v||^2/rho^2).

@@ -10,6 +10,7 @@ su2_cfd_tests = files(['Common/CConfig_tests.cpp',
                        'Common/geometry/CGeometry_test.cpp',
                        'Common/toolboxes/CQuasiNewtonInvLeastSquares_tests.cpp',
                        'Common/toolboxes/C1DInterpolation_tests.cpp',
+                       'Common/interface_interpolation/CSlidingMesh_tests.cpp',
                        'Common/interface_interpolation/CIsoparametric_tests.cpp',
                        'Common/vectorization.cpp',
                        'Common/toolboxes/ndflattener_tests.cpp',
@@ -45,6 +46,7 @@ su2_cfd_tests = files(['Common/CConfig_tests.cpp',
                        'SU2_CFD/solvers/incompressible_restart_tests.cpp',
                        'SU2_CFD/solvers/pressure_outlet_backflow_tests.cpp',
                        'SU2_CFD/solvers/pressure_outlet_boundary_tests.cpp',
+                       'SU2_CFD/solvers/heat_transfer_wall_tests.cpp',
                        'SU2_CFD/solvers/sa_rough_wall_tests.cpp',
                        'SU2_CFD/solvers/turbo_pressure_outlet_tests.cpp',
                        'SU2_CFD/solvers/moving_wall_tests.cpp',
@@ -60,6 +62,7 @@ su2_cfd_tests = files(['Common/CConfig_tests.cpp',
                        'Common/toolboxes/random_toolbox_tests.cpp',
                        'Common/linear_algebra/quantization_tests.cpp',
                        'Common/linear_algebra/edge_residual_blocks_tests.cpp',
+                       'Common/linear_algebra/diagonal_couplings_tests.cpp',
                        'Common/interface_interpolation/CSlidingMesh_intersection_tests.cpp'])
 
 # Reverse-mode (algorithmic differentiation) tests:
@@ -71,6 +74,7 @@ su2_cfd_tests_ad = files(['Common/CConfig_tests.cpp',
                           'SU2_CFD/solvers/under_relaxation_ad_tests.cpp',
                           'SU2_CFD/fluid/CFluidModel_tests_AD.cpp',
                           'Common/toolboxes/multilayer_perceptron/MLP_Jacobian_tests.cpp',
+                          'Common/interface_interpolation/CSlidingMesh_tests.cpp',
                           'Common/interface_interpolation/CSlidingMesh_intersection_tests.cpp'])
 
 # Forward-mode (direct differentiation) tests:

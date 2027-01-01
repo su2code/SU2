@@ -28,7 +28,14 @@ CASES = (
         "TurbConversionRough",
         "RESTART_TURB_CONVERSION is not available with SA and WALL_ROUGHNESS",
     ),
+    ("HeatTransferWallRadiation", "MARKER_HEATTRANSFER is not implemented for"),
+    ("HeatTransferWallWeaklyCoupledHeat", "MARKER_HEATTRANSFER is not implemented for"),
+    (
+        "HeatTransferWallPressureBased",
+        "PRESSURE_BASED does not support MARKER_HEATTRANSFER",
+    ),
     ("CanteraFlameFront", "FLAME_FRONT is not available"),
+    ("CanteraSparkNoEnergy", "requires INC_ENERGY_EQUATION= YES"),
 )
 
 

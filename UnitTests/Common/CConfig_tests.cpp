@@ -82,6 +82,14 @@ const std::string heat_equation_options =
     "MARKER_ISOTHERMAL= (x_minus, 300.0, x_plus, 300.0)\n"
     "MARKER_HEATFLUX= (y_minus, 0.0, y_plus, 0.0)\n";
 
+/*--- The incompressible case above with a heat transfer wall instead of the upper heat flux wall. ---*/
+std::string HeatTransferWallOptions() {
+  auto options = base_options;
+  const std::string wall = ", y_plus, 0.0";
+  options.erase(options.find(wall), wall.size());
+  return options + "MARKER_HEATTRANSFER= (y_plus, 10.0, 300.0)\n";
+}
+
 /*--- Builds a config with the output left on, so that the message of SU2_MPI::Error reaches the runner. ---*/
 void BuildConfig(const std::string& options) {
   std::stringstream ss(options);
@@ -176,11 +184,34 @@ TEST_CASE("RESTART_TURB_CONVERSION without a restart is not rejected", "[Config]
   }
 }
 
+TEST_CASE("Heat transfer walls are rejected with radiation", "[.HeatTransferWallRadiation]") {
+  BuildConfig(HeatTransferWallOptions() + ideal_gas_options + "RADIATION_MODEL= P1\n");
+  SUCCEED("MARKER_HEATTRANSFER with RADIATION_MODEL was not rejected");
+}
+
+TEST_CASE("Heat transfer walls are rejected with weakly coupled heat", "[.HeatTransferWallWeaklyCoupledHeat]") {
+  BuildConfig(HeatTransferWallOptions() + "WEAKLY_COUPLED_HEAT_EQUATION= YES\n");
+  SUCCEED("MARKER_HEATTRANSFER with WEAKLY_COUPLED_HEAT_EQUATION was not rejected");
+}
+
+TEST_CASE("Heat transfer walls are rejected by the pressure-based solver", "[.HeatTransferWallPressureBased]") {
+  /*--- AD builds solve the discrete adjoint by default, which this solver rejects first. ---*/
+  BuildConfig(HeatTransferWallOptions() + "MATH_PROBLEM= DIRECT\nKIND_INCOMP_SYSTEM= PRESSURE_BASED\n");
+  SUCCEED("MARKER_HEATTRANSFER with KIND_INCOMP_SYSTEM= PRESSURE_BASED was not rejected");
+}
+
 TEST_CASE("Cantera combustion rejects the flame front ignition", "[.CanteraFlameFront]") {
   BuildConfig(base_options +
               "INC_DENSITY_MODEL= VARIABLE\nFLUID_MODEL= FLUID_CANTERA\nCANTERA_COMBUSTION= YES\n"
               "KIND_SCALAR_MODEL= SPECIES_TRANSPORT\nSPECIES_INIT= 1.0\nFLAME_INIT_METHOD= FLAME_FRONT\n");
   SUCCEED("FLAME_FRONT was not rejected");
+}
+
+TEST_CASE("Cantera spark requires the energy equation", "[.CanteraSparkNoEnergy]") {
+  BuildConfig(base_options +
+              "INC_DENSITY_MODEL= VARIABLE\nFLUID_MODEL= FLUID_CANTERA\nCANTERA_COMBUSTION= YES\n"
+              "KIND_SCALAR_MODEL= SPECIES_TRANSPORT\nSPECIES_INIT= 1.0\nFLAME_INIT_METHOD= SPARK\n");
+  SUCCEED("The spark without energy equation was not rejected");
 }
 
 TEST_CASE("Iteration counter of the spark ignition", "[Config]") {
