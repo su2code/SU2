@@ -160,7 +160,7 @@ class CUpwAUSMPLUSM_NEMO final : public CUpwAUSM_SLAU_Base_NEMO {
                                           su2double* interface_soundspeed) override;
 
   /*!
-   * \brief Compute the Jacobians of the AUSM+M flux, exact for constant pressure sensors.
+   * \brief Compute the Jacobians of the AUSM+M flux, exact at first order for constant pressure sensors.
    * \param[out] val_Jacobian_i - Jacobian of the numerical method at node i (implicit computation).
    * \param[out] val_Jacobian_j - Jacobian of the numerical method at node j (implicit computation).
    */
