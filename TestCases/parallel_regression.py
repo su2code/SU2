@@ -1697,6 +1697,14 @@ def main():
     cavity.test_vals = [-7.769297, -2.307674, 0.011145, 0.009003]
     test_list.append(cavity)
 
+    # Laminar Taylor-Couette flow, rotating adiabatic inner wall (MOVING_WALL), isothermal outer wall
+    taylor_couette           = TestCase('taylor_couette')
+    taylor_couette.cfg_dir   = "moving_wall/taylor_couette"
+    taylor_couette.cfg_file  = "lam_taylor_couette.cfg"
+    taylor_couette.test_iter = 20
+    taylor_couette.test_vals = [-2.445014, 2.923388, 307.300000, 307.300000]
+    test_list.append(taylor_couette)
+
     # Spinning cylinder
     spinning_cylinder           = TestCase('spinning_cylinder')
     spinning_cylinder.cfg_dir   = "moving_wall/spinning_cylinder"
