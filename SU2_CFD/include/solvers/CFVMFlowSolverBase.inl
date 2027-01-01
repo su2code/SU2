@@ -3164,7 +3164,9 @@ void CFVMFlowSolverBase<V, FlowRegime>::MultigridProjectEulerWall(CGeometry* geo
   const bool compressibleProjection = FlowRegime == ENUM_REGIME::COMPRESSIBLE && iVel == 1 && nVar == nDim + 2;
 
   for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
-    if (config->GetMarker_All_KindBC(iMarker) != EULER_WALL) continue;
+    /*--- Symmetry planes impose the same condition as Euler walls, see BC_Sym_Plane. ---*/
+    const auto kindBC = config->GetMarker_All_KindBC(iMarker);
+    if (kindBC != EULER_WALL && kindBC != SYMMETRY_PLANE) continue;
 
     SU2_OMP_FOR_STAT(32)
     for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; iVertex++) {
