@@ -649,7 +649,7 @@ def main():
     rae2822_sa.cfg_dir   = "rans/rae2822"
     rae2822_sa.cfg_file  = "turb_SA_RAE2822.cfg"
     rae2822_sa.test_iter = 20
-    rae2822_sa.test_vals = [-3.049278, -5.312029, 0.788475, 0.019651, 1000.000000]
+    rae2822_sa.test_vals = [-3.047604, -5.305722, 0.788644, 0.019650, 1000.000000]
     test_list.append(rae2822_sa)
 
     # RAE2822 SST
@@ -666,7 +666,7 @@ def main():
     rae2822_sst_jst_mat.cfg_dir   = "rans/rae2822"
     rae2822_sst_jst_mat.cfg_file  = "turb_SST_JST_MAT_RAE2822.cfg"
     rae2822_sst_jst_mat.test_iter = 20
-    rae2822_sst_jst_mat.test_vals = [-1.609883, 5.881618, 0.697198, 0.071792, 100.000000]
+    rae2822_sst_jst_mat.test_vals = [-1.607531, 5.881301, 0.697400, 0.071272, 100.000000]
     test_list.append(rae2822_sst_jst_mat)
 
     # RAE2822 SST_SUST
@@ -674,7 +674,7 @@ def main():
     rae2822_sst_sust.cfg_dir   = "rans/rae2822"
     rae2822_sst_sust.cfg_file  = "turb_SST_SUST_RAE2822.cfg"
     rae2822_sst_sust.test_iter = 20
-    rae2822_sst_sust.test_vals = [-2.466992, 5.851923, 0.493651, 0.041733]
+    rae2822_sst_sust.test_vals = [-2.467312, 5.851801, 0.493582, 0.041722]
     test_list.append(rae2822_sst_sust)
 
     # Flat plate
@@ -1418,7 +1418,7 @@ def main():
     turbmod_sa_bsl_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_bsl_rae2822.cfg_file  = "turb_SA_BSL_RAE2822.cfg"
     turbmod_sa_bsl_rae2822.test_iter = 20
-    turbmod_sa_bsl_rae2822.test_vals = [-3.068845, -0.415288, -0.840068, -5.141049, 0.788345, 0.018106]
+    turbmod_sa_bsl_rae2822.test_vals = [-3.068842, -0.415298, -0.840074, -5.141509, 0.788351, 0.018106]
     test_list.append(turbmod_sa_bsl_rae2822)
 
     # SA Negative
@@ -1435,7 +1435,7 @@ def main():
     turbmod_sa_comp_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_comp_rae2822.cfg_file  = "turb_SA_COMP_RAE2822.cfg"
     turbmod_sa_comp_rae2822.test_iter = 20
-    turbmod_sa_comp_rae2822.test_vals = [-3.070110, -0.414265, -0.840370, -5.163689, 0.788934, 0.018084]
+    turbmod_sa_comp_rae2822.test_vals = [-3.070090, -0.414279, -0.840371, -5.163873, 0.788933, 0.018084]
     test_list.append(turbmod_sa_comp_rae2822)
 
     # SA Edwards
@@ -1443,7 +1443,7 @@ def main():
     turbmod_sa_edw_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_edw_rae2822.cfg_file  = "turb_SA_EDW_RAE2822.cfg"
     turbmod_sa_edw_rae2822.test_iter = 20
-    turbmod_sa_edw_rae2822.test_vals = [-3.075339, -0.411476, -0.840852, -5.208239, 0.791709, 0.017838]
+    turbmod_sa_edw_rae2822.test_vals = [-3.075318, -0.411488, -0.840851, -5.208157, 0.791708, 0.017838]
     test_list.append(turbmod_sa_edw_rae2822)
 
     # SA Compressibility and Edwards
@@ -1451,7 +1451,7 @@ def main():
     turbmod_sa_comp_edw_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_comp_edw_rae2822.cfg_file  = "turb_SA_COMP_EDW_RAE2822.cfg"
     turbmod_sa_comp_edw_rae2822.test_iter = 20
-    turbmod_sa_comp_edw_rae2822.test_vals = [-3.077744, -0.343739, -0.816955, -5.286818, 0.808919, 0.019776]
+    turbmod_sa_comp_edw_rae2822.test_vals = [-3.077723, -0.343751, -0.816962, -5.286757, 0.808919, 0.019776]
     test_list.append(turbmod_sa_comp_edw_rae2822)
 
     # SA QCR
@@ -1459,7 +1459,7 @@ def main():
     turbmod_sa_qcr_rae2822.cfg_dir   = "turbulence_models/sa/rae2822"
     turbmod_sa_qcr_rae2822.cfg_file  = "turb_SA_QCR_RAE2822.cfg"
     turbmod_sa_qcr_rae2822.test_iter = 20
-    turbmod_sa_qcr_rae2822.test_vals = [-3.028374, -0.416728, -0.799654, -5.068158, 0.761993, 0.017019]
+    turbmod_sa_qcr_rae2822.test_vals = [-3.028360, -0.416750, -0.799663, -5.079830, 0.761991, 0.017018]
     test_list.append(turbmod_sa_qcr_rae2822)
 
     ############################

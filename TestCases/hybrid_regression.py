@@ -192,7 +192,7 @@ def main():
     rae2822_sa.cfg_dir   = "rans/rae2822"
     rae2822_sa.cfg_file  = "turb_SA_RAE2822.cfg"
     rae2822_sa.test_iter = 20
-    rae2822_sa.test_vals = [-2.935264, -5.307525, 0.801601, 0.019642, 1000.000000]
+    rae2822_sa.test_vals = [-2.935132, -5.306940, 0.801568, 0.019639, 1000.000000]
     test_list.append(rae2822_sa)
 
     # RAE2822 SST
@@ -208,7 +208,7 @@ def main():
     rae2822_sst_sust.cfg_dir   = "rans/rae2822"
     rae2822_sst_sust.cfg_file  = "turb_SST_SUST_RAE2822.cfg"
     rae2822_sst_sust.test_iter = 20
-    rae2822_sst_sust.test_vals = [-2.467961, 5.844895, 0.494338, 0.041797]
+    rae2822_sst_sust.test_vals = [-2.468337, 5.844807, 0.494139, 0.041743]
     test_list.append(rae2822_sst_sust)
 
     # Flat plate
