@@ -61,16 +61,6 @@ CNSSolver::CNSSolver(CGeometry *geometry, CConfig *config, unsigned short iMesh)
   Viscosity_Inf   = config->GetViscosity_FreeStreamND();
   Prandtl_Turb    = config->GetPrandtl_Turb();
 
-  /*--- The momentum part of the convective edge fluxes is kept for the energy equation of no-slip walls that move
-   *    other than by a uniform translation (see SetWallFrameEnergyEquation). ---*/
-
-  for (auto iMarker = 0u; iMarker < nMarker; iMarker++) {
-    if (IsNoSlipWall(config->GetMarker_All_KindBC(iMarker)) && !geometry->GetWallMotion(config, iMarker).uniformTranslation)
-      StoreEdgeConvMomentumFluxes = true;
-  }
-  if (StoreEdgeConvMomentumFluxes)
-    EdgeConvMomentumFluxes.Initialize(geometry->GetnEdge(), geometry->GetnEdge(), nDim, nullptr);
-
   /*--- Initialize the seed values for forward mode differentiation. ---*/
 
   switch(config->GetDirectDiff()) {
@@ -355,8 +345,7 @@ void CNSSolver::SetRoe_Dissipation(CGeometry *geometry, CConfig *config, CSolver
 }
 
 void CNSSolver::SetWallFrameEnergyEquation(const CGeometry* geometry, const CConfig* config,
-                                           unsigned short val_marker, unsigned long iPoint, bool tractionWork,
-                                           bool implicit) {
+                                           unsigned short val_marker, unsigned long iPoint, bool implicit) {
   SU2_ZONE_SCOPED
 
   /*--- The no-slip BC gives the node the grid velocity v_g, i.e. it is at rest in the frame of the wall.
@@ -378,35 +367,16 @@ void CNSSolver::SetWallFrameEnergyEquation(const CGeometry* geometry, const CCon
   const su2double GridVel2 = GeometryToolbox::SquaredNorm(nDim, GridVel);
   const auto iEnergy = nDim + 1;
 
-  /*--- The momentum residual R_m of the node (fluxes, dual-time and source terms) is the force that holds it at v_g.
-   *    For a uniform translation v_g.R_m is the work consistent with the conserved linear momentum. If the wall
-   *    velocity varies along the wall (rotation, pitching, deformation), the convective momentum fluxes of the node's
-   *    edges and their numerical dissipation, which the scheme does not balance in angular momentum, would do work
-   *    that no force on the wall does. There they are replaced by the wall pressure on the node's face, so that the
-   *    work is that of the wall traction (pressure and viscous fluxes, with wall functions where active), plus the
-   *    dual-time and source terms of R_m. ---*/
-
-  su2double Force[MAXNDIM] = {0.0};
-  for (auto iDim = 0u; iDim < nDim; iDim++) Force[iDim] = LinSysRes(iPoint, iDim + 1);
-
-  if (tractionWork) {
-    const auto* Normal = geometry->vertex[val_marker][geometry->nodes->GetVertex(iPoint, val_marker)]->GetNormal();
-    const su2double Pressure = nodes->GetPressure(iPoint);
-    for (auto iDim = 0u; iDim < nDim; iDim++) Force[iDim] += Pressure * Normal[iDim];
-    for (const auto iEdge : geometry->nodes->GetEdges(iPoint)) {
-      const su2double sign = (geometry->edges->GetNode(iEdge, 0) == iPoint) ? 1.0 : -1.0;
-      for (auto iDim = 0u; iDim < nDim; iDim++) Force[iDim] -= sign * EdgeConvMomentumFluxes(iEdge, iDim);
-    }
-  }
+  /*--- The momentum residual R_m of the node (fluxes, dual-time and source terms) is the force that holds it at v_g,
+   *    and v_g.R_m is the work that force does. ---*/
 
   su2double Correction = GridVel2 * LinSysRes(iPoint, 0);
-  for (auto iDim = 0u; iDim < nDim; iDim++) Correction -= GridVel[iDim] * Force[iDim];
+  for (auto iDim = 0u; iDim < nDim; iDim++) Correction -= GridVel[iDim] * LinSysRes(iPoint, iDim + 1);
   LinSysRes(iPoint, iEnergy) += Correction;
 
   if (!implicit) return;
 
-  /*--- Same row operation on the Jacobian, with R_m also where the work is that of the traction (the convective part
-   *    replaced in F is small; the Jacobian is an approximation). Block views also handle quantized storage. ---*/
+  /*--- Same row operation on the Jacobian. Block views also handle quantized storage. ---*/
 
   su2mixedfloat Vg[MAXNDIM] = {0.0};
   for (auto iDim = 0u; iDim < nDim; iDim++) Vg[iDim] = static_cast<su2mixedfloat>(SU2_TYPE::GetValue(GridVel[iDim]));
@@ -478,11 +448,6 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
       Jacobian_i[iVar] = new su2double [nVar] ();
   }
 
-  /*--- On moving walls whose velocity varies along the wall, the energy equation of the wall nodes takes the work of
-   *    the wall traction (see SetWallFrameEnergyEquation). ---*/
-
-  const bool tractionWork = StoreEdgeConvMomentumFluxes && !geometry->GetWallMotion(config, val_marker).uniformTranslation;
-
   /*--- Loop over all of the vertices on this boundary marker ---*/
 
   SU2_OMP_FOR_DYN(OMP_MIN_SIZE)
@@ -519,7 +484,7 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
 
     if (dynamic_grid) {
       nodes->SetVelocity_Old(iPoint, geometry->nodes->GetGridVel(iPoint));
-      SetWallFrameEnergyEquation(geometry, config, val_marker, iPoint, tractionWork, implicit);
+      SetWallFrameEnergyEquation(geometry, config, val_marker, iPoint, implicit);
     }
     else {
       su2double zero[MAXNDIM] = {0.0};
@@ -644,11 +609,6 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
       Jacobian_i[iVar] = new su2double [nVar] ();
   }
 
-  /*--- On moving walls whose velocity varies along the wall, the energy equation of the wall nodes takes the work of
-   *    the wall traction (see SetWallFrameEnergyEquation). ---*/
-
-  const bool tractionWork = StoreEdgeConvMomentumFluxes && !geometry->GetWallMotion(config, val_marker).uniformTranslation;
-
   /*--- Loop over boundary points ---*/
 
   SU2_OMP_FOR_DYN(OMP_MIN_SIZE)
@@ -683,7 +643,7 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
 
     if (dynamic_grid) {
       nodes->SetVelocity_Old(iPoint, geometry->nodes->GetGridVel(iPoint));
-      SetWallFrameEnergyEquation(geometry, config, val_marker, iPoint, tractionWork, implicit);
+      SetWallFrameEnergyEquation(geometry, config, val_marker, iPoint, implicit);
     } else {
       su2double zero[MAXNDIM] = {0.0};
       nodes->SetVelocity_Old(iPoint, zero);

@@ -223,11 +223,6 @@ class CFVMFlowSolverBase : public CSolver {
    * coloring does not allow "enough" parallelism. ---*/
 
   CSysVector<su2double> EdgeFluxes; /*!< \brief Flux across each edge. */
-  CSysVector<su2double> EdgeConvMomentumFluxes; /*!< \brief Momentum part of the convective flux (with its numerical
-                                                     dissipation) of each edge, as added to the first node of the edge.
-                                                     Only allocated when a no-slip wall moves other than by a uniform
-                                                     translation, see SetWallFrameEnergyEquation. */
-  bool StoreEdgeConvMomentumFluxes = false;      /*!< \brief Whether the edge loops fill EdgeConvMomentumFluxes. */
 
   CNumericsSIMD* edgeNumerics = nullptr; /*!< \brief Object for edge flux computation. */
 

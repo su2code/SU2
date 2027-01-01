@@ -1151,7 +1151,6 @@ class CGeometry {
    */
   struct WallMotion {
     WallVelocitySource source = WallVelocitySource::AT_REST;
-    bool uniformTranslation = true;    /*!< \brief The wall velocity is the same at all its points (or zero). */
     su2double xDot[MAXNDIM] = {0.0};   /*!< \brief Non-dimensional translation velocity (RIGID_RATES). */
     su2double Omega[MAXNDIM] = {0.0};  /*!< \brief Non-dimensional angular velocity (RIGID_RATES). */
     su2double Center[MAXNDIM] = {0.0}; /*!< \brief Center of rotation, in mesh units (RIGID_RATES). */

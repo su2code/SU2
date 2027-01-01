@@ -1,6 +1,6 @@
 /*!
  * \file moving_wall_jacobian_tests.cpp
- * \brief Jacobian of the energy equation on moving no-slip walls.
+ * \brief Energy equation of moving no-slip walls: residual and Jacobian.
  * \version 8.6.0 "Harrier"
  *
  * SU2 Project Website: https://su2code.github.io
@@ -30,84 +30,98 @@
 #include <string>
 #include "../../UnitQuadTestCase.hpp"
 
-/*--- The wall adds the work of the pressure and of the shear stress on the wall velocity to the energy equation.
- * The derivatives of this work are compared with finite differences of the residual. ---*/
+/*--- Uniform pressure and temperature, the gas moving rigidly with the grid: the ALE fluxes carry no mass, the momentum
+ * flux is the pressure and the energy flux its work on the grid velocity. The energy equation of every wall node in the
+ * frame of the wall is then zero, also where two walls meet. A translation, and a translation with a tiny rotation
+ * (whose numerical dissipation is of the order of the rotation rate). ---*/
 
-TEST_CASE("Jacobian of the work on moving no-slip walls", "[MovingWall]") {
+TEST_CASE("Energy residual of moving no-slip walls in a rigid motion", "[MovingWall]") {
   for (const auto nDim : {2u, 3u}) {
-    INFO("nDim = " << nDim);
-    const std::string other = nDim == 2 ? "(x_plus, y_minus, y_plus)" : "(x_plus, y_minus, y_plus, z_minus, z_plus)";
+    for (const bool rotation : {false, true}) {
+      INFO("nDim = " << nDim << ", rotation = " << rotation);
+      const std::string other = nDim == 2 ? "(x_plus, y_plus)" : "(x_plus, y_plus, z_minus, z_plus)";
 
-    UnitQuadTestCase test;
-    test.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
-    test.SetOption(std::string("MESH_FORMAT= ") + (nDim == 2 ? "RECTANGLE" : "BOX"));
-    test.SetOption("MARKER_HEATFLUX= (x_minus, 0.0)");
-    test.SetOption("MARKER_CUSTOM= " + other);
-    test.SetOption("VISCOSITY_MODEL= CONSTANT_VISCOSITY");
-    test.AddOption("MU_CONSTANT= 1.0");
-    test.AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
-    test.AddOption("TIME_DISCRE_FLOW= EULER_IMPLICIT");
-    test.AddOption("GRID_MOVEMENT= STEADY_TRANSLATION");
-    test.AddOption("TRANSLATION_RATE= 0.0 0.0 0.0");
-    test.InitConfig();
-    test.InitGeometry(true);
-    test.InitSolver();
-
-    auto* solver = test.solver[FLOW_SOL];
-    auto* geometry = test.geometry.get();
-    auto* config = test.config.get();
-    auto* nodes = solver->GetNodes();
-    const su2double wallVelocity[] = {0.5, 3.0, -2.0};
-
-    unsigned short wall = 0;
-    while (wall < config->GetnMarker_All() && config->GetMarker_All_TagBound(wall) != "x_minus") ++wall;
-
-    /*--- The fluid at the wall moves with it. Use the node in the middle of the wall, only one rank owns it. ---*/
-    long wallPoint = -1;
-    for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); ++iPoint) {
-      const auto* coord = geometry->nodes->GetCoord(iPoint);
-      bool middle = geometry->nodes->GetDomain(iPoint) && fabs(coord[0]) < 1e-6;
-      for (auto iDim = 0u; iDim < nDim; ++iDim) {
-        geometry->nodes->SetGridVel(iPoint, iDim, wallVelocity[iDim]);
-        if (fabs(coord[0]) < 1e-6) nodes->SetSolution(iPoint, iDim + 1, nodes->GetDensity(iPoint) * wallVelocity[iDim]);
-        if (iDim > 0) middle = middle && fabs(coord[iDim] - 0.5) < 1e-6;
+      UnitQuadTestCase test;
+      test.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
+      test.SetOption(std::string("MESH_FORMAT= ") + (nDim == 2 ? "RECTANGLE" : "BOX"));
+      test.SetOption("MARKER_HEATFLUX= (x_minus, 0.0, y_minus, 0.0)");
+      test.SetOption("MARKER_CUSTOM= " + other);
+      test.SetOption("VISCOSITY_MODEL= CONSTANT_VISCOSITY");
+      test.AddOption("MU_CONSTANT= 1e-3");
+      test.AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
+      test.AddOption("CONV_NUM_METHOD_FLOW= ROE");
+      test.AddOption("MUSCL_FLOW= NO");
+      test.AddOption("TIME_DISCRE_FLOW= EULER_IMPLICIT");
+      const double omega = rotation ? 1e-6 : 0.0;
+      if (rotation) {
+        test.AddOption("GRID_MOVEMENT= ROTATING_FRAME");
+        test.AddOption("MOTION_ORIGIN= -1.0 0.2 0.5");
+        test.AddOption("ROTATION_RATE= 0.0 0.0 1e-6");
+      } else {
+        test.AddOption("GRID_MOVEMENT= STEADY_TRANSLATION");
+        test.AddOption("TRANSLATION_RATE= 30.0 80.0 -50.0");
       }
-      if (middle) wallPoint = iPoint;
-    }
-    const int owned = wallPoint >= 0;
-    int owners = 0;
-    SU2_MPI::Allreduce(&owned, &owners, 1, MPI_INT, MPI_SUM, SU2_MPI::GetComm());
-    REQUIRE(owners == 1);
+      test.InitConfig();
+      test.InitGeometry(true);
+      test.InitSolver();
 
-    const auto wallEnergyResidual = [&]() {
+      auto* solver = test.solver[FLOW_SOL];
+      auto* geometry = test.geometry.get();
+      auto* config = test.config.get();
+      auto* nodes = solver->GetNodes();
+      const su2double gamma = config->GetGamma();
+      const su2double rho = solver->GetDensity_Inf();
+      const su2double p = solver->GetPressure_Inf();
+
+      /*--- Grid velocity V + omega x (x - c), the gas moving with the grid everywhere. ---*/
+      for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); ++iPoint) {
+        const auto* x = geometry->nodes->GetCoord(iPoint);
+        const su2double gridVel[3] = {30.0 - omega * (x[1] - 0.2), 80.0 + omega * (x[0] + 1.0), -50.0};
+        su2double vel2 = 0.0;
+        nodes->SetSolution(iPoint, 0, rho);
+        for (auto iDim = 0u; iDim < nDim; ++iDim) {
+          geometry->nodes->SetGridVel(iPoint, iDim, gridVel[iDim]);
+          nodes->SetSolution(iPoint, iDim + 1, rho * gridVel[iDim]);
+          vel2 += gridVel[iDim] * gridVel[iDim];
+        }
+        nodes->SetSolution(iPoint, nDim + 1, p / (gamma - 1.0) + 0.5 * rho * vel2);
+      }
+
       solver->Preprocessing(geometry, test.solver, config, MESH_0, NO_RK_ITER, RUNTIME_FLOW_SYS, false);
       solver->LinSysRes.SetValZero();
       solver->Jacobian.SetValZero();
-      if (wall < config->GetnMarker_All())
-        solver->BC_HeatFlux_Wall(geometry, test.solver, nullptr, nullptr, config, wall);
-      return owned ? SU2_TYPE::GetValue(solver->LinSysRes(wallPoint, nDim + 1)) : 0.0;
-    };
-
-    wallEnergyResidual();
-    double jacobian[5] = {};
-    if (owned) {
-      const auto* row = &solver->Jacobian.GetBlock(wallPoint, wallPoint)[(nDim + 1) * (nDim + 2)];
-      for (auto iVar = 0u; iVar < nDim + 2; ++iVar) jacobian[iVar] = SU2_TYPE::GetValue(row[iVar]);
-    }
-
-    for (auto iVar = 0u; iVar < nDim + 2; ++iVar) {
-      INFO("iVar = " << iVar);
-      const double step = iVar == nDim + 1 ? 1.0 : 1e-3;
-      double residual[2] = {};
-      const su2double value = owned ? nodes->GetSolution(wallPoint, iVar) : su2double(0.0);
-      for (const auto side : {0, 1}) {
-        if (owned) nodes->SetSolution(wallPoint, iVar, value + (side ? step : -step));
-        residual[side] = wallEnergyResidual();
+      solver->Upwind_Residual(geometry, test.solver, nullptr, config, MESH_0);
+      for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); ++iMarker) {
+        if (config->GetMarker_All_KindBC(iMarker) == HEAT_FLUX)
+          solver->BC_HeatFlux_Wall(geometry, test.solver, nullptr, nullptr, config, iMarker);
       }
-      if (owned) {
-        nodes->SetSolution(wallPoint, iVar, value);
-        CHECK(jacobian[iVar] == Approx((residual[1] - residual[0]) / (2 * step)).epsilon(1e-4));
+
+      /*--- Energy residual of the wall nodes, relative to the largest work of the pressure on a wall face. ---*/
+      double scaleLocal = 0.0, scale = 0.0, errorLocal = 0.0, error = 0.0;
+      int cornerLocal = 0, corners = 0;
+      for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); ++iMarker) {
+        if (config->GetMarker_All_KindBC(iMarker) != HEAT_FLUX) continue;
+        for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; ++iVertex) {
+          const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
+          if (!geometry->nodes->GetDomain(iPoint)) continue;
+          const auto* normal = geometry->vertex[iMarker][iVertex]->GetNormal();
+          const auto* gridVel = geometry->nodes->GetGridVel(iPoint);
+          double work = 0.0;
+          for (auto iDim = 0u; iDim < nDim; ++iDim) work += SU2_TYPE::GetValue(p * gridVel[iDim] * normal[iDim]);
+          scaleLocal = std::max(scaleLocal, fabs(work));
+          errorLocal = std::max(errorLocal, fabs(SU2_TYPE::GetValue(solver->LinSysRes(iPoint, nDim + 1))));
+          const auto* x = geometry->nodes->GetCoord(iPoint);
+          if (fabs(x[0]) < 1e-6 && fabs(x[1]) < 1e-6) cornerLocal++;
+        }
       }
+      SU2_MPI::Allreduce(&scaleLocal, &scale, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+      SU2_MPI::Allreduce(&errorLocal, &error, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+      SU2_MPI::Allreduce(&cornerLocal, &corners, 1, MPI_INT, MPI_SUM, SU2_MPI::GetComm());
+
+      /*--- The corner nodes were seen (once per marker), the reference work is not zero. ---*/
+      CHECK(corners == (nDim == 2 ? 2 : 10));
+      CHECK(scale > 0.0);
+      CHECK(error <= (rotation ? 1e-8 : 1e-10) * scale);
     }
   }
 }
@@ -143,7 +157,7 @@ TEST_CASE("Energy row of moving no-slip walls after the full assembly", "[Moving
       test.AddOption("TIME_DISCRE_FLOW= EULER_IMPLICIT");
       if (rotation) {
         test.AddOption("GRID_MOVEMENT= ROTATING_FRAME");
-        test.AddOption("MOTION_ORIGIN= -1.0 0.5 0.5");
+        test.AddOption("MOTION_ORIGIN= -1.0 0.2 0.5");
         test.AddOption("ROTATION_RATE= 0.0 0.0 100.0");
       } else {
         test.AddOption("GRID_MOVEMENT= STEADY_TRANSLATION");
@@ -163,13 +177,14 @@ TEST_CASE("Energy row of moving no-slip walls after the full assembly", "[Moving
       unsigned short wall = 0;
       while (wall < config->GetnMarker_All() && config->GetMarker_All_TagBound(wall) != "x_minus") ++wall;
 
-      /*--- Grid velocity of the rigid motion, a smooth non-uniform state, the wall nodes moving with the wall. ---*/
+      /*--- Grid velocity of the rigid motion (with a component normal to the wall at the tested node), a smooth
+       *    non-uniform state, the wall nodes moving with the wall. ---*/
       long wallPoint = -1;
       for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); ++iPoint) {
         const auto* x = geometry->nodes->GetCoord(iPoint);
         su2double gridVel[3] = {30.0, 80.0, -50.0};
         if (rotation) {
-          gridVel[0] = -100.0 * (x[1] - 0.5);
+          gridVel[0] = -100.0 * (x[1] - 0.2);
           gridVel[1] = 100.0 * (x[0] + 1.0);
           gridVel[2] = 0.0;
         }
@@ -306,14 +321,8 @@ TEST_CASE("Energy row of moving no-slip walls after the full assembly", "[Moving
       /*--- The test sees the energy row, and the finite differences do not depend on the step. ---*/
       CHECK(check.informative > 0);
       CHECK(check.maxStepDiff < 0.01);
-      /*--- With a uniform translation the energy row is an exact combination of the other rows, so its matrix is as
-       *    exact as theirs. With a rotation the traction terms are approximated in the matrix (the residual is exact):
-       *    the excess is about 7 % of the largest entry; the check guards against a regression. ---*/
-      if (rotation) {
-        CHECK(check.maxExcess <= 0.1 * check.maxD);
-      } else {
-        CHECK(check.maxExcess <= 1e-6 * check.maxD);
-      }
+      /*--- The energy row is an exact combination of the other rows, so its matrix is as exact as theirs. ---*/
+      CHECK(check.maxExcess <= 1e-6 * check.maxD);
     }
   }
 }

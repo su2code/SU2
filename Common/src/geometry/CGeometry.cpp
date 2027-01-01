@@ -4283,7 +4283,6 @@ CGeometry::WallMotion CGeometry::GetWallMotion(const CConfig* config, unsigned s
       motion.xDot[iDim] = xDot[iDim] / config->GetVelocity_Ref();
       motion.Omega[iDim] = Omega[iDim] / config->GetOmega_Ref();
       motion.Center[iDim] = Center[iDim];
-      if (Omega[iDim] != 0.0) motion.uniformTranslation = false;
     }
   };
   su2double xDot[MAXNDIM] = {0.0}, Omega[MAXNDIM] = {0.0}, Center[MAXNDIM] = {0.0};
@@ -4303,7 +4302,6 @@ CGeometry::WallMotion CGeometry::GetWallMotion(const CConfig* config, unsigned s
       SetRigidRates(xDot, Omega, Center);
     } else {
       motion.source = WallVelocitySource::GRID_VELOCITY_AT_WALL;
-      motion.uniformTranslation = false;
     }
     return motion;
   }
@@ -4337,7 +4335,6 @@ CGeometry::WallMotion CGeometry::GetWallMotion(const CConfig* config, unsigned s
 
   if (!rigidMesh) {
     motion.source = WallVelocitySource::GRID_VELOCITY_AT_WALL;
-    motion.uniformTranslation = false;
     return motion;
   }
 
@@ -4356,12 +4353,6 @@ CGeometry::WallMotion CGeometry::GetWallMotion(const CConfig* config, unsigned s
   /*--- Rigid mesh motion: the grid velocity of any point is the rigid-body velocity of the wall there. ---*/
 
   motion.source = WallVelocitySource::GRID_VELOCITY_OFF_WALL;
-  if (kind == RIGID_MOTION) {
-    for (auto iDim = 0u; iDim < MAXNDIM; iDim++) {
-      if ((config->GetRotation_Rate(iDim) != 0.0) || (config->GetPitching_Ampl(iDim) != 0.0))
-        motion.uniformTranslation = false;
-    }
-  }
   return motion;
 }
 

@@ -159,8 +159,7 @@ public:
                    const Double updateMask,
                    CSysVector<su2double>& vector,
                    SparseMatrixType& matrix,
-                   su2activevector* edgeMassFluxes,
-                   CSysVector<su2double>* edgeConvMomentumFluxes) const final {
+                   su2activevector* edgeMassFluxes) const final {
 
     /*--- Start preaccumulation, inputs are registered
      *    automatically in "gatherVariables". ---*/
@@ -247,12 +246,6 @@ public:
     derived->finalizeFlux(flux, jac_i, jac_j, implicit, area, projVel, avgV, V,
                           diffU, iPoint, jPoint, geometry, solution, unitNormal, projGridVel);
 
-    /*--- Momentum part of the convective flux, for the energy equation of moving no-slip walls. ---*/
-
-    Vector<Double, nDim> convMomentum;
-    for (size_t iDim = 0; iDim < nDim; ++iDim) convMomentum(iDim) = flux(iDim + 1);
-    if (edgeConvMomentumFluxes) setPreaccOut(convMomentum, nDim);
-
     /*--- Add the contributions from the base class (static decorator). ---*/
 
     Base::viscousTerms(iEdge, iPoint, jPoint, avgV, V, solution_, geometry,
@@ -261,7 +254,6 @@ public:
     /*--- Stop preaccumulation. ---*/
 
     stopPreacc(flux);
-    storeEdgeConvMomentumFlux(iEdge, updateMask, convMomentum, edgeConvMomentumFluxes);
 
     /*--- Update the vector and system matrix. ---*/
 
