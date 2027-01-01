@@ -255,6 +255,9 @@ void CUpwAUSM_SLAU_Base_NEMO::ComputeJacobian(su2double** val_Jacobian_i, su2dou
       dP_LP[nSpecies + nDim + 1] = dPdU_i[nSpecies + nDim + 1];
     }
 
+    /*--- Pressure diffusion, zero for the schemes without it ---*/
+    for (auto iVar = 0ul; iVar < nVar; iVar++) dM_LP[iVar] -= dMach_dPressure * dPdU_i[iVar];
+
     /*--- dM contribution ---*/
     for (auto iVar = 0ul; iVar < nVar; iVar++) {
       for (auto jVar = 0ul; jVar < nVar; jVar++) {
@@ -357,6 +360,9 @@ void CUpwAUSM_SLAU_Base_NEMO::ComputeJacobian(su2double** val_Jacobian_i, su2dou
       dP_RM[nSpecies + nDim] = dPdU_j[nSpecies + nDim];
       dP_RM[nSpecies + nDim + 1] = dPdU_j[nSpecies + nDim + 1];
     }
+
+    /*--- Pressure diffusion, zero for the schemes without it ---*/
+    for (auto iVar = 0ul; iVar < nVar; iVar++) dM_RM[iVar] += dMach_dPressure * dPdU_j[iVar];
 
     /*--- Jacobian contribution: dM terms ---*/
     for (auto iVar = 0ul; iVar < nVar; iVar++) {
@@ -506,9 +512,9 @@ CUpwAUSMPLUSUP2_NEMO::CUpwAUSMPLUSUP2_NEMO(unsigned short val_nDim, unsigned sho
   sigma = 1.0;
 
   /*--- Besides the approximations of the AUSM Jacobian, the Jacobians neglect the derivatives of the interface
-   soundspeed, of the pressure diffusion term of the interface Mach number, and of the terms with alpha and beta in the
-   splittings. In the pressure flux, the velocity and density of the last term are constant, and the derivatives of the
-   two pressures have the weights of AUSM. ---*/
+   soundspeed, of the factor in front of the pressure difference in the interface Mach number, and of the terms with
+   alpha and beta in the splittings. In the pressure flux, the velocity and density of the last term are constant, and
+   the derivatives of the two pressures have the weights of AUSM. ---*/
   constantSoundSpeed = true;
 
   if (Minf < EPS)
@@ -547,6 +553,7 @@ void CUpwAUSMPLUSUP2_NEMO::ComputeInterfaceQuantities(const CConfig* config, su2
 
   /*--- Pressure diffusion term ---*/
   const su2double Mp = -(Kp / fa) * max((1.0 - sigma * MFsq), 0.0) * (Pressure_j - Pressure_i) / (rhoF * aF * aF);
+  dMach_dPressure = -(Kp / fa) * max((1.0 - sigma * MFsq), 0.0) / (rhoF * aF * aF);
 
   su2double M_LP, P_LP, M_RM, P_RM;
 

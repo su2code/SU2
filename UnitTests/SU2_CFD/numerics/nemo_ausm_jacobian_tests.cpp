@@ -48,11 +48,19 @@ TEST_CASE("The Jacobians of NEMO AUSM+-up2 agree with finite differences of the 
       const NEMOFaceState fast_d = {5600.0, 950.0, 1150.0, fixture.Velocity(direction * 2100.0, 650.0)};
       CHECK(error(direction, fast_u, fast_d) < 5e-5);
 
-      /*--- Two streams that meet. The Jacobians are approximate, their error is about 0.35 here and can be larger on
-       other faces. It is 0.6 or more if M_L and M_R are zero, swapped, or if one of them is missing. ---*/
+      /*--- A stream that slows down, subsonic normal to the face. The Jacobians are approximate, their error is about
+       0.2 here and can be larger on other faces. It is 0.38 or more if M_L or M_R is zero, and 0.8 without the
+       pressure diffusion. ---*/
+      const NEMOFaceState slow_u = {10000.0, 1200.0, 1300.0, fixture.Velocity(direction * 800.0, 500.0)};
+      const NEMOFaceState slow_d = {10500.0, 1300.0, 1400.0, fixture.Velocity(direction * 200.0, 400.0)};
+      CHECK(error(direction, slow_u, slow_d) < 0.3);
+
+      /*--- Two streams that meet, as across a strong shock. The Jacobians are less accurate here, the error is about
+       0.61. Without the pressure diffusion it is smaller, 0.35, because the terms that are still neglected (soundspeed,
+       alpha and beta) have the opposite sign and cancel a part of it. ---*/
       const NEMOFaceState meet_u = {10000.0, 1200.0, 1950.0, fixture.Velocity(direction * 1350.0, -150.0)};
       const NEMOFaceState meet_d = {6000.0, 2050.0, 1250.0, fixture.Velocity(direction * -450.0, -200.0)};
-      CHECK(error(direction, meet_u, meet_d) < 0.48);
+      CHECK(error(direction, meet_u, meet_d) < 0.7);
     }
   }
 }
@@ -108,6 +116,68 @@ TEST_CASE("The NEMO AUSM+-up2 Jacobians include the pressure of faces along the 
           /*--- The error is about 0.2, from the terms that the Jacobians neglect. ---*/
           CHECK((direction > 0 ? relativeError(face.first, face.second, pointJ)
                                : relativeError(face.second, face.first, pointJ)) < 0.3);
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("The NEMO AUSM+-up2 Jacobians include the pressure diffusion of the mass flux", "[NEMO][Jacobian]") {
+  for (const unsigned short nDim : {2, 3}) {
+    for (const bool lowSpeed : {false, true}) {
+      NEMOConvectionFixture fixture(nDim, lowSpeed ? "0.05" : "5.0");
+      CUpwAUSMPLUSUP2_NEMO ausmPlusUp2(nDim, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad,
+                                       fixture.config.get());
+      const auto nSpecies = fixture.nSpecies;
+      const su2double area = GeometryToolbox::Norm(nDim, fixture.normal.data());
+
+      /*--- Relative error of the derivative of the mass flux, along a change dU of the variables of one point. ---*/
+      auto relativeError = [&](const NEMOFaceState& state_i, const NEMOFaceState& state_j, bool pointJ,
+                               const std::vector<su2double>& dU) -> su2double {
+        const std::vector<su2double> U[2] = {fixture.Conservatives(state_i), fixture.Conservatives(state_j)};
+        fixture.Tve_start[0] = state_i.temperature_ve;
+        fixture.Tve_start[1] = state_j.temperature_ve;
+
+        su2double analytic = 0.0, numeric = 0.0;
+        {
+          const auto residual = fixture.Evaluate(ausmPlusUp2, U[0], U[1]);
+          const auto jacobian = pointJ ? residual.jacobian_j : residual.jacobian_i;
+          for (auto iSpecies = 0u; iSpecies < nSpecies; iSpecies++)
+            for (auto iVar = 0u; iVar < fixture.nVar; iVar++) analytic += jacobian[iSpecies][iVar] * dU[iVar];
+        }
+        for (const su2double sign : {1.0, -1.0}) {
+          std::vector<su2double> V[2] = {U[0], U[1]};
+          for (auto iVar = 0u; iVar < fixture.nVar; iVar++) V[pointJ][iVar] += sign * dU[iVar];
+          const auto residual = fixture.Evaluate(ausmPlusUp2, V[0], V[1]);
+          for (auto iSpecies = 0u; iSpecies < nSpecies; iSpecies++) numeric += 0.5 * sign * residual.residual[iSpecies];
+        }
+        return std::fabs(analytic / numeric - 1.0);
+      };
+
+      for (const su2double direction : {1.0, -1.0}) {
+        for (const bool pointJ : {false, true}) {
+          INFO("nDim = " << nDim << ", low speed = " << lowSpeed << ", direction = " << direction
+                         << ", point j = " << pointJ);
+          std::vector<su2double> dU(fixture.nVar, 0.0);
+
+          /*--- The total energy changes only the pressure. For a flow along the face, nearly all of its effect on the
+           mass flux comes from the pressure difference in the interface Mach number. This term grows like the inverse
+           of a low freestream Mach number. ---*/
+          const NEMOFaceState along_i = {10000.0, 1000.0, 1100.0,
+                                         fixture.Velocity(direction * 20.0, lowSpeed ? 30.0 : 2500.0)};
+          const NEMOFaceState along_j = {lowSpeed ? 10010.0 : 11000.0, 1050.0, 1150.0,
+                                         fixture.Velocity(direction * 30.0, lowSpeed ? 40.0 : 2400.0)};
+          dU[nSpecies + nDim] = 1.0;
+          CHECK(relativeError(along_i, along_j, pointJ, dU) < 0.1);
+
+          /*--- The normal momentum, for a stream that slows down. The error is about 0.2, from alpha and beta. It is
+           larger if M_L and M_R are swapped. ---*/
+          if (lowSpeed) continue;
+          const NEMOFaceState fast = {10000.0, 1200.0, 1300.0, fixture.Velocity(direction * 900.0, 500.0)};
+          const NEMOFaceState slow = {10000.0, 1300.0, 1400.0, fixture.Velocity(direction * 40.0, 400.0)};
+          dU.assign(fixture.nVar, 0.0);
+          for (auto iDim = 0u; iDim < nDim; iDim++) dU[nSpecies + iDim] = 1e-3 * fixture.normal[iDim] / area;
+          CHECK((direction > 0 ? relativeError(fast, slow, pointJ, dU) : relativeError(slow, fast, pointJ, dU)) < 0.3);
         }
       }
     }

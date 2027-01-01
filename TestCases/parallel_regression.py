@@ -186,7 +186,7 @@ def main():
     invwedge_ap2_implicit.cfg_dir = "nonequilibrium/invwedge"
     invwedge_ap2_implicit.cfg_file = "invwedge_ausmplusup2_implicit.cfg"
     invwedge_ap2_implicit.test_iter = 10
-    invwedge_ap2_implicit.test_vals = [-1.428242, -1.953005, -32.000000, -32.000000, -24.978344, 1.890516, 1.443721, 4.928021, 0.493532]
+    invwedge_ap2_implicit.test_vals = [-1.410175, -1.934938, -32.000000, -32.000000, -24.978034, 1.909096, 1.456752, 4.947403, 0.511099]
     test_list.append(invwedge_ap2_implicit)
 
     # Inviscid single wedge, msw, implicit

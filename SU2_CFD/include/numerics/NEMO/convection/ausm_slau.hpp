@@ -41,6 +41,7 @@ class CUpwAUSM_SLAU_Base_NEMO : public CNEMONumerics {
   su2double M_L = 0.0, M_R = 0.0, M_F = 0.0;
   su2double SplitPressure_i = 0.0; /*!< \brief Derivative of the pressure flux with respect to the splitting of M_L. */
   su2double SplitPressure_j = 0.0; /*!< \brief Derivative of the pressure flux with respect to the splitting of M_R. */
+  su2double dMach_dPressure = 0.0; /*!< \brief Derivative of the interface Mach number with respect to p_j - p_i. */
   bool constantSoundSpeed = false; /*!< \brief The Jacobians use the interface soundspeed, without its derivatives. */
 
   su2double* Fc_L = nullptr;
