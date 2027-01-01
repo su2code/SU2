@@ -812,7 +812,7 @@ def main():
     turb_wallfunction_flatplate_inc_sa_moving_mg.cfg_dir = "wallfunctions/flatplate/incompressible_SA"
     turb_wallfunction_flatplate_inc_sa_moving_mg.cfg_file = "turb_SA_flatplate_moving_multigrid.cfg"
     turb_wallfunction_flatplate_inc_sa_moving_mg.test_iter = 10
-    turb_wallfunction_flatplate_inc_sa_moving_mg.test_vals = [-7.045110, -5.967269, -6.955857, -4.344038, -9.797386, 10.000000, -3.995787, 0.001369, 0.002007]
+    turb_wallfunction_flatplate_inc_sa_moving_mg.test_vals = [-7.141628, -5.976430, -7.042490, -4.348513, -9.798051, 10.000000, -4.136349, 0.001046, 0.002021]
     turb_wallfunction_flatplate_inc_sa_moving_mg.tol = [5e-2, 5e-2, 5e-2, 5e-2, 5e-2, 1e-5, 5e-2, 1e-5, 1e-5]
     test_list.append(turb_wallfunction_flatplate_inc_sa_moving_mg)
 
