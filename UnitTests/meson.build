@@ -61,6 +61,7 @@ su2_cfd_tests = files(['Common/CConfig_tests.cpp',
                        'Common/toolboxes/random_toolbox_tests.cpp',
                        'Common/linear_algebra/quantization_tests.cpp',
                        'Common/linear_algebra/edge_residual_blocks_tests.cpp',
+                       'Common/linear_algebra/diagonal_couplings_tests.cpp',
                        'Common/interface_interpolation/CSlidingMesh_intersection_tests.cpp'])
 
 # Reverse-mode (algorithmic differentiation) tests:

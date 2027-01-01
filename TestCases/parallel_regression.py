@@ -47,18 +47,27 @@ def main():
     cfd_cantera_dc_ch4.cfg_dir = "combustion/1step_methane_air"
     cfd_cantera_dc_ch4.cfg_file = "2d_slit_burner_fluid.cfg"
     cfd_cantera_dc_ch4.test_iter = 10
-    cfd_cantera_dc_ch4.test_vals = [-12.897452, -15.197126, -12.810575, 10.000000, -1.822171, 1000.000000]
+    cfd_cantera_dc_ch4.test_vals = [-12.897456, -15.221907, -12.810578, 10.000000, -1.813986, 1000.000000]
     cfd_cantera_dc_ch4.new_output = True
     test_list.append(cfd_cantera_dc_ch4)
 
-    # 2D planar laminar premixed hydrogen flame on isothermal burner (restart)
+    # 2D planar laminar premixed hydrogen flame on isothermal burner (restart, equilibrium spark from iteration 5)
     cfd_cantera_dc_h2 = TestCase('cfd_cantera_dc_h2')
     cfd_cantera_dc_h2.cfg_dir = "combustion/h2o2_hydrogen_air"
     cfd_cantera_dc_h2.cfg_file = "2d_slit_burner_h2.cfg"
     cfd_cantera_dc_h2.test_iter = 10
-    cfd_cantera_dc_h2.test_vals = [-15.983391, -17.130676, -32.000000, 5.000000, -2.071135, 100.000000]
+    cfd_cantera_dc_h2.test_vals = [-9.280829, -10.397693, -32.000000, 5.000000, -2.034084, 100.000000]
     cfd_cantera_dc_h2.new_output = True
     test_list.append(cfd_cantera_dc_h2)
+
+    # 3-species mixing with Cantera and unity Lewis number, species linear systems solved one at a time
+    species3_primitiveVenturi_CANTERA = TestCase('species3_primitiveVenturi_CANTERA')
+    species3_primitiveVenturi_CANTERA.cfg_dir = "species_transport/venturi_primitive_3species"
+    species3_primitiveVenturi_CANTERA.cfg_file = "species3_primitiveVenturi_CANTERA.cfg"
+    species3_primitiveVenturi_CANTERA.test_iter = 50
+    species3_primitiveVenturi_CANTERA.test_vals = [-5.571969, -5.073427, -5.050712, -0.611972, -6.786045, 0.189742, -5.943206, -6.528233, 5.000000, -1.674880, 5.000000, -5.114981, 5.000000, -2.431520, 0.000002, 0.000002, 0.000000, 0.000000]
+    species3_primitiveVenturi_CANTERA.new_output = True
+    test_list.append(species3_primitiveVenturi_CANTERA)
 
     #######################
     ### Flamelet solver ###
