@@ -38,7 +38,8 @@ def main():
     print(f"mass flow per width  inlet {m_in:.6e}  outlet {m_out:.6e} kg/(m s)")
     print(f"enthalpy flux drop of the fluid  {H_in - H_out:.4f} W/m")
 
-    rows = list(csv.DictReader(open(a.history)))
+    with open(a.history) as f:
+        rows = list(csv.DictReader(f))
     last = {k.strip().strip('"'): v for k, v in rows[-1].items()}
     for key in (k for k in last if not k.startswith("bgs") and "Iter" not in k):
         print(f"{key}  {float(last[key]):.4f} W/m")

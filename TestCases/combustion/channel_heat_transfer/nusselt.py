@@ -11,7 +11,8 @@ import cantera as ct
 
 
 def read_tecplot(filename):
-    lines = open(filename).read().split("\n")
+    with open(filename) as f:
+        lines = f.read().split("\n")
     names = re.findall(r'"([^"]+)"', lines[1])
     npoin = int(re.search(r"NODES= *(\d+)", lines[2]).group(1))
     rows = [list(map(float, lines[3 + i].split())) for i in range(npoin)]

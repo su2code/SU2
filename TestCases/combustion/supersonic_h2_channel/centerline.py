@@ -5,7 +5,8 @@ import cantera as ct
 
 names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "AR"]
 gas = ct.Solution(sys.argv[2] if len(sys.argv) > 2 else "h2o2.yaml")
-rows = list(csv.DictReader(open(sys.argv[1])))
+with open(sys.argv[1]) as f:
+    rows = list(csv.DictReader(f))
 key = {k.strip('" '): k for k in rows[0]}
 get = lambda r, n: float(r[key[n]])
 ymid = sorted({get(r, "y") for r in rows})[len({get(r, "y") for r in rows}) // 2]
