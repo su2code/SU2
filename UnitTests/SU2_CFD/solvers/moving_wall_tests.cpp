@@ -180,3 +180,54 @@ TEST_CASE("Compressible wall projection commutes with a Galilean boost", "[HLLC-
     }
   }
 }
+
+TEST_CASE("Multigrid wall projection on Euler walls and symmetry planes", "[HLLC-wall]") {
+  for (const auto nDim : {2u, 3u}) {
+    for (const std::string marker : {"MARKER_EULER", "MARKER_SYM"}) {
+      UnitQuadTestCase test;
+      test.config_options = "SOLVER= EULER\nMESH_FORMAT= " + std::string(nDim == 2 ? "RECTANGLE" : "BOX") +
+                            "\nMESH_BOX_SIZE= 5,5,5\nMACH_NUMBER= 0.5\nTIME_DISCRE_FLOW= EULER_IMPLICIT\n"
+                            "GRID_MOVEMENT= STEADY_TRANSLATION\nTRANSLATION_RATE= 0,0,0\n" +
+                            marker + "= (x_minus)\nMARKER_FAR= " +
+                            (nDim == 2 ? "(x_plus,y_minus,y_plus)" : "(x_plus,y_minus,y_plus,z_minus,z_plus)") + "\n";
+      test.InitConfig();
+      test.InitGeometry();
+      test.InitSolver();
+      auto* geometry = test.geometry.get();
+      auto* solver = test.solver[FLOW_SOL];
+      const su2double state[5] = {1.2, 0.5, -0.3, 0.7, 3.0};
+      const su2double delta[5] = {0.3, -0.5, 0.2, 0.7, -0.1};
+      const auto gridVel = [&](unsigned long p, unsigned long i) -> su2double {
+        const auto* x = geometry->nodes->GetCoord(p);
+        return 0.2 * (i + 1) + 0.3 * x[1] - 0.1 * x[nDim - 1];
+      };
+      for (auto p = 0ul; p < geometry->GetnPoint(); ++p)
+        for (auto i = 0u; i < nDim; ++i) geometry->nodes->SetGridVel(p, i, gridVel(p, i));
+
+      for (const bool correction : {false, true}) {
+        for (auto p = 0ul; p < geometry->GetnPoint(); ++p) {
+          solver->GetNodes()->SetSolution(p, state);
+          solver->GetNodes()->SetSolution_Old(p, delta);
+        }
+        solver->MultigridProjectEulerWall(geometry, test.config.get(), correction);
+
+        INFO(marker << ", correction: " << correction);
+        const auto* initial = correction ? delta : state;
+        auto nWall = 0u;
+        for (auto p = 0ul; p < geometry->GetnPoint(); ++p) {
+          const auto* sol = correction ? solver->GetNodes()->GetSolution_Old(p) : solver->GetNodes()->GetSolution(p);
+          su2double expected[5];
+          for (auto i = 0u; i < 5; ++i) expected[i] = initial[i];
+          if (geometry->nodes->GetCoord(p)[0] < 1e-12) {
+            /*--- The wall normal is x: no momentum relative to the wall, and the energy change that goes with it. ---*/
+            ++nWall;
+            expected[1] = initial[0] * gridVel(p, 0);
+            expected[nDim + 1] = initial[nDim + 1] - gridVel(p, 0) * (initial[1] - expected[1]);
+          }
+          for (auto i = 0u; i < nDim + 2; ++i) CHECK(sol[i] == Approx(expected[i]).epsilon(1e-12));
+        }
+        CHECK(nWall == (nDim == 2 ? 5 : 25));
+      }
+    }
+  }
+}
