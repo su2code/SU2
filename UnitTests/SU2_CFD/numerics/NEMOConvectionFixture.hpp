@@ -43,20 +43,18 @@
 struct NEMOFaceState {
   su2double pressure, temperature, temperature_ve;
   std::vector<su2double> velocity;
+  std::vector<su2double> massFrac = {}; /*!< \brief Composition, if it is not the one of the fixture. */
 };
 
 /*!
- * \brief Two points of a five species air mixture and what is needed to evaluate a
+ * \brief Two points of an air mixture (five species, or seven with electrons) and what is needed to evaluate a
  * convective scheme of the NEMO solver from their conservative variables. The primitive variables,
  * the vib.-el. energies, dPdU and gamma are recomputed from the conservative variables the same
  * way the solver does it, so that a flux can be differentiated with finite differences.
  */
 struct NEMOConvectionFixture {
-  static constexpr unsigned short nSpecies = 5;
-  const unsigned short nDim, nVar, nPrimVar, nPrimVarGrad;
-
-  /*--- Dissociated air (N2, O2, NO, N, O), so that gamma depends on the composition. ---*/
-  const su2double massFrac[nSpecies] = {0.70, 0.15, 0.03, 0.02, 0.10};
+  const std::vector<su2double> massFrac;
+  const unsigned short nSpecies, nDim, nVar, nPrimVar, nPrimVarGrad;
 
   std::unique_ptr<CConfig> config;
   std::unique_ptr<CSU2TCLib> fluidModel;
@@ -66,12 +64,25 @@ struct NEMOConvectionFixture {
   const su2double lambda = 1000.0;
   su2double Tve_start[2] = {0.0, 0.0};
 
-  NEMOConvectionFixture(unsigned short val_nDim, const std::string& mach)
-      : nDim(val_nDim), nVar(nSpecies + nDim + 2), nPrimVar(nSpecies + nDim + 10), nPrimVarGrad(nSpecies + nDim + 8) {
+  /*--- The default is dissociated air (N2, O2, NO, N, O), so that gamma depends on the composition. Seven species are
+   * ionized air (e-, N2, O2, NO, N, O, NO+). ---*/
+  NEMOConvectionFixture(unsigned short val_nDim, const std::string& mach,
+                        const std::vector<su2double>& composition = {0.70, 0.15, 0.03, 0.02, 0.10})
+      : massFrac(composition),
+        nSpecies(massFrac.size()),
+        nDim(val_nDim),
+        nVar(nSpecies + nDim + 2),
+        nPrimVar(nSpecies + nDim + 10),
+        nPrimVarGrad(nSpecies + nDim + 8) {
+    const bool ionized = nSpecies == 7;
     std::stringstream options;
+    options.precision(16);
     options << "SOLVER= NEMO_EULER\n"
-            << "GAS_MODEL= AIR-5\n"
-            << "GAS_COMPOSITION= (0.70, 0.15, 0.03, 0.02, 0.10)\n"
+            << "GAS_MODEL= " << (ionized ? "AIR-7" : "AIR-5") << "\n"
+            << "IONIZATION= " << (ionized ? "YES" : "NO") << "\n"
+            << "GAS_COMPOSITION= (";
+    for (auto iSpecies = 0u; iSpecies < nSpecies; iSpecies++) options << (iSpecies ? ", " : "") << massFrac[iSpecies];
+    options << ")\n"
             << "FLUID_MODEL= SU2_NONEQ\n"
             << "MACH_NUMBER= " << mach << "\n"
             << "TIME_DISCRE_FLOW= EULER_IMPLICIT\n";
@@ -79,8 +90,8 @@ struct NEMOConvectionFixture {
     fluidModel.reset(new CSU2TCLib(config.get(), nDim, false));
 
     const su2double zeroMach[3] = {0.0};
-    nodes.reset(new CNEMOEulerVariable(1000.0, massFrac, zeroMach, 300.0, 300.0, 2, nDim, nVar, nPrimVar, nPrimVarGrad,
-                                       config.get(), fluidModel.get()));
+    nodes.reset(new CNEMOEulerVariable(1000.0, massFrac.data(), zeroMach, 300.0, 300.0, 2, nDim, nVar, nPrimVar,
+                                       nPrimVarGrad, config.get(), fluidModel.get()));
 
     /*--- A face that is not aligned with the axes. ---*/
     if (nDim == 2)
@@ -108,13 +119,14 @@ struct NEMOConvectionFixture {
    * \brief Conservative variables of a state.
    */
   std::vector<su2double> Conservatives(const NEMOFaceState& state) {
-    fluidModel->SetTDStatePTTv(state.pressure, massFrac, state.temperature, state.temperature_ve);
+    const auto& composition = state.massFrac.empty() ? massFrac : state.massFrac;
+    fluidModel->SetTDStatePTTv(state.pressure, composition.data(), state.temperature, state.temperature_ve);
     const su2double rho = fluidModel->GetDensity();
     const auto& energies = fluidModel->ComputeMixtureEnergies();
     const su2double sqvel = GeometryToolbox::SquaredNorm(nDim, state.velocity.data());
 
     std::vector<su2double> U(nVar);
-    for (auto iSpecies = 0u; iSpecies < nSpecies; iSpecies++) U[iSpecies] = rho * massFrac[iSpecies];
+    for (auto iSpecies = 0u; iSpecies < nSpecies; iSpecies++) U[iSpecies] = rho * composition[iSpecies];
     for (auto iDim = 0u; iDim < nDim; iDim++) U[nSpecies + iDim] = rho * state.velocity[iDim];
     U[nSpecies + nDim] = rho * (energies[0] + 0.5 * sqvel);
     U[nSpecies + nDim + 1] = rho * energies[1];
@@ -171,11 +183,16 @@ struct NEMOConvectionFixture {
           analytic[iVar][nVar + jVar] = residual.jacobian_j[iVar][jVar];
         }
       }
-      /*--- Size of the conservative variables: rho, rho*a and rho*a^2. ---*/
+      /*--- Size of the conservative variables: rho, rho*a and rho*a^2. The electrons are much lighter than the atoms,
+       * a small change of the electron density is a large change of the pressure. ---*/
+      const auto& molarMass = fluidModel->GetSpeciesMolarMass();
       for (auto iPoint = 0ul; iPoint < 2; iPoint++) {
         const su2double rho = nodes->GetDensity(iPoint), a = nodes->GetSoundSpeed(iPoint);
         for (auto jVar = 0u; jVar < nVar; jVar++) {
-          scale[iPoint * nVar + jVar] = (jVar < nSpecies) ? rho : (jVar < nVar - 2u) ? rho * a : rho * a * a;
+          if (jVar < nSpecies)
+            scale[iPoint * nVar + jVar] = rho * fmin(1.0, molarMass[jVar] / 14.0);
+          else
+            scale[iPoint * nVar + jVar] = (jVar < nVar - 2u) ? rho * a : rho * a * a;
         }
       }
     }

@@ -120,7 +120,7 @@ TEST_CASE("NEMO AUSM+M preserves a stationary oblique shock", "[NEMO][AUSMPLUSM]
   for (const unsigned short nDim : {2, 3}) {
     NEMOConvectionFixture fixture(nDim, "5.0");
     CUpwAUSMPLUSM_NEMO ausm(nDim, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
-    fixture.fluidModel->SetTDStatePTTv(pressure, fixture.massFrac, temperature, temperature_ve);
+    fixture.fluidModel->SetTDStatePTTv(pressure, fixture.massFrac.data(), temperature, temperature_ve);
     const su2double gamma = fixture.fluidModel->ComputeGamma();
     const su2double soundSpeed = fixture.fluidModel->ComputeSoundSpeed();
 
@@ -253,55 +253,30 @@ TEST_CASE("The Jacobians of NEMO AUSM+M agree with finite differences of the flu
   }
 }
 
-TEST_CASE("The Jacobians of NEMO AUSM+M use the gamma of each state", "[NEMO][AUSMPLUSM][Jacobian]") {
-  /*--- The gamma of the two states only differs if their composition does. ---*/
-  NEMOConvectionFixture fixture(2, "0.5");
-  fixture.sensor = 0.6;
-  CUpwAUSMPLUSM_NEMO ausm(2, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
-  const unsigned nSpecies = fixture.nSpecies;
-  const auto nDim = fixture.nDim;
-  const auto nVar = fixture.nVar;
+TEST_CASE("The Jacobians of NEMO AUSM+M account for the composition of each state", "[NEMO][AUSMPLUSM][Jacobian]") {
+  /*--- Gamma is different on the two sides, and the electrons of ionized air (the first species) do not change it. The
+   * charge is neutral. ---*/
+  const su2double electronsPerIon = 5.4858e-4 / 30.0061;
+  const auto IonizedAir = [&](su2double N2, su2double N, su2double ions) {
+    return std::vector<su2double>{
+        ions * electronsPerIon, N2, 0.02, 0.03, N, 0.95 - N2 - N - ions * (1.0 + electronsPerIon), ions};
+  };
+  const std::vector<su2double> compositions[2][2] = {{{0.70, 0.15, 0.03, 0.02, 0.10}, {0.45, 0.03, 0.02, 0.25, 0.25}},
+                                                     {IonizedAir(0.60, 0.10, 0.05), IonizedAir(0.30, 0.30, 0.15)}};
 
-  const su2double massFrac[2][5] = {{0.70, 0.15, 0.03, 0.02, 0.10}, {0.45, 0.03, 0.02, 0.25, 0.25}};
-  const NEMOFaceState states[2] = {{20000.0, 2500.0, 2300.0, fixture.Velocity(450.0, 200.0)},
-                                   {18000.0, 2400.0, 2350.0, fixture.Velocity(520.0, 150.0)}};
+  for (const auto& composition : compositions) {
+    for (const unsigned short nDim : {2, 3}) {
+      NEMOConvectionFixture fixture(nDim, "0.5", composition[0]);
+      CUpwAUSMPLUSM_NEMO ausm(nDim, fixture.nVar, fixture.nPrimVar, fixture.nPrimVarGrad, fixture.config.get());
+      fixture.sensor = 0.6;
+      const NEMOFaceState subsonic_i = {20000.0, 2500.0, 2300.0, fixture.Velocity(450.0, 200.0), composition[0]};
+      const NEMOFaceState subsonic_j = {18000.0, 2400.0, 2350.0, fixture.Velocity(520.0, 150.0), composition[1]};
+      const NEMOFaceState supersonic_i = {9000.0, 5500.0, 6000.0, fixture.Velocity(3500.0, -300.0), composition[0]};
+      const NEMOFaceState supersonic_j = {11000.0, 6000.0, 6200.0, fixture.Velocity(900.0, -250.0), composition[1]};
 
-  std::vector<su2double> U[2];
-  for (auto iPoint = 0u; iPoint < 2; iPoint++) {
-    const auto& state = states[iPoint];
-    fixture.fluidModel->SetTDStatePTTv(state.pressure, massFrac[iPoint], state.temperature, state.temperature_ve);
-    const su2double rho = fixture.fluidModel->GetDensity();
-    const auto& energies = fixture.fluidModel->ComputeMixtureEnergies();
-    for (auto iSpecies = 0u; iSpecies < nSpecies; iSpecies++) U[iPoint].push_back(rho * massFrac[iPoint][iSpecies]);
-    for (auto iDim = 0u; iDim < nDim; iDim++) U[iPoint].push_back(rho * state.velocity[iDim]);
-    U[iPoint].push_back(rho * (energies[0] + 0.5 * GeometryToolbox::SquaredNorm(nDim, state.velocity.data())));
-    U[iPoint].push_back(rho * energies[1]);
-    fixture.Tve_start[iPoint] = state.temperature_ve;
-  }
-
-  /*--- Change of the flux for a relative change of the density, due to one species at a time. ---*/
-  const su2double relStep = 1e-4;
-  for (auto iPoint = 0u; iPoint < 2; iPoint++) {
-    for (auto jSpecies = 0u; jSpecies < nSpecies; jSpecies++) {
-      std::vector<su2double> analytic(nVar), numeric(nVar);
-      const auto residual = fixture.Evaluate(ausm, U[0], U[1]);
-      const su2double rho = fixture.nodes->GetDensity(iPoint), a = fixture.nodes->GetSoundSpeed(iPoint);
-      const auto* const* jacobian = iPoint == 0 ? residual.jacobian_i : residual.jacobian_j;
-      for (auto iVar = 0u; iVar < nVar; iVar++) analytic[iVar] = jacobian[iVar][jSpecies] * rho;
-
-      for (const su2double sign : {1.0, -1.0}) {
-        std::vector<su2double> Up[2] = {U[0], U[1]};
-        Up[iPoint][jSpecies] += sign * relStep * rho;
-        const auto perturbed = fixture.Evaluate(ausm, Up[0], Up[1]);
-        for (auto iVar = 0u; iVar < nVar; iVar++) numeric[iVar] += sign * perturbed.residual[iVar] / (2.0 * relStep);
-      }
-
-      for (auto iVar = 0u; iVar < nVar; iVar++) {
-        INFO("iPoint = " << iPoint << ", iVar = " << iVar << ", jSpecies = " << jSpecies);
-        const su2double scale = (iVar < nSpecies) ? rho * a : (iVar < nSpecies + nDim) ? rho * a * a : rho * a * a * a;
-        CHECK(SU2_TYPE::GetValue(analytic[iVar]) ==
-              Approx(SU2_TYPE::GetValue(numeric[iVar])).margin(SU2_TYPE::GetValue(1e-5 * scale)));
-      }
+      INFO("nDim = " << nDim << ", nSpecies = " << fixture.nSpecies);
+      CHECK(fixture.JacobianError(ausm, subsonic_i, subsonic_j, 1e-4) < 2e-5);
+      CHECK(fixture.JacobianError(ausm, supersonic_i, supersonic_j, 1e-4) < 2e-5);
     }
   }
 }
