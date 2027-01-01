@@ -31,8 +31,10 @@
 #include "../../include/linear_algebra/CMatrixInverse.hpp"
 #include "../../include/toolboxes/allocation_toolbox.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -184,7 +186,7 @@ template <class ScalarType>
 void CSysMatrix<ScalarType>::Initialize(unsigned long npoint, unsigned long npointdomain, unsigned short nvar,
                                         unsigned short neqn, bool EdgeConnect, CGeometry* geometry,
                                         const CConfig* config, bool needTranspPtr, bool allow_quant,
-                                        std::optional<unsigned short> override_prec) {
+                                        std::optional<unsigned short> override_prec, bool diag_couplings) {
   SU2_ZONE_SCOPED
   assert(omp_get_thread_num() == 0 && "Only the master thread is allowed to initialize the matrix.");
 
@@ -219,6 +221,12 @@ void CSysMatrix<ScalarType>::Initialize(unsigned long npoint, unsigned long npoi
   }
 
   useCuda = config->GetCUDA();
+
+  if (diag_couplings && (nvar != neqn || !EdgeConnect || useCuda || allow_quant || prec != IDENTITY)) {
+    SU2_MPI::Error("Diagonal coupling blocks need square blocks, an FVM pattern and no preconditioner of the matrix.",
+                   CURRENT_FUNCTION);
+  }
+  diagonal_couplings = diag_couplings;
 
   const bool ilu_needed = (prec == ILU);
   const bool diag_needed = (prec == JACOBI) || (prec == Q_JACOBI) || (prec == LINELET);
@@ -284,8 +292,8 @@ void CSysMatrix<ScalarType>::Initialize(unsigned long npoint, unsigned long npoi
     allocQ(q_scale.d, nPoint * nVar);
     allocQ(q_blocks.d, nPoint * nVar * nEqn);
   } else {
-    allocAndInit(mat.l, mat.nnz_l * nVar * nEqn);
-    allocAndInit(mat.u, mat.nnz_u * nVar * nEqn);
+    allocAndInit(mat.l, mat.nnz_l * OffDiagBlockSize());
+    allocAndInit(mat.u, mat.nnz_u * OffDiagBlockSize());
   }
 
   auto GPUAllocAndInit = [](ScalarType*& ptr, unsigned long num) {
@@ -351,8 +359,16 @@ void CSysMatrix<ScalarType>::Initialize(unsigned long npoint, unsigned long npoi
      * levels_ilu unconditionally; the host/OMP path only needs it when both multi-threaded and
      * requested via config. ---*/
     if (useCuda || (omp_get_max_threads() > 1 && config->GetIluOptions().LevelScheduling)) {
-      levels_ilu = computeLevels(pat_ilu.l);
+      /*--- The levels only cover the domain points, like the thread partitions. ---*/
+      const auto& pat_l = pat_ilu.l;
+      su2vector<su2uint> outerPtr(nPointDomain + 1);
+      for (auto i = 0ul; i <= nPointDomain; ++i) outerPtr(i) = pat_l.outerPtr()[i];
+      su2vector<su2uint> innerIdx(outerPtr(nPointDomain));
+      for (auto k = 0ul; k < innerIdx.size(); ++k) innerIdx(k) = pat_l.innerIdx()[k];
+      levels_ilu = computeLevels(CCompressedSparsePatternUL(std::move(outerPtr), std::move(innerIdx)));
     }
+    level_waits_fwd.clear();
+    level_waits_bwd.clear();
 
     /*--- Coloring for the GPU iterative factorization, see IluFactorColorKernel. Colors are
      * true independent sets of the (domain-only, symmetric) dependency graph, computed the same
@@ -519,6 +535,10 @@ void CSysMatrix<ScalarType>::Initialize(unsigned long npoint, unsigned long npoi
            << endl;
       break;
     }
+  }
+
+  if (ilu_needed && !levels_ilu.empty() && !useCuda && num_threads > 1) {
+    BuildLevelWaits();
   }
 
   /*--- Generate MKL Kernels ---*/
@@ -821,8 +841,8 @@ void CSysMatrix<ScalarType>::SetValZero() {
   };
   zeroChunk(mat.d, nPoint * nVar * nEqn);
   if (!quantized_mode) {
-    zeroChunk(mat.l, mat.nnz_l * nVar * nEqn);
-    zeroChunk(mat.u, mat.nnz_u * nVar * nEqn);
+    zeroChunk(mat.l, mat.nnz_l * OffDiagBlockSize());
+    zeroChunk(mat.u, mat.nnz_u * OffDiagBlockSize());
   } else {
     zeroChunk(q_scale.l, mat.nnz_l * nVar);
     zeroChunk(q_scale.u, mat.nnz_l * nVar);
@@ -837,6 +857,60 @@ void CSysMatrix<ScalarType>::SetValDiagonalZero() {
   SU2_ZONE_SCOPED
   SU2_OMP_FOR_STAT(omp_heavy_size)
   for (auto iVar = 0ul; iVar < nPointDomain * nVar * nEqn; ++iVar) mat.d[iVar] = 0;
+  END_SU2_OMP_FOR
+}
+
+namespace {
+template <class ScalarType>
+bool AllBlocksDiagonal(const ScalarType* blocks, unsigned long nBlocks, unsigned long nVar) {
+  constexpr passivedouble tolerance = 1e-12;
+  for (auto iBlock = 0ul; iBlock < nBlocks; ++iBlock) {
+    const ScalarType* block = &blocks[iBlock * nVar * nVar];
+    passivedouble max_diag = 0;
+    for (auto iVar = 0ul; iVar < nVar; ++iVar)
+      max_diag = std::max(max_diag, std::abs(SU2_TYPE::GetValue(block[iVar * nVar + iVar])));
+    for (auto iVar = 0ul; iVar < nVar; ++iVar)
+      for (auto jVar = 0ul; jVar < nVar; ++jVar)
+        if (iVar != jVar && std::abs(SU2_TYPE::GetValue(block[iVar * nVar + jVar])) > tolerance * max_diag)
+          return false;
+  }
+  return true;
+}
+}  // namespace
+
+template <class ScalarType>
+bool CSysMatrix<ScalarType>::PointBlocksAreDiagonal() const {
+  if (quantized_mode || useCuda || nVar != nEqn) return false;
+  return AllBlocksDiagonal(mat.d, nPointDomain, nVar);
+}
+
+template <class ScalarType>
+bool CSysMatrix<ScalarType>::CouplingBlocksAreDiagonal() const {
+  if (diagonal_couplings) return true;
+  if (quantized_mode || useCuda || nVar != nEqn) return false;
+  return AllBlocksDiagonal(mat.l, mat.nnz_l, nVar) && AllBlocksDiagonal(mat.u, mat.nnz_u, nVar);
+}
+
+template <class ScalarType>
+void CSysMatrix<ScalarType>::SetDiagonalComponent(const CSysMatrix& block_matrix, unsigned long iVar) {
+  SU2_ZONE_SCOPED
+  assert(nVar == 1 && nEqn == 1 && !quantized_mode && !useCuda);
+  assert(block_matrix.mat.nnz_l == mat.nnz_l && block_matrix.mat.nnz_u == mat.nnz_u);
+  const auto stride = block_matrix.nVar * block_matrix.nEqn;
+  const auto offset = iVar * (block_matrix.nEqn + 1);
+  const auto off_stride = block_matrix.OffDiagBlockSize();
+  const auto off_offset = block_matrix.diagonal_couplings ? iVar : offset;
+
+  SU2_OMP_FOR_STAT(omp_light_size)
+  for (auto iPoint = 0ul; iPoint < nPointDomain; ++iPoint) mat.d[iPoint] = block_matrix.mat.d[iPoint * stride + offset];
+  END_SU2_OMP_FOR
+
+  SU2_OMP_FOR_STAT(omp_light_size)
+  for (auto k = 0ul; k < mat.nnz_l; ++k) mat.l[k] = block_matrix.mat.l[k * off_stride + off_offset];
+  END_SU2_OMP_FOR
+
+  SU2_OMP_FOR_STAT(omp_light_size)
+  for (auto k = 0ul; k < mat.nnz_u; ++k) mat.u[k] = block_matrix.mat.u[k * off_stride + off_offset];
   END_SU2_OMP_FOR
 }
 
@@ -934,6 +1008,9 @@ void CSysMatrix<ScalarType>::DeleteValsRowi(unsigned long block_i, unsigned long
     for (auto k = mat.row_ptr_u[block_i]; k < mat.row_ptr_u[block_i + 1]; ++k) {
       for (auto iVar = 0u; iVar < nEqn; iVar++) q_blocks.u[k * blkSz + row * nEqn + iVar] = 0;
     }
+  } else if (diagonal_couplings) {
+    for (auto k = mat.row_ptr_l[block_i]; k < mat.row_ptr_l[block_i + 1]; ++k) mat.l[k * nVar + row] = 0;
+    for (auto k = mat.row_ptr_u[block_i]; k < mat.row_ptr_u[block_i + 1]; ++k) mat.u[k * nVar + row] = 0;
   } else {
     for (auto k = mat.row_ptr_l[block_i]; k < mat.row_ptr_l[block_i + 1]; ++k) {
       for (auto iVar = 0u; iVar < nEqn; iVar++) mat.l[k * blkSz + row * nEqn + iVar] = 0;
@@ -1061,6 +1138,115 @@ void CSysMatrix<ScalarType>::ComputeJacobiPreconditioner(const CSysVector<Scalar
 }
 
 template <class ScalarType>
+void CSysMatrix<ScalarType>::BuildLevelWaits() {
+  const auto nThreads = static_cast<unsigned long>(omp_get_max_threads());
+  const auto nLevels = levels_ilu.getOuterSize();
+
+  /*--- Level and owning thread of each row, the rows of a level are split in equal contiguous slices. ---*/
+
+  std::vector<unsigned long> level(nPointDomain, 0), owner(nPointDomain, 0);
+  for (unsigned long iLevel = 0; iLevel < nLevels; ++iLevel) {
+    const unsigned long n = levels_ilu.getNumNonZeros(iLevel);
+    for (unsigned long iThread = 0; iThread < nThreads; ++iThread) {
+      for (auto k = LevelSliceBegin(n, iThread, nThreads); k < LevelSliceBegin(n, iThread + 1, nThreads); ++k) {
+        const auto iPoint = levels_ilu.getInnerIdx(iLevel, k);
+        level[iPoint] = iLevel;
+        owner[iPoint] = iThread;
+      }
+    }
+  }
+
+  /*--- Steps are appended in sweep order, keeping only the threads actually waited for. ---*/
+
+  bool valid = true;
+  std::vector<uint32_t> wait(nThreads);
+
+  auto build = [&](bool forward, LevelWaits& waits) {
+    waits.ptr.assign(1, 0);
+    for (unsigned long iStep = 0; iStep < nLevels; ++iStep) {
+      const auto iLevel = forward ? iStep : nLevels - 1 - iStep;
+      const unsigned long n = levels_ilu.getNumNonZeros(iLevel);
+
+      for (unsigned long iThread = 0; iThread < nThreads; ++iThread) {
+        std::fill(wait.begin(), wait.end(), 0);
+
+        for (auto k = LevelSliceBegin(n, iThread, nThreads); k < LevelSliceBegin(n, iThread + 1, nThreads); ++k) {
+          const auto iPoint = levels_ilu.getInnerIdx(iLevel, k);
+          if (forward) {
+            for (auto kl = ilu.row_ptr_l[iPoint]; kl < ilu.row_ptr_l[iPoint + 1]; ++kl) {
+              const auto jPoint = ilu.col_ind_l[kl];
+              if (level[jPoint] >= iLevel) valid = false;
+              wait[owner[jPoint]] = std::max<uint32_t>(wait[owner[jPoint]], level[jPoint] + 1);
+            }
+          } else {
+            for (auto ku = ilu.row_ptr_u[iPoint]; ku < ilu.row_ptr_u[iPoint + 1]; ++ku) {
+              const auto jPoint = ilu.col_ind_u[ku];
+              if (jPoint >= nPointDomain) break;
+              if (level[jPoint] <= iLevel) valid = false;
+              wait[owner[jPoint]] = std::max<uint32_t>(wait[owner[jPoint]], nLevels - level[jPoint]);
+            }
+          }
+        }
+        for (unsigned long jThread = 0; jThread < nThreads; ++jThread) {
+          if ((jThread == iThread) || (wait[jThread] == 0)) continue;
+          waits.thread.push_back(jThread);
+          waits.steps.push_back(wait[jThread]);
+        }
+        waits.ptr.push_back(waits.thread.size());
+      }
+    }
+  };
+
+  build(true, level_waits_fwd);
+  build(false, level_waits_bwd);
+
+  if (!valid) {
+    SU2_MPI::Error("ILU level scheduling requires a structurally symmetric sparse pattern.", CURRENT_FUNCTION);
+  }
+
+  level_num_threads = nThreads;
+  level_progress = std::vector<LevelProgress>(nThreads);
+}
+
+template <class ScalarType>
+template <class F>
+void CSysMatrix<ScalarType>::LevelSweep(bool forward, bool barrier_before, const F& row_func) const {
+  const auto nThreads = level_num_threads;
+  const auto iThread = static_cast<unsigned long>(omp_get_thread_num());
+  const auto nLevels = levels_ilu.getOuterSize();
+  const auto& waits = forward ? level_waits_fwd : level_waits_bwd;
+
+  /*--- All counters are equal at the start of a sweep. ---*/
+  if (barrier_before) {
+    SU2_OMP_BARRIER
+  }
+
+  auto& progress = level_progress[iThread].steps;
+  const uint64_t base = progress.load(std::memory_order_relaxed);
+
+  for (unsigned long iStep = 0; iStep < nLevels; ++iStep) {
+    const auto entry = iStep * nThreads + iThread;
+
+    for (auto k = waits.ptr[entry]; k < waits.ptr[entry + 1]; ++k) {
+      const uint64_t target = base + waits.steps[k];
+      const auto& other = level_progress[waits.thread[k]].steps;
+      for (unsigned spin = 0; other.load(std::memory_order_acquire) < target; ++spin) {
+        if (spin > 4096) std::this_thread::yield();
+      }
+    }
+
+    const auto iLevel = forward ? iStep : nLevels - 1 - iStep;
+    const unsigned long n = levels_ilu.getNumNonZeros(iLevel);
+    for (auto k = LevelSliceBegin(n, iThread, nThreads); k < LevelSliceBegin(n, iThread + 1, nThreads); ++k) {
+      row_func(levels_ilu.getInnerIdx(iLevel, k));
+    }
+    progress.store(base + iStep + 1, std::memory_order_release);
+  }
+
+  SU2_OMP_BARRIER
+}
+
+template <class ScalarType>
 void CSysMatrix<ScalarType>::BuildILUPreconditioner() {
   SU2_ZONE_SCOPED
 
@@ -1159,7 +1345,12 @@ void CSysMatrix<ScalarType>::BuildILUPreconditioner() {
     InvertDiagonalBlockILUMatrix(iPoint);
   };
 
-  if (levels_ilu.empty()) {
+  if (UseLevelWaits()) {
+    LevelSweep(true, true, [&](const auto iPoint) {
+      InitIluRow(iPoint);
+      BuildIluRow(iPoint, 0ul, nPointDomain);
+    });
+  } else if (levels_ilu.empty()) {
     /*--- Each OMP thread will work on the submatrix defined from
      * row/col "begin" to row/col "end-1" (i.e. the range [begin,end[).
      * Which is exactly what the MPI-only implementation does. ---*/
@@ -1256,7 +1447,11 @@ void CSysMatrix<ScalarType>::ComputeILUPreconditioner(const CSysVector<ScalarTyp
     MatrixVectorProduct(invUii, aux_vec, &prod[iPoint * nVar]);
   };
 
-  if (levels_ilu.empty()) {
+  if (UseLevelWaits()) {
+    /*--- The coherent-view barrier above and the end of the forward sweep synchronize the team. ---*/
+    LevelSweep(true, false, [&](const auto iPoint) { ForwardSolve(iPoint, 0ul); });
+    LevelSweep(false, false, [&](const auto iPoint) { BackwardSolve(iPoint, nPointDomain); });
+  } else if (levels_ilu.empty()) {
     SU2_OMP_FOR_STAT(1)
     for (unsigned long thread = 0; thread < omp_num_parts; ++thread) {
       const auto begin = omp_partitions[thread];
@@ -1683,7 +1878,12 @@ void CSysMatrix<ScalarType>::SetDiagonalAsColumnSum() {
     auto* d_i = &mat.d[iPoint * blkSz];
     for (auto k = 0ul; k < blkSz; ++k) d_i[k] = 0.0;
 
-    if (!quantized_mode) {
+    if (diagonal_couplings) {
+      for (auto k_l = mat.row_ptr_l[iPoint]; k_l < mat.row_ptr_l[iPoint + 1]; ++k_l)
+        for (auto i = 0ul; i < nVar; ++i) d_i[i * nEqn + i] -= mat.u[l_to_u_transp[k_l] * nVar + i];
+      for (auto k_u = mat.row_ptr_u[iPoint]; k_u < mat.row_ptr_u[iPoint + 1]; ++k_u)
+        for (auto i = 0ul; i < nVar; ++i) d_i[i * nEqn + i] -= mat.l[u_to_l_transp[k_u] * nVar + i];
+    } else if (!quantized_mode) {
       /*--- For each L entry (iPoint, j): subtract its U-transpose (j, iPoint). ---*/
       for (auto k_l = mat.row_ptr_l[iPoint]; k_l < mat.row_ptr_l[iPoint + 1]; ++k_l)
         MatrixSubtraction(d_i, &mat.u[l_to_u_transp[k_l] * blkSz], d_i);
@@ -1710,6 +1910,7 @@ template <class ScalarType>
 void CSysMatrix<ScalarType>::TransposeInPlace() {
   SU2_ZONE_SCOPED
   assert(nVar == nEqn && "Cannot transpose with nVar != nEqn.");
+  if (diagonal_couplings) SU2_MPI::Error("Diagonal coupling blocks cannot be transposed.", CURRENT_FUNCTION);
 
   auto swapAndTransp = [](unsigned long n, ScalarType* a, ScalarType* b) {
     assert(a != b);
@@ -1797,17 +1998,18 @@ void CSysMatrix<ScalarType>::MatrixMatrixAddition(ScalarType alpha, const CSysMa
   /*--- Check that the LDU structure is shared (pointer equality since both come from CGeometry). ---*/
   const bool ok = (mat.row_ptr_l == B.mat.row_ptr_l) && (mat.col_ind_l == B.mat.col_ind_l) &&
                   (mat.row_ptr_u == B.mat.row_ptr_u) && (mat.col_ind_u == B.mat.col_ind_u) && (nVar == B.nVar) &&
-                  (nEqn == B.nEqn) && (nPoint == B.nPoint) && (mat.nnz_l == B.mat.nnz_l) && (mat.nnz_u == B.mat.nnz_u);
+                  (nEqn == B.nEqn) && (nPoint == B.nPoint) && (mat.nnz_l == B.mat.nnz_l) &&
+                  (mat.nnz_u == B.mat.nnz_u) && (diagonal_couplings == B.diagonal_couplings);
   if (!ok) SU2_MPI::Error("Matrices do not have compatible sparsity.", CURRENT_FUNCTION);
 
   SU2_OMP_FOR_STAT(omp_light_size)
   for (auto i = 0ul; i < nPoint * nVar * nEqn; ++i) mat.d[i] += alpha * B.mat.d[i];
   END_SU2_OMP_FOR
   SU2_OMP_FOR_STAT(omp_light_size)
-  for (auto i = 0ul; i < mat.nnz_l * nVar * nEqn; ++i) mat.l[i] += alpha * B.mat.l[i];
+  for (auto i = 0ul; i < mat.nnz_l * OffDiagBlockSize(); ++i) mat.l[i] += alpha * B.mat.l[i];
   END_SU2_OMP_FOR
   SU2_OMP_FOR_STAT(omp_light_size)
-  for (auto i = 0ul; i < mat.nnz_u * nVar * nEqn; ++i) mat.u[i] += alpha * B.mat.u[i];
+  for (auto i = 0ul; i < mat.nnz_u * OffDiagBlockSize(); ++i) mat.u[i] += alpha * B.mat.u[i];
   END_SU2_OMP_FOR
 }
 
@@ -1816,6 +2018,7 @@ void CSysMatrix<ScalarType>::BuildPastixPreconditioner(CGeometry* geometry, cons
                                                        unsigned short kind_fact) {
   SU2_ZONE_SCOPED
 #ifdef HAVE_PASTIX
+  if (diagonal_couplings) SU2_MPI::Error("PaStiX needs full coupling blocks.", CURRENT_FUNCTION);
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
     pastix_wrapper.SetLDU(nVar, nPoint, nPointDomain, mat.row_ptr_l, mat.col_ind_l, mat.row_ptr_u, mat.col_ind_u, mat.d,
                           mat.l, mat.u);

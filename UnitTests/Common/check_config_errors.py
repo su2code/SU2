@@ -23,6 +23,7 @@ CASES = (
         "PRESSURE_BASED does not support MARKER_HEATTRANSFER",
     ),
     ("CanteraFlameFront", "FLAME_FRONT is not available"),
+    ("CanteraSparkNoEnergy", "requires INC_ENERGY_EQUATION= YES"),
 )
 
 

@@ -34,6 +34,7 @@
 #include "CPastixWrapper.hpp"
 #include "../toolboxes/graph_toolbox.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <vector>
@@ -213,6 +214,7 @@ struct CBlockView {
   QuantScaleType* qs = nullptr;  ///< Per-row biased binary exponent; non-null iff quantized.
   QuantType* qv = nullptr;       ///< Quantized values (row-major); non-null iff quantized.
   unsigned long nVar = 0;
+  bool diagonal = false;  ///< ptr holds only the nVar diagonal entries of the block.
 
   /*! \brief False when the block is not present in the sparsity pattern. */
   explicit operator bool() const { return ptr || qs; }
@@ -220,6 +222,7 @@ struct CBlockView {
   /*! \brief Return entry (row \p i, col \p j), decoding quantization if necessary. */
   std::remove_const_t<ScalarType> operator()(unsigned long i, unsigned long j) const {
     using T = std::remove_const_t<ScalarType>;
+    if (ptr && diagonal) return i == j ? ptr[i] : T(0);
     if (ptr) return ptr[i * nVar + j];
     return static_cast<T>(qv[i * nVar + j] * DecodeQuantScale(qs[i]));
   }
@@ -232,7 +235,14 @@ struct CBlockView {
    */
   template <bool Overwrite, class F, class S = ScalarType, su2enable_if<!std::is_const_v<S>> = 0>
   void apply(const F& f) const {
-    if (ptr) {
+    if (ptr && diagonal) {
+      for (auto i = 0ul; i < nVar; ++i) {
+        if constexpr (Overwrite)
+          ptr[i] = f(i, i);
+        else
+          ptr[i] += f(i, i);
+      }
+    } else if (ptr) {
       for (auto i = 0ul; i < nVar; ++i)
         for (auto j = 0ul; j < nVar; ++j) {
           if constexpr (Overwrite)
@@ -339,6 +349,11 @@ class CSysMatrix {
    *          QuantizeDiagonalBlocks(). .l/.u are pinned (cudaMallocHost) rather than
    *          aligned_alloc when useCuda, so HtDTransfer()'s async uploads them. */
   LDU<QuantScaleType> q_scale;
+
+  bool diagonal_couplings = false; /*!< \brief Off-diagonal blocks store only their nVar diagonal entries. */
+
+  /*! \brief Number of values stored per off-diagonal block. */
+  inline unsigned long OffDiagBlockSize() const { return diagonal_couplings ? nVar : nVar * nEqn; }
   /*!< \brief Quantized block entries; .l/.u sized [nnz_l/u * nVar * nEqn], .d [nPoint * nVar * nEqn]. */
   LDU<QuantType> q_blocks;
 
@@ -370,6 +385,26 @@ class CSysMatrix {
    * the transpose of the L pattern. Used directly by the host/OMP substitution, and flattened
    * into ilu_level_ptr / d_precond_level_idx below for the GPU triangular solves. */
   CCompressedSparsePatternUL levels_ilu;
+
+  /*!< \brief Per-thread progress counter, padded to a cache line. */
+  struct alignas(64) LevelProgress {
+    std::atomic<uint64_t> steps{0};
+  };
+
+  /*!< \brief Per (step, thread), the other threads to wait for and their required step counts.
+   * Entry k = step * nThreads + thread spans [ptr[k], ptr[k+1]). */
+  struct LevelWaits {
+    std::vector<uint32_t> ptr, thread, steps;
+    bool empty() const { return ptr.empty(); }
+    void clear() {
+      ptr.clear();
+      thread.clear();
+      steps.clear();
+    }
+  };
+  LevelWaits level_waits_fwd, level_waits_bwd;
+  mutable std::vector<LevelProgress> level_progress;
+  unsigned long level_num_threads = 0;
 
   /*!< \brief Coloring of the (domain-only) ILU dependency graph, used only by the GPU iterative
    * factorization (see IluFactorColorKernel and ilu_color_ptr / d_ilu_color_idx below). The
@@ -675,6 +710,33 @@ class CSysMatrix {
                                       CGeometry* geometry, const CConfig* config) const;
 
   /*!
+   * \brief Compute the wait tables of the point-to-point synchronized level scheduled sweeps.
+   */
+  void BuildLevelWaits();
+
+  /*!
+   * \brief Apply a function to the rows of all levels in increasing or decreasing order, waiting only for
+   * the threads owning the rows depended on. Must be called by all threads of the team.
+   * \param[in] barrier_before - False when the caller has just synchronized the team.
+   */
+  template <class F>
+  void LevelSweep(bool forward, bool barrier_before, const F& row_func) const;
+
+  /*!
+   * \brief Start of the contiguous slice of a level of n rows owned by a thread, the slice ends at the next start.
+   */
+  static inline unsigned long LevelSliceBegin(unsigned long n, unsigned long iThread, unsigned long nThreads) {
+    return n * iThread / nThreads;
+  }
+
+  /*!
+   * \brief Whether the calling thread team matches the one the wait tables were built for.
+   */
+  inline bool UseLevelWaits() const {
+    return !level_waits_fwd.empty() && static_cast<unsigned long>(omp_get_num_threads()) == level_num_threads;
+  }
+
+  /*!
    * \brief Build the ILU preconditioner on the device, from the device copy of the matrix.
    * \note Requires the device matrix to be up to date, see HtDTransfer.
    */
@@ -736,10 +798,18 @@ class CSysMatrix {
    *            that pattern is not supported with quantization (the code will hit null pointers). It is up to
    *            the solver to declare whether it will "set and forget".
    * \param[in] override_prec - Decide if, and with what argument to override the preconditioner.
+   * \param[in] diag_couplings - Store only the diagonal of the blocks between points, the off-diagonal entries
+   *            written to them are dropped. Requires square blocks and no preconditioner of this matrix.
    */
   void Initialize(unsigned long npoint, unsigned long npointdomain, unsigned short nvar, unsigned short neqn,
                   bool EdgeConnect, CGeometry* geometry, const CConfig* config, bool needTranspPtr = false,
-                  bool allow_quant = false, std::optional<unsigned short> override_prec = std::nullopt);
+                  bool allow_quant = false, std::optional<unsigned short> override_prec = std::nullopt,
+                  bool diag_couplings = false);
+
+  /*!
+   * \brief Whether the blocks between points store only their diagonal.
+   */
+  inline bool HasDiagonalCouplings() const { return diagonal_couplings; }
 
   /*!
    * \brief Compresses off-diagonal blocks into quantized form for use with USE_QUANTIZATION.
@@ -757,6 +827,26 @@ class CSysMatrix {
   void SetValDiagonalZero();
 
   /*!
+   * \brief Whether the blocks of the points on this rank are diagonal. Off-diagonal entries up to 1e-12 times the
+   *        largest diagonal entry of their block count as zero.
+   * \return False also when the values are quantized or on the device.
+   */
+  bool PointBlocksAreDiagonal() const;
+
+  /*!
+   * \brief Whether the blocks that couple different points on this rank are diagonal, see PointBlocksAreDiagonal.
+   */
+  bool CouplingBlocksAreDiagonal() const;
+
+  /*!
+   * \brief Set this scalar matrix to one diagonal component of every block of a matrix with the same pattern,
+   *        dropping the off-diagonal entries.
+   * \param[in] block_matrix - Matrix with nVar x nVar blocks and host values.
+   * \param[in] iVar - Component to extract.
+   */
+  void SetDiagonalComponent(const CSysMatrix& block_matrix, unsigned long iVar);
+
+  /*!
    * \brief Performs the memory copy from host to device.
    * \param[in] trigger - boolean value that decides whether to conduct the transfer or not. True by default.
    */
@@ -766,17 +856,18 @@ class CSysMatrix {
    * \brief Get a pointer to the start of block "ij"
    * \param[in] block_i - Row index.
    * \param[in] block_j - Column index.
-   * \return Pointer to location in memory where the block starts.
+   * \return Pointer to location in memory where the block starts, nVar values if it is a diagonal coupling.
    */
   FORCEINLINE const ScalarType* GetBlock(unsigned long block_i, unsigned long block_j) const {
     if (block_i == block_j) return &mat.d[block_i * nVar * nEqn];
+    const auto offSz = OffDiagBlockSize();
     if (block_j < block_i) {
       for (auto index = mat.row_ptr_l[block_i]; index < mat.row_ptr_l[block_i + 1]; ++index)
-        if (mat.col_ind_l[index] == block_j) return &mat.l[index * nVar * nEqn];
+        if (mat.col_ind_l[index] == block_j) return &mat.l[index * offSz];
       return nullptr;
     }
     for (auto index = mat.row_ptr_u[block_i]; index < mat.row_ptr_u[block_i + 1]; ++index)
-      if (mat.col_ind_u[index] == block_j) return &mat.u[index * nVar * nEqn];
+      if (mat.col_ind_u[index] == block_j) return &mat.u[index * offSz];
     return nullptr;
   }
 
@@ -796,7 +887,7 @@ class CSysMatrix {
   FORCEINLINE CBlockView<const ScalarType> GetBlockView(unsigned long block_i, unsigned long block_j) const {
 #define GET_BLOCK_VIEW_IMPL                                                                                        \
   if (!quantized_mode || block_i == block_j) {                                                                     \
-    return {GetBlock(block_i, block_j), nullptr, nullptr, nVar};                                                   \
+    return {GetBlock(block_i, block_j), nullptr, nullptr, nVar, diagonal_couplings && block_i != block_j};         \
   }                                                                                                                \
   if (block_j < block_i) {                                                                                         \
     for (auto k = mat.row_ptr_l[block_i]; k < mat.row_ptr_l[block_i + 1]; ++k)                                     \
@@ -893,6 +984,7 @@ class CSysMatrix {
    */
   inline void GetBlocks(unsigned long iEdge, unsigned long iPoint, unsigned long jPoint, ScalarType*& bii,
                         ScalarType*& bij, ScalarType*& bji, ScalarType*& bjj) {
+    assert(!diagonal_couplings);
     const auto blkSz = nVar * nEqn;
     bii = &mat.d[iPoint * blkSz];
     bjj = &mat.d[jPoint * blkSz];
@@ -936,6 +1028,20 @@ class CSysMatrix {
       return;
     }
 
+    if (diagonal_couplings) {
+      auto* bij = &mat.u[iEdge * nVar];
+      auto* bji = &mat.l[edge_ptr_l[iEdge] * nVar];
+      for (iVar = 0; iVar < nVar; iVar++) {
+        for (jVar = 0; jVar < nEqn; jVar++, ++offset) {
+          bii[offset] += PassiveAssign(block_i[iVar][jVar] * scale);
+          bjj[offset] -= PassiveAssign(block_j[iVar][jVar] * scale);
+        }
+        bij[iVar] = (OverwriteOffDiag ? ScalarType(0) : bij[iVar]) + PassiveAssign(block_j[iVar][iVar] * scale);
+        bji[iVar] = (OverwriteOffDiag ? ScalarType(0) : bji[iVar]) - PassiveAssign(block_i[iVar][iVar] * scale);
+      }
+      return;
+    }
+
     auto* bij = &mat.u[iEdge * blkSz];
     auto* bji = &mat.l[edge_ptr_l[iEdge] * blkSz];
     for (iVar = 0; iVar < nVar; iVar++) {
@@ -973,7 +1079,7 @@ class CSysMatrix {
     static_assert(MatTypeSIMD::StaticSize, "This method requires static size blocks.");
     static_assert(MatTypeSIMD::IsRowMajor, "Block storage is not compatible with matrix.");
     constexpr size_t blkSz = MatTypeSIMD::StaticSize;
-    assert(blkSz == nVar * nEqn);
+    assert(blkSz == nVar * nEqn && !diagonal_couplings);
     constexpr size_t nVar = MatTypeSIMD::StaticNRows;
 
     /*--- "Transpose" the blocks, scale, and possibly convert types,
@@ -1052,6 +1158,16 @@ class CSysMatrix {
       return;
     }
 
+    if (diagonal_couplings) {
+      ScalarType* bij = &mat.u[iEdge * nVar];
+      ScalarType* bji = &mat.l[edge_ptr_l[iEdge] * nVar];
+      for (iVar = 0; iVar < nVar; iVar++) {
+        bij[iVar] = (Overwrite ? ScalarType(0) : bij[iVar]) + PassiveAssign(block_j[iVar][iVar] * scale);
+        bji[iVar] = (Overwrite ? ScalarType(0) : bji[iVar]) - PassiveAssign(block_i[iVar][iVar] * scale);
+      }
+      return;
+    }
+
     ScalarType* bij = &mat.u[iEdge * blkSz];
     ScalarType* bji = &mat.l[edge_ptr_l[iEdge] * blkSz];
     for (iVar = 0; iVar < nVar; iVar++) {
@@ -1108,6 +1224,20 @@ class CSysMatrix {
       return;
     }
 
+    if (diagonal_couplings) {
+      auto* bij = &mat.u[iEdge * nVar];
+      auto* bji = &mat.l[edge_ptr_l[iEdge] * nVar];
+      for (iVar = 0; iVar < nVar; iVar++) {
+        for (jVar = 0; jVar < nEqn; jVar++, ++offset) {
+          bii[offset] += PassiveAssign(jac_ii[iVar][jVar] * mask);
+          bjj[offset] += PassiveAssign(jac_jj[iVar][jVar] * mask);
+        }
+        bij[iVar] = PassiveAssign(jac_ij[iVar][iVar] * mask);
+        bji[iVar] = PassiveAssign(jac_ji[iVar][iVar] * mask);
+      }
+      return;
+    }
+
     auto* bij = &mat.u[iEdge * blkSz];
     auto* bji = &mat.l[edge_ptr_l[iEdge] * blkSz];
     for (iVar = 0; iVar < nVar; iVar++) {
@@ -1143,6 +1273,16 @@ class CSysMatrix {
       return;
     }
 
+    if (diagonal_couplings) {
+      auto* bij = &mat.u[iEdge * nVar];
+      auto* bji = &mat.l[edge_ptr_l[iEdge] * nVar];
+      for (iVar = 0; iVar < nVar; iVar++) {
+        bij[iVar] = PassiveAssign(jac_ij[iVar][iVar] * mask);
+        bji[iVar] = PassiveAssign(jac_ji[iVar][iVar] * mask);
+      }
+      return;
+    }
+
     auto* bij = &mat.u[iEdge * blkSz];
     auto* bji = &mat.l[edge_ptr_l[iEdge] * blkSz];
     for (iVar = 0; iVar < nVar; iVar++) {
@@ -1164,7 +1304,7 @@ class CSysMatrix {
     static_assert(MatTypeSIMD::StaticSize, "This method requires static size blocks.");
     static_assert(MatTypeSIMD::IsRowMajor, "Block storage is not compatible with matrix.");
     constexpr size_t blkSz = MatTypeSIMD::StaticSize;
-    assert(blkSz == nVar * nEqn);
+    assert(blkSz == nVar * nEqn && !diagonal_couplings);
     constexpr size_t nVar = MatTypeSIMD::StaticNRows;
 
     /*--- "Transpose" the blocks, scale, and possibly convert types,
