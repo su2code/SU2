@@ -1408,6 +1408,16 @@ def main():
     dyn_fsi.unsteady  = True
     test_list.append(dyn_fsi)
 
+    # FSI, 2d, unsteady, with a prescribed motion of zero rate in the fluid zone
+    dyn_fsi_motion           = TestCase('dyn_fsi_motion')
+    dyn_fsi_motion.cfg_dir   = "fea_fsi/dyn_fsi"
+    dyn_fsi_motion.cfg_file  = "fluid_motion.cfg"
+    dyn_fsi_motion.test_iter = 4
+    dyn_fsi_motion.test_vals = [-4.326838, -3.805532]
+    dyn_fsi_motion.multizone = True
+    dyn_fsi_motion.unsteady  = True
+    test_list.append(dyn_fsi_motion)
+
     # FSI, 2D airfoil with RBF interpolation
     airfoilRBF           = TestCase('airfoil_fsi_rbf')
     airfoilRBF.cfg_dir   = "fea_fsi/Airfoil_RBF"

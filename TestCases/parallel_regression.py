@@ -2237,6 +2237,16 @@ def main():
     dyn_fsi.unsteady  = True
     test_list.append(dyn_fsi)
 
+    # FSI, 2d, unsteady, with a prescribed motion of zero rate in the fluid zone
+    dyn_fsi_motion           = TestCase('dyn_fsi_motion')
+    dyn_fsi_motion.cfg_dir   = "fea_fsi/dyn_fsi"
+    dyn_fsi_motion.cfg_file  = "fluid_motion.cfg"
+    dyn_fsi_motion.test_iter = 4
+    dyn_fsi_motion.test_vals = [-4.326883, -3.805531]
+    dyn_fsi_motion.multizone = True
+    dyn_fsi_motion.unsteady  = True
+    test_list.append(dyn_fsi_motion)
+
     # ###############################
     # ### Radiative Heat Transfer ###
     # ###############################

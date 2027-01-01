@@ -267,6 +267,27 @@ def main():
     discadj_sliding_interface.test_vals = [10.000000, -4.403529, -4.419435]
     test_list.append(discadj_sliding_interface)
 
+    # Primal of a static zone next to rotating zones, writes the solution files used by the adjoint test below
+    rot_cylinders_primal           = TestCase('rot_cylinders_primal')
+    rot_cylinders_primal.cfg_dir   = "sliding_interface/rotating_cylinders"
+    rot_cylinders_primal.cfg_file  = "rot_cylinders_primal.cfg"
+    rot_cylinders_primal.test_iter = 4
+    rot_cylinders_primal.test_vals = [1.416431, 1.828678, 1.990061]
+    rot_cylinders_primal.command   = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    rot_cylinders_primal.multizone = True
+    rot_cylinders_primal.unsteady  = True
+    test_list.append(rot_cylinders_primal)
+
+    # Adjoint of a static zone next to rotating zones (test depends on "rot_cylinders_primal")
+    discadj_rot_cylinders           = TestCase('discadj_rot_cylinders')
+    discadj_rot_cylinders.cfg_dir   = "sliding_interface/rotating_cylinders"
+    discadj_rot_cylinders.cfg_file  = "rot_cylinders_ad.cfg"
+    discadj_rot_cylinders.test_iter = 2
+    discadj_rot_cylinders.test_vals = [-6.809420, -7.170688, -7.486133]
+    discadj_rot_cylinders.multizone = True
+    discadj_rot_cylinders.unsteady  = True
+    test_list.append(discadj_rot_cylinders)
+
     #######################################################
     ### Disc. adj. turbomachinery                       ###
     #######################################################
