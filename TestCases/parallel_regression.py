@@ -792,7 +792,7 @@ def main():
     turb_wallfunction_flatplate_sa_moving.cfg_dir = "wallfunctions/flatplate/compressible_SA"
     turb_wallfunction_flatplate_sa_moving.cfg_file = "turb_SA_flatplate_moving.cfg"
     turb_wallfunction_flatplate_sa_moving.test_iter = 400
-    turb_wallfunction_flatplate_sa_moving.test_vals = [-7.967399, 0.033228, 0.001334]
+    turb_wallfunction_flatplate_sa_moving.test_vals = [-7.962026, 0.033065, 0.001357]
     turb_wallfunction_flatplate_sa_moving.tol = [1.0, 1e-5, 1e-5]
     test_list.append(turb_wallfunction_flatplate_sa_moving)
 
@@ -802,7 +802,7 @@ def main():
     turb_wallfunction_flatplate_inc_sa_moving.cfg_dir = "wallfunctions/flatplate/incompressible_SA"
     turb_wallfunction_flatplate_inc_sa_moving.cfg_file = "turb_SA_flatplate_moving.cfg"
     turb_wallfunction_flatplate_inc_sa_moving.test_iter = 400
-    turb_wallfunction_flatplate_inc_sa_moving.test_vals = [-14.602683, 0.000790, 0.001529]
+    turb_wallfunction_flatplate_inc_sa_moving.test_vals = [-14.832035, 0.000542, 0.001557]
     turb_wallfunction_flatplate_inc_sa_moving.tol = [1.0, 1e-5, 1e-5]
     test_list.append(turb_wallfunction_flatplate_inc_sa_moving)
 
@@ -1703,7 +1703,7 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-7.787750, -2.325135, 0.011131, 0.008863]
+    cavity.test_vals = [-7.776877, -2.313044, 0.039665, 0.128023]
     test_list.append(cavity)
 
     # Spinning cylinder

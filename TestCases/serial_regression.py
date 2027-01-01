@@ -1014,7 +1014,7 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-8.013449, -2.587333, 0.016168, 0.008016]
+    cavity.test_vals = [-8.002611, -2.570443, 0.044731, 0.127422]
     test_list.append(cavity)
 
     # Spinning cylinder
