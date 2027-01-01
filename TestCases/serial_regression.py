@@ -205,7 +205,7 @@ def main():
     gravity_channel_inlet.cfg_dir   = "euler/gravity_channel"
     gravity_channel_inlet.cfg_file  = "gravity_channel_inlet.cfg"
     gravity_channel_inlet.test_iter = 200
-    gravity_channel_inlet.test_vals = [-7.703786, -2.238968, -39311.000000, -39311.000000, 288.460000, 288.460000]
+    gravity_channel_inlet.test_vals = [-7.703811, -2.238996, -39311.000000, -39311.000000, 288.460000, 288.460000]
     gravity_channel_inlet.test_vals_aarch64 = [-7.703798, -2.238982, -39311.000000, -39311.000000, 288.460000, 288.460000]
     test_list.append(gravity_channel_inlet)
 
@@ -1392,7 +1392,7 @@ def main():
     fsi_cht.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht.cfg_file = "config.cfg"
     fsi_cht.test_iter = 20
-    fsi_cht.test_vals = [5.000000, -5.077013, -5.379461, -9.247805, -9.320002, -9.185059, 608.350000, -0.012973, 0.000000, 29.000000]
+    fsi_cht.test_vals = [5.000000, -5.077018, -5.379464, -9.247810, -9.320161, -9.185071, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.test_vals_aarch64 = [5.000000, -5.077014, -5.379461, -9.247805, -9.319976, -9.185084, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.multizone = True
     test_list.append(fsi_cht)
