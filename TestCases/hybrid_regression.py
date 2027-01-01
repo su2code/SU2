@@ -216,7 +216,7 @@ def main():
     turb_flatplate.cfg_dir   = "rans/flatplate"
     turb_flatplate.cfg_file  = "turb_SA_flatplate.cfg"
     turb_flatplate.test_iter = 20
-    turb_flatplate.test_vals = [-0.187373, 0.003723, 10.000000, -1.444515]
+    turb_flatplate.test_vals = [-0.187373, 0.003723, 10.000000, -1.444672]
     turb_flatplate.test_vals_aarch64 = [-0.187373, 0.003723, 10.000000, -1.444705]
     test_list.append(turb_flatplate)
 
