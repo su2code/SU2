@@ -679,9 +679,9 @@ void CScalarSolver<VariableType>::SetResidual_DualTime(CGeometry* geometry, CSol
   const su2double *Normal = nullptr, *GridVel_i = nullptr, *GridVel_j = nullptr;
   su2double Residual_GCL;
 
-  /*--- Compute the dual time-stepping source term for static meshes ---*/
+  /*--- Compute the dual time-stepping source term for static meshes (MOVING_WALL does not move the mesh) ---*/
 
-  if (!dynamic_grid) {
+  if (!config->GetMoving_Mesh()) {
     /*--- Loop over all nodes (excluding halos) ---*/
 
     AD::StartNoSharedReading();
