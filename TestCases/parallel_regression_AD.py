@@ -288,6 +288,27 @@ def main():
     discadj_rot_cylinders.unsteady  = True
     test_list.append(discadj_rot_cylinders)
 
+    # Primal of two rotating boxes, 3D weighted average, writes the solution files used by the adjoint test below
+    quad_interface_rigid           = TestCase('quad_interface_rigid')
+    quad_interface_rigid.cfg_dir   = "sliding_interface/quad_interface"
+    quad_interface_rigid.cfg_file  = "quad_interface_rigid.cfg"
+    quad_interface_rigid.test_iter = 4
+    quad_interface_rigid.test_vals = [0.945714, 1.079098]
+    quad_interface_rigid.command   = TestCase.Command("mpirun -n 2", "SU2_CFD")
+    quad_interface_rigid.multizone = True
+    quad_interface_rigid.unsteady  = True
+    test_list.append(quad_interface_rigid)
+
+    # Adjoint of two rotating boxes, 3D weighted average (test depends on "quad_interface_rigid")
+    discadj_quad_interface           = TestCase('discadj_quad_interface')
+    discadj_quad_interface.cfg_dir   = "sliding_interface/quad_interface"
+    discadj_quad_interface.cfg_file  = "quad_interface_rigid_ad.cfg"
+    discadj_quad_interface.test_iter = 2
+    discadj_quad_interface.test_vals = [-6.503152, -6.681383]
+    discadj_quad_interface.multizone = True
+    discadj_quad_interface.unsteady  = True
+    test_list.append(discadj_quad_interface)
+
     #######################################################
     ### Disc. adj. turbomachinery                       ###
     #######################################################
