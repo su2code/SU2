@@ -277,12 +277,13 @@ void CMultizoneDriver::Preprocess(unsigned long TimeIter) {
 
   /*--- Updating zone interface communication patterns for unsteady problems with pre-fixed motion in the config file.
    *    The map from iZone (donor) to jZone (target) depends on the position of both zones, e.g. a static zone that
-   *    gives data to a moving zone also needs a new map. ---*/
+   *    gives data to a moving zone also needs a new map. Not for FSI, where the structural mesh stays undeformed and
+   *    the map of the start keeps the matching points together. ---*/
   if (driver_config->GetTime_Domain()) {
     for (iZone = 0; iZone < nZone; iZone++) {
       for (unsigned short jZone = 0; jZone < nZone; jZone++){
         if (jZone != iZone && interpolator_container[iZone][jZone] != nullptr &&
-            (prefixed_motion[iZone] || prefixed_motion[jZone]))
+            (prefixed_motion[iZone] || (prefixed_motion[jZone] && !fsi)))
           interpolator_container[iZone][jZone]->SetTransferCoeff(geometry_container, config_container);
       }
     }
