@@ -122,6 +122,12 @@ void CSinglezoneDriver::SetInitialMesh() {
       /*--- Push back the volume. ---*/
       geometry_container[selected_zone][INST_0][iMesh]->nodes->SetVolume_n();
       geometry_container[selected_zone][INST_0][iMesh]->nodes->SetVolume_nM1();
+      /*--- Also take the fictitious velocities out of the moving walls. ---*/
+      if (main_config->GetSurface_Movement(MOVING_WALL)) {
+        BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
+        geometry_container[selected_zone][INST_0][iMesh]->SetWallVelocity(main_config);
+        END_SU2_OMP_SAFE_GLOBAL_ACCESS
+      }
     }
     /*--- Push back the solution so that there is no fictitious velocity at the next step. ---*/
     solver_container[selected_zone][INST_0][MESH_0][MESH_SOL]->GetNodes()->Set_Solution_time_n();

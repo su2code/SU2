@@ -25,7 +25,9 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
 #include <unordered_set>
+#include <vector>
 
 #include "../../include/geometry/CGeometry.hpp"
 #include "../../include/geometry/elements/CElement.hpp"
@@ -4273,57 +4275,56 @@ void CGeometry::SetTranslationalVelocity(const CConfig* config, bool print) {
 }
 
 void CGeometry::SetWallVelocity(const CConfig* config, bool print) {
-  const su2double L_Ref = config->GetLength_Ref();
-  const su2double Omega_Ref = config->GetOmega_Ref();
-  const su2double Vel_Ref = config->GetVelocity_Ref();
-
   /*--- Store the wall velocity for each node on the moving wall(s).
-   Sum and store the x, y, & z velocities due to translation and rotation.
    The grid velocity is not changed, the mesh does not move with these walls. ---*/
 
+  std::vector<unsigned short> otherWalls;
   for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
-    if (config->GetMarker_All_Moving(iMarker) != YES) continue;
+    if (config->GetViscous_Wall(iMarker) && GetWallMotion(config, iMarker).source != WallVelocitySource::SLIDING_WALL)
+      otherWalls.push_back(iMarker);
+  }
 
-    /*--- Identify iMarker from the list of those under MARKER_MOVING
-     Get prescribed wall speed from config for this marker. ---*/
-
-    const auto Marker_Tag = config->GetMarker_All_TagBound(iMarker);
-    const auto jMarker = config->GetMarker_Moving(Marker_Tag);
-    if (config->GetKind_SurfaceMovement(jMarker) != MOVING_WALL) continue;
-
-    su2double xDot[MAXNDIM], Center[MAXNDIM], Omega[MAXNDIM];
-
-    for (auto iDim = 0u; iDim < MAXNDIM; iDim++) {
-      Center[iDim] = config->GetMarkerMotion_Origin(jMarker, iDim);
-      Omega[iDim] = config->GetMarkerRotationRate(jMarker, iDim) / Omega_Ref;
-      xDot[iDim] = config->GetMarkerTranslationRate(jMarker, iDim) / Vel_Ref;
-    }
+  for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
+    const auto motion = GetWallMotion(config, iMarker);
+    if (motion.source != WallVelocitySource::SLIDING_WALL) continue;
 
     if (rank == MASTER_NODE && print) {
+      const auto Vel_Ref = config->GetVelocity_Ref();
       cout << " Storing wall velocity for marker: ";
-      cout << Marker_Tag << ".\n";
-      cout << " Translational velocity: (" << xDot[0] * config->GetVelocity_Ref() << ", "
-           << xDot[1] * config->GetVelocity_Ref();
-      cout << ", " << xDot[2] * config->GetVelocity_Ref();
+      cout << config->GetMarker_All_TagBound(iMarker) << ".\n";
+      cout << " Translational velocity: (" << motion.xDot[0] * Vel_Ref << ", " << motion.xDot[1] * Vel_Ref;
+      cout << ", " << motion.xDot[2] * Vel_Ref;
       if (config->GetSystemMeasurements() == SI)
         cout << ") m/s.\n";
       else
         cout << ") ft/s.\n";
-      cout << " Angular velocity: (" << Omega[0] << ", " << Omega[1];
-      cout << ", " << Omega[2] << ") rad/s about origin: (" << Center[0];
-      cout << ", " << Center[1] << ", " << Center[2] << ")." << endl;
+      cout << " Angular velocity: (" << motion.Omega[0] << ", " << motion.Omega[1];
+      cout << ", " << motion.Omega[2] << ") rad/s about origin: (" << motion.Center[0];
+      cout << ", " << motion.Center[1] << ", " << motion.Center[2] << ")." << endl;
     }
 
     for (auto iVertex = 0ul; iVertex < nVertex[iMarker]; iVertex++) {
       const auto iPoint = vertex[iMarker][iVertex]->GetNode();
 
-      su2double WallVel[MAXNDIM] = {0.0};
-      GeometryToolbox::RigidBodyVelocity(nDim, xDot, Omega, Center, L_Ref, nodes->GetCoord(iPoint), WallVel);
+      /*--- In a corner with another no-slip wall the node keeps the velocity of that wall. With the velocity of the
+       sliding wall it would move through the other wall, and the mass of its control volume has no way out. ---*/
+      if (std::any_of(otherWalls.begin(), otherWalls.end(),
+                      [&](unsigned short jMarker) { return nodes->GetVertex(iPoint, jMarker) >= 0; }))
+        continue;
 
-      /*--- A gust is a grid velocity on a static mesh, the velocity of the flow solution does not include it.
-       On a mesh that deforms in time, the wall slides over points that can move themselves (fluid-structure). ---*/
-      if (config->GetKind_GridMovement() == GUST || (config->GetDeform_Mesh() && config->GetTime_Domain())) {
-        for (auto iDim = 0u; iDim < nDim; iDim++) WallVel[iDim] += nodes->GetGridVel(iPoint)[iDim];
+      su2double WallVel[MAXNDIM] = {0.0};
+      GeometryToolbox::RigidBodyVelocity(nDim, motion.xDot, motion.Omega, motion.Center, motion.LengthRef,
+                                         nodes->GetCoord(iPoint), WallVel);
+
+      /*--- On a mesh that deforms in time (fluid-structure) the wall slides over points that move themselves. The grid
+       velocity then also includes the gust. On other meshes the rates are absolute, and only the gust is added. It is
+       part of the grid velocity (with negative sign), the velocity of the flow solution does not include it. ---*/
+      const bool deforming = config->GetDeform_Mesh() && config->GetTime_Domain();
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        if (deforming)
+          WallVel[iDim] += nodes->GetGridVel(iPoint)[iDim];
+        else if (config->GetWind_Gust())
+          WallVel[iDim] -= nodes->GetWindGust(iPoint)[iDim];
       }
       nodes->SetWallVel(iPoint, WallVel);
     }
@@ -4358,6 +4359,7 @@ CGeometry::WallMotion CGeometry::GetWallMotion(const CConfig* config, unsigned s
         Center[iDim] = config->GetMarkerMotion_Origin(jMarker, iDim);
       }
       SetRigidRates(xDot, Omega, Center);
+      motion.source = WallVelocitySource::SLIDING_WALL;
     } else {
       motion.source = WallVelocitySource::GRID_VELOCITY_AT_WALL;
     }
@@ -4425,6 +4427,12 @@ void CGeometry::GetWallVelocityAtPoint(const WallMotion& motion, unsigned long i
     case WallVelocitySource::RIGID_RATES:
       GeometryToolbox::RigidBodyVelocity(nDim, motion.xDot, motion.Omega, motion.Center, motion.LengthRef,
                                          nodes->GetCoord(jPoint), WallVel);
+      break;
+
+    case WallVelocitySource::SLIDING_WALL:
+      /*--- The same wall velocity as in the no-slip condition, turned from the wall node to the point. ---*/
+      GeometryToolbox::RigidBodyVelocity(nDim, nodes->GetWallVel(iPoint), motion.Omega, nodes->GetCoord(iPoint),
+                                         motion.LengthRef, nodes->GetCoord(jPoint), WallVel);
       break;
 
     case WallVelocitySource::GRID_VELOCITY_OFF_WALL:

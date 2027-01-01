@@ -1129,7 +1129,7 @@ class CGeometry {
   void SetTranslationalVelocity(const CConfig* config, bool print = false);
 
   /*!
-   * \brief Set the translational/rotational velocity for all moving walls.
+   * \brief Set the translational/rotational velocity of all sliding walls (MOVING_WALL), see CPoint::GetWallVel.
    * \param[in] config - Definition of the particular problem.
    * \param[in] print - Display information on screen.
    */
@@ -1139,8 +1139,9 @@ class CGeometry {
    * \brief How the velocity of a no-slip wall is known, see GetWallMotion.
    */
   enum class WallVelocitySource {
-    AT_REST,                /*!< \brief The wall does not move. */
-    RIGID_RATES,            /*!< \brief Rigid motion given by rates: xDot + Omega x (x - Center). */
+    AT_REST,      /*!< \brief The wall does not move. */
+    RIGID_RATES,  /*!< \brief Rigid motion given by rates: xDot + Omega x (x - Center). */
+    SLIDING_WALL, /*!< \brief MOVING_WALL: velocity stored at the wall node (SetWallVelocity), turning with Omega. */
     GRID_VELOCITY_OFF_WALL, /*!< \brief Rigid mesh motion, the grid velocity of any point is that of the wall motion. */
     GRID_VELOCITY_AT_WALL,  /*!< \brief Only the grid velocity of the wall node is a wall velocity (shrouds, gusts,
                                          deforming, aeroelastic or externally driven surfaces). */
@@ -1151,10 +1152,10 @@ class CGeometry {
    */
   struct WallMotion {
     WallVelocitySource source = WallVelocitySource::AT_REST;
-    su2double xDot[MAXNDIM] = {0.0};   /*!< \brief Non-dimensional translation velocity (RIGID_RATES). */
-    su2double Omega[MAXNDIM] = {0.0};  /*!< \brief Non-dimensional angular velocity (RIGID_RATES). */
-    su2double Center[MAXNDIM] = {0.0}; /*!< \brief Center of rotation, in mesh units (RIGID_RATES). */
-    su2double LengthRef = 1.0;         /*!< \brief Reference length of the coordinates (RIGID_RATES). */
+    su2double xDot[MAXNDIM] = {0.0};   /*!< \brief Non-dimensional translation velocity (RIGID_RATES, SLIDING_WALL). */
+    su2double Omega[MAXNDIM] = {0.0};  /*!< \brief Non-dimensional angular velocity (RIGID_RATES, SLIDING_WALL). */
+    su2double Center[MAXNDIM] = {0.0}; /*!< \brief Center of rotation, in mesh units (RIGID_RATES, SLIDING_WALL). */
+    su2double LengthRef = 1.0;         /*!< \brief Reference length of the coordinates (RIGID_RATES, SLIDING_WALL). */
   };
 
   /*!

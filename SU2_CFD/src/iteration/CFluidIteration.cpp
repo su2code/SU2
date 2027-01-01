@@ -624,6 +624,8 @@ void CFluidIteration::SetWind_GustField(CConfig* config, CGeometry** geometry, C
 
       /*--- Store new grid velocity ---*/
 
+      geometry[iMGlevel]->nodes->SetWindGust(iPoint, Gust);
+
       for (iDim = 0; iDim < nDim; iDim++) {
         NewGridVel[iDim] = GridVel[iDim] - Gust[iDim];
         geometry[iMGlevel]->nodes->SetGridVel(iPoint, iDim, NewGridVel[iDim]);

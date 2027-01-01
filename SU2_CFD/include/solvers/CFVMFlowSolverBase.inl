@@ -1066,7 +1066,8 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
           index = counter * Restart_Vars[1];
           const auto* Coord = &Restart_Data[index];
 
-          /*--- They are also 0 if only walls move (MOVING_WALL), older restart files have the wall velocity there. ---*/
+          /*--- Without mesh motion the grid velocities stay 0. Files of older versions have the velocity of moving walls
+           (MOVING_WALL) in these fields, it is ignored. ---*/
           su2double GridVel[MAXNDIM] = {0.0};
           if (!steady_restart && config->GetMoving_Mesh()) {
             /*--- Move the index forward to get the grid velocities. ---*/

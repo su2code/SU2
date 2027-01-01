@@ -87,7 +87,9 @@ TEST_CASE("Dual time restart with a moving wall needs only binary files", "[Rest
   test.AddOption("SOLUTION_FILENAME= " + base);
   test.AddOption("MARKER_MOVING= ( y_minus )");
   test.AddOption("SURFACE_MOVEMENT= MOVING_WALL");
+  test.AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
   test.AddOption("SURFACE_TRANSLATION_RATE= 1.0 0.0 0.0");
+  test.AddOption("SURFACE_ROTATION_RATE= 0.0 0.0 2.0");
   test.InitConfig();
   test.InitGeometry(true);
   test.InitSolver();
@@ -118,6 +120,10 @@ TEST_CASE("Dual time restart with a moving wall needs only binary files", "[Rest
       /*--- Only the wall moves, not the mesh. ---*/
       CHECK(SU2_TYPE::GetValue(nodes->GetGridVel(iPoint)[iDim]) == 0.0);
     }
+    /*--- The velocity of the wall belongs to the coordinates of the last file. ---*/
+    if (FileCoord(0, iGlobal, 1) > 0.0) continue;
+    CHECK(SU2_TYPE::GetValue(nodes->GetWallVel(iPoint)[0]) == Approx(1.0));
+    CHECK(SU2_TYPE::GetValue(nodes->GetWallVel(iPoint)[1]) == Approx(2.0 * FileCoord(4, iGlobal, 0)));
   }
 
   SU2_MPI::Barrier(SU2_MPI::GetComm());

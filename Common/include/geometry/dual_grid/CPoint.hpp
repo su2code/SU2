@@ -89,6 +89,7 @@ class CPoint {
   su2activematrix GridVel;      /*!< \brief Velocity of the grid for dynamic mesh cases. */
   CVectorOfMatrix GridVel_Grad; /*!< \brief Gradient of the grid velocity for dynamic meshes. */
   su2activematrix WallVel;      /*!< \brief Velocity of the walls with MOVING_WALL surface movement. */
+  su2activematrix WindGust;     /*!< \brief Velocity of the wind gust (only if there are walls with MOVING_WALL). */
   su2vector<bool> MovingWall;   /*!< \brief To see if a point belongs to a wall with MOVING_WALL surface movement. */
 
   su2vector<unsigned long> Parent_CV; /*!< \brief Index of the parent control volume in the agglomeration process. */
@@ -852,6 +853,22 @@ class CPoint {
     for (unsigned long iDim = 0; iDim < nDim; iDim++) WallVel(iPoint, iDim) = wallvel[iDim];
     MovingWall(iPoint) = true;
   }
+
+  /*!
+   * \brief Set the velocity of the wind gust at the point, if it is stored (only for walls with MOVING_WALL).
+   * \param[in] iPoint - Index of the point.
+   * \param[in] gust - Velocity of the gust.
+   */
+  inline void SetWindGust(unsigned long iPoint, const su2double* gust) {
+    if (WindGust.empty()) return;
+    for (unsigned long iDim = 0; iDim < nDim; iDim++) WindGust(iPoint, iDim) = gust[iDim];
+  }
+
+  /*!
+   * \brief Get the velocity of the wind gust at the point (only for walls with MOVING_WALL and WIND_GUST).
+   * \param[in] iPoint - Index of the point.
+   */
+  inline const su2double* GetWindGust(unsigned long iPoint) const { return WindGust[iPoint]; }
 
   /*!
    * \brief Get the velocity of a no-slip wall at the point (only for dynamic grids, see CConfig::GetDynamic_Grid).
