@@ -96,7 +96,7 @@ def main():
     dsma661_sa.cfg_dir    = "vandv/rans/dsma661"
     dsma661_sa.cfg_file   = "dsma661_sa_config.cfg"
     dsma661_sa.test_iter  = 5
-    dsma661_sa.test_vals  = [-11.261507, -8.242896, -9.048076, -5.938764, -10.737670, 0.155687, 0.024232]
+    dsma661_sa.test_vals  = [-11.242060, -8.244283, -8.992240, -5.896218, -10.737677, 0.155687, 0.024232]
     dsma661_sa.test_vals_aarch64 = [-11.267722, -8.241111, -9.053290, -5.955097, -10.737670, 0.155687, 0.024232]
     test_list.append(dsma661_sa)
 

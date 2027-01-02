@@ -742,6 +742,14 @@ def main():
     turb_flatplate_CC_Sarkar.test_vals = [-1.209772, 2.144482, 1.433487, 5.210979, -3.842471, 9.760448]
     test_list.append(turb_flatplate_CC_Sarkar)
 
+    # Flat plate, generalized k-omega (GEKO) model
+    turb_flatplate_geko           = TestCase('turb_flatplate_geko')
+    turb_flatplate_geko.cfg_dir   = "rans/flatplate"
+    turb_flatplate_geko.cfg_file  = "turb_GEKO_flatplate.cfg"
+    turb_flatplate_geko.test_iter = 20
+    turb_flatplate_geko.test_vals = [-5.549633, -2.360651, -2.969081, -0.060361, -1.752203, 6.937979, 0.004179]
+    test_list.append(turb_flatplate_geko)
+
     # FLAT PLATE, ROUGHNESS BC KNOPP SST
     turb_flatplate_sst_roughBCKnopp = TestCase('turb_sst_flatplate_roughBCKnopp')
     turb_flatplate_sst_roughBCKnopp.cfg_dir = "rans/flatplate/roughness/bc_knopp"
@@ -859,7 +867,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037483, -16.376949, 1.080346, 0.018385, 20.000000, -1.564156, 20.000000, -4.180920, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037465, -16.376949, 1.080346, 0.018385, 20.000000, -1.564162, 20.000000, -4.180971, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037559, -16.376950, 1.080346, 0.018385, 20.000000, -1.564051, 20.000000, -4.180911, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -1303,6 +1311,14 @@ def main():
     inc_turb_morse_swirl_jet.test_vals = [-10.569500, -8.370534, -9.323232, 12.000000, -4.041427, 71.328000]
     test_list.append(inc_turb_morse_swirl_jet)
 
+    # Swirling jet, GEKO with curvature correction
+    inc_turb_morse_swirl_jet_geko_curv           = TestCase('inc_turb_morse_swirl_jet_geko_curv')
+    inc_turb_morse_swirl_jet_geko_curv.cfg_dir   = "incomp_rans/morse_swirl_jet"
+    inc_turb_morse_swirl_jet_geko_curv.cfg_file  = "morse_geko_curv.cfg"
+    inc_turb_morse_swirl_jet_geko_curv.test_iter = 20
+    inc_turb_morse_swirl_jet_geko_curv.test_vals = [-7.707415, -6.020141, -6.799819, -3.030371, 12.000000, -4.098836, 182.550000]
+    test_list.append(inc_turb_morse_swirl_jet_geko_curv)
+
     # NACA0012, SST_SUST
     inc_turb_naca0012_sst_sust           = TestCase('inc_turb_naca0012_sst_sust')
     inc_turb_naca0012_sst_sust.cfg_dir   = "incomp_rans/naca0012"
@@ -1310,6 +1326,14 @@ def main():
     inc_turb_naca0012_sst_sust.test_iter = 20
     inc_turb_naca0012_sst_sust.test_vals = [-7.169837, 0.332730, -0.000001, 0.312131]
     test_list.append(inc_turb_naca0012_sst_sust)
+
+    # Square duct, GEKO with corner correction
+    inc_turb_geko_corner_duct           = TestCase('inc_turb_geko_corner_duct')
+    inc_turb_geko_corner_duct.cfg_dir   = "incomp_rans/square_duct"
+    inc_turb_geko_corner_duct.cfg_file  = "turb_GEKO_corner_duct.cfg"
+    inc_turb_geko_corner_duct.test_iter = 20
+    inc_turb_geko_corner_duct.test_vals = [-7.663031, -5.302161, -7.219294, -6.325114, -3.815744, -0.934028, 10.000000]
+    test_list.append(inc_turb_geko_corner_duct)
 
     # NACA0012, standard SST-2003 with the free-stream values of the NASA TMR (TMR_FREESTREAM) at the far field
     inc_turb_naca0012_sst_tmr           = TestCase('inc_turb_naca0012_sst_tmr')

@@ -28,6 +28,7 @@
 #pragma once
 
 #include "../scalar/scalar_edge_flux.hpp"
+#include "turb_geko.hpp"
 
 /*!
  * \class CScalarFlux_SST
@@ -47,9 +48,17 @@ class CScalarFlux_SST
 
   using Base = CUpwScalarBase<Double, CScalarFlux_SST, FlowIndices, nDim, nVar>;
   using Int = typename Base::Int;
-  using Base::Base;
+
+  explicit CScalarFlux_SST(const CConfig& config)
+      : Base(config),
+        geko(config.GetSSTParsedOptions().geko),
+        gekoCsep(config.GetSSTParsedOptions().gekoCsep) {}
 
  private:
+  /*--- GEKO: F1 holds F_Blend, and the cross diffusion is a source term instead of a flux. ---*/
+  const bool geko;
+  const su2double gekoCsep;
+
   /*--- Fixed regardless of SST_OPTIONS::version: only the production-limiter and source-term
    * constants (alfa/gamma) differ by version, not these. ---*/
   static constexpr passivedouble sigma_k1 = 0.85;
@@ -87,17 +96,25 @@ class CScalarFlux_SST
     D.omega_i = gatherVariables(iPoint, side_i.scalarNodes.GetSolution(), 1);
     D.omega_j = gatherVariables(jPoint, side_j.scalarNodes.GetSolution(), 1);
 
-    const Double sigma_kine_i = F1_i * sigma_k1 + (1.0 - F1_i) * sigma_k2;
-    const Double sigma_kine_j = F1_j * sigma_k1 + (1.0 - F1_j) * sigma_k2;
-    const Double sigma_omega_i = F1_i * sigma_om1 + (1.0 - F1_i) * sigma_om2;
-    const Double sigma_omega_j = F1_j * sigma_om1 + (1.0 - F1_j) * sigma_om2;
+    Double sigma_kine_i, sigma_kine_j, sigma_omega_i, sigma_omega_j;
+    if (geko) {
+      sigma_kine_i = GEKO::DiffusionK(F1_i, gekoCsep);
+      sigma_kine_j = GEKO::DiffusionK(F1_j, gekoCsep);
+      sigma_omega_i = GEKO::DiffusionOmega(F1_i, gekoCsep);
+      sigma_omega_j = GEKO::DiffusionOmega(F1_j, gekoCsep);
+    } else {
+      sigma_kine_i = F1_i * sigma_k1 + (1.0 - F1_i) * sigma_k2;
+      sigma_kine_j = F1_j * sigma_k1 + (1.0 - F1_j) * sigma_k2;
+      sigma_omega_i = F1_i * sigma_om1 + (1.0 - F1_i) * sigma_om2;
+      sigma_omega_j = F1_j * sigma_om1 + (1.0 - F1_j) * sigma_om2;
+    }
 
     const Double diff_kine = 0.5 * ((mu_i + sigma_kine_i * muT_i) + (mu_j + sigma_kine_j * muT_j));
     const Double diff_omega = 0.5 * ((mu_i + sigma_omega_i * muT_i) + (mu_j + sigma_omega_j * muT_j));
 
     const Double lambda_i = 2.0 * (1.0 - F1_i) * rho.i * sigma_omega_i;
     const Double lambda_j = 2.0 * (1.0 - F1_j) * rho.j * sigma_omega_j;
-    D.lambda_ij = 0.5 * (lambda_i + lambda_j);
+    D.lambda_ij = geko ? Double(0.0) : Double(0.5 * (lambda_i + lambda_j));
     const Double w_ij = 0.5 * (D.omega_i + D.omega_j);
 
     /*--- Cross-diffusion coefficient: a divergence-theorem term (diff_omega_T2) plus a cell

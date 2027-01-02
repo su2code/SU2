@@ -810,6 +810,10 @@ private:
   LM_OPTIONS *LM_Options;             /*!< \brief List of modifications/corrections/versions of SA turbulence model.*/
   ROUGHSST_MODEL Kind_RoughSST_Model;         /*!< \brief List of modifications/corrections/versions of rough-wall boundary conditions for SST turbulence model.*/
   unsigned short nSST_Options;        /*!< \brief Number of SST options specified. */
+  su2double geko_coeffs[4];           /*!< \brief GEKO free coefficients C_SEP, C_NW, C_MIX and C_JET. */
+  su2double geko_c_corner;            /*!< \brief GEKO corner coefficient C_CORNER. */
+  su2double geko_c_curv;              /*!< \brief GEKO curvature coefficient C_CURV. */
+  bool geko_limit_cross_diffusion;    /*!< \brief Bound the negative cross diffusion of GEKO. */
   unsigned short nSA_Options;         /*!< \brief Number of SA options specified. */
   unsigned short nLM_Options;         /*!< \brief Number of SA options specified. */
   WALL_FUNCTIONS  *Kind_WallFunctions;        /*!< \brief The kind of wall function to use for the corresponding markers. */

@@ -24,6 +24,9 @@ CASES = (
     ),
     ("CanteraFlameFront", "FLAME_FRONT is not available"),
     ("CanteraSparkNoEnergy", "requires INC_ENERGY_EQUATION= YES"),
+    ("NemoTurbulenceModel", "NEMO has no turbulence models"),
+    ("GekoOptionsWithoutGeko", "require KIND_TURB_MODEL= SST with SST_OPTIONS= GEKO"),
+    ("GekoWithSstVersion", "it cannot be combined with an SST version"),
 )
 
 
