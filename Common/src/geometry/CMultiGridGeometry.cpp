@@ -143,9 +143,9 @@ class CMultiGridGeometry::CCoarseRepair {
   const unsigned long nCV; /*!< \brief Coarse CVs the agglomeration made. */
   const unsigned long firstLineCV, endLineCV;
 
-  vector<bool> mustStayAlone;    /*!< \brief CVs left exactly as the agglomeration made them. */
-  vector<bool> cvOnBoundary;     /*!< \brief CVs holding a physical boundary node. */
-  vector<bool> neverGrew;        /*!< \brief Paved columns that never advanced past their seed layer. */
+  vector<bool> mustStayAlone; /*!< \brief CVs left exactly as the agglomeration made them. */
+  vector<bool> cvOnBoundary;  /*!< \brief CVs holding a physical boundary node. */
+  vector<bool> neverGrew;     /*!< \brief Paved columns that never advanced past their seed layer. */
   vector<unsigned long> cvMarkerClass;
 
   bool IsPaved(unsigned long iCV) const { return (iCV >= firstLineCV) && (iCV < endLineCV); }
@@ -1941,7 +1941,8 @@ CMultiGridGeometry::CFrontSeeds CMultiGridGeometry::SeedFrontNodes(const CGeomet
       seeds.normal.push_back(n0);
       seeds.strength.push_back(strength);
       /*--- Paving order: a no-slip wall first, a slip wall next, everything else last. ---*/
-      seeds.tier.push_back(config->GetViscous_Wall(iMarker) ? 0 : ((bc == EULER_WALL) || (bc == SYMMETRY_PLANE)) ? 1 : 2);
+      const bool slipWall = (bc == EULER_WALL) || (bc == SYMMETRY_PLANE);
+      seeds.tier.push_back(config->GetViscous_Wall(iMarker) ? 0 : slipWall ? 1 : 2);
       taken[iPoint] = 1;
     }
   }

@@ -1406,8 +1406,7 @@ bool CSysSolve<ScalarType>::SetupInnerSolver(unsigned short kind_solver, const C
 template <class ScalarType>
 unsigned long CSysSolve<ScalarType>::Solve(CSysMatrix<ScalarType>& Jacobian, const CSysVector<su2double>& LinSysRes,
                                            CSysVector<su2double>& LinSysSol, CGeometry* geometry, const CConfig* config,
-                                           CPreconditioner<ScalarType>* precond_override,
-                                           unsigned long maxIter) {
+                                           CPreconditioner<ScalarType>* precond_override, unsigned long maxIter) {
   SU2_ZONE_SCOPED
   /*---
    A word about the templated types. It is assumed that the residual and solution vectors are always of su2doubles,
