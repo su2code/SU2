@@ -838,12 +838,12 @@ class CSourcePieceWise_TurbSST final : public CNumerics {
     Residual[0] += (pk - dk) * Volume;
     Residual[1] += (pw - dw + cd) * Volume;
 
-    /*--- Derivatives with respect to (rho k, rho omega); a negative cross diffusion is explicit. ---*/
+    /*--- Derivatives with respect to (rho k, rho omega). Negative cross diffusion is linearized as a sink. ---*/
     Jacobian_i[0][0] = -GEKO::Cmu * omega * Volume;
     Jacobian_i[0][1] = -GEKO::Cmu * k * Volume;
     Jacobian_i[1][0] = 0.0;
     Jacobian_i[1][1] = -2.0 * GEKO::Comega2 * FMix_i * omega * Volume;
-    if (cd > 0.0) Jacobian_i[1][1] -= cd / (Density_i * omega) * Volume;
+    Jacobian_i[1][1] -= fabs(cd) / (Density_i * omega) * Volume;
 
     if (axisymmetric) ResidualAxisymmetricConvectionDiffusion();
   }
