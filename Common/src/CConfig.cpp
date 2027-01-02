@@ -3972,6 +3972,14 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
       break;
   }
 
+  /*--- For the heat equation, the solver stops if the marker is in the mesh of its zone. ---*/
+  if (nMarker_HeatTransfer > 0 &&
+      (GetNEMOProblem() || GetFEMSolver() || ContinuousAdjoint || Kind_FluidModel == FLUID_FLAMELET ||
+       (GetFluidProblem() && (Weakly_Coupled_Heat || Kind_Radiation != RADIATION_MODEL::NONE)))) {
+    SU2_MPI::Error("MARKER_HEATTRANSFER is not implemented for the NEMO, FEM, flamelet, weakly coupled heat, "
+                   "radiation, and continuous adjoint solvers.", CURRENT_FUNCTION);
+  }
+
   /*--- Postprocess SST_OPTIONS into structure. ---*/
   if (Kind_Turb_Model == TURB_MODEL::SST) {
     sstParsedOptions = ParseSSTOptions(SST_Options, nSST_Options, rank);
@@ -4563,7 +4571,7 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
 
   /*--- The pressure-based solver's Poisson equation only runs on the finest grid, its Rhie-Chow
    * mass flux has no pseudo-transient term, it has no adjoint, and its marker switches have no
-   * PERIODIC_BOUNDARY case. Fail here instead of silently ignoring the option or erroring deep
+   * PERIODIC_BOUNDARY or HEAT_TRANSFER case. Fail here instead of silently ignoring the option or erroring deep
    * inside the first iteration. Gated on the incompressible regime (not just the option's raw
    * value) since KIND_INCOMP_SYSTEM is read regardless of solver family, and a compressible or
    * SU2_DEF config that happens to carry a leftover PRESSURE_BASED line (e.g. copied from
@@ -4578,6 +4586,9 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     }
     if (nMarker_PerBound > 0) {
       SU2_MPI::Error("KIND_INCOMP_SYSTEM= PRESSURE_BASED does not support MARKER_PERIODIC.", CURRENT_FUNCTION);
+    }
+    if (nMarker_HeatTransfer > 0) {
+      SU2_MPI::Error("KIND_INCOMP_SYSTEM= PRESSURE_BASED does not support MARKER_HEATTRANSFER.", CURRENT_FUNCTION);
     }
     if (Kind_Streamwise_Periodic != ENUM_STREAMWISE_PERIODIC::NONE) {
       SU2_MPI::Error("KIND_INCOMP_SYSTEM= PRESSURE_BASED does not support streamwise periodicity.",

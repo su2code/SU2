@@ -953,9 +953,9 @@ public:
                                     unsigned short val_marker) { }
 
   /*!
-   * \brief Enforce Euler wall BC on a restricted or prolongated multigrid solution by
-   *        projecting the momentum to the tangent plane of the wall.
-   * \param[in] geometry - Coarse grid geometry.
+   * \brief Enforce the Euler wall / symmetry plane BC on a restricted or prolongated multigrid solution by
+   *        projecting the momentum to the tangent plane of the boundary.
+   * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] config - Definition of the particular problem.
    * \param[in] use_solution_old - If true, project Solution_Old (corrections); if false, project Solution.
    */
@@ -1171,7 +1171,10 @@ public:
    */
   inline virtual void BC_HeatTransfer_Wall(const CGeometry *geometry,
                                            const CConfig *config,
-                                           const unsigned short val_marker) { }
+                                           const unsigned short val_marker) {
+    SU2_MPI::Error("MARKER_HEATTRANSFER is not implemented for one of the active solvers "
+                   "(e.g. heat, radiation, or continuous adjoint).", CURRENT_FUNCTION);
+  }
 
   /*!
    * \brief A virtual member.

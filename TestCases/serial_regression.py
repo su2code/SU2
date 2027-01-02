@@ -121,6 +121,14 @@ def main():
     naca0012.test_vals = [-4.561230, -3.981698, 0.297778, 0.026136]
     test_list.append(naca0012)
 
+    # NACA0012 as MARKER_SYM, multigrid on a curved symmetry marker
+    naca0012_sym           = TestCase('naca0012_sym')
+    naca0012_sym.cfg_dir   = "euler/naca0012"
+    naca0012_sym.cfg_file  = "inv_NACA0012_Roe_sym.cfg"
+    naca0012_sym.test_iter = 100
+    naca0012_sym.test_vals = [-8.645453, -8.222434, -8.658584, -8.001333]
+    test_list.append(naca0012_sym)
+
     # NACA0012 - FMG test
     naca0012_FMG = TestCase('naca0012_FMG')
     naca0012_FMG.cfg_dir = "euler/naca0012"
@@ -335,6 +343,14 @@ def main():
     turb_flatplate_sst_fullmg.test_iter = 20
     turb_flatplate_sst_fullmg.test_vals = [-5.594340, -2.431117, 6.208846, -0.187293, 0.001155]
     test_list.append(turb_flatplate_sst_fullmg)
+
+    # Flat plate, wall with a heat transfer coefficient of zero, the values must be those of turb_flatplate
+    turb_flatplate_heattransfer           = TestCase('turb_flatplate_heattransfer')
+    turb_flatplate_heattransfer.cfg_dir   = "rans/flatplate"
+    turb_flatplate_heattransfer.cfg_file  = "turb_SA_flatplate_heattransfer.cfg"
+    turb_flatplate_heattransfer.test_iter = 20
+    turb_flatplate_heattransfer.test_vals = turb_flatplate.test_vals
+    test_list.append(turb_flatplate_heattransfer)
 
     # FLAT PLATE, WALL FUNCTIONS, COMPRESSIBLE SST
     turb_wallfunction_flatplate_sst           = TestCase('turb_sst_wallfunction_flatplate')
@@ -918,7 +934,7 @@ def main():
     contadj_rans_oneram6.cfg_dir   = "cont_adj_rans/oneram6"
     contadj_rans_oneram6.cfg_file  = "turb_ONERAM6.cfg"
     contadj_rans_oneram6.test_iter = 10
-    contadj_rans_oneram6.test_vals = [-1.688170, -2.789174, 2342.2, 0.004398]
+    contadj_rans_oneram6.test_vals = [-1.688260, -2.789126, 2342.2, 0.004398]
     test_list.append(contadj_rans_oneram6)
 
     #############################

@@ -794,6 +794,8 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
   }
   END_SU2_OMP_PARALLEL
 
+  if (config->GetiInst() == INST_0) geometry[MESH_0]->WarnCurvedSymmetryMarkers(config);
+
   /*--- Visualize a dual control volume if requested ---*/
 
   if ((config->GetVisualize_CV() >= 0) &&
