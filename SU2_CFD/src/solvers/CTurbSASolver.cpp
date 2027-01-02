@@ -285,7 +285,7 @@ void CTurbSASolver::ConvertOtherModelPoint(const CGeometry* geometry, const CVar
   const su2double strainMag = max(flowNodes->GetStrainMag(iPoint), 1e-12);
   const su2double dist = geometry->nodes->GetWall_Distance(iPoint);
 
-  const su2double F2 = CTurbSSTVariable::BlendingTerms(k, omega, mu, rho, dist, CTurbSSTSolver::baseConstants[6])[1];
+  const su2double F2 = CTurbSSTVariable::BlendingTerms(k, omega, mu, rho, dist, CTurbSSTSolver::betaStar)[1];
   const su2double nuT = CTurbSSTSolver::EddyViscosity(rho, k, omega, strainMag, F2) / rho;
   const su2double nuTilde = NuTildeFromEddyViscosity(nuT, mu / rho);
   nodes->SetSolution(iPoint, 0, min(max(nuTilde, lowerlimit[0]), upperlimit[0]));
