@@ -157,13 +157,15 @@ def read_history(History_filename, nZones=1):
     # map header names
     for key in plot_data.keys():
         var = key
+        # the zone index comes last, e.g. tavg[CD][0]
+        header, _, zone = key.rpartition("[")
         for field in historyOutFields:
 
             if key == historyOutFields[field]["HEADER"] and nZones == 1:
                 var = field
 
-            if key.split("[")[0] == historyOutFields[field]["HEADER"] and nZones > 1:
-                var = field + "[" + key.split("[")[1]
+            if header == historyOutFields[field]["HEADER"] and nZones > 1:
+                var = field + "[" + zone
 
         history_data[var] = plot_data[key]
 
@@ -368,19 +370,21 @@ def read_aerodynamics(
     if "TIME_MARCHING" in special_cases:
         # for unsteady cases, average time-accurate objective function values
         for key, value in Func_Values.items():
-            if historyOutFields[key]["TYPE"] == "COEFFICIENT":
+            # without the zone index, e.g. DRAG[0]
+            field = key.split("[")[0]
+            if historyOutFields[field]["TYPE"] == "COEFFICIENT":
                 if not history_data.get("TAVG_" + key):
                     raise KeyError(
                         "Key "
-                        + historyOutFields["TAVG_" + key]["HEADER"]
+                        + historyOutFields["TAVG_" + field]["HEADER"]
                         + " was not found in history output."
                     )
                 Func_Values[key] = history_data["TAVG_" + key][-1]
-            elif historyOutFields[key]["TYPE"] == "D_COEFFICIENT":
+            elif historyOutFields[field]["TYPE"] == "D_COEFFICIENT":
                 if not history_data.get("TAVG_" + key):
                     raise KeyError(
                         "Key "
-                        + historyOutFields["TAVG_" + key]["HEADER"]
+                        + historyOutFields["TAVG_" + field]["HEADER"]
                         + " was not found in history output."
                     )
                 Func_Values[key] = history_data["TAVG_" + key][-1]
@@ -390,7 +394,7 @@ def read_aerodynamics(
             if not history_data.get(key):
                 raise KeyError(
                     "Key "
-                    + historyOutFields[key]["HEADER"]
+                    + historyOutFields[key.split("[")[0]]["HEADER"]
                     + " was not found in history output."
                 )
             Func_Values[key] = value[-1]
@@ -1032,28 +1036,15 @@ def next_folder(folder_format, num_format="%03d"):
 
     assert "*" in folder_format, "wildcard (*) missing in folder_format name"
 
-    folders = glob.glob(folder_format)
-    split = folder_format.split("*")
-    folder = folder_format.replace("*", num_format)
+    prefix, suffix = folder_format.split("*")
+    # Padding sets a minimum width, so DSN_1000 sorts before DSN_999 as text.
+    last_index = 0
+    for path in glob.iglob(folder_format):
+        index = path[len(prefix) : len(path) - len(suffix)]
+        if index.isdecimal():
+            last_index = max(last_index, int(index))
 
-    if folders:
-        # find folder number, could be done with regex...
-        max_folder = max(folders)
-        if split[0]:
-            max_folder = max_folder.split(split[0])[1]
-        if split[1]:
-            max_folder = max_folder.rsplit(split[1])[0]
-
-        # last folder number
-        max_i = int(max_folder)
-
-        # increment folder number
-        folder = folder % (max_i + 1)
-    else:
-        # first folder, number 1
-        folder = folder % 1
-
-    return folder
+    return prefix + (num_format % (last_index + 1)) + suffix
 
 
 def expand_part(name, config):
