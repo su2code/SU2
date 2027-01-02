@@ -1222,6 +1222,8 @@ void CConfig::SetConfig_Options() {
   addDoubleOption("GEKO_C_CORNER", geko_c_corner, 0.0);
   /*!\brief GEKO_C_CURV \n DESCRIPTION: Coefficient of the GEKO curvature correction of the production terms, 0 disables it. \n DEFAULT: 0.0 \ingroup Config*/
   addDoubleOption("GEKO_C_CURV", geko_c_curv, 0.0);
+  /*!\brief GEKO_LIMIT_CROSS_DIFFUSION \n DESCRIPTION: Bound the negative cross diffusion of GEKO by half of the omega destruction. \n DEFAULT: NO \ingroup Config*/
+  addBoolOption("GEKO_LIMIT_CROSS_DIFFUSION", geko_limit_cross_diffusion, false);
   /*!\brief SST_OPTIONS \n DESCRIPTION: Specify SA turbulence model options/corrections. \n Options: see \link SA_Options_Map \endlink \n DEFAULT: NONE \ingroup Config*/
   addEnumListOption("SA_OPTIONS", nSA_Options, SA_Options, SA_Options_Map);
 
@@ -3952,6 +3954,9 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
   if (Kind_Solver == MAIN_SOLVER::INC_NAVIER_STOKES && Kind_Turb_Model != TURB_MODEL::NONE){
     SU2_MPI::Error("KIND_TURB_MODEL must be NONE if SOLVER= INC_NAVIER_STOKES", CURRENT_FUNCTION);
   }
+  if (Kind_Solver == MAIN_SOLVER::NEMO_NAVIER_STOKES && Kind_Turb_Model != TURB_MODEL::NONE){
+    SU2_MPI::Error("KIND_TURB_MODEL must be NONE if SOLVER= NEMO_NAVIER_STOKES, NEMO has no turbulence models", CURRENT_FUNCTION);
+  }
   if (Kind_Solver == MAIN_SOLVER::RANS && Kind_Turb_Model == TURB_MODEL::NONE){
     SU2_MPI::Error("A turbulence model must be specified with KIND_TURB_MODEL if SOLVER= RANS", CURRENT_FUNCTION);
   }
@@ -3992,6 +3997,7 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     sstParsedOptions.gekoCjet = geko_coeffs[3];
     sstParsedOptions.gekoCcorner = geko_c_corner;
     sstParsedOptions.gekoCcurv = geko_c_curv;
+    sstParsedOptions.gekoLimitCrossDiff = geko_limit_cross_diffusion;
 
     /*--- Options that set the free-stream k and omega instead of the turbulence intensity and viscosity ratio. ---*/
     if (sstSustTkeAmb < 0.0 || sstSustOmegaAmb < 0.0) {
@@ -4023,8 +4029,8 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     SU2_MPI::Error("COMPRESSIBILITY-WILCOX only supported for SOLVER= RANS", CURRENT_FUNCTION);
   }
 
-  if ((geko_c_corner != 0.0 || geko_c_curv != 0.0) && !sstParsedOptions.geko) {
-    SU2_MPI::Error("GEKO_C_CORNER and GEKO_C_CURV require KIND_TURB_MODEL= SST with SST_OPTIONS= GEKO.", CURRENT_FUNCTION);
+  if ((geko_c_corner != 0.0 || geko_c_curv != 0.0 || geko_limit_cross_diffusion) && !sstParsedOptions.geko) {
+    SU2_MPI::Error("GEKO_C_CORNER, GEKO_C_CURV and GEKO_LIMIT_CROSS_DIFFUSION require KIND_TURB_MODEL= SST with SST_OPTIONS= GEKO.", CURRENT_FUNCTION);
   }
   if (sstParsedOptions.geko) {
     if (geko_c_corner < 0.0 || geko_c_curv < 0.0) {
@@ -7443,6 +7449,7 @@ void CConfig::SetOutput(SU2_COMPONENT val_software, unsigned short val_izone) {
                    << ", C_MIX= " << geko_coeffs[2] << ", C_JET= " << geko_coeffs[3];
               if (geko_c_corner > 0.0) cout << ", with corner correction C_CORNER= " << geko_c_corner;
               if (geko_c_curv > 0.0) cout << ", with curvature correction C_CURV= " << geko_c_curv;
+              if (geko_limit_cross_diffusion) cout << ", with limited cross diffusion";
               if (sstParsedOptions.production == SST_OPTIONS::KL) cout << ", with Kato-Launder production";
               if (sstParsedOptions.dll) cout << ", with non dimensional lower limits";
               if (sstParsedOptions.tmrFreeStream)

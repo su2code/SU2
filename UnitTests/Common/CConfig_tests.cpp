@@ -134,6 +134,35 @@ TEST_CASE("NEMO Navier Stokes discrete adjoint is rejected", "[.NemoNavierStokes
   SUCCEED("NEMO_NAVIER_STOKES with MATH_PROBLEM= DISCRETE_ADJOINT was not rejected");
 }
 
+TEST_CASE("NEMO Navier Stokes rejects a turbulence model", "[.NemoTurbulenceModel]") {
+  BuildConfig(
+      "SOLVER= NEMO_NAVIER_STOKES\n"
+      "MATH_PROBLEM= DIRECT\n"
+      "KIND_TURB_MODEL= SST\n"
+      "GAS_MODEL= AIR-5\n"
+      "GAS_COMPOSITION= (0.77, 0.23, 0.0, 0.0, 0.0)\n"
+      "FLUID_MODEL= SU2_NONEQ\n"
+      "MESH_FORMAT= BOX\n"
+      "MESH_BOX_SIZE= 4,4,4\n"
+      "MESH_BOX_LENGTH= 1,1,1\n"
+      "MESH_BOX_OFFSET= 0,0,0\n");
+  SUCCEED("NEMO_NAVIER_STOKES with KIND_TURB_MODEL= SST was not rejected");
+}
+
+TEST_CASE("GEKO options are rejected without the GEKO model", "[.GekoOptionsWithoutGeko]") {
+  BuildConfig(
+      "SOLVER= RANS\nMATH_PROBLEM= DIRECT\nKIND_TURB_MODEL= SST\nREYNOLDS_NUMBER= 1e6\n"
+      "GEKO_LIMIT_CROSS_DIFFUSION= YES\n");
+  SUCCEED("GEKO_LIMIT_CROSS_DIFFUSION without SST_OPTIONS= GEKO was not rejected");
+}
+
+TEST_CASE("GEKO rejects an SST version", "[.GekoWithSstVersion]") {
+  BuildConfig(
+      "SOLVER= RANS\nMATH_PROBLEM= DIRECT\nKIND_TURB_MODEL= SST\nREYNOLDS_NUMBER= 1e6\n"
+      "SST_OPTIONS= GEKO, V2003m\n");
+  SUCCEED("SST_OPTIONS= GEKO, V2003m was not rejected");
+}
+
 TEST_CASE("Heat transfer walls are rejected with radiation", "[.HeatTransferWallRadiation]") {
   BuildConfig(HeatTransferWallOptions() + ideal_gas_options + "RADIATION_MODEL= P1\n");
   SUCCEED("MARKER_HEATTRANSFER with RADIATION_MODEL was not rejected");

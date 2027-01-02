@@ -134,14 +134,15 @@ void CTurbSSTVariable::SetGEKOFunctions(unsigned long iPoint, su2double val_visc
   /*--- Mixing function, MM: Eq. A13. ---*/
   const su2double FMix = FSep + (Cmix + 0.13 * Cjet * (FJet - 1.0)) * (1.0 - FBlend);
 
-  /*--- Cross diffusion and its near-wall function, MM: Eqs. A6, A11, A12. F_Lim bounds |F_NW CD| by Destr/2. ---*/
+  /*--- Cross diffusion and its near-wall function, MM: Eqs. A6, A11, A12. ---*/
   su2double gradKgradW = 0.0;
   for (unsigned long iDim = 0; iDim < nDim; iDim++)
     gradKgradW += Gradient(iPoint, 0, iDim) * Gradient(iPoint, 1, iDim);
   const su2double CD = 2.0 * val_density * GEKO::DiffusionOmega(FBlend, Csep) * gradKgradW / omega;
 
   const su2double Destr = GEKO::Comega2 * FMix * val_density * omega * omega;
-  const su2double FLim = Destr / max(Destr, 2.0 * fabs(CD));
+  /*--- F_Lim is 1 for negative cross diffusion, unless the limiter on its magnitude is requested. ---*/
+  const su2double FLim = sstParsedOptions.gekoLimitCrossDiff ? su2double(Destr / max(Destr, 2.0 * fabs(CD))) : su2double(1.0);
   const su2double FNw = (CD > 0.0) ? su2double(1.0) : su2double((Cnw - (GEKO::Cc1 + GEKO::Cc2 * Cnw) * fD) * FLim);
 
   F1(iPoint) = FBlend;
