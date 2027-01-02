@@ -112,15 +112,14 @@ void CMultiGridIntegration::MonitorFullMG_Startup(const vector<pair<string, pass
       mg_startup_promote_reason = MGStartupPromote::CONVERGENCE;
   }
 
-  /*--- Ratio of successive residuals, so a difference in log10. One slow iteration is not
-   *    stagnation, and a field still coming down or growing means the level is not stalled. ---*/
+  /*--- Ratio of successive residuals, so a difference in log10. One slow iteration
+   *    is not stagnation, and a field still coming down means the level is not stalled. ---*/
 
   const passivedouble stall_tol = SU2_TYPE::GetValue(mgOpts.MG_Startup_Stagnation);
   if (stall_tol > 0.0 && !mg_startup_conv_prev.empty()) {
-    const passivedouble band = fabs(log10(stall_tol));
     bool stalled = true;
     for (auto iField = 0ul; iField < nFields; iField++)
-      stalled = stalled && (fabs(convFields[iField].second - mg_startup_conv_prev[iField]) <= band);
+      stalled = stalled && (convFields[iField].second - mg_startup_conv_prev[iField] >= log10(stall_tol));
 
     if (stalled)
       mg_startup_stall_count++;
