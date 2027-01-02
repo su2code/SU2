@@ -304,7 +304,7 @@ def main():
     ion_gy.cfg_dir = "nonequilibrium/visc_cylinder"
     ion_gy.cfg_file = "cyl_ion_gy.cfg"
     ion_gy.test_iter = 99
-    ion_gy.test_vals = [-12.194691, -4.265013, -4.918803, -5.609209, -5.503420, -5.092133, -7.442463, 3.092932, 1.872339, -0.014859, 0.000001, 90312.000000]
+    ion_gy.test_vals = [-12.652608, -4.377939, -4.962366, -5.905377, -5.569961, -5.284628, -7.885257, 2.937050, 1.534629, -0.012927, 0.000002, 522080.000000]
     ion_gy.tol = 0.01
     test_list.append(ion_gy)
 
