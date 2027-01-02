@@ -31,6 +31,7 @@
 #include <iomanip>
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 #include "../../include/output/CFlowOutput.hpp"
 #include "../../include/output/filewriter/CFVMDataSorter.hpp"
@@ -838,6 +839,103 @@ void CFlowOutput::ConvertVariableSymbolsToIndices(const CPrimitiveIndices<unsign
   }
 }
 
+void CFlowOutput::ReadVolumeRegions(const CGeometry *geometry, const CConfig *config) {
+
+  const auto& fileName = config->GetVolumeRegions_FileName();
+  if (fileName.empty()) {
+    SU2_MPI::Error("Volume averages and integrals over regions require VOLUME_REGIONS_FILENAME.", CURRENT_FUNCTION);
+  }
+  std::ifstream file(fileName);
+  if (!file) SU2_MPI::Error("Unable to open the volume regions file " + fileName, CURRENT_FUNCTION);
+
+  /*--- Read the file word by word, ignoring comments and treating "=" as white space. ---*/
+  std::istringstream line;
+  auto ReadWord = [&](std::string& word) {
+    while (!(line >> word)) {
+      std::string text;
+      if (!std::getline(file, text)) return false;
+      text.erase(std::min(text.find('%'), text.size()));
+      std::replace(text.begin(), text.end(), '=', ' ');
+      line.clear();
+      line.str(text);
+    }
+    return true;
+  };
+  auto NextWord = [&]() {
+    std::string word;
+    if (!ReadWord(word)) SU2_MPI::Error("Unexpected end of the volume regions file " + fileName, CURRENT_FUNCTION);
+    return word;
+  };
+  auto CheckKeyword = [&](const std::string& keyword, const std::string& word) {
+    if (word != keyword) {
+      SU2_MPI::Error("Expected " + keyword + " but found '" + word + "' in " + fileName, CURRENT_FUNCTION);
+    }
+  };
+  auto NextInteger = [&](unsigned long limit) {
+    const auto word = NextWord();
+    std::istringstream stream(word);
+    unsigned long value = 0;
+    if (word.find_first_not_of("0123456789") != std::string::npos || !(stream >> value) || value >= limit) {
+      SU2_MPI::Error("Expected an integer smaller than " + std::to_string(limit) + " but found '" + word + "' in " +
+                     fileName, CURRENT_FUNCTION);
+    }
+    return value;
+  };
+
+  const auto nPointGlobal = geometry->GetGlobal_nPointDomain();
+
+  for (std::string word; ReadWord(word);) {
+    CheckKeyword("REGION_TAG", word);
+    const auto name = NextWord();
+    if (volumeRegions.count(name) != 0) {
+      SU2_MPI::Error("Region " + name + " is defined more than once in " + fileName, CURRENT_FUNCTION);
+    }
+    auto& points = volumeRegions[name];
+
+    CheckKeyword("REGION_POINTS", NextWord());
+    const auto nPointRegion = NextInteger(std::numeric_limits<unsigned long>::max());
+    if (nPointRegion == 0) SU2_MPI::Error("Region " + name + " has no points.", CURRENT_FUNCTION);
+
+    for (auto i = 0ul; i < nPointRegion; ++i) {
+      const auto iPoint = geometry->GetGlobal_to_Local_Point(NextInteger(nPointGlobal));
+      /*--- The map only has the points owned by this rank. ---*/
+      if (iPoint >= 0) points.push_back(iPoint);
+    }
+  }
+}
+
+void CFlowOutput::SetVolumeOutputPoints(const CGeometry *geometry, const CConfig *config, CustomOutput& output) {
+
+  /*--- The points change with the grid, full multigrid starts on the coarse grids. ---*/
+  const int level = geometry->GetMGLevel();
+  if (output.pointsMGLevel == level) return;
+  output.pointsMGLevel = level;
+  output.pointIndices.clear();
+
+  /*--- The points of the regions are only known for the finest grid, use the entire domain on the coarse grids. ---*/
+  if (output.markers.empty() || level != MESH_0) {
+    output.pointIndices.resize(geometry->GetnPointDomain());
+    std::iota(output.pointIndices.begin(), output.pointIndices.end(), 0ul);
+    return;
+  }
+
+  if (volumeRegions.empty()) ReadVolumeRegions(geometry, config);
+
+  for (const auto& name : output.markers) {
+    const auto region = volumeRegions.find(name);
+    if (region == volumeRegions.end()) {
+      SU2_MPI::Error("Region " + name + " used by " + output.name + " is not defined in " +
+                     config->GetVolumeRegions_FileName(), CURRENT_FUNCTION);
+    }
+    output.pointIndices.insert(output.pointIndices.end(), region->second.begin(), region->second.end());
+  }
+
+  /*--- Do not count points more than once if they are repeated in the file, or if the regions overlap. ---*/
+  std::sort(output.pointIndices.begin(), output.pointIndices.end());
+  output.pointIndices.erase(std::unique(output.pointIndices.begin(), output.pointIndices.end()),
+                            output.pointIndices.end());
+}
+
 void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry *geometry, const CConfig *config) {
 
   const bool adjoint = config->GetDiscrete_Adjoint();
@@ -908,7 +1006,7 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
 
       /*--- Convert marker names to their index (if any) in this rank. Or probe locations to nearest points. ---*/
 
-      if (output.type != OperationType::PROBE) {
+      if (output.type != OperationType::PROBE && !output.IsVolumeOperation()) {
         output.markerIndices.clear();
         for (const auto& marker : output.markers) {
           for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); ++iMarker) {
@@ -918,7 +1016,7 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
             }
           }
         }
-      } else {
+      } else if (output.type == OperationType::PROBE) {
         if (output.markers.size() != nDim) {
           SU2_MPI::Error("Wrong number of coordinates to specify probe " + output.name, CURRENT_FUNCTION);
         }
@@ -976,12 +1074,30 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
       continue;
     }
 
-    /*--- Surface integral of the expression. ---*/
+    /*--- Surface or volume integral of the expression. ---*/
 
     std::array<su2double, 2> integral = {0.0, 0.0};
 
+    if (output.IsVolumeOperation()) SetVolumeOutputPoints(geometry, config, output);
+
     SU2_OMP_PARALLEL {
       std::array<su2double, 2> local_integral = {0.0, 0.0};
+
+      if (output.IsVolumeOperation()) {
+        SU2_OMP_FOR_(schedule(static) SU2_NOWAIT)
+        for (auto i = 0ul; i < output.pointIndices.size(); ++i) {
+          const auto iPoint = output.pointIndices[i];
+
+          /*--- The contributions of periodic points add up, hence the periodic volume is not needed here. Axisymmetric
+           * volumes use the radius of the point, not of the centroid of its dual volume. Points on the axis have no
+           * weight and the outermost points have too much, which almost cancels out over the entire domain. ---*/
+          su2double weight = geometry->nodes->GetVolume(iPoint);
+          if (axisymmetric) weight *= 2 * PI_NUMBER * geometry->nodes->GetCoord(iPoint, 1);
+          local_integral[1] += weight;
+          local_integral[0] += weight * output.Eval(MakeFunctor(output, iPoint));
+        }
+        END_SU2_OMP_FOR
+      }
 
       for (const auto iMarker : output.markerIndices) {
 
@@ -1012,7 +1128,11 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
 
     const auto local = integral;
     SU2_MPI::Allreduce(local.data(), integral.data(), 2, MPI_DOUBLE, MPI_SUM, SU2_MPI::GetComm());
-    if (output.type == OperationType::AREA_AVG || output.type == OperationType::MASSFLOW_AVG) {
+    if (output.type == OperationType::VOLUME_AVG && !(integral[1] > 0)) {
+      SU2_MPI::Error("The volume of the regions used by " + output.name + " is zero.", CURRENT_FUNCTION);
+    }
+    if (output.type == OperationType::AREA_AVG || output.type == OperationType::MASSFLOW_AVG ||
+        output.type == OperationType::VOLUME_AVG) {
       integral[0] /= integral[1];
     }
     SetHistoryOutputValue(output.name, integral[0]);

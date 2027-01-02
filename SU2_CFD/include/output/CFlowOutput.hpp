@@ -38,6 +38,8 @@ class CFlowOutput : public CFVMOutput{
 protected:
   unsigned long lastInnerIter;
 
+  std::map<std::string, std::vector<unsigned long>> volumeRegions; /*!< \brief Points of each region owned by this rank. */
+
   /*!
    * \brief Constructor of the class
    * \param[in] config - Definition of the particular problem.
@@ -255,6 +257,23 @@ protected:
    */
   void ConvertVariableSymbolsToIndices(const CPrimitiveIndices<unsigned long>& idx, bool allowSkip,
                                        CustomOutput& output) const;
+
+  /*!
+   * \brief Read the file with the regions for volume averages and integrals, each rank keeps the points it owns.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void ReadVolumeRegions(const CGeometry *geometry, const CConfig *config);
+
+  /*!
+   * \brief Helper for custom outputs, sets the points for volume averages and integrals. These are all the points
+   * in the listed regions (without repetition), or all the points in the domain if there are no regions listed, or if
+   * the geometry is a coarse grid. Does nothing if the points are already set for this multigrid level.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] config - Definition of the particular problem.
+   * \param[in,out] output - The custom output.
+   */
+  void SetVolumeOutputPoints(const CGeometry *geometry, const CConfig *config, CustomOutput& output);
 
   /*!
    * \brief Compute value of the Q criteration for vortex idenfitication

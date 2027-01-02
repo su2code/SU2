@@ -201,7 +201,7 @@ protected:
   CustomHistoryOutput customObjFunc;  /*!< \brief User-defined expression for a custom objective. */
 
   /*! \brief Type of operation for custom outputs. */
-  enum class OperationType { MACRO, FUNCTION, AREA_AVG, AREA_INT, MASSFLOW_AVG, MASSFLOW_INT, PROBE };
+  enum class OperationType { MACRO, FUNCTION, AREA_AVG, AREA_INT, MASSFLOW_AVG, MASSFLOW_INT, PROBE, VOLUME_AVG, VOLUME_INT };
 
   /*! \brief Struct to hold a parsed custom output function. */
   struct CustomOutput {
@@ -218,6 +218,13 @@ protected:
     static constexpr long PROBE_NOT_SETUP = -2;
     static constexpr long PROBE_NOT_OWNED = -1;
     long iPoint = PROBE_NOT_SETUP;
+
+    /*--- Points owned by this rank over which volume averages and integrals are computed. ---*/
+    std::vector<unsigned long> pointIndices;
+    /*--- Multigrid level of the geometry for which the points were set, -1 if not set up. ---*/
+    int pointsMGLevel = -1;
+
+    bool IsVolumeOperation() const { return type == OperationType::VOLUME_AVG || type == OperationType::VOLUME_INT; }
 
     /*--- The symbols (strings) are associated with an integer index for efficiency. For evaluation this index
      is passed to a functor that returns the value associated with the symbol. This functor is an input to "eval()"

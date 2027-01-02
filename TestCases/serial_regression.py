@@ -594,6 +594,13 @@ def main():
     inc_lam_cylinder_pb.test_vals = [-3.486587, -3.776864, 0.012396, 6.205509]
     test_list.append(inc_lam_cylinder_pb)
 
+    # Volume averages and integrals as custom outputs and objective function
+    inc_lam_channel_volume = TestCase('inc_lam_channel_volume')
+    inc_lam_channel_volume.cfg_dir = "user_defined_functions"
+    inc_lam_channel_volume.cfg_file = "lam_channel_volume.cfg"
+    inc_lam_channel_volume.test_iter = 150
+    inc_lam_channel_volume.test_vals = [4.000000, 320.750000, 307.000000, 322.800000, 5.740600, 0.653500, 330.960000]
+    test_list.append(inc_lam_channel_volume)
 
     # Buoyancy-driven cavity
     inc_buoyancy          = TestCase('inc_buoyancy')

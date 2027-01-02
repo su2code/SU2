@@ -2566,6 +2566,8 @@ void COutput::SetCustomOutputs(const CConfig* config) {
     {"MassFlowAvg", OperationType::MASSFLOW_AVG},
     {"MassFlowInt", OperationType::MASSFLOW_INT},
     {"Probe", OperationType::PROBE},
+    {"VolumeAvg", OperationType::VOLUME_AVG},
+    {"VolumeInt", OperationType::VOLUME_INT},
   };
   std::stringstream knownOps;
   for (const auto& item : opMap) knownOps << item.first << ", ";
