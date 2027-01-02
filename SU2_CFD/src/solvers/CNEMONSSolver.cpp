@@ -386,7 +386,6 @@ void CNEMONSSolver::BC_IsothermalNonCatalytic_Wall(CGeometry *geometry,
   SU2_ZONE_SCOPED
 
   const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
-  const bool ionization = config->GetIonization();
 
   /*--- Define 'proportional control' constant ---*/
   const su2double C = 5;
