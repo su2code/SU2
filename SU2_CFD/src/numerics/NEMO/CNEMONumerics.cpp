@@ -251,11 +251,13 @@ void CNEMONumerics::GetViscousProjFlux(const su2double *val_primvar,
   const auto& V   = val_primvar;
   const auto& GV  = val_gradprimvar;
   const auto& hs = fluidmodel->ComputeSpeciesEnthalpy(T, Tve, val_eve);
+  const auto& Ms = fluidmodel->GetSpeciesMolarMass();
+  const auto& Cs = fluidmodel->GetSpeciesCharge();
 
-  /*--- Pre-compute mixture quantities ---*/  //TODO
+  /*--- Pre-compute mixture quantities ---*/ 
   su2double Vector[MAXNDIM] = {0.0};
   for (auto iDim = 0ul; iDim < nDim; iDim++) {
-    for (auto iSpecies = 0ul; iSpecies < nHeavy; iSpecies++) {
+    for (auto iSpecies = nEl; iSpecies < nSpecies; iSpecies++) {
       Vector[iDim] += rho*Ds[iSpecies]*GV[RHOS_INDEX+iSpecies][iDim];
     }
   }
@@ -267,9 +269,13 @@ void CNEMONumerics::GetViscousProjFlux(const su2double *val_primvar,
   for (auto iDim = 0ul; iDim < nDim; iDim++) {
 
     /*--- Species diffusion velocity ---*/
-    for (auto iSpecies = 0ul; iSpecies < nHeavy; iSpecies++) {
+    // Ambipolar diffusion using Eq. 2.9 from Scalabrin 2007
+    if (ionization) Flux_Tensor[0][iDim] = 0.0; 
+    for (auto iSpecies = nEl; iSpecies < nSpecies; iSpecies++) {
       Flux_Tensor[iSpecies][iDim] = rho*Ds[iSpecies]*GV[RHOS_INDEX+iSpecies][iDim]
           - V[RHOS_INDEX+iSpecies]*Vector[iDim];
+      if (ionization)
+        Flux_Tensor[0][iDim] += Ms[0] * Flux_Tensor[iSpecies][iDim] * Cs[iSpecies] / Ms[iSpecies];
     }
 
     /*--- Shear-stress/momentum related terms ---*/
@@ -280,7 +286,7 @@ void CNEMONumerics::GetViscousProjFlux(const su2double *val_primvar,
     }
 
     /*--- Diffusion terms ---*/
-    for (auto iSpecies = 0ul; iSpecies < nHeavy; iSpecies++) {
+    for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++) {
       Flux_Tensor[nSpecies+nDim][iDim]   += Flux_Tensor[iSpecies][iDim] * hs[iSpecies];
       Flux_Tensor[nSpecies+nDim+1][iDim] += Flux_Tensor[iSpecies][iDim] * val_eve[iSpecies];
     }

@@ -269,7 +269,7 @@ CNumerics::ResidualType<> CSource_NEMO::ComputeAxisymmetric(const CConfig *confi
   /*--- Compute residual for viscous portion of axisym flow ---*/
   if (viscous) {
     su2double Vector = 0.0;
-    for (auto iSpecies = 0ul; iSpecies < nHeavy; iSpecies++)
+    for (auto iSpecies = nEl; iSpecies < nSpecies; iSpecies++)
       Vector += rho*Ds[iSpecies]*GV[RHOS_INDEX+iSpecies][1];
 
     su2double Mass = 0.0;
@@ -284,12 +284,26 @@ CNumerics::ResidualType<> CSource_NEMO::ComputeAxisymmetric(const CConfig *confi
     const su2double qy_t                 = -total_conductivity_i*GV[T_INDEX][1];
     const su2double qy_ve                = -kve*GV[TVE_INDEX][1];
 
+    const auto& Cs = fluidmodel->GetSpeciesCharge();
+    su2double Je_y = 0.0;
+
     /*--- Enthalpy and vib-el energy transport due to y-direction diffusion---*/
     su2double sumJhs_y, sumJeve_y;
     sumJhs_y = sumJeve_y = 0.0;
-    for (auto iSpecies = 0ul; iSpecies < nHeavy; iSpecies++) {
-      sumJhs_y  += -(rho*Ds[iSpecies]*GV[RHOS_INDEX+iSpecies][1] - V_i[RHOS_INDEX+iSpecies]*Vector) * hs[iSpecies];
-      sumJeve_y += -(rho*Ds[iSpecies]*GV[RHOS_INDEX+iSpecies][1] - V_i[RHOS_INDEX+iSpecies]*Vector) * eve_i[iSpecies];
+    for (auto iSpecies = nEl; iSpecies < nSpecies; iSpecies++) {
+
+      const su2double Js_y = -(rho*Ds[iSpecies]*GV[RHOS_INDEX+iSpecies][1] - V_i[RHOS_INDEX+iSpecies]*Vector);
+
+      sumJhs_y  += Js_y * hs[iSpecies];
+      sumJeve_y += Js_y * eve_i[iSpecies];
+
+      // electrons handled with ambipolar diffusion
+      if (nEl == 1) Je_y += Ms[0]*Cs[iSpecies]/Ms[iSpecies] * Js_y;
+    }
+
+    if (nEl == 1) {
+      sumJhs_y  += Je_y * hs[0];
+      sumJeve_y += Je_y * eve_i[0];
     }
 
     for (auto iSpecies = 0ul; iSpecies < nSpecies; iSpecies++)
