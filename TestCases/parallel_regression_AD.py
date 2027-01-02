@@ -47,7 +47,7 @@ def main():
     discadj_naca0012.cfg_dir   = "cont_adj_euler/naca0012"
     discadj_naca0012.cfg_file  = "inv_NACA0012_discadj.cfg"
     discadj_naca0012.test_iter = 100
-    discadj_naca0012.test_vals = [-3.560131, -8.932096, -0.000000, 0.005610]
+    discadj_naca0012.test_vals = [-3.560066, -8.932023, -0.000000, 0.005614]
     test_list.append(discadj_naca0012)
 
     # Inviscid Cylinder 3D (multiple markers)
@@ -55,7 +55,7 @@ def main():
     discadj_cylinder3D.cfg_dir   = "disc_adj_euler/cylinder3D"
     discadj_cylinder3D.cfg_file  = "inv_cylinder3D.cfg"
     discadj_cylinder3D.test_iter = 5
-    discadj_cylinder3D.test_vals = [-3.693899, -3.890421, 0.000000, 0.000000]
+    discadj_cylinder3D.test_vals = [-3.694138, -3.890102, 0.000000, 0.000000]
     test_list.append(discadj_cylinder3D)
 
     # Arina nozzle 2D
@@ -83,7 +83,7 @@ def main():
     discadj_rans_naca0012_sa.cfg_dir   = "disc_adj_rans/naca0012"
     discadj_rans_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     discadj_rans_naca0012_sa.test_iter = 10
-    discadj_rans_naca0012_sa.test_vals = [-2.987053, 0.533213, 0.000004, -0.000000, 5.000000, -3.450037, 5.000000, -7.820204]
+    discadj_rans_naca0012_sa.test_vals = [-2.987056, 0.533213, 0.000004, -0.000000, 5.000000, -3.450375, 5.000000, -7.820370]
     test_list.append(discadj_rans_naca0012_sa)
 
     # Adjoint turbulent NACA0012 SST
@@ -143,7 +143,7 @@ def main():
     discadj_incomp_turb_morse_swirl_jet.cfg_dir   = "incomp_rans/morse_swirl_jet"
     discadj_incomp_turb_morse_swirl_jet.cfg_file  = "morse_sa_adjoint.cfg"
     discadj_incomp_turb_morse_swirl_jet.test_iter = 10
-    discadj_incomp_turb_morse_swirl_jet.test_vals = [10.000000, -5.548801, -3.649226, -1.128723]
+    discadj_incomp_turb_morse_swirl_jet.test_vals = [10.000000, -5.548813, -3.649165, -1.128723]
     discadj_incomp_turb_morse_swirl_jet.test_vals_aarch64 = [10.000000, -5.548813, -3.649165, -1.128723]
     test_list.append(discadj_incomp_turb_morse_swirl_jet)
 
@@ -338,7 +338,7 @@ def main():
     discadj_fsi2.cfg_dir   = "disc_adj_fsi/Airfoil_2d"
     discadj_fsi2.cfg_file  = "config.cfg"
     discadj_fsi2.test_iter = 8
-    discadj_fsi2.test_vals         = [-4.139885, 1.365904, -3.864241, 0.295450, 3.839800]
+    discadj_fsi2.test_vals         = [-4.139890, 1.365922, -3.864241, 0.295450, 3.839800]
     discadj_fsi2.test_vals_aarch64 = [-4.139883, 1.366024, -3.864241, 0.295450, 3.839800]
     discadj_fsi2.tol       = 0.00001
     test_list.append(discadj_fsi2)

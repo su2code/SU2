@@ -6956,6 +6956,7 @@ void CPhysicalGeometry::SetBoundControlVolume(const CConfig* config, unsigned sh
   /*--- Allocate on the whole team before the master computes periodic slip normals. ---*/
   if (nPeriodicSend || nPeriodicRecv) AllocatePeriodicComms(nDim);
   SU2_OMP_SAFE_GLOBAL_ACCESS(ComputeModifiedSymmetryNormals(config);)
+  SU2_OMP_SAFE_GLOBAL_ACCESS(ComputeBoundaryFaceGroups(config, action);)
 }
 
 void CPhysicalGeometry::VisualizeControlVolume(const CConfig* config) const {

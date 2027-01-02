@@ -383,12 +383,7 @@ void CTurbSSTSolver::Postprocessing(CGeometry *geometry, CSolver **solver_contai
 
         const auto jPoint = geometry->vertex[iMarker][iVertex]->GetNormal_Neighbor();
 
-        su2double shearStress = 0.0;
-        for(auto iDim = 0u; iDim < nDim; iDim++) {
-          shearStress += pow(solver_container[FLOW_SOL]->GetCSkinFriction(iMarker, iVertex, iDim), 2.0);
-        }
-        shearStress = sqrt(shearStress);
-
+        const su2double shearStress = solver_container[FLOW_SOL]->GetWallShearStress(iMarker, iVertex);
         const su2double FrictionVelocity = max(sqrt(shearStress/flowNodes->GetDensity(iPoint)), EPS);
         const su2double wall_dist = geometry->vertex[iMarker][iVertex]->GetNearestNeighborDistance();
 

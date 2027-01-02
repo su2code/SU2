@@ -997,7 +997,7 @@ void CFlowOutput::SetCustomOutputs(const CSolver* const* solver, const CGeometry
           if (output.type == OperationType::MASSFLOW_AVG || output.type == OperationType::MASSFLOW_INT) {
             weight = flowNodes->GetDensity(iPoint) * flowNodes->GetProjVel(iPoint, normal);
           } else {
-            weight = GeometryToolbox::Norm(nDim, normal);
+            weight = geometry->GetVertexWettedArea(iMarker, iVertex);
           }
           weight *= GetAxiFactor(axisymmetric, *geometry->nodes, iPoint, iMarker);
           local_integral[1] += weight;
@@ -2092,8 +2092,7 @@ void CFlowOutput::SetCpInverseDesign(CSolver *solver, const CGeometry *geometry,
         const auto Cp = solver->GetCPressure(iMarker, iVertex);
         const auto CpTarget = solver->GetCPressureTarget(iMarker, iVertex);
 
-        const auto Normal = geometry->vertex[iMarker][iVertex]->GetNormal();
-        const auto Area = GeometryToolbox::Norm(nDim, Normal);
+        const auto Area = geometry->GetVertexWettedArea(iMarker, iVertex);
 
         PressDiff += Area * pow(CpTarget-Cp, 2);
       }

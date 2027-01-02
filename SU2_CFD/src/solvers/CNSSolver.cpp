@@ -228,14 +228,15 @@ void CNSSolver::Buffet_Monitoring(const CGeometry *geometry, const CConfig *conf
 
       for (iVertex = 0; iVertex < geometry->nVertex[iMarker]; iVertex++) {
 
-        /*--- Perform dot product of skin friction with freestream velocity ---*/
+        /*--- Cosine of the angle between skin friction and freestream velocity. It is zero where the friction vector
+         * vanishes, e.g. where the two sides of a sharp trailing edge cancel. ---*/
 
         const su2double SkinFrictionMag = GeometryToolbox::Norm(nDim, CSkinFriction[iMarker][iVertex]);
-        su2double SkinFrictionDot = GeometryToolbox::DotProduct(nDim, CSkinFriction[iMarker][iVertex], Vel_FS);
-
-        /*--- Normalize the dot product ---*/
-
-        SkinFrictionDot /= SkinFrictionMag*VelMag_FS;
+        su2double SkinFrictionDot = 0.0;
+        if (SkinFrictionMag > EPS) {
+          SkinFrictionDot = GeometryToolbox::DotProduct(nDim, CSkinFriction[iMarker][iVertex], Vel_FS);
+          SkinFrictionDot /= SkinFrictionMag*VelMag_FS;
+        }
 
         /*--- Compute Heaviside function ---*/
 
@@ -245,8 +246,7 @@ void CNSSolver::Buffet_Monitoring(const CGeometry *geometry, const CConfig *conf
 
         if (Monitoring == YES){
 
-          auto Normal = geometry->vertex[iMarker][iVertex]->GetNormal();
-          su2double Area = GeometryToolbox::Norm(nDim, Normal);
+          const su2double Area = geometry->GetVertexWettedArea(iMarker, iVertex);
 
           Buffet_Metric[iMarker] += Buffet_Sensor[iMarker][iVertex]*Area/Sref;
 
@@ -485,9 +485,9 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
       Wall_HeatFlux = Transfer_Coefficient * (Tinfinity - Twall);
     }
 
-    /*--- Compute dual-grid area ---*/
+    /*--- The heat flux acts on the area of the faces, which the vertex normal underestimates at a sharp edge. ---*/
 
-    const su2double Area = GeometryToolbox::Norm(nDim, geometry->vertex[val_marker][iVertex]->GetNormal());
+    const su2double Area = geometry->GetVertexWettedArea(val_marker, iVertex);
 
     /*--- Apply a weak boundary condition for the energy equation.
      Compute the residual due to the prescribed heat flux. ---*/
@@ -696,7 +696,22 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
     /*--- Apply a weak boundary condition for the energy equation.
      Compute the residual due to the prescribed heat flux. ---*/
 
-    const su2double Res_Visc = thermal_conductivity * dTdn * Area;
+    su2double Res_Visc = thermal_conductivity * dTdn * Area;
+    su2double Conductance = thermal_conductivity/dist_ij * Area;
+
+    /*--- At a sharp edge sum the heat flux over the face groups, each with its own normal neighbor. ---*/
+
+    if (geometry->HasVertexGroups(val_marker, iVertex) && geometry->HasEligibleGroupNeighbors(val_marker, iVertex)) {
+      Res_Visc = 0.0;
+      Conductance = 0.0;
+      for (size_t iGroup = 0; iGroup < geometry->GetnVertexGroups(val_marker, iVertex); iGroup++) {
+        su2double GroupNormal[MAXNDIM] = {0.0}, GroupArea = 0.0, GroupDist = 0.0;
+        geometry->GetVertexGroupNormal(val_marker, iVertex, iGroup, GroupNormal, GroupArea);
+        const auto jPoint = geometry->GetVertexGroupNeighbor(val_marker, iVertex, iGroup, GroupDist);
+        Res_Visc -= thermal_conductivity * (nodes->GetTemperature(jPoint) - Twall)/GroupDist * GroupArea;
+        Conductance += thermal_conductivity/GroupDist * GroupArea;
+      }
+    }
 
     /*--- Calculate Jacobian for implicit time stepping ---*/
 
@@ -708,12 +723,12 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
       su2double Vel2 = GeometryToolbox::SquaredNorm(nDim, &nodes->GetPrimitive(iPoint)[prim_idx.Velocity()]);
       su2double dTdrho = 1.0/Density * ( -Twall + (Gamma-1.0)/Gas_Constant*(Vel2/2.0) );
 
-      Jacobian_i[nDim+1][0] = thermal_conductivity/dist_ij * dTdrho * Area;
+      Jacobian_i[nDim+1][0] = Conductance * dTdrho;
 
       for (auto jDim = 0u; jDim < nDim; jDim++)
         Jacobian_i[nDim+1][jDim+1] = 0.0;
 
-      Jacobian_i[nDim+1][nDim+1] = thermal_conductivity/dist_ij * (Gamma-1.0)/(Gas_Constant*Density) * Area;
+      Jacobian_i[nDim+1][nDim+1] = Conductance * (Gamma-1.0)/(Gas_Constant*Density);
     }
 
     /*--- Heat flux contribution to the residual at the wall ---*/

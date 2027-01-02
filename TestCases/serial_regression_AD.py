@@ -50,7 +50,7 @@ def main():
     discadj_naca0012.cfg_dir   = "cont_adj_euler/naca0012"
     discadj_naca0012.cfg_file  = "inv_NACA0012_discadj.cfg"
     discadj_naca0012.test_iter = 100
-    discadj_naca0012.test_vals = [-3.560182, -8.932173, -0.000000, 0.005610]
+    discadj_naca0012.test_vals = [-3.560117, -8.932100, -0.000000, 0.005614]
     test_list.append(discadj_naca0012)
 
     # Inviscid NACA0012 (via discadj multizone driver)
@@ -68,7 +68,7 @@ def main():
     discadj_cylinder3D.cfg_dir   = "disc_adj_euler/cylinder3D"
     discadj_cylinder3D.cfg_file  = "inv_cylinder3D.cfg"
     discadj_cylinder3D.test_iter = 5
-    discadj_cylinder3D.test_vals = [-3.702245, -3.896200, -0.000000, 0.000000]
+    discadj_cylinder3D.test_vals = [-3.702726, -3.895631, -0.000000, 0.000000]
     test_list.append(discadj_cylinder3D)
 
     # Arina nozzle 2D
@@ -78,6 +78,16 @@ def main():
     discadj_arina2k.test_iter    = 20
     discadj_arina2k.test_vals    = [-2.929403, -3.352210, 0.073398, 0.000000]
     test_list.append(discadj_arina2k)
+
+    # Forward mode on a single grid, through the separate wall normals at the sharp trailing edge
+    directdiff_naca0012_te           = TestCase('directdiff_naca0012_te')
+    directdiff_naca0012_te.cfg_dir   = "cont_adj_euler/naca0012"
+    directdiff_naca0012_te.cfg_file  = "inv_NACA0012_directdiff_te.cfg"
+    directdiff_naca0012_te.test_iter = 19
+    directdiff_naca0012_te.test_vals = [0.097103, 0.109295, -0.366450, 0.073104]
+    directdiff_naca0012_te.command   = TestCase.Command(exec = "SU2_CFD_DIRECTDIFF")
+    directdiff_naca0012_te.enabled_with_asan = False
+    test_list.append(directdiff_naca0012_te)
 
     #######################################################
     ### Disc. adj. compressible RANS                    ###

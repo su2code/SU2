@@ -345,14 +345,9 @@ void CTurbSASolver::Postprocessing(CGeometry *geometry, CSolver **solver_contain
             su2double FrictionVelocity = 0.0;
             /*--- Formulation varies for 2D and 3D problems: in 3D the friction velocity is assumed to be sqrt(mu * |Omega|)
             (provided by the reference paper https://doi.org/10.2514/6.1992-439), whereas in 2D we have to use the
-            standard definition sqrt(c_f / rho) since Omega = 0.  ---*/
+            standard definition sqrt(tau_w / rho) since Omega = 0.  ---*/
             if(nDim == 2){
-              su2double shearStress = 0.0;
-              for(auto iDim = 0u; iDim < nDim; iDim++) {
-                shearStress += pow(solver_container[FLOW_SOL]->GetCSkinFriction(iMarker, iVertex, iDim), 2.0);
-              }
-              shearStress = sqrt(shearStress);
-
+              const su2double shearStress = solver_container[FLOW_SOL]->GetWallShearStress(iMarker, iVertex);
               FrictionVelocity = sqrt(shearStress/flowNodes->GetDensity(iPoint));
             } else {
               su2double VorticityMag = max(GeometryToolbox::Norm(3, flowNodes->GetVorticity(iPoint)), 1e-12);
@@ -609,12 +604,8 @@ void CTurbSASolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_conta
     * specified. \nu decreases towards the wall, therefore the diffusive flux
     * leaves the domain and is added to the residual. ---*/
 
-    /*--- Compute dual-grid area and boundary normal ---*/
-    su2double Normal[MAXNDIM] = {0.0};
-    for (auto iDim = 0u; iDim < nDim; iDim++)
-      Normal[iDim] = -geometry->vertex[val_marker][iVertex]->GetNormal(iDim);
-
-    su2double Area = GeometryToolbox::Norm(nDim, Normal);
+    /*--- Compute dual-grid area ---*/
+    const su2double Area = geometry->GetVertexWettedArea(val_marker, iVertex);
 
     /*--- Get laminar_viscosity and density ---*/
     su2double sigma = 2.0/3.0;
