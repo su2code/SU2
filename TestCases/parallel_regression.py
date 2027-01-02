@@ -47,7 +47,7 @@ def main():
     cfd_cantera_dc_ch4.cfg_dir = "combustion/1step_methane_air"
     cfd_cantera_dc_ch4.cfg_file = "2d_slit_burner_fluid.cfg"
     cfd_cantera_dc_ch4.test_iter = 10
-    cfd_cantera_dc_ch4.test_vals = [-12.897456, -15.221907, -12.810578, 10.000000, -1.813986, 1000.000000]
+    cfd_cantera_dc_ch4.test_vals = [-12.897456, -15.221897, -12.810578, 10.000000, -1.814174, 1000.000000]
     cfd_cantera_dc_ch4.new_output = True
     test_list.append(cfd_cantera_dc_ch4)
 
@@ -56,7 +56,7 @@ def main():
     cfd_cantera_dc_h2.cfg_dir = "combustion/h2o2_hydrogen_air"
     cfd_cantera_dc_h2.cfg_file = "2d_slit_burner_h2.cfg"
     cfd_cantera_dc_h2.test_iter = 10
-    cfd_cantera_dc_h2.test_vals = [-9.280829, -10.397693, -32.000000, 5.000000, -2.034084, 100.000000]
+    cfd_cantera_dc_h2.test_vals = [-9.280842, -10.397661, -32.000000, 5.000000, -2.033970, 100.000000]
     cfd_cantera_dc_h2.new_output = True
     test_list.append(cfd_cantera_dc_h2)
 
@@ -905,7 +905,7 @@ def main():
     turb_naca0012_sst_fullmg.cfg_dir = "rans/naca0012"
     turb_naca0012_sst_fullmg.cfg_file = "turb_NACA0012_sst_fullmg.cfg"
     turb_naca0012_sst_fullmg.test_iter = 25
-    turb_naca0012_sst_fullmg.test_vals = [-5.871438, 0.674846, 0.124209, 0.052780]
+    turb_naca0012_sst_fullmg.test_vals = [-5.871436, 0.676521, 0.124381, 0.052755]
     test_list.append(turb_naca0012_sst_fullmg)
 
     # NACA0012 (SST, MUSCL_TURB with edge limiting that remains active after LIMITER_ITER).
@@ -1146,7 +1146,7 @@ def main():
     inc_lam_cylinder.cfg_dir   = "incomp_navierstokes/cylinder"
     inc_lam_cylinder.cfg_file  = "incomp_cylinder.cfg"
     inc_lam_cylinder.test_iter = 10
-    inc_lam_cylinder.test_vals = [-4.816099, -5.029676, -0.000155, 3.113777]
+    inc_lam_cylinder.test_vals = [-4.816195, -5.029376, -0.000097, 3.113727]
     test_list.append(inc_lam_cylinder)
 
     # Laminar cylinder, pressure-based

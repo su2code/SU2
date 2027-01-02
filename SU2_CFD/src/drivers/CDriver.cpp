@@ -914,10 +914,6 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
 
     geometry[iMGlevel]->SetCoord(geometry[iMGlevel-1]);
 
-    /*--- Find closest, most normal, neighbor to a surface point ---*/
-
-    geometry[iMGlevel]->FindNormal_Neighbor(config);
-
     /*--- Store our multigrid index. ---*/
 
     geometry[iMGlevel]->SetMGLevel(iMGlevel);
@@ -970,6 +966,17 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
   /*--- Perform a few preprocessing routines and communications. ---*/
 
   for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++) {
+
+    /*--- A halo agglomerate takes its owner's coordinate, centred on the full child list. ---*/
+
+    if (iMGlevel > MESH_0) {
+      geometry[iMGlevel]->InitiateComms(geometry[iMGlevel], config, MPI_QUANTITIES::COORDINATES);
+      geometry[iMGlevel]->CompleteComms(geometry[iMGlevel], config, MPI_QUANTITIES::COORDINATES);
+
+      /*--- Find closest, most normal, neighbor to a surface point ---*/
+
+      geometry[iMGlevel]->FindNormal_Neighbor(config);
+    }
 
     /*--- Compute the max length. ---*/
 

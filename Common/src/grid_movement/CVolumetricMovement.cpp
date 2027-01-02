@@ -59,6 +59,12 @@ including computing the grid velocities on the coarser levels. ---*/
     geometry[iMGlevel]->SetControlVolume(geometry[iMGfine], UPDATE);
     geometry[iMGlevel]->SetBoundControlVolume(geometry[iMGfine], config, UPDATE);
     geometry[iMGlevel]->SetCoord(geometry[iMGfine]);
+
+    /*--- A halo agglomerate takes its owner's coordinate, centred on the full child list. ---*/
+
+    geometry[iMGlevel]->InitiateComms(geometry[iMGlevel], config, MPI_QUANTITIES::COORDINATES);
+    geometry[iMGlevel]->CompleteComms(geometry[iMGlevel], config, MPI_QUANTITIES::COORDINATES);
+
     geometry[iMGlevel]->SetMaxLength(config);
     geometry[iMGlevel]->UpdatePeriodicVolumes(config);
     if (config->GetGrid_Movement()) geometry[iMGlevel]->SetRestricted_GridVelocity(geometry[iMGfine]);
