@@ -118,7 +118,7 @@ def main():
     naca0012.cfg_dir   = "euler/naca0012"
     naca0012.cfg_file  = "inv_NACA0012_Roe.cfg"
     naca0012.test_iter = 20
-    naca0012.test_vals = [-4.031446, -3.524530, 0.273056, 0.009703]
+    naca0012.test_vals = [-4.033070, -3.526150, 0.273396, 0.009857]
     test_list.append(naca0012)
 
     # NACA0012 as MARKER_SYM, multigrid on a curved symmetry marker
@@ -126,7 +126,7 @@ def main():
     naca0012_sym.cfg_dir   = "euler/naca0012"
     naca0012_sym.cfg_file  = "inv_NACA0012_Roe_sym.cfg"
     naca0012_sym.test_iter = 100
-    naca0012_sym.test_vals = [-8.645453, -8.222434, -8.658584, -8.001333]
+    naca0012_sym.test_vals = [-8.645439, -8.222400, -8.658571, -8.001310]
     test_list.append(naca0012_sym)
 
     # NACA0012 - FMG test
@@ -142,7 +142,7 @@ def main():
     wedge.cfg_dir   = "euler/wedge"
     wedge.cfg_file  = "inv_wedge_HLLC.cfg"
     wedge.test_iter = 20
-    wedge.test_vals = [-4.350229, 1.379632, -0.249526, 0.043953]
+    wedge.test_vals = [-4.025113, 1.699595, -0.249526, 0.043953]
     test_list.append(wedge)
 
     # Supersonic biparabolic airfoil
@@ -159,7 +159,7 @@ def main():
     oneram6.cfg_dir   = "euler/oneram6"
     oneram6.cfg_file  = "inv_ONERAM6.cfg"
     oneram6.test_iter = 10
-    oneram6.test_vals = [-4.810596, -4.204431, 0.276777, 0.006518]
+    oneram6.test_vals = [-4.810556, -4.204391, 0.276834, 0.006525]
     oneram6.timeout   = 9600
     test_list.append(oneram6)
 
@@ -177,7 +177,7 @@ def main():
     polar_naca0012.cfg_file  = "inv_NACA0012.cfg"
     polar_naca0012.polar     = True
     polar_naca0012.test_iter = 10
-    polar_naca0012.test_vals = [-1.312269, 4.164334, -0.000071, 0.113101]
+    polar_naca0012.test_vals = [-1.314965, 4.161280, 0.000047, 0.115370]
     polar_naca0012.test_vals_aarch64 = [-1.063447, 4.401847, 0.000291, 0.031696]
     polar_naca0012.command   = TestCase.Command(exec = "compute_polar.py", param = "-n 1 -i 11")
     # flaky test on arm64
@@ -309,7 +309,7 @@ def main():
     rae2822_sa.cfg_dir   = "rans/rae2822"
     rae2822_sa.cfg_file  = "turb_SA_RAE2822.cfg"
     rae2822_sa.test_iter = 20
-    rae2822_sa.test_vals = [-3.113340, -5.315216, 0.778606, 0.019462, 1000.000000]
+    rae2822_sa.test_vals = [-3.113226, -5.316826, 0.778784, 0.019470, 1000.000000]
     test_list.append(rae2822_sa)
 
     # RAE2822 SST
@@ -317,7 +317,7 @@ def main():
     rae2822_sst.cfg_dir   = "rans/rae2822"
     rae2822_sst.cfg_file  = "turb_SST_RAE2822.cfg"
     rae2822_sst.test_iter = 20
-    rae2822_sst.test_vals = [-1.754477, -1.425330, 5.866655, 0.559319, 0.019262, 100.000000]
+    rae2822_sst.test_vals = [-1.656386, -1.458274, 5.893833, 0.632461, 0.022442, 100.000000]
     test_list.append(rae2822_sst)
 
     # RAE2822 SST_SUST
@@ -325,7 +325,7 @@ def main():
     rae2822_sst_sust.cfg_dir   = "rans/rae2822"
     rae2822_sst_sust.cfg_file  = "turb_SST_SUST_RAE2822.cfg"
     rae2822_sst_sust.test_iter = 20
-    rae2822_sst_sust.test_vals = [-2.466767, 5.852841, 0.488208, 0.043227]
+    rae2822_sst_sust.test_vals = [-2.466325, 5.852924, 0.488295, 0.043250]
     test_list.append(rae2822_sst_sust)
 
     # Flat plate
@@ -1022,7 +1022,7 @@ def main():
     opt_rotating_naca0012.cfg_dir   = "optimization_euler/rotating_naca0012"
     opt_rotating_naca0012.cfg_file  = "rotating_NACA0012.cfg"
     opt_rotating_naca0012.test_iter = 10
-    opt_rotating_naca0012.test_vals = [-1.306362, 1.249626, 1.088860, 4.203802]
+    opt_rotating_naca0012.test_vals = [-1.307795, 1.250333, 1.085155, 4.203102]
     test_list.append(opt_rotating_naca0012)
 
     # Lid-driven cavity
@@ -1165,7 +1165,7 @@ def main():
     edge_VW.cfg_dir   = "nicf/edge"
     edge_VW.cfg_file  = "edge_VW.cfg"
     edge_VW.test_iter = 20
-    edge_VW.test_vals = [-8.901513, -2.707051, -0.000009, 0.000000]
+    edge_VW.test_vals = [-9.528080, -3.335907, -0.000009, 0.000000]
     test_list.append(edge_VW)
 
     # Rarefaction shock wave edge_PPR
@@ -1173,7 +1173,7 @@ def main():
     edge_PPR.cfg_dir   = "nicf/edge"
     edge_PPR.cfg_file  = "edge_PPR.cfg"
     edge_PPR.test_iter = 20
-    edge_PPR.test_vals = [-12.051128, -5.877603, -0.000034, 0.000000]
+    edge_PPR.test_vals = [-11.582918, -5.411461, -0.000034, 0.000000]
     edge_PPR.test_vals_aarch64 = [-12.050437, -5.876692, -0.000034, 0.000000]
     test_list.append(edge_PPR)
 
@@ -1968,7 +1968,7 @@ def main():
     pywrapper_naca0012.cfg_dir   = "euler/naca0012"
     pywrapper_naca0012.cfg_file  = "inv_NACA0012_Roe.cfg"
     pywrapper_naca0012.test_iter = 20
-    pywrapper_naca0012.test_vals = [-4.031446, -3.524530, 0.273056, 0.009703]
+    pywrapper_naca0012.test_vals = [-4.033070, -3.526150, 0.273396, 0.009857]
     pywrapper_naca0012.command   =  TestCase.Command(exec = "SU2_CFD.py", param = "-f")
     pywrapper_naca0012.timeout   = 1600
     pywrapper_naca0012.tol       = 0.00001

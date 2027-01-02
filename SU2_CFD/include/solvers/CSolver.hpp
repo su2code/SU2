@@ -1601,6 +1601,18 @@ public:
                                                 CConfig *config) { }
 
   /*!
+   * \brief Factor (0 to 1) that keeps a change of the solution at one point within the limit of the solver.
+   * \note Used for the implicit update and for the multigrid correction. Solvers without a limit return 1.
+   * \param[in] solver_container - Container vector with all the solutions (of the same grid level).
+   * \param[in] config - Definition of the particular problem.
+   * \param[in] iPoint - Index of the point.
+   * \param[in] update - Proposed change of the solution variables at the point.
+   * \return Factor for the whole update of the point.
+   */
+  virtual su2double GetUpdateLimitFactor(CSolver** solver_container, const CConfig* config, unsigned long iPoint,
+                                         const su2double* update) const { return 1.0; }
+
+  /*!
    * \brief A virtual member.
    * \param[in] geometry - Geometrical definition of the problem.
    * \param[in] solver_container - Container vector with all the solutions.

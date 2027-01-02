@@ -713,7 +713,7 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
     const auto& mgOpts = config->GetMGOptions();
     SmoothProlongated_Correction(RunTime_EqSystem, solver_fine, geometry_fine, mgOpts.MG_CorrecSmooth[iMesh], mgOpts.MG_Smooth_Coeff, config, iMesh);
 
-    SetProlongated_Correction(solver_fine, geometry_fine, config, iMesh);
+    SetProlongated_Correction(solver_fine, solver_container_fine, geometry_fine, config, iMesh);
 
     /*--- Solution post-smoothing in the prolongated grid. ---*/
 
@@ -1109,8 +1109,8 @@ void CMultiGridIntegration::SmoothProlongated_Correction(unsigned short RunTime_
   }
 }
 
-void CMultiGridIntegration::SetProlongated_Correction(CSolver *sol_fine, CGeometry *geo_fine,
-                                                      CConfig *config, unsigned short iMesh) {
+void CMultiGridIntegration::SetProlongated_Correction(CSolver *sol_fine, CSolver **solver_container_fine,
+                                                      CGeometry *geo_fine, CConfig *config, unsigned short iMesh) {
   SU2_ZONE_SCOPED
 
   const unsigned short nVar = sol_fine->GetnVar();
@@ -1122,15 +1122,21 @@ void CMultiGridIntegration::SetProlongated_Correction(CSolver *sol_fine, CGeomet
   for (auto Point_Fine = 0ul; Point_Fine < geo_fine->GetnPointDomain(); Point_Fine++) {
     auto* Residual_Fine = sol_fine->LinSysRes.GetBlock(Point_Fine);
     auto* Solution_Fine = sol_fine->GetNodes()->GetSolution(Point_Fine);
+    su2double Correction[MAXNVAR] = {0.0};
     for (auto iVar = 0u; iVar < nVar; iVar++) {
       /*--- Prevent a fine grid divergence due to a coarse grid divergence ---*/
       if (Residual_Fine[iVar] != Residual_Fine[iVar])
         Residual_Fine[iVar] = 0.0;
 
-      su2double correction = factor * Residual_Fine[iVar];
-
-      Solution_Fine[iVar] += correction;
+      Correction[iVar] = factor * Residual_Fine[iVar];
     }
+
+    /*--- The correction must respect the same limit as the implicit update (e.g. MAX_UPDATE_FLOW), otherwise
+     a large coarse grid correction can create non-physical states on the fine grid. ---*/
+    const su2double limitedFactor =
+        factor * sol_fine->GetUpdateLimitFactor(solver_container_fine, config, Point_Fine, Correction);
+
+    for (auto iVar = 0u; iVar < nVar; iVar++) Solution_Fine[iVar] += limitedFactor * Residual_Fine[iVar];
   }
   END_SU2_OMP_FOR
 

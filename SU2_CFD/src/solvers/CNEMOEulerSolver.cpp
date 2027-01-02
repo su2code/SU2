@@ -964,17 +964,19 @@ su2double CNEMOEulerSolver::ComputeUnderRelaxationFactor(unsigned short nSpecies
   return localUnderRelaxation;
 }
 
-void CNEMOEulerSolver::ComputeUnderRelaxationFactor(const CConfig* config, CSolver**) {
-  SU2_ZONE_SCOPED
+su2double CNEMOEulerSolver::GetUpdateLimitFactor(CSolver**, const CConfig* config, unsigned long iPoint,
+                                                 const su2double* update) const {
+  return ComputeUnderRelaxationFactor(config->GetnSpecies(), nVar, nodes->GetSolution(iPoint), update,
+                                      config->GetMaxUpdateFractionFlow());
+}
 
-  const su2double allowableRatio = config->GetMaxUpdateFractionFlow();
-  const unsigned short nSpecies = config->GetnSpecies();
+void CNEMOEulerSolver::ComputeUnderRelaxationFactor(const CConfig* config, CSolver** solver_container) {
+  SU2_ZONE_SCOPED
 
   SU2_OMP_FOR_STAT(omp_chunk_size)
   for (auto iPoint = 0ul; iPoint < nPointDomain; iPoint++) {
-    const su2double localUnderRelaxation = ComputeUnderRelaxationFactor(
-        nSpecies, nVar, nodes->GetSolution(iPoint), LinSysSol.GetBlock(iPoint), allowableRatio);
-    nodes->SetUnderRelaxation(iPoint, localUnderRelaxation);
+    nodes->SetUnderRelaxation(iPoint,
+                              GetUpdateLimitFactor(solver_container, config, iPoint, LinSysSol.GetBlock(iPoint)));
   }
   END_SU2_OMP_FOR
 }

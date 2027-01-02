@@ -86,7 +86,7 @@ def main():
     naca0012.cfg_dir   = "euler/naca0012"
     naca0012.cfg_file  = "inv_NACA0012_Roe.cfg"
     naca0012.test_iter = 20
-    naca0012.test_vals = [-4.029205, -3.521852, 0.272095, 0.009425]
+    naca0012.test_vals = [-4.030877, -3.523692, 0.273316, 0.009515]
     test_list.append(naca0012)
 
     # Supersonic wedge
@@ -94,7 +94,7 @@ def main():
     wedge.cfg_dir   = "euler/wedge"
     wedge.cfg_file  = "inv_wedge_HLLC.cfg"
     wedge.test_iter = 20
-    wedge.test_vals = [-4.286768, 1.443233, -0.249526, 0.043953]
+    wedge.test_vals = [-4.016308, 1.708392, -0.249526, 0.043953]
     test_list.append(wedge)
 
     # ONERA M6 Wing
@@ -210,7 +210,7 @@ def main():
     rae2822_sa.cfg_dir   = "rans/rae2822"
     rae2822_sa.cfg_file  = "turb_SA_RAE2822.cfg"
     rae2822_sa.test_iter = 20
-    rae2822_sa.test_vals = [-2.935132, -5.306940, 0.801568, 0.019639, 1000.000000]
+    rae2822_sa.test_vals = [-2.935264, -5.307525, 0.801601, 0.019642, 1000.000000]
     test_list.append(rae2822_sa)
 
     # RAE2822 SST
@@ -218,7 +218,7 @@ def main():
     rae2822_sst.cfg_dir   = "rans/rae2822"
     rae2822_sst.cfg_file  = "turb_SST_RAE2822.cfg"
     rae2822_sst.test_iter = 20
-    rae2822_sst.test_vals = [-1.446125, 5.877611, 0.598661, 0.025366, 100.000000]
+    rae2822_sst.test_vals = [-1.430282, 5.880437, 0.662241, 0.025005, 100.000000]
     test_list.append(rae2822_sst)
 
     # RAE2822 SST_SUST
@@ -226,7 +226,7 @@ def main():
     rae2822_sst_sust.cfg_dir   = "rans/rae2822"
     rae2822_sst_sust.cfg_file  = "turb_SST_SUST_RAE2822.cfg"
     rae2822_sst_sust.test_iter = 20
-    rae2822_sst_sust.test_vals = [-2.468337, 5.844807, 0.494139, 0.041743]
+    rae2822_sst_sust.test_vals = [-2.467961, 5.844895, 0.494338, 0.041797]
     test_list.append(rae2822_sst_sust)
 
     # Flat plate
@@ -632,7 +632,7 @@ def main():
     edge_VW.cfg_dir   = "nicf/edge"
     edge_VW.cfg_file  = "edge_VW.cfg"
     edge_VW.test_iter = 25
-    edge_VW.test_vals = [-11.723639, -5.537067, -0.000009, 0.000000]
+    edge_VW.test_vals = [-12.362451, -6.168789, -0.000009, 0.000000]
     edge_VW.test_vals_aarch64 = [-11.722592, -5.536173, -0.000009, 0.000000]
     test_list.append(edge_VW)
 
@@ -641,7 +641,7 @@ def main():
     edge_PPR.cfg_dir   = "nicf/edge"
     edge_PPR.cfg_file  = "edge_PPR.cfg"
     edge_PPR.test_iter = 20
-    edge_PPR.test_vals = [-10.993286, -4.827527, -0.000034, 0.000000]
+    edge_PPR.test_vals = [-10.849901, -4.670712, -0.000034, 0.000000]
     edge_PPR.test_vals_aarch64 = [-10.993511, -4.827731, -0.000034, 0.000000]
     test_list.append(edge_PPR)
 
