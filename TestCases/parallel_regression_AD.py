@@ -118,6 +118,14 @@ def main():
     discadj_incomp_cylinder.test_vals = [20.000000, -1.749849, -6.382845, 0.000000]
     test_list.append(discadj_incomp_cylinder)
 
+    # Adjoint of the heated cylinder with FD low-dissipation blending
+    discadj_incomp_cylinder_fd           = TestCase('discadj_incomp_cylinder_fd')
+    discadj_incomp_cylinder_fd.cfg_dir   = "disc_adj_incomp_navierstokes/cylinder"
+    discadj_incomp_cylinder_fd.cfg_file  = "heated_cylinder_fd.cfg"
+    discadj_incomp_cylinder_fd.test_iter = 100
+    discadj_incomp_cylinder_fd.test_vals = [-3.528726, -4.204929, -9.191639]
+    test_list.append(discadj_incomp_cylinder_fd)
+
     ######################################
     ### Disc. adj. incompressible RANS ###
     ######################################
