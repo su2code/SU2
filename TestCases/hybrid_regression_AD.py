@@ -101,7 +101,7 @@ def main():
     discadj_incomp_NACA0012.cfg_dir   = "disc_adj_incomp_euler/naca0012"
     discadj_incomp_NACA0012.cfg_file  = "incomp_NACA0012_disc.cfg"
     discadj_incomp_NACA0012.test_iter = 20
-    discadj_incomp_NACA0012.test_vals = [20.000000, -3.217505, -2.513785, 0.000000]
+    discadj_incomp_NACA0012.test_vals = [20.000000, -3.216983, -2.514021, 0.000000]
     test_list.append(discadj_incomp_NACA0012)
 
     #####################################

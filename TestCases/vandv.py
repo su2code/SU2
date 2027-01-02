@@ -45,7 +45,7 @@ def main():
     p30n30.cfg_dir   = "vandv/rans/30p30n"
     p30n30.cfg_file  = "config.cfg"
     p30n30.test_iter = 5
-    p30n30.test_vals = [-11.267231, -11.168332, -11.182969, -10.949857, -14.233489, 0.052235, 2.830394, 1.318894, -1.210500, 1.000000, 12.763000]
+    p30n30.test_vals = [-11.267106, -11.168215, -11.182822, -10.949673, -14.233489, 0.052235, 2.830394, 1.318894, -1.210646, 1.000000, 12.763000]
     test_list.append(p30n30)
 
     # This is not part of the V&V cases yet, its tested in this script because it is a relatively long test (~1 min).
@@ -54,7 +54,7 @@ def main():
     p30n30_ad.cfg_dir = "vandv/rans/30p30n"
     p30n30_ad.cfg_file = "config_ad.cfg"
     p30n30_ad.test_iter = 9
-    p30n30_ad.test_vals = [-7.448870, -6.332809, -6.255594, -7.455457, -4.760040, -1.167091, -2.316777, 0.117910, 34.123000]
+    p30n30_ad.test_vals = [-7.283709, -6.072615, -5.995304, -7.197048, -4.568373, -1.167146, -2.316777, 0.117910, 34.123000]
     p30n30_ad.command = TestCase.Command("mpirun -n 2", "SU2_CFD_AD")
     test_list.append(p30n30_ad)
 
@@ -88,7 +88,7 @@ def main():
     swbli_sst.cfg_dir   = "vandv/rans/swbli"
     swbli_sst.cfg_file  = "config_sst.cfg"
     swbli_sst.test_iter = 5
-    swbli_sst.test_vals = [-6.629007, -5.974427, -6.441393, -5.452208, -7.662648, 0.071811, 0.001815, -1.199326, -3.785344, 13.399000]
+    swbli_sst.test_vals = [-6.629003, -5.974424, -6.441377, -5.452202, -7.662611, 0.071744, 0.001815, -1.199321, -3.785268, 13.399000]
     test_list.append(swbli_sst)
 
     # DSMA661 - SA

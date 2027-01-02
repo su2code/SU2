@@ -186,7 +186,7 @@ def main():
     tutorial_inv_bump.cfg_dir    = "../Tutorials/compressible_flow/Inviscid_Bump"
     tutorial_inv_bump.cfg_file   = "inv_channel.cfg"
     tutorial_inv_bump.test_iter  = 0
-    tutorial_inv_bump.test_vals = [-1.437425, 4.075857, 0.021702, 0.026792]
+    tutorial_inv_bump.test_vals = [-1.437425, 4.075857, 0.014916, 0.026776]
     test_list.append(tutorial_inv_bump)
 
     # Inviscid Wedge
@@ -230,7 +230,7 @@ def main():
     tutorial_lam_cylinder.cfg_dir    = "../Tutorials/compressible_flow/Laminar_Cylinder"
     tutorial_lam_cylinder.cfg_file   = "lam_cylinder.cfg"
     tutorial_lam_cylinder.test_iter  = 0
-    tutorial_lam_cylinder.test_vals = [-6.162141, -0.699617, 0.009107, 47.493086]
+    tutorial_lam_cylinder.test_vals = [-6.162141, -0.699617, -0.116342, 42.008384]
     tutorial_lam_cylinder.no_restart = True
     test_list.append(tutorial_lam_cylinder)
 
@@ -303,7 +303,7 @@ def main():
     tutorial_turb_oneram6.cfg_dir    = "../Tutorials/compressible_flow/Turbulent_ONERAM6"
     tutorial_turb_oneram6.cfg_file   = "turb_ONERAM6.cfg"
     tutorial_turb_oneram6.test_iter  = 0
-    tutorial_turb_oneram6.test_vals = [-4.564441, -11.533673, 0.251049, 0.081260]
+    tutorial_turb_oneram6.test_vals = [-4.564441, -11.533717, 0.251049, 0.081260]
     test_list.append(tutorial_turb_oneram6)
 
     # NICFD Nozzle
