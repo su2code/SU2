@@ -6577,6 +6577,8 @@ public:
    */
   bool GetMoving_Mesh(void) const {
     bool moving = (Kind_GridMovement != NO_MOVEMENT) || (Deform_Mesh && Time_Domain);
+    /*--- A gust is stored as a grid velocity. ---*/
+    moving = moving || (Wind_Gust && nKind_SurfaceMovement > 0);
     for (unsigned short iKind = 0; iKind < nKind_SurfaceMovement; iKind++)
       moving = moving || (Kind_SurfaceMovement[iKind] != MOVING_WALL);
     return moving;

@@ -92,6 +92,9 @@ class CPoint {
   su2activematrix WindGust;     /*!< \brief Velocity of the wind gust (only if there are walls with MOVING_WALL). */
   su2vector<bool> MovingWall;   /*!< \brief To see if a point belongs to a wall with MOVING_WALL surface movement. */
 
+  /*! \brief To see if a point belongs to a no-slip wall without MOVING_WALL (only if there are walls with it). */
+  su2vector<bool> NonSlidingWall;
+
   su2vector<unsigned long> Parent_CV; /*!< \brief Index of the parent control volume in the agglomeration process. */
   su2vector<unsigned short> nChildren_CV; /*!< \brief Number of children in the agglomeration process. */
   vector<vector<unsigned long> >
@@ -853,6 +856,19 @@ class CPoint {
     for (unsigned long iDim = 0; iDim < nDim; iDim++) WallVel(iPoint, iDim) = wallvel[iDim];
     MovingWall(iPoint) = true;
   }
+
+  /*!
+   * \brief Set if the point belongs to a no-slip wall without MOVING_WALL (only if there are walls with MOVING_WALL).
+   * \param[in] iPoint - Index of the point.
+   * \param[in] nonSliding - True if the point is on such a wall.
+   */
+  inline void SetNonSlidingWall(unsigned long iPoint, bool nonSliding) { NonSlidingWall(iPoint) = nonSliding; }
+
+  /*!
+   * \brief Get if the point belongs to a no-slip wall without MOVING_WALL (only if there are walls with MOVING_WALL).
+   * \param[in] iPoint - Index of the point.
+   */
+  inline bool GetNonSlidingWall(unsigned long iPoint) const { return NonSlidingWall(iPoint); }
 
   /*!
    * \brief Set the velocity of the wind gust at the point, if it is stored (only for walls with MOVING_WALL).

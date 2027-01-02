@@ -1129,6 +1129,13 @@ class CGeometry {
   void SetTranslationalVelocity(const CConfig* config, bool print = false);
 
   /*!
+   * \brief Find the points on no-slip walls that do not slide, if other walls do (MOVING_WALL), see SetWallVelocity.
+   * \note Needed once, after PreprocessP2PComms.
+   * \param[in] config - Definition of the particular problem.
+   */
+  void SetNonSlidingWalls(const CConfig* config);
+
+  /*!
    * \brief Set the translational/rotational velocity of all sliding walls (MOVING_WALL), see CPoint::GetWallVel.
    * \param[in] config - Definition of the particular problem.
    * \param[in] print - Display information on screen.

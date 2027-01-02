@@ -25,9 +25,7 @@
  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include <algorithm>
 #include <unordered_set>
-#include <vector>
 
 #include "../../include/geometry/CGeometry.hpp"
 #include "../../include/geometry/elements/CElement.hpp"
@@ -627,6 +625,7 @@ void CGeometry::GetCommCountAndType(const CConfig* config, MPI_QUANTITIES commTy
       MPI_TYPE = COMM_TYPE::DOUBLE;
       break;
     case MPI_QUANTITIES::NEIGHBORS:
+    case MPI_QUANTITIES::NON_SLIDING_WALL:
       COUNT_PER_POINT = 1;
       MPI_TYPE = COMM_TYPE::UNSIGNED_SHORT;
       break;
@@ -711,6 +710,9 @@ void CGeometry::InitiateComms(CGeometry* geometry, const CConfig* config, MPI_QU
           break;
         case MPI_QUANTITIES::NEIGHBORS:
           bufSSend[buf_offset] = geometry->nodes->GetnNeighbor(iPoint);
+          break;
+        case MPI_QUANTITIES::NON_SLIDING_WALL:
+          bufSSend[buf_offset] = nodes->GetNonSlidingWall(iPoint);
           break;
         default:
           SU2_MPI::Error("Unrecognized quantity for point-to-point MPI comms.", CURRENT_FUNCTION);
@@ -803,6 +805,9 @@ void CGeometry::CompleteComms(CGeometry* geometry, const CConfig* config, MPI_QU
           break;
         case MPI_QUANTITIES::NEIGHBORS:
           nodes->SetnNeighbor(iPoint, bufSRecv[buf_offset]);
+          break;
+        case MPI_QUANTITIES::NON_SLIDING_WALL:
+          nodes->SetNonSlidingWall(iPoint, bufSRecv[buf_offset] != 0);
           break;
         default:
           SU2_MPI::Error("Unrecognized quantity for point-to-point MPI comms.", CURRENT_FUNCTION);
@@ -4274,15 +4279,26 @@ void CGeometry::SetTranslationalVelocity(const CConfig* config, bool print) {
   for (unsigned long iPoint = 0; iPoint < nPoint; iPoint++) nodes->SetGridVel(iPoint, xDot);
 }
 
+void CGeometry::SetNonSlidingWalls(const CConfig* config) {
+  if (!config->GetSurface_Movement(MOVING_WALL)) return;
+
+  for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
+    if (!config->GetViscous_Wall(iMarker)) continue;
+    if (config->GetMarker_All_Moving(iMarker) == YES && config->GetKind_SurfaceMovement(config->GetMarker_Moving(
+                                                            config->GetMarker_All_TagBound(iMarker))) == MOVING_WALL)
+      continue;
+    for (auto iVertex = 0ul; iVertex < nVertex[iMarker]; iVertex++)
+      nodes->SetNonSlidingWall(vertex[iMarker][iVertex]->GetNode(), true);
+  }
+
+  /*--- A rank does not always have all the walls of its halo points. ---*/
+  InitiateComms(this, config, MPI_QUANTITIES::NON_SLIDING_WALL);
+  CompleteComms(this, config, MPI_QUANTITIES::NON_SLIDING_WALL);
+}
+
 void CGeometry::SetWallVelocity(const CConfig* config, bool print) {
   /*--- Store the wall velocity for each node on the moving wall(s).
    The grid velocity is not changed, the mesh does not move with these walls. ---*/
-
-  std::vector<unsigned short> otherWalls;
-  for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
-    if (config->GetViscous_Wall(iMarker) && GetWallMotion(config, iMarker).source != WallVelocitySource::SLIDING_WALL)
-      otherWalls.push_back(iMarker);
-  }
 
   for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
     const auto motion = GetWallMotion(config, iMarker);
@@ -4306,11 +4322,10 @@ void CGeometry::SetWallVelocity(const CConfig* config, bool print) {
     for (auto iVertex = 0ul; iVertex < nVertex[iMarker]; iVertex++) {
       const auto iPoint = vertex[iMarker][iVertex]->GetNode();
 
-      /*--- In a corner with another no-slip wall the node keeps the velocity of that wall. With the velocity of the
-       sliding wall it would move through the other wall, and the mass of its control volume has no way out. ---*/
-      if (std::any_of(otherWalls.begin(), otherWalls.end(),
-                      [&](unsigned short jMarker) { return nodes->GetVertex(iPoint, jMarker) >= 0; }))
-        continue;
+      /*--- A node can only have one velocity. Where the sliding wall ends at another no-slip wall, the node keeps the
+       velocity of that wall. In a corner it would otherwise move through the other wall. If both walls lie in one
+       surface (e.g. a belt in a floor) this is only a choice. ---*/
+      if (nodes->GetNonSlidingWall(iPoint)) continue;
 
       su2double WallVel[MAXNDIM] = {0.0};
       GeometryToolbox::RigidBodyVelocity(nDim, motion.xDot, motion.Omega, motion.Center, motion.LengthRef,

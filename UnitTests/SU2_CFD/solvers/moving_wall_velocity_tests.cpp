@@ -27,9 +27,13 @@
 #include "catch.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 #include "../../UnitQuadTestCase.hpp"
+#include "../../../SU2_CFD/include/drivers/CSinglezoneDriver.hpp"
 #include "../../../SU2_CFD/include/iteration/CDiscAdjFluidIteration.hpp"
 #include "../../../SU2_CFD/include/iteration/CFluidIteration.hpp"
 #include "../../../SU2_CFD/include/numerics/elasticity/CFEALinearElasticity.hpp"
@@ -110,6 +114,9 @@ TEST_CASE("Velocity of a wall that slides over a deforming mesh", "[MovingWall]"
   }
 }
 
+/*--- On more than one rank the first layer of points next to the wall x = 0 is on another rank than the points on that
+ * wall. That rank has the corner points as halo points, but not the wall x = 0. The wall functions use them. ---*/
+
 TEST_CASE("Corner of a sliding wall with another wall", "[MovingWall]") {
   UnitQuadTestCase test;
   SetMovingWall(test, false);
@@ -117,19 +124,27 @@ TEST_CASE("Corner of a sliding wall with another wall", "[MovingWall]") {
   test.SetOption("MARKER_CUSTOM= (x_plus, y_plus, z_minus, z_plus)");
   test.AddOption("SURFACE_TRANSLATION_RATE= 5.0 0.0 0.0");
   test.InitConfig();
-  test.InitGeometry(true);
+  const int lastRank = SU2_MPI::GetSize() - 1;
+  test.InitGeometry(true, [&](const su2double* coord) { return coord[0] < 1e-6 ? 0 : std::min(lastRank, 1); });
   test.InitSolver();
 
   /*--- The corner belongs to the wall x = 0, otherwise it would move through that wall. ---*/
-  auto* nodes = test.geometry->nodes;
-  test.geometry->SetWallVelocity(test.config.get());
-  for (auto iPoint = 0ul; iPoint < test.geometry->GetnPointDomain(); ++iPoint) {
-    const auto* coord = nodes->GetCoord(iPoint);
-    if (coord[1] > 1e-6) continue;
-    const bool corner = coord[0] < 1e-6;
-    CHECK(SU2_TYPE::GetValue(nodes->GetWallVel(iPoint)[0]) == Approx(corner ? 0.0 : 5.0));
-    CHECK(SU2_TYPE::GetValue(nodes->GetWallVel(iPoint)[1]) == Approx(SU2_TYPE::GetValue(2.0 * coord[0])));
+  auto* geometry = test.geometry.get();
+  auto* nodes = geometry->nodes;
+  geometry->SetWallVelocity(test.config.get());
+  unsigned long nHaloCorner = 0;
+  for (auto iMarker = 0u; iMarker < test.config->GetnMarker_All(); ++iMarker) {
+    if (test.config->GetMarker_All_TagBound(iMarker) != "y_minus") continue;
+    for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; ++iVertex) {
+      const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
+      const auto* coord = nodes->GetCoord(iPoint);
+      const bool corner = coord[0] < 1e-6;
+      nHaloCorner += corner && !nodes->GetDomain(iPoint);
+      CHECK(SU2_TYPE::GetValue(nodes->GetWallVel(iPoint)[0]) == Approx(corner ? 0.0 : 5.0));
+      CHECK(SU2_TYPE::GetValue(nodes->GetWallVel(iPoint)[1]) == Approx(SU2_TYPE::GetValue(2.0 * coord[0])));
+    }
   }
+  CHECK((GlobalMax(nHaloCorner) > 0.0) == (lastRank > 0));
 }
 
 TEST_CASE("The mesh solver updates the velocity of sliding walls", "[MovingWall]") {
@@ -171,11 +186,75 @@ TEST_CASE("The mesh solver updates the velocity of sliding walls", "[MovingWall]
   delete solver;
 }
 
+/*--- The Python wrapper moves the mesh to its first position without giving it a velocity. ---*/
+
+TEST_CASE("The first mesh position of the driver gives no velocity to sliding walls", "[MovingWall]") {
+  struct Driver : public CSinglezoneDriver {
+    using CSinglezoneDriver::CSinglezoneDriver;
+    CGeometry* Geometry() const { return main_geometry; }
+    CConfig* Config() const { return main_config; }
+  };
+  UnitQuadTestCase test;
+  SetMovingWall(test, true);
+  test.AddOption("DEFORM_MESH= YES");
+  test.AddOption("MARKER_DEFORM_MESH= ( y_minus )");
+  test.AddOption("CONV_NUM_METHOD_FLOW= ROE");
+  test.AddOption("TIME_DISCRE_FLOW= EULER_IMPLICIT");
+  test.AddOption("CONV_FILENAME= moving_wall_driver");
+  char file[] = "moving_wall_driver.cfg";
+  if (SU2_MPI::GetRank() == MASTER_NODE) std::ofstream(file) << test.config_options;
+  SU2_MPI::Barrier(SU2_MPI::GetComm());
+
+  cout.rdbuf(nullptr);
+  auto driver = std::unique_ptr<Driver>(new Driver(file, 1, SU2_MPI::GetComm()));
+  auto* geometry = driver->Geometry();
+  const auto* config = driver->Config();
+  unsigned short wall = config->GetnMarker_All();
+  for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); ++iMarker)
+    if (config->GetMarker_All_TagBound(iMarker) == "y_minus") wall = iMarker;
+
+  /*--- Stretch the wall in x and move it in z, the other boundaries do not move. ---*/
+  std::vector<double> oldZ;
+  if (wall < config->GetnMarker_All()) {
+    for (auto iVertex = 0ul; iVertex < geometry->nVertex[wall]; ++iVertex) {
+      const auto* coord = geometry->nodes->GetCoord(geometry->vertex[wall][iVertex]->GetNode());
+      const auto x = SU2_TYPE::GetValue(coord[0]);
+      oldZ.push_back(SU2_TYPE::GetValue(coord[2]));
+      driver->SetMarkerCustomDisplacement(wall, iVertex, {0.1 * x, 0.0, 0.05});
+    }
+  }
+  driver->SetInitialMesh();
+  cout.rdbuf(test.orig_buf);
+
+  double maxDisplacement = 0.0;
+  if (wall < config->GetnMarker_All()) {
+    for (auto iVertex = 0ul; iVertex < geometry->nVertex[wall]; ++iVertex) {
+      const auto iPoint = geometry->vertex[wall][iVertex]->GetNode();
+      const auto x = SU2_TYPE::GetValue(geometry->nodes->GetCoord(iPoint, 0));
+      const double expected[] = {0.0, 2.0 * x, 0.0};
+      for (auto iDim = 0u; iDim < 3; ++iDim)
+        CHECK(SU2_TYPE::GetValue(geometry->nodes->GetWallVel(iPoint)[iDim]) == Approx(expected[iDim]).margin(1e-6));
+      const auto z = SU2_TYPE::GetValue(geometry->nodes->GetCoord(iPoint, 2));
+      maxDisplacement = std::max(maxDisplacement, z - oldZ[iVertex]);
+    }
+  }
+  CHECK(GlobalMax(maxDisplacement) == Approx(0.05).epsilon(1e-3));
+
+  cout.rdbuf(nullptr);
+  driver->Finalize();
+  driver.reset();
+  cout.rdbuf(test.orig_buf);
+  if (SU2_MPI::GetRank() == MASTER_NODE)
+    for (const auto* name : {"moving_wall_driver.cfg", "moving_wall_driver.csv", "moving_wall_driver.dat"})
+      std::remove(name);
+}
+
 /*--- The gust is part of the grid velocity. The velocity of the flow solution does not include it, the wall needs it
  * with the same sign as the mesh, for any other motion of the mesh. ---*/
 
 TEST_CASE("The velocity of sliding walls includes the wind gust", "[MovingWall]") {
-  for (const std::string motion : {"GRID_MOVEMENT= GUST", "GRID_MOVEMENT= RIGID_MOTION", "DEFORM_MESH= YES"}) {
+  for (const std::string motion :
+       {"GRID_MOVEMENT= NONE", "GRID_MOVEMENT= GUST", "GRID_MOVEMENT= RIGID_MOTION", "DEFORM_MESH= YES"}) {
     INFO(motion);
     UnitQuadTestCase test;
     SetMovingWall(test, true);
@@ -187,6 +266,7 @@ TEST_CASE("The velocity of sliding walls includes the wind gust", "[MovingWall]"
     test.AddOption("GUST_AMPL= 7.0");
     test.AddOption("GUST_BEGIN_LOC= -1.0");
     test.InitConfig();
+    CHECK(test.config->GetMoving_Mesh());
     test.InitGeometry(true);
     test.InitSolver();
 
