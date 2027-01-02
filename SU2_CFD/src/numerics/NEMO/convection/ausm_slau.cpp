@@ -159,8 +159,8 @@ void CUpwAUSM_SLAU_Base_NEMO::ComputeJacobian(su2double** val_Jacobian_i, su2dou
   da_R[nSpecies + nDim + 1] =
       1.0 / (2.0 * Density_j * SoundSpeed_j) * ((1.0 + dPdU_j[nSpecies + nDim]) * dPdU_j[nSpecies + nDim + 1]);
 
-  /*--- Approximation: use the interface soundspeed that defines M_L and M_R, and neglect its derivatives. If M_L and M_R
-   are both above 1, or both below -1, the soundspeed cancels out and the Jacobians are exact at first order. ---*/
+  /*--- Approximation: use the interface soundspeed that defines M_L and M_R, and neglect its derivatives. If M_L and
+   M_R are both above 1, or both below -1, the soundspeed cancels out and the Jacobians are exact at first order. ---*/
   if (constantSoundSpeed) {
     SoundSpeed_i = A_F[0];
     SoundSpeed_j = A_F[1];
@@ -515,7 +515,7 @@ CUpwAUSMPLUSUP2_NEMO::CUpwAUSMPLUSUP2_NEMO(unsigned short val_nDim, unsigned sho
    alpha and beta in the splittings. In the pressure flux, the velocity and density of the last term are constant, and
    the derivatives of the two pressures have the weights of AUSM.
    As for AUSM, if the interface Mach number is subsonic, a state that moves away from the face at supersonic speed
-   (M_L < -1 or M_R > 1) has derivatives that should be zero. Without them no additional case converged. ---*/
+   (M_L < -1 or M_R > 1) keeps derivatives that should be zero. Setting them to zero made no more cases converge. ---*/
   constantSoundSpeed = true;
 
   if (Minf < EPS)
