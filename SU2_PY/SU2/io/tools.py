@@ -157,13 +157,15 @@ def read_history(History_filename, nZones=1):
     # map header names
     for key in plot_data.keys():
         var = key
+        # the zone index comes last, e.g. tavg[CD][0]
+        header, _, zone = key.rpartition("[")
         for field in historyOutFields:
 
             if key == historyOutFields[field]["HEADER"] and nZones == 1:
                 var = field
 
-            if key.split("[")[0] == historyOutFields[field]["HEADER"] and nZones > 1:
-                var = field + "[" + key.split("[")[1]
+            if header == historyOutFields[field]["HEADER"] and nZones > 1:
+                var = field + "[" + zone
 
         history_data[var] = plot_data[key]
 
@@ -368,19 +370,21 @@ def read_aerodynamics(
     if "TIME_MARCHING" in special_cases:
         # for unsteady cases, average time-accurate objective function values
         for key, value in Func_Values.items():
-            if historyOutFields[key]["TYPE"] == "COEFFICIENT":
+            # without the zone index, e.g. DRAG[0]
+            field = key.split("[")[0]
+            if historyOutFields[field]["TYPE"] == "COEFFICIENT":
                 if not history_data.get("TAVG_" + key):
                     raise KeyError(
                         "Key "
-                        + historyOutFields["TAVG_" + key]["HEADER"]
+                        + historyOutFields["TAVG_" + field]["HEADER"]
                         + " was not found in history output."
                     )
                 Func_Values[key] = history_data["TAVG_" + key][-1]
-            elif historyOutFields[key]["TYPE"] == "D_COEFFICIENT":
+            elif historyOutFields[field]["TYPE"] == "D_COEFFICIENT":
                 if not history_data.get("TAVG_" + key):
                     raise KeyError(
                         "Key "
-                        + historyOutFields["TAVG_" + key]["HEADER"]
+                        + historyOutFields["TAVG_" + field]["HEADER"]
                         + " was not found in history output."
                     )
                 Func_Values[key] = history_data["TAVG_" + key][-1]
@@ -390,7 +394,7 @@ def read_aerodynamics(
             if not history_data.get(key):
                 raise KeyError(
                     "Key "
-                    + historyOutFields[key]["HEADER"]
+                    + historyOutFields[key.split("[")[0]]["HEADER"]
                     + " was not found in history output."
                 )
             Func_Values[key] = value[-1]
