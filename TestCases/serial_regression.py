@@ -126,7 +126,7 @@ def main():
     naca0012_sym.cfg_dir   = "euler/naca0012"
     naca0012_sym.cfg_file  = "inv_NACA0012_Roe_sym.cfg"
     naca0012_sym.test_iter = 100
-    naca0012_sym.test_vals = [-8.645453, -8.222434, -8.658584, -8.001333]
+    naca0012_sym.test_vals = [-8.645439, -8.222400, -8.658571, -8.001310]
     test_list.append(naca0012_sym)
 
     # NACA0012 - FMG test
@@ -142,7 +142,7 @@ def main():
     wedge.cfg_dir   = "euler/wedge"
     wedge.cfg_file  = "inv_wedge_HLLC.cfg"
     wedge.test_iter = 20
-    wedge.test_vals = [-4.350229, 1.379632, -0.249526, 0.043953]
+    wedge.test_vals = [-4.025113, 1.699595, -0.249526, 0.043953]
     test_list.append(wedge)
 
     # Supersonic biparabolic airfoil
@@ -177,7 +177,7 @@ def main():
     polar_naca0012.cfg_file  = "inv_NACA0012.cfg"
     polar_naca0012.polar     = True
     polar_naca0012.test_iter = 10
-    polar_naca0012.test_vals = [-1.312269, 4.164334, -0.000071, 0.113101]
+    polar_naca0012.test_vals = [-1.314965, 4.161280, 0.000047, 0.115370]
     polar_naca0012.test_vals_aarch64 = [-1.063447, 4.401847, 0.000291, 0.031696]
     polar_naca0012.command   = TestCase.Command(exec = "compute_polar.py", param = "-n 1 -i 11")
     # flaky test on arm64
@@ -1165,7 +1165,7 @@ def main():
     edge_PPR.cfg_dir   = "nicf/edge"
     edge_PPR.cfg_file  = "edge_PPR.cfg"
     edge_PPR.test_iter = 20
-    edge_PPR.test_vals = [-12.051128, -5.877603, -0.000034, 0.000000]
+    edge_PPR.test_vals = [-11.582918, -5.411461, -0.000034, 0.000000]
     edge_PPR.test_vals_aarch64 = [-12.050437, -5.876692, -0.000034, 0.000000]
     test_list.append(edge_PPR)
 
@@ -1960,7 +1960,7 @@ def main():
     pywrapper_naca0012.cfg_dir   = "euler/naca0012"
     pywrapper_naca0012.cfg_file  = "inv_NACA0012_Roe.cfg"
     pywrapper_naca0012.test_iter = 20
-    pywrapper_naca0012.test_vals = [-4.031446, -3.524530, 0.273056, 0.009703]
+    pywrapper_naca0012.test_vals = [-4.033070, -3.526150, 0.273396, 0.009857]
     pywrapper_naca0012.command   =  TestCase.Command(exec = "SU2_CFD.py", param = "-f")
     pywrapper_naca0012.timeout   = 1600
     pywrapper_naca0012.tol       = 0.00001

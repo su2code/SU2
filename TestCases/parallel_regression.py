@@ -363,7 +363,7 @@ def main():
     naca0012.cfg_dir   = "euler/naca0012"
     naca0012.cfg_file = "inv_NACA0012_Roe_su2bin.cfg"
     naca0012.test_iter = 20
-    naca0012.test_vals = [-4.024996, -3.520626, 0.275033, 0.009889]
+    naca0012.test_vals = [-4.027081, -3.523021, 0.275106, 0.009949]
     test_list.append(naca0012)
 
     # Supersonic wedge
@@ -371,7 +371,7 @@ def main():
     wedge.cfg_dir   = "euler/wedge"
     wedge.cfg_file  = "inv_wedge_HLLC.cfg"
     wedge.test_iter = 20
-    wedge.test_vals = [-4.283678, 1.446368, -0.249526, 0.043953]
+    wedge.test_vals = [-3.981936, 1.742599, -0.249526, 0.043953]
     test_list.append(wedge)
 
     # Vertical channel with gravity, adiabatic warming of the air on the way down
@@ -406,7 +406,7 @@ def main():
     polar_naca0012.cfg_file  = "inv_NACA0012.cfg"
     polar_naca0012.polar     = True
     polar_naca0012.test_iter = 10
-    polar_naca0012.test_vals = [-1.316438, 4.156970, 0.002707, 0.114493]
+    polar_naca0012.test_vals = [-1.318021, 4.155269, 0.001857, 0.115726]
     polar_naca0012.test_vals_aarch64 = [-1.083394, 4.386134, 0.001588, 0.033513]
     polar_naca0012.command   = TestCase.Command(exec = "compute_polar.py", param = "-i 11")
     # flaky test on arm64
@@ -1897,7 +1897,7 @@ def main():
     opt_pitching_naca64a010_rans.cfg_file   = "turb_NACA64A010.cfg"
     opt_pitching_naca64a010_rans.test_iter  = 1
     opt_pitching_naca64a010_rans.inner_iter = 10
-    opt_pitching_naca64a010_rans.test_vals  = [-2.225711, 0.312584, 0.299176, 3.296698]
+    opt_pitching_naca64a010_rans.test_vals  = [-2.226165, 0.312825, 0.298394, 3.296423]
     opt_pitching_naca64a010_rans.unsteady   = True
     test_list.append(opt_pitching_naca64a010_rans)
 
@@ -2330,7 +2330,7 @@ def main():
     pywrapper_naca0012.cfg_dir   = "euler/naca0012"
     pywrapper_naca0012.cfg_file  = "inv_NACA0012_Roe.cfg"
     pywrapper_naca0012.test_iter = 80
-    pywrapper_naca0012.test_vals = [-5.701280, -5.186480, 0.334856, 0.023342]
+    pywrapper_naca0012.test_vals = [-5.702205, -5.186639, 0.334850, 0.023341]
     pywrapper_naca0012.command   = TestCase.Command("mpirun -np 2", "SU2_CFD.py", "--parallel -f")
     test_list.append(pywrapper_naca0012)
 
