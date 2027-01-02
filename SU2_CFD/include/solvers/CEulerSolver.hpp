@@ -1096,7 +1096,9 @@ protected:
   void ComputeUnderRelaxationFactor(const CConfig *config, CSolver **solver_container) final;
 
   /*!
-   * \brief Factor that limits the relative change of density and internal energy at one point to MAX_UPDATE_FLOW.
+   * \brief Factor for an update that would change density or internal energy by more than MAX_UPDATE_FLOW.
+   * \note It is MAX_UPDATE_FLOW divided by the relative change of the full update. Density changes and decreases of
+   *       the internal energy then stay within the limit, an increase of the internal energy can be larger.
    * \param[in] solver_container - Container vector with all the solutions (of the same grid level).
    * \param[in] config - Definition of the particular problem.
    * \param[in] iPoint - Index of the point.

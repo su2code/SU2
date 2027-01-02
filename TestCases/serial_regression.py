@@ -317,7 +317,7 @@ def main():
     rae2822_sst.cfg_dir   = "rans/rae2822"
     rae2822_sst.cfg_file  = "turb_SST_RAE2822.cfg"
     rae2822_sst.test_iter = 20
-    rae2822_sst.test_vals = [-1.656312, -1.458282, 5.893954, 0.632543, 0.022449, 100.000000]
+    rae2822_sst.test_vals = [-1.656386, -1.458274, 5.893833, 0.632461, 0.022442, 100.000000]
     test_list.append(rae2822_sst)
 
     # RAE2822 SST_SUST

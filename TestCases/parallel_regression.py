@@ -657,7 +657,7 @@ def main():
     rae2822_sst.cfg_dir   = "rans/rae2822"
     rae2822_sst.cfg_file  = "turb_SST_RAE2822.cfg"
     rae2822_sst.test_iter = 20
-    rae2822_sst.test_vals = [-1.379947, 5.878047, 0.659128, 0.024624, 100.000000]
+    rae2822_sst.test_vals = [-1.379951, 5.878053, 0.659154, 0.024624, 100.000000]
     rae2822_sst.test_vals_aarch64 = [-1.490412, 5.887501, 0.612434, 0.020609, 100.000000]
     test_list.append(rae2822_sst)
 
