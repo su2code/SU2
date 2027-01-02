@@ -1637,12 +1637,6 @@ CMultiGridGeometry::CFrontSeeds CMultiGridGeometry::SeedFrontNodes(const CGeomet
     return (wMin > 0.0) ? wMax / wMin : su2double(1.0);
   };
 
-  /*--- Paving order: a no-slip wall first, a slip wall next, everything else last. ---*/
-  auto tierOfBC = [](unsigned short bc) -> char {
-    if ((bc == HEAT_FLUX) || (bc == ISOTHERMAL) || (bc == CHT_WALL_INTERFACE) || (bc == SMOLUCHOWSKI_MAXWELL)) return 0;
-    return (bc == EULER_WALL) ? 1 : 2;
-  };
-
   for (auto iMarker = 0u; iMarker < fine_grid->GetnMarker(); iMarker++) {
     const auto bc = config->GetMarker_All_KindBC(iMarker);
     /*--- Periodic boundaries have their own matching, and a halo marker is not a boundary. ---*/
@@ -1675,7 +1669,8 @@ CMultiGridGeometry::CFrontSeeds CMultiGridGeometry::SeedFrontNodes(const CGeomet
       seeds.node.push_back(iPoint);
       seeds.normal.push_back(n0);
       seeds.strength.push_back(strength);
-      seeds.tier.push_back(tierOfBC(bc));
+      /*--- Paving order: a no-slip wall first, a slip wall next, everything else last. ---*/
+      seeds.tier.push_back(config->GetViscous_Wall(iMarker) ? 0 : (bc == EULER_WALL) ? 1 : 2);
       taken[iPoint] = 1;
     }
   }
