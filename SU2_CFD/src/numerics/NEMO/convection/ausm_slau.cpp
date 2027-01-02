@@ -159,9 +159,8 @@ void CUpwAUSM_SLAU_Base_NEMO::ComputeJacobian(su2double** val_Jacobian_i, su2dou
   da_R[nSpecies + nDim + 1] =
       1.0 / (2.0 * Density_j * SoundSpeed_j) * ((1.0 + dPdU_j[nSpecies + nDim]) * dPdU_j[nSpecies + nDim + 1]);
 
-  /*--- Approximation: use the interface soundspeed that defines M_L and M_R, and neglect its derivatives. If the
-   velocity normal to the face is supersonic on both sides, in the same direction, the soundspeed cancels out and the
-   Jacobians are exact at first order. ---*/
+  /*--- Approximation: use the interface soundspeed that defines M_L and M_R, and neglect its derivatives. If M_L and M_R
+   are both above 1, or both below -1, the soundspeed cancels out and the Jacobians are exact at first order. ---*/
   if (constantSoundSpeed) {
     SoundSpeed_i = A_F[0];
     SoundSpeed_j = A_F[1];
@@ -255,7 +254,7 @@ void CUpwAUSM_SLAU_Base_NEMO::ComputeJacobian(su2double** val_Jacobian_i, su2dou
       dP_LP[nSpecies + nDim + 1] = dPdU_i[nSpecies + nDim + 1];
     }
 
-    /*--- Pressure diffusion, zero for the schemes without it ---*/
+    /*--- Pressure diffusion, only for the schemes that set its derivative ---*/
     for (auto iVar = 0ul; iVar < nVar; iVar++) dM_LP[iVar] -= dMach_dPressure * dPdU_i[iVar];
 
     /*--- dM contribution ---*/
@@ -361,7 +360,7 @@ void CUpwAUSM_SLAU_Base_NEMO::ComputeJacobian(su2double** val_Jacobian_i, su2dou
       dP_RM[nSpecies + nDim + 1] = dPdU_j[nSpecies + nDim + 1];
     }
 
-    /*--- Pressure diffusion, zero for the schemes without it ---*/
+    /*--- Pressure diffusion, only for the schemes that set its derivative ---*/
     for (auto iVar = 0ul; iVar < nVar; iVar++) dM_RM[iVar] += dMach_dPressure * dPdU_j[iVar];
 
     /*--- Jacobian contribution: dM terms ---*/
@@ -514,7 +513,9 @@ CUpwAUSMPLUSUP2_NEMO::CUpwAUSMPLUSUP2_NEMO(unsigned short val_nDim, unsigned sho
   /*--- Besides the approximations of the AUSM Jacobian, the Jacobians neglect the derivatives of the interface
    soundspeed, of the factor in front of the pressure difference in the interface Mach number, and of the terms with
    alpha and beta in the splittings. In the pressure flux, the velocity and density of the last term are constant, and
-   the derivatives of the two pressures have the weights of AUSM. ---*/
+   the derivatives of the two pressures have the weights of AUSM.
+   As for AUSM, if the interface Mach number is subsonic, a state that moves away from the face at supersonic speed
+   (M_L < -1 or M_R > 1) has derivatives that should be zero. Without them no additional case converged. ---*/
   constantSoundSpeed = true;
 
   if (Minf < EPS)
@@ -552,8 +553,8 @@ void CUpwAUSMPLUSUP2_NEMO::ComputeInterfaceQuantities(const CConfig* config, su2
   const su2double beta = 1.0 / 8.0;
 
   /*--- Pressure diffusion term ---*/
-  const su2double Mp = -(Kp / fa) * max((1.0 - sigma * MFsq), 0.0) * (Pressure_j - Pressure_i) / (rhoF * aF * aF);
   dMach_dPressure = -(Kp / fa) * max((1.0 - sigma * MFsq), 0.0) / (rhoF * aF * aF);
+  const su2double Mp = dMach_dPressure * (Pressure_j - Pressure_i);
 
   su2double M_LP, P_LP, M_RM, P_RM;
 

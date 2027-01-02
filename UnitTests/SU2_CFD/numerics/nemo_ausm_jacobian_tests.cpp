@@ -49,15 +49,16 @@ TEST_CASE("The Jacobians of NEMO AUSM+-up2 agree with finite differences of the 
       CHECK(error(direction, fast_u, fast_d) < 5e-5);
 
       /*--- A stream that slows down, subsonic normal to the face. The Jacobians are approximate, their error is about
-       0.2 here and can be larger on other faces. It is 0.38 or more if M_L or M_R is zero, and 0.8 without the
-       pressure diffusion. ---*/
+       0.2 here and can be larger on other faces. It is above 0.3 if M_L or M_R is zero, and 0.8 without the pressure
+       diffusion. ---*/
       const NEMOFaceState slow_u = {10000.0, 1200.0, 1300.0, fixture.Velocity(direction * 800.0, 500.0)};
       const NEMOFaceState slow_d = {10500.0, 1300.0, 1400.0, fixture.Velocity(direction * 200.0, 400.0)};
       CHECK(error(direction, slow_u, slow_d) < 0.3);
 
       /*--- Two streams that meet, as across a strong shock. The Jacobians are less accurate here, the error is about
        0.61. Without the pressure diffusion it is smaller, 0.35, because the terms that are still neglected (soundspeed,
-       alpha and beta) have the opposite sign and cancel a part of it. ---*/
+       alpha and beta) have the opposite sign and cancel a part of it. This is only an upper limit for such a face, the
+       other checks find the terms that are missing. ---*/
       const NEMOFaceState meet_u = {10000.0, 1200.0, 1950.0, fixture.Velocity(direction * 1350.0, -150.0)};
       const NEMOFaceState meet_d = {6000.0, 2050.0, 1250.0, fixture.Velocity(direction * -450.0, -200.0)};
       CHECK(error(direction, meet_u, meet_d) < 0.7);
