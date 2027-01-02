@@ -1116,7 +1116,7 @@ def expand_multipoint(name, config):
                 names = [name_pat % i for i in range(n_multipoint)]
         else:
             for n in range(len(name)):
-                if "_point0" not in name:
+                if "_point0" not in name[n]:
                     name_pat = add_suffix(name[n], "point%d")
                     names.extend([name_pat % i for i in range(n_multipoint)])
                 else:
