@@ -599,14 +599,15 @@ void CTurbSSTSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_cont
         /*--- Knopp eddy viscosity limiter ---*/
         case ROUGHSST_MODEL::LIMITER_KNOPP: {
           su2double d0 = 0.03*Roughness_Height*min(1.0, pow((kPlus + EPS )/30.0, 2.0/3.0))*min(1.0, pow((kPlus + EPS)/45.0, 0.25))*min(1.0, pow((kPlus + EPS) /60, 0.25));
-          solution[0] = (FrictionVel*FrictionVel / sqrt(betaStar))*min(1.0, kPlus / 90.0);
+          solution[0] = (FrictionVel*FrictionVel / sqrt(constants[6]))*min(1.0, kPlus / 90.0);
 
           const su2double kappa = config->GetwallModel_Kappa();
-          solution[1] = min( FrictionVel/(sqrt(betaStar)*d0*kappa), 60.0*laminar_viscosity/(density*beta1*pow(wall_dist,2)));
+          su2double beta_1 = constants[4];
+          solution[1] = min( FrictionVel/(sqrt(constants[6])*d0*kappa), 60.0*laminar_viscosity/(density*beta_1*pow(wall_dist,2)));
         } break;
         /*--- Aupoix eddy viscosity limiter ---*/
         case (ROUGHSST_MODEL::LIMITER_AUPOIX): {
-          su2double k0Plus = ( 1.0 /sqrt(betaStar)) * tanh((log10((kPlus +EPS ) / 30.0) + 1.0 - 1.0*tanh( (kPlus + EPS) / 125.0))*tanh((kPlus + EPS) / 125.0));
+          su2double k0Plus = ( 1.0 /sqrt( constants[6])) * tanh((log10((kPlus +EPS ) / 30.0) + 1.0 - 1.0*tanh( (kPlus + EPS) / 125.0))*tanh((kPlus + EPS) / 125.0));
           su2double kwallPlus = max(0.0, k0Plus);
           su2double kwall = kwallPlus*FrictionVel*FrictionVel;
 
@@ -621,8 +622,9 @@ void CTurbSSTSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver **solver_cont
       su2double density = solver_container[FLOW_SOL]->GetNodes()->GetDensity(iPoint);
       su2double laminar_viscosity = solver_container[FLOW_SOL]->GetNodes()->GetLaminarViscosity(iPoint);
 
+      su2double beta_1 = constants[4];
       solution[0] = 0.0;
-      solution[1] = 60.0*laminar_viscosity/(density*beta1*pow(wall_dist,2));
+      solution[1] = 60.0*laminar_viscosity/(density*beta_1*pow(wall_dist,2));
     }
 
     /*--- Set the solution values and zero the residual ---*/
@@ -1038,7 +1040,7 @@ void CTurbSSTSolver::SetDES_LengthScale(CSolver **solver, CGeometry *geometry, C
     }
     const su2double C_DES = C_DES1 * nodes->GetF1blending(iPoint) + C_DES2 * (1-nodes->GetF1blending(iPoint));
     const su2double l_RANS = max(sqrt(max(nodes->GetSolution(iPoint, 0), 0.0)) /
-                                 max(betaStar * nodes->GetSolution(iPoint, 1), 1e-10), 1e-10);
+                                 max(constants[6] * nodes->GetSolution(iPoint, 1), 1e-10), 1e-10);
 
     su2double DES_lengthScale = 0.0;
 
