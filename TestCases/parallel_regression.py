@@ -907,6 +907,14 @@ def main():
     turb_sst_from_sa_conversion.test_vals = [-5.304749, -2.051055, 6.037523, 1.080128, 0.018266]
     test_list.append(turb_sst_from_sa_conversion)
 
+    # The other direction: Nu_Tilde from the SST eddy viscosity.
+    turb_sa_from_sst_conversion = TestCase('turb_sa_from_sst_conversion')
+    turb_sa_from_sst_conversion.cfg_dir = "rans/naca0012"
+    turb_sa_from_sst_conversion.cfg_file = "turb_NACA0012_sa_from_sst_conversion.cfg"
+    turb_sa_from_sst_conversion.test_iter = 1
+    turb_sa_from_sst_conversion.test_vals = [-4.318968, -7.366448, 1.070528, 0.015775]
+    test_list.append(turb_sa_from_sst_conversion)
+
     # NACA0012 with SST and the Full-MG startup (curved wall)
     turb_naca0012_sst_fullmg = TestCase('turb_naca0012_sst_fullmg')
     turb_naca0012_sst_fullmg.cfg_dir = "rans/naca0012"
