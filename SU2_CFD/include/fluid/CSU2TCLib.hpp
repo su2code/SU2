@@ -61,8 +61,9 @@ private:
   Wall_Catalycity,                /*!< \brief Specified wall species mass-fractions for catalytic boundaries. */
   Particle_Mass,                  /*!< \brief Mass of all particles present in the plasma */
   MolarFracWBE,                   /*!< \brief Molar fractions to be used in Wilke/Blottner/Eucken model */
-  phis, mus,                      /*!< \brief Auxiliary vectors to be used in Wilke/Blottner/Eucken model */
-  A;                              /*!< \brief Auxiliary vector to be used in net production rate computation */
+  phis, mus;                      /*!< \brief Auxiliary vectors to be used in Wilke/Blottner/Eucken model */
+
+  std::array<su2double, 5> A, dAdN;  /*!< \brief Keq fit coefficients and their number density derivatives. */
 
   std::array<su2double,1> mu_ref; /*!< \brief Vector containing reference viscosity for Sutherland's law */
   std::array<su2double,1> k_ref;  /*!< \brief Vector containing reference thermal conducivities for Sutherland's law */
@@ -221,9 +222,8 @@ public:
   void GetChemistryEquilConstants(unsigned short iReaction);
 
   /*!
-   * \brief Calculates constants used for Keq correlation.
-   * \param[out] A - Reference to coefficient array.
-   * \param[in] val_reaction - Reaction number indicator.
+   * \brief Interpolate the Keq coefficients and their slopes with respect to number density.
+   * \param[in] val_Reaction - Reaction index.
    */
   void ComputeKeqConstants(unsigned short val_Reaction);
 

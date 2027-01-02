@@ -63,7 +63,6 @@ CSU2TCLib::CSU2TCLib(const CConfig* config, unsigned short val_nDim, bool viscou
   CharVibTemp.resize(nSpecies,0.0);
   RotationModes.resize(nSpecies,0.0);
   Diss.resize(nSpecies,0.0);
-  A.resize(5,0.0);
   Omega11.resize(nSpecies,nSpecies,4,0.0);
   Omega22.resize(nSpecies,nSpecies,4,0.0);
   RxnConstantTable.resize(6,5) = su2double(0.0);
@@ -1358,6 +1357,13 @@ vector<su2double>& CSU2TCLib::ComputeSpeciesEve(su2double val_T, bool vibe_only)
   return eves;
 }
 
+/*--- The fit for log(Keq) is linear in its coefficients, so the same expression
+      applied to their slopes gives the partial derivative at fixed temperature. ---*/
+static su2double EvaluateKeqFit(const std::array<su2double, 5>& a, su2double temperature) {
+  const su2double z = 1E4 / temperature;
+  return a[0] * (temperature / 1E4) + a[1] + a[2] * log(z) + a[3] * z + a[4] * z * z;
+}
+
 vector<su2double>& CSU2TCLib::ComputeNetProductionRates(bool implicit, const su2double *V, const su2double* eve,
                                                         const su2double* cvve, const su2double* dTdU, const su2double* dTvedU,
                                                         su2double **val_jacobian){
@@ -1401,8 +1407,7 @@ vector<su2double>& CSU2TCLib::ComputeNetProductionRates(bool implicit, const su2
     ComputeKeqConstants(iReaction);
 
     /*--- Calculate Keq ---*/
-    const su2double Keq = exp(  A[0]*(Thb/1E4) + A[1] + A[2]*log(1E4/Thb)
-        + A[3]*(1E4/Thb) + A[4]*(1E4/Thb)*(1E4/Thb) );
+    const su2double Keq = exp(EvaluateKeqFit(A, Thb));
 
     /*--- Calculate rate coefficients ---*/
     kf  = ArrheniusCoefficient[iReaction] * exp(ArrheniusEta[iReaction]*log(Thf)) * exp(-ArrheniusTheta[iReaction]/Thf);
@@ -1502,6 +1507,13 @@ void CSU2TCLib::ChemistryJacobian(unsigned short iReaction, const su2double *V,
                       ( ab*Trxnb/T*dTdU[iVar] + bb*Trxnb/Tve*dTvedU[iVar]);
   }
 
+  /*--- Explicit density dependence of kb = kfb / Keq, in addition to the temperature terms above. ---*/
+  const su2double dlnKeqdN = EvaluateKeqFit(dAdN, Thb);
+  for (iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
+    const su2double dNdrho = 1E-6 * AVOGAD_CONSTANT / MolarMass[iSpecies];
+    dkb[iSpecies] -= kb * dlnKeqdN * dNdrho;
+  }
+
   /*--- Rxn rate derivatives ---*/
   for (ii = 0; ii < 3; ii++) {
 
@@ -1581,50 +1593,30 @@ void CSU2TCLib::ChemistryJacobian(unsigned short iReaction, const su2double *V,
 
 void CSU2TCLib::ComputeKeqConstants(unsigned short val_Reaction) {
 
-  unsigned short ii;
-
-  /*--- Acquire database constants from CConfig ---*/
   GetChemistryEquilConstants(val_Reaction);
 
-  /*--- Calculate mixture number density ---*/
+  /*--- Mixture number density in particles/cm^3. ---*/
   su2double N = 0.0;
-  for (iSpecies =0 ; iSpecies < nSpecies; iSpecies++) {
-    N += rhos[iSpecies]/MolarMass[iSpecies]*AVOGAD_CONSTANT;
+  for (unsigned short s = 0; s < nSpecies; ++s) {
+    N += rhos[s] / MolarMass[s] * AVOGAD_CONSTANT;
   }
+  N *= 1E-6;
 
-  /*--- Convert number density from 1/m^3 to 1/cm^3 for table look-up ---*/
-  N = N*(1E-6);
+  /*--- Use the interval to the right of a knot and clamp outside the table. ---*/
+  constexpr std::array<passivedouble, 6> grid = {1E14, 1E15, 1E16, 1E17, 1E18, 1E19};
+  size_t row = 0;
+  while (row + 1 < grid.size() && N >= grid[row + 1]) ++row;
 
-  /*--- Determine table index based on mixture N ---*/
-  unsigned short tbl_offset = 14;
-  unsigned short pwr        = floor(log10(N));
-
-  /*--- Bound the interpolation to table limit values ---*/
-  unsigned short iIndex = int(pwr) - tbl_offset;
-  if (iIndex <= 0) {
-    for (ii = 0; ii < 5; ii++)
-      A[ii] = RxnConstantTable(0,ii);
-    return;
-  } if (iIndex >= 5) {
-    for (ii = 0; ii < 5; ii++)
-      A[ii] = RxnConstantTable(5,ii);
+  if (N < grid.front() || row + 1 == grid.size()) {
+    for (size_t i = 0; i < A.size(); ++i) A[i] = RxnConstantTable(row, i);
+    dAdN.fill(0.0);
     return;
   }
 
-  /*--- Calculate interpolation denominator terms avoiding pow() ---*/
-  su2double tmp1 = 1.0;
-  su2double tmp2 = 1.0;
-  for (ii = 0; ii < pwr; ii++) {
-    tmp1 *= 10.0;
-    tmp2 *= 10.0;
-  }
-  tmp2 *= 10.0;
-
-  /*--- Interpolate ---*/
-  for (ii = 0; ii < 5; ii++) {
-    A[ii] =  (RxnConstantTable(iIndex+1,ii) - RxnConstantTable(iIndex,ii))
-        / (tmp2 - tmp1) * (N - tmp1)
-        + RxnConstantTable(iIndex,ii);
+  const auto width = grid[row + 1] - grid[row];
+  for (size_t i = 0; i < A.size(); ++i) {
+    dAdN[i] = (RxnConstantTable(row + 1, i) - RxnConstantTable(row, i)) / width;
+    A[i] = RxnConstantTable(row, i) + dAdN[i] * (N - grid[row]);
   }
 }
 

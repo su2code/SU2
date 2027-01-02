@@ -333,6 +333,67 @@ TEST_CASE("CNEMOGas non-ionized models preserve derivatives and avoid low-T 0/0 
   CHECK(dPdU_ar[4] == Approx(-dPdU_ar[3]).epsilon(1e-14).margin(1e-15));
 }
 
+TEST_CASE("O2 recombination interpolates the equilibrium table and clamps at both ends", "[CSU2TCLib][NEMO][Keq]") {
+  auto config = MakeNemoConfig("AIR-5", "0.0, 0.0, 0.0, 0.0, 1.0");
+  CSU2TCLib gas(config.get(), 2, false);
+  constexpr unsigned short iO2 = 1, iO = 4;
+
+  // With only atomic O at fixed temperature, the O2 source is proportional to rho_O^3 / Keq.
+  auto scaledRate = [&](su2double numberDensity) {
+    const auto rhoO = numberDensity * 1e6 * gas.GetSpeciesMolarMass()[iO] / AVOGAD_CONSTANT;
+    std::vector<su2double> rho{0.0, 0.0, 0.0, 0.0, rhoO};
+    gas.SetTDStateRhosTTv(rho, 2400.0, 2400.0);
+    const auto rate = gas.ComputeNetProductionRates(false, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr)[iO2];
+    return rate / (rhoO * rhoO * rhoO);
+  };
+
+  CHECK(scaledRate(5e13) == Approx(scaledRate(1e14)).epsilon(1e-10));
+  CHECK(scaledRate(2e19) == Approx(scaledRate(1e19)).epsilon(1e-10));
+  // log(Keq) is linear in number density within each interval.
+  for (const auto lower : {1e14, 1e15, 1e16, 1e17, 1e18}) {
+    CAPTURE(lower);
+    const auto left = scaledRate(lower);
+    const auto right = scaledRate(10 * lower);
+    REQUIRE(left != Approx(right));
+    CHECK(scaledRate(5.5 * lower) == Approx(std::sqrt(left * right)).epsilon(1e-10));
+  }
+}
+
+TEST_CASE("Chemistry Jacobian includes the density dependence of Keq", "[CSU2TCLib][NEMO][Keq]") {
+  auto config = MakeNemoConfig("AIR-5", "0.0, 0.25, 0.0, 0.0, 0.75");
+  CSU2TCLib gas(config.get(), 2, false);
+  constexpr unsigned short iO2 = 1, iO = 4;
+  const auto& mass = gas.GetSpeciesMolarMass();
+  constexpr unsigned short nVar = 5 + 2 + 2;
+  const su2double zeros[nVar] = {};
+
+  // The O2 table has a nonzero slope even in the last interval. Also check both clamped regions.
+  for (const auto density : {5.5e14, 5e13, 5.5e15, 5.5e16, 5.5e17, 5.5e18, 2e19}) {
+    CAPTURE(density);
+    const auto scale = density * 1e6 / AVOGAD_CONSTANT;
+    std::vector<su2double> rho{0.0, 0.25 * scale * mass[iO2], 0.0, 0.0, 0.75 * scale * mass[iO]};
+    su2double jac[nVar][nVar] = {};
+    su2double* rows[nVar];
+    for (unsigned short i = 0; i < nVar; ++i) rows[i] = jac[i];
+
+    // Hold T and Tve fixed to isolate explicit derivatives in the O2 and O density columns.
+    gas.SetTDStateRhosTTv(rho, 2400.0, 1600.0);
+    gas.ComputeNetProductionRates(true, nullptr, zeros, zeros, zeros, zeros, rows);
+    for (const auto j : {iO2, iO}) {
+      CAPTURE(j);
+      const auto step = rho[j] * 1e-5;
+      auto rate = [&](su2double delta) {
+        auto perturbed = rho;
+        perturbed[j] += delta;
+        gas.SetTDStateRhosTTv(perturbed, 2400.0, 1600.0);
+        return gas.ComputeNetProductionRates(false, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr)[iO2];
+      };
+      const auto fd = (rate(step) - rate(-step)) / (2 * step);
+      CHECK(jac[iO2][j] == Approx(fd).epsilon(1e-6));
+    }
+  }
+}
+
 TEST_CASE("CUpwMSW_NEMO AIR-7 flux preserves antisymmetry across distinct Tve states", "[CSU2TCLib][NEMO]") {
   auto config = MakeAir7Config();
   CSU2TCLib gas(config.get(), 2, false);
