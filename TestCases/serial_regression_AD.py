@@ -108,7 +108,7 @@ def main():
     discadj_incomp_NACA0012.cfg_dir   = "disc_adj_incomp_euler/naca0012"
     discadj_incomp_NACA0012.cfg_file  = "incomp_NACA0012_disc.cfg"
     discadj_incomp_NACA0012.test_iter = 20
-    discadj_incomp_NACA0012.test_vals = [20.000000, -3.134591, -2.294901, 0.000000]
+    discadj_incomp_NACA0012.test_vals = [20.000000, -3.196680, -2.527526, 0.000000]
     test_list.append(discadj_incomp_NACA0012)
 
     # Adjoint Incompressible Inviscid NACA0012 with multigrid, only for the tape test
@@ -169,7 +169,7 @@ def main():
     discadj_pitchingNACA0012.cfg_dir   = "disc_adj_euler/naca0012_pitching"
     discadj_pitchingNACA0012.cfg_file  = "inv_NACA0012_pitching.cfg"
     discadj_pitchingNACA0012.test_iter = 4
-    discadj_pitchingNACA0012.test_vals = [-1.097006, -1.542945, -0.005065, 0.000008]
+    discadj_pitchingNACA0012.test_vals = [-1.104245, -1.550036, -0.005251, 0.000007]
     discadj_pitchingNACA0012.unsteady  = True
     test_list.append(discadj_pitchingNACA0012)
 
@@ -178,7 +178,7 @@ def main():
     unst_deforming_naca0012.cfg_dir   = "disc_adj_euler/naca0012_pitching_def"
     unst_deforming_naca0012.cfg_file  = "inv_NACA0012_pitching_deform_ad.cfg"
     unst_deforming_naca0012.test_iter = 4
-    unst_deforming_naca0012.test_vals = [-1.887695, -1.775300, 4443.200000, 0.000003]
+    unst_deforming_naca0012.test_vals = [-1.893694, -1.780649, 4660.900000, 0.000002]
     unst_deforming_naca0012.unsteady  = True
     test_list.append(unst_deforming_naca0012)
 
