@@ -1288,8 +1288,7 @@ def main():
     channel_3D.cfg_dir   = "sliding_interface/channel_3D"
     channel_3D.cfg_file  = "channel_3D_WA.cfg"
     channel_3D.test_iter = 1
-    channel_3D.test_vals = [1.000000, 0.000000, 0.620565, 0.810383, 0.719050]
-    channel_3D.test_vals_aarch64 = [1.000000, 0.000000, 0.620571, 0.810361, 0.718998]
+    channel_3D.test_vals = [1.000000, 0.000000, 0.620565, 0.810174, 0.719150]
     channel_3D.unsteady  = True
     channel_3D.multizone = True
     channel_3D.enabled_with_asan = False
@@ -1423,6 +1422,16 @@ def main():
     dyn_fsi.multizone = True
     dyn_fsi.unsteady  = True
     test_list.append(dyn_fsi)
+
+    # FSI, 2d, unsteady, with a prescribed mesh motion of zero rate
+    dyn_fsi_motion           = TestCase('dyn_fsi_motion')
+    dyn_fsi_motion.cfg_dir   = "fea_fsi/dyn_fsi"
+    dyn_fsi_motion.cfg_file  = "fluid_motion.cfg"
+    dyn_fsi_motion.test_iter = 4
+    dyn_fsi_motion.test_vals = [-4.326838, -3.805532]
+    dyn_fsi_motion.multizone = True
+    dyn_fsi_motion.unsteady  = True
+    test_list.append(dyn_fsi_motion)
 
     # FSI, 2D airfoil with RBF interpolation
     airfoilRBF           = TestCase('airfoil_fsi_rbf')

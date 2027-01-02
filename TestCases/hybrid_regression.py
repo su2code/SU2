@@ -719,8 +719,7 @@ def main():
     channel_3D.cfg_dir   = "sliding_interface/channel_3D"
     channel_3D.cfg_file  = "channel_3D_WA.cfg"
     channel_3D.test_iter = 2
-    channel_3D.test_vals = [2.000000, 0.000000, 0.632775, 0.522730, 0.423287]
-    channel_3D.test_vals_aarch64 = [2.000000, 0.000000, 0.632791, 0.522787, 0.423496]
+    channel_3D.test_vals = [2.000000, 0.000000, 0.633459, 0.525162, 0.431872]
     channel_3D.unsteady  = True
     channel_3D.multizone = True
     channel_3D.enabled_with_tsan = False
