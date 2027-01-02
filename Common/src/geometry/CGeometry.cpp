@@ -3225,8 +3225,8 @@ void CGeometry::ComputeSurfStraightness(const CConfig* config, bool print_on_scr
     Local_TagBound = config->GetMarker_All_TagBound(iMarker);
 
     /*--- Marker has to be Symmetry or Euler. Additionally marker can't be a
-          moving surface and Grid Movement Elasticity is forbidden as well. All
-          other GridMovements are rigid. ---*/
+          moving surface or listed in MARKER_DEFORM_MESH, because its shape can
+          change. Markers in MARKER_DEFORM_MESH_SYM_PLANE are checked. ---*/
     if ((config->GetMarker_All_KindBC(iMarker) == SYMMETRY_PLANE ||
          config->GetMarker_All_KindBC(iMarker) == EULER_WALL) &&
         !config->GetMarker_Moving_Bool(Local_TagBound) && !config->GetMarker_Deform_Mesh_Bool(Local_TagBound)) {
@@ -3315,6 +3315,56 @@ void CGeometry::ComputeSurfStraightness(const CConfig* config, bool print_on_scr
       }    // for iMarker_Global
     }      // if rank==MASTER
   }        // if print_on_scren
+}
+
+void CGeometry::WarnCurvedSymmetryMarkers(const CConfig* config) const {
+  if (!config->GetFluidProblem()) return;
+
+  /*--- Larger than the tolerance of ComputeSurfStraightness, which the round-off in the
+   *    coordinates of a flat plane can exceed. ---*/
+  constexpr passivedouble tolerance = 1.0e-4;
+
+  const auto nMarkerCfg = config->GetnMarker_CfgFile();
+  vector<int> isCurvedLocal(nMarkerCfg, 0), isCurved(nMarkerCfg, 0);
+
+  for (auto iMarker = 0u; iMarker < nMarker; iMarker++) {
+    if (config->GetMarker_All_KindBC(iMarker) != SYMMETRY_PLANE) continue;
+
+    const auto tag = config->GetMarker_All_TagBound(iMarker);
+    if (config->GetMarker_Moving_Bool(tag) || config->GetMarker_Deform_Mesh_Bool(tag)) continue;
+
+    /*--- Compare all unit normals with the first one. The sign is ignored, because one marker can
+     *    contain two parallel sides of a channel, which are both flat. ---*/
+    su2double refNormal[MAXNDIM] = {0.0};
+    bool refDefined = false, curved = false;
+
+    for (auto iVertex = 0ul; iVertex < nVertex[iMarker] && !curved; iVertex++) {
+      su2double normal[MAXNDIM] = {0.0};
+      vertex[iMarker][iVertex]->GetNormal(normal);
+      const su2double area = GeometryToolbox::Norm(nDim, normal);
+      if (area <= 0.0) continue;
+
+      if (!refDefined) {
+        for (auto iDim = 0u; iDim < nDim; iDim++) refNormal[iDim] = normal[iDim] / area;
+        refDefined = true;
+        continue;
+      }
+      const su2double scale = (GeometryToolbox::DotProduct(nDim, normal, refNormal) < 0.0 ? -1.0 : 1.0) / area;
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        if (fabs(normal[iDim] * scale - refNormal[iDim]) > tolerance) curved = true;
+      }
+    }
+    if (curved) isCurvedLocal[config->GetMarker_CfgFile_TagBound(tag)] = 1;
+  }
+
+  SU2_MPI::Allreduce(isCurvedLocal.data(), isCurved.data(), nMarkerCfg, MPI_INT, MPI_MAX, SU2_MPI::GetComm());
+
+  if (rank != MASTER_NODE) return;
+  for (auto iMarker = 0u; iMarker < nMarkerCfg; iMarker++) {
+    if (!isCurved[iMarker]) continue;
+    cout << "WARNING: MARKER_SYM " << config->GetMarker_CfgFile_TagBound(iMarker) << " is not a single "
+         << (nDim == 2 ? "straight line" : "plane") << ". If it is a curved wall, use MARKER_EULER." << endl;
+  }
 }
 
 void CGeometry::ComputeSurf_Curvature(CConfig* config) {
