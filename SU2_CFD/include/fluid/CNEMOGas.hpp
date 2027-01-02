@@ -117,8 +117,10 @@ public:
 
   /*!
    * \brief Compute species V-E specific heats at constant volume.
+   * \param[in] val_T - Temperature.
+   * \param[in] vibe_only - Leave out the electronic part.
    */
-  virtual vector<su2double>& ComputeSpeciesCvVibEle(su2double val_T) = 0;
+  virtual vector<su2double>& ComputeSpeciesCvVibEle(su2double val_T, bool vibe_only = false) = 0;
 
   /*!
    * \brief Compute mixture energies (total internal energy and vibrational energy).
@@ -215,6 +217,12 @@ public:
    * \brief Compute derivative of vibrational temperature w.r.t. conservative variables.
    */
   void ComputedTvedU(const su2double *V, const vector<su2double>& val_eves, su2double *val_dTvedU);
+
+  /*!
+   * \brief Change the derivatives for a state with Tve held at its lower limit.
+   */
+  void HoldTveInDerivatives(const su2double *V, const vector<su2double>& val_eves, su2double *val_dPdU,
+                            su2double *val_dTdU, su2double *val_dTvedU);
 
   /*!
    * \brief Set the translational temperature.

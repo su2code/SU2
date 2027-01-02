@@ -1209,7 +1209,7 @@ vector<su2double>& CSU2TCLib::GetSpeciesCvTraRot(){
   return Cvtrs;
 }
 
-vector<su2double>& CSU2TCLib::ComputeSpeciesCvVibEle(su2double val_T){
+vector<su2double>& CSU2TCLib::ComputeSpeciesCvVibEle(su2double val_T, bool vibe_only){
 
   su2double thoTve, exptv, num, num2, num3, denom, Cvvs, Cves;
   unsigned short iElectron = 0;
@@ -1255,7 +1255,7 @@ vector<su2double>& CSU2TCLib::ComputeSpeciesCvVibEle(su2double val_T){
       }
     }
 
-    Cvves[iSpecies] = Cvvs + Cves;
+    Cvves[iSpecies] = vibe_only ? Cvvs : Cvvs + Cves;
   }
 
   return Cvves;
@@ -1706,25 +1706,21 @@ su2double CSU2TCLib::ComputeEveSourceTerm(){
 
 }
 
-void CSU2TCLib::GetEveSourceTermJacobian(const su2double *V, const su2double *eve, const su2double *cvve, const su2double *dTdU, const su2double* dTvedU, su2double **val_jacobian){
+void CSU2TCLib::GetEveSourceTermJacobian(const su2double *V, const su2double* /*eve*/, const su2double* /*cvve*/, const su2double *dTdU, const su2double* dTvedU, su2double **val_jacobian){
 
-  unsigned short iVar;
-  unsigned short nEv  = nSpecies+nDim+1;
-  unsigned short nVar = nSpecies+nDim+2;
+  const unsigned short nEv  = nSpecies+nDim+1;
+  const unsigned short nVar = nSpecies+nDim+2;
 
-  /*--- Compute Cvvs ---*/
-  const auto& cvve_eq = ComputeSpeciesCvVibEle(T);
+  /*--- Vibrational part only, as in ComputeEveSourceTerm, which sets eve_eq, eve and the relaxation times. ---*/
+  const auto cvv_eq = ComputeSpeciesCvVibEle(T, true);
+  const auto cvv    = ComputeSpeciesCvVibEle(Tve, true);
 
-  /*--- Loop through species ---*/
-  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++){
-
-    for (iVar = 0; iVar < nVar; iVar++) {
-        val_jacobian[nEv][iVar] += rhos[iSpecies]/taus[iSpecies]*(cvve_eq[iSpecies]*dTdU[iVar]-cvve[iSpecies]*dTvedU[iVar]);//TODO*Volume;
+  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) {
+    for (unsigned short iVar = 0; iVar < nVar; iVar++) {
+      val_jacobian[nEv][iVar] += rhos[iSpecies]/taus[iSpecies]*(cvv_eq[iSpecies]*dTdU[iVar]-cvv[iSpecies]*dTvedU[iVar]);
     }
+    val_jacobian[nEv][iSpecies] += (eve_eq[iSpecies]-eve[iSpecies])/taus[iSpecies];
   }
-
-  for (iSpecies = 0; iSpecies < nSpecies; iSpecies++)
-      val_jacobian[nEv][iSpecies] += (eve_eq[iSpecies]-eve[iSpecies])/taus[iSpecies];//TODO *Volume;
 }
 
 vector<su2double>& CSU2TCLib::ComputeSpeciesEnthalpy(su2double val_T, su2double val_Tve, su2double *val_eves){
@@ -2153,6 +2149,7 @@ vector<su2double>& CSU2TCLib::ComputeTemperatures(vector<su2double>& val_rhos, s
 
   /* Determine if the temperature lies within the acceptable range */
   if (Tve_old < 1) Tve_old = T;                           //For first fluid iteration
+  const su2double T_unlimited = T;
   if (T < Tmin) T = Tmin;  else if (T > Tmax) T = Tmax;
   if (Tve_old<Tvemin) Tve_old = Tvemin; else if (Tve_old>Tvemax) Tve_old = Tvemax;
 
@@ -2167,7 +2164,6 @@ vector<su2double>& CSU2TCLib::ComputeTemperatures(vector<su2double>& val_rhos, s
   //Initialize solution
   Tve = Tve_old;
 
-  bool Bconvg = false;
   bool NRconvg = false;
   su2double rhoEve_t = 0.0, rhoCvve = 0.0;
 
@@ -2200,23 +2196,30 @@ vector<su2double>& CSU2TCLib::ComputeTemperatures(vector<su2double>& val_rhos, s
   // Otherwise, execute a bisection root-finding method
   Tve_o = Tvemin; Tve2 = Tvemax;
   if (!NRconvg) {
+    /*--- Too little vib.-el. energy for any Tve: hold Tve at its lower limit and take the missing part from T. ---*/
+    const auto& eves_min = ComputeSpeciesEve(Tvemin);
+    rhoEve_t = 0.0;
+    for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) rhoEve_t += rhos[iSpecies] * eves_min[iSpecies];
+    if (rhoEve < rhoEve_t - Btol) {
+      T = fmin(fmax(T_unlimited - (rhoEve_t - rhoEve) / rhoCvtr, Tmin), Tmax);
+      Tve = Tvemin;
+      temperatures[0] = T;
+      temperatures[1] = Tve;
+      return temperatures;
+    }
+
+    /*--- With too much vib.-el. energy this ends on Tvemax. ---*/
     for (unsigned short iIter = 0; iIter < maxBIter; iIter++) {
       Tve      = (Tve_o+Tve2)/2.0;
       const auto& val_eves = ComputeSpeciesEve(Tve);
       rhoEve_t = 0.0;
       for (iSpecies = 0; iSpecies < nSpecies; iSpecies++) rhoEve_t += rhos[iSpecies] * val_eves[iSpecies];
-      if (fabs(rhoEve_t - rhoEve) < Btol) {
-        Bconvg = true;
-        break;
-      }         if (rhoEve_t > rhoEve) Tve2 = Tve;
-        else                  Tve_o = Tve;
-     
+      if (fabs(rhoEve_t - rhoEve) < Btol) break;
+      if (rhoEve_t > rhoEve)
+        Tve2 = Tve;
+      else
+        Tve_o = Tve;
     }
-  }
-
-  // If absolutely no convergence, then assign to the TR temperature
-  if (!NRconvg && !Bconvg ) {
-    Tve = T;
   }
 
   temperatures[0] = T;

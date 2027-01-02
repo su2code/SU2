@@ -39,11 +39,13 @@
 #include "../../../Common/include/CConfig.hpp"
 #include "../../../SU2_CFD/include/fluid/CSU2TCLib.hpp"
 #include "../../../SU2_CFD/include/numerics/NEMO/convection/msw.hpp"
+#include "../../../SU2_CFD/include/variables/CNEMOEulerVariable.hpp"
 
 namespace {
 
 std::unique_ptr<CConfig> MakeNemoConfig(const std::string& gas_model, const std::string& composition,
-                                        const std::string& transport_model = "WILKE") {
+                                        const std::string& transport_model = "WILKE",
+                                        const std::string& timeScheme = "EULER_EXPLICIT") {
   std::stringstream ss;
   ss << "SOLVER= NEMO_EULER\n"
      << "FLUID_MODEL= SU2_NONEQ\n"
@@ -56,7 +58,7 @@ std::unique_ptr<CConfig> MakeNemoConfig(const std::string& gas_model, const std:
      << "FREESTREAM_TEMPERATURE= 250.0\n"
      << "FREESTREAM_TEMPERATURE_VE= 250.0\n"
      << "CONV_NUM_METHOD_FLOW= MSW\n"
-     << "TIME_DISCRE_FLOW= EULER_EXPLICIT\n";
+     << "TIME_DISCRE_FLOW= " << timeScheme << "\n";
   return std::make_unique<CConfig>(ss, SU2_COMPONENT::SU2_CFD, false);
 }
 
@@ -245,6 +247,131 @@ TEST_CASE("CSU2TCLib AIR-7 ComputeMixtureEnergies round-trips with ComputeTemper
   CHECK(h_mix == Approx(energies[0] + P / rho_tot).epsilon(1e-12));
 }
 
+TEST_CASE("CSU2TCLib temperatures for a vib.-el. energy out of range", "[CSU2TCLib][NEMO]") {
+  auto config = MakeNemoConfig("AIR-5", "0.77, 0.23, 0.0, 0.0, 0.0");
+  CSU2TCLib gas(config.get(), 2, false);
+
+  std::vector<su2double> rhos = {0.07, 0.02, 0.005, 0.003, 0.002};
+  const su2double rho = 0.1, T = 4000.0, Tve = 2000.0;
+  auto rhoEveAt = [&](su2double temperature) {
+    gas.SetTDStateRhosTTv(rhos, T, temperature);
+    return su2double(rho * gas.ComputeMixtureEnergies()[1]);
+  };
+  const su2double rhoEve_min = rhoEveAt(50.0), rhoEve_max = rhoEveAt(8.0E4), rhoEve = rhoEveAt(Tve);
+  const su2double rhoE_noEve = rho * gas.ComputeMixtureEnergies()[0] - rhoEve;
+  const su2double rhoEtr = gas.ComputerhoCvtr() * T;
+
+  /*--- T0 is the temperature before the missing vib.-el. energy is taken from the TR energy. ---*/
+  const struct {
+    const char* name;
+    su2double rhoEve, T0, T, Tve;
+  } cases[] = {{"in range", rhoEve, T, T, Tve},
+               {"a quarter of the TR energy is missing", rhoEve_min - 0.25 * rhoEtr, T, 0.75 * T, 50.0},
+               {"more than the TR energy is missing", rhoEve_min - 1.25 * rhoEtr, T, 50.0, 50.0},
+               {"84000 K before the correction", rhoEve_min - 20.0 * rhoEtr, 21.0 * T, T, 50.0},
+               {"too large", 2.0 * rhoEve_max, T, T, 8.0E4}};
+
+  for (const auto& test : cases) {
+    CAPTURE(test.name);
+    const su2double rhoE = rhoE_noEve + (test.T0 / T - 1.0) * rhoEtr + test.rhoEve;
+    const auto T_out = gas.ComputeTemperatures(rhos, rhoE, test.rhoEve, 0.0, 1000.0);
+    CHECK(SU2_TYPE::GetValue(T_out[0]) == Approx(SU2_TYPE::GetValue(test.T)));
+    CHECK(SU2_TYPE::GetValue(T_out[1]) == Approx(SU2_TYPE::GetValue(test.Tve)));
+  }
+}
+
+TEST_CASE("NEMO keeps a state with a small negative vib.-el. energy", "[CSU2TCLib][NEMO]") {
+  auto config = MakeNemoConfig("AIR-5", "0.77, 0.23, 0.0, 0.0, 0.0");
+  CSU2TCLib gas(config.get(), 2, false);
+
+  const unsigned short nSpecies = 5, nDim = 2;
+  const su2double mach[] = {8.0, 0.0}, massFrac[] = {0.77, 0.23, 0.0, 0.0, 0.0};
+  CNEMOEulerVariable nodes(20.0, massFrac, mach, 150.0, 150.0, 1, nDim, nSpecies + nDim + 2, nSpecies + nDim + 8,
+                           nSpecies + nDim + 8, config.get(), &gas);
+  const unsigned short iE = nSpecies + nDim, iEve = iE + 1;
+  const su2double rhoE = nodes.GetSolution(0, iE), rhoEve = nodes.GetSolution(0, iEve);
+
+  REQUIRE_FALSE(nodes.SetPrimVar(0, &gas));
+  const su2double rhoEtr = nodes.GetRhoCv_tr(0) * nodes.GetTemperature(0);
+
+  nodes.SetSolution(0, iEve, -1e-4 * rhoEtr);
+  CHECK_FALSE(nodes.SetPrimVar(0, &gas));
+  CHECK(nodes.GetSolution(0, iEve) == -1e-4 * rhoEtr);
+  CHECK(nodes.GetTemperature(0) == Approx(150.0));
+  CHECK(nodes.GetTemperature_ve(0) == Approx(50.0));
+
+  /*--- The total energy is not enough either: the old solution comes back. ---*/
+  nodes.SetSolution(0, iE, rhoE - 2.0 * rhoEtr);
+  nodes.SetSolution(0, iEve, -2.0 * rhoEtr);
+  CHECK(nodes.SetPrimVar(0, &gas));
+  CHECK(nodes.GetSolution(0, iE) == rhoE);
+  CHECK(nodes.GetSolution(0, iEve) == rhoEve);
+
+  /*--- More vib.-el. energy than at 80000 K, with the same TR energy: the old solution comes back too. ---*/
+  std::vector<su2double> rhos(nSpecies);
+  for (unsigned short i = 0; i < nSpecies; ++i) rhos[i] = nodes.GetSolution(0, i);
+  gas.SetTDStateRhosTTv(rhos, 150.0, 8.0E4);
+  const su2double excess = 2.0 * nodes.GetDensity(0) * gas.ComputeMixtureEnergies()[1];
+  nodes.SetSolution(0, iE, rhoE + excess);
+  nodes.SetSolution(0, iEve, rhoEve + excess);
+  CHECK(nodes.SetPrimVar(0, &gas));
+  CHECK(nodes.GetSolution(0, iE) == rhoE);
+  CHECK(nodes.GetSolution(0, iEve) == rhoEve);
+}
+
+TEST_CASE("NEMO derivatives match finite differences with too little vib.-el. energy", "[CSU2TCLib][NEMO]") {
+  const struct {
+    const char* model;
+    const char* composition;
+    std::vector<su2double> massFrac;
+  } gases[] = {
+      {"AIR-5", "0.70, 0.15, 0.03, 0.02, 0.10", {0.70, 0.15, 0.03, 0.02, 0.10}},
+      {"AIR-7", "1.0E-5, 0.70, 0.13999, 0.03, 0.02, 0.10, 0.01", {1.0E-5, 0.70, 0.13999, 0.03, 0.02, 0.10, 0.01}}};
+  const su2double mach[] = {3.0, 1.0}, T = 2000.0;
+
+  for (const auto& test : gases) {
+    auto config = MakeNemoConfig(test.model, test.composition, "WILKE", "EULER_IMPLICIT");
+    CSU2TCLib gas(config.get(), 2, false);
+    const unsigned short nSpecies = test.massFrac.size(), nDim = 2, nVar = nSpecies + nDim + 2, iEve = nVar - 1;
+    CNEMOEulerVariable nodes(1000.0, test.massFrac.data(), mach, T, 1500.0, 1, nDim, nVar, nVar + 6, nVar + 6,
+                             config.get(), &gas);
+    REQUIRE_FALSE(nodes.SetPrimVar(0, &gas));
+    const su2double rho = nodes.GetDensity(0), a = nodes.GetSoundSpeed(0), rhoEtr = nodes.GetRhoCv_tr(0) * T;
+
+    std::vector<su2double> U(nVar);
+    for (unsigned short i = 0; i < nVar; ++i) U[i] = nodes.GetSolution(0, i);
+    auto state = [&](unsigned short iVar, su2double step) {
+      for (unsigned short i = 0; i < nVar; ++i) nodes.SetSolution(0, i, U[i] + (i == iVar ? step : 0.0));
+      REQUIRE_FALSE(nodes.SetPrimVar(0, &gas));
+      return std::vector<su2double>{nodes.GetTemperature(0), nodes.GetTemperature_ve(0), nodes.GetPressure(0)};
+    };
+
+    /*--- First a normal state, then less vib.-el. energy than at 50 K. ---*/
+    for (const bool held : {false, true}) {
+      if (held) {
+        std::vector<su2double> rhos(U.begin(), U.begin() + nSpecies);
+        gas.SetTDStateRhosTTv(rhos, T, 50.0);
+        U[iEve] = rho * gas.ComputeMixtureEnergies()[1] - 0.05 * rhoEtr;
+      }
+      const auto ref = state(0, 0.0);
+      CHECK((ref[1] == 50.0) == held);
+      std::vector<su2double> jacobian[3];
+      jacobian[0].assign(nodes.GetdTdU(0), nodes.GetdTdU(0) + nVar);
+      jacobian[1].assign(nodes.GetdTvedU(0), nodes.GetdTvedU(0) + nVar);
+      jacobian[2].assign(nodes.GetdPdU(0), nodes.GetdPdU(0) + nVar);
+
+      for (unsigned short iVar = 0; iVar < nVar; ++iVar) {
+        const su2double step = 1e-4 * (iVar < nSpecies ? U[iVar] : iVar < nSpecies + nDim ? rho * a : rhoEtr);
+        const auto plus = state(iVar, step), minus = state(iVar, -step);
+        for (int k = 0; k < 3; ++k) {
+          CAPTURE(test.model, held, iVar, k);
+          CHECK(jacobian[k][iVar] * step == Approx((plus[k] - minus[k]) / 2).epsilon(1e-5).margin(1e-10 * ref[k]));
+        }
+      }
+    }
+  }
+}
+
 TEST_CASE("CNEMOGas AIR-7 partial derivatives match finite differences and face-state calls", "[CSU2TCLib][NEMO]") {
   auto config = MakeAir7Config();
   CSU2TCLib gas(config.get(), 2, false);
@@ -379,6 +506,67 @@ TEST_CASE("CUpwMSW_NEMO AIR-7 flux preserves antisymmetry across distinct Tve st
     REQUIRE(std::isfinite(flux_ji[k]));
     const su2double scale = std::max(std::abs(flux_ij[k]), su2double(1.0));
     CHECK(std::abs(flux_ij[k] + flux_ji[k]) <= 1e-11 * scale);
+  }
+}
+
+TEST_CASE("CSU2TCLib relaxation matrix matches the vibrational relaxation source term", "[CSU2TCLib][NEMO]") {
+  auto config = MakeNemoConfig("AIR-5", "0.767, 0.233, 0.0, 0.0, 0.0");
+  CSU2TCLib gas(config.get(), 2, false);
+  const unsigned short nSpecies = 5, nVar = 9, iRhoE = 7, iRhoEve = 8;
+
+  struct Case {
+    std::vector<su2double> rhos;
+    su2double T, Tve;
+  };
+  /*--- Hot mixture with many atoms, and cold gas with a trace of atomic oxygen: its electronic heat capacity is
+   much larger than the vibrational one of the molecules. ---*/
+  const std::vector<Case> cases = {{{0.50e-3, 0.05e-3, 0.05e-3, 0.20e-3, 0.20e-3}, 6500.0, 4200.0},
+                                   {{0.767e-3, 0.233e-3, 1e-12, 1e-12, 1e-9}, 400.0, 150.0}};
+
+  for (const auto& c : cases) {
+    CAPTURE(c.Tve);
+    const auto state = BuildState2D(gas, c.rhos, c.T, c.Tve, 100.0, 50.0);
+    std::vector<su2double> dTdU(nVar), dTvedU(nVar), cvve(nSpecies), jacobianData(nVar * nVar, 0.0);
+    std::vector<su2double*> jacobian(nVar);
+    for (unsigned short i = 0; i < nVar; ++i) jacobian[i] = &jacobianData[i * nVar];
+    gas.ComputedTdU(state.V.data(), dTdU.data());
+    gas.ComputedTvedU(state.V.data(), state.eves, dTvedU.data());
+    cvve = gas.ComputeSpeciesCvVibEle(c.Tve);
+
+    auto source = [&](const std::vector<su2double>& rhos, su2double Tve) {
+      auto r = rhos;
+      gas.SetTDStateRhosTTv(r, c.T, Tve);
+      return gas.ComputeEveSourceTerm();
+    };
+
+    /*--- The same change of rhoE and rhoEve keeps T, and with it the relaxation times. ---*/
+    const su2double dTve = 1e-3 * c.Tve;
+    const su2double dSource = (source(c.rhos, c.Tve + dTve) - source(c.rhos, c.Tve - dTve)) / (2 * dTve);
+    source(c.rhos, c.Tve);
+    gas.GetEveSourceTermJacobian(state.V.data(), state.eves.data(), cvve.data(), dTdU.data(), dTvedU.data(),
+                                 jacobian.data());
+    CHECK(jacobian[iRhoEve][iRhoE] + jacobian[iRhoEve][iRhoEve] == Approx(dSource * dTvedU[iRhoEve]).epsilon(1e-4));
+
+    /*--- Species column at constant T and Tve: energy difference over relaxation time, zero for the atoms. It gives the
+     relaxation times for the check of the heat capacity at T. ---*/
+    const auto eves_eq = gas.ComputeSpeciesEve(c.T, true), eves = gas.ComputeSpeciesEve(c.Tve, true);
+    const auto eves_plus = gas.ComputeSpeciesEve(1.001 * c.T, true);
+    const auto eves_minus = gas.ComputeSpeciesEve(0.999 * c.T, true);
+    su2double dSourcedT = 0.0;
+    for (unsigned short iSpecies = 0; iSpecies < nSpecies; ++iSpecies) {
+      CAPTURE(iSpecies);
+      const auto& J = jacobian[iRhoEve];
+      const su2double atConstantT = J[iSpecies] - J[iRhoE] / dTdU[iRhoE] * dTdU[iSpecies] -
+                                    (J[iRhoE] + J[iRhoEve]) / dTvedU[iRhoEve] * dTvedU[iSpecies];
+      if (iSpecies > 2) {
+        CHECK(atConstantT == Approx(0.0).margin(1e-6 * std::abs(J[0])));
+      } else {
+        CHECK(atConstantT > 0.0);
+        dSourcedT += c.rhos[iSpecies] * atConstantT / (eves_eq[iSpecies] - eves[iSpecies]) *
+                     (eves_plus[iSpecies] - eves_minus[iSpecies]) / (2e-3 * c.T);
+      }
+    }
+    CHECK(jacobian[iRhoEve][iRhoE] == Approx(dSourcedT * dTdU[iRhoE]).epsilon(1e-4));
   }
 }
 

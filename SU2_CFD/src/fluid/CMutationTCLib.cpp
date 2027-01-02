@@ -133,7 +133,7 @@ vector<su2double>& CMutationTCLib::GetSpeciesCvTraRot(){
 }
 
 
-vector<su2double>& CMutationTCLib::ComputeSpeciesCvVibEle(su2double val_T){
+vector<su2double>& CMutationTCLib::ComputeSpeciesCvVibEle(su2double val_T, bool vibe_only){
 
    mix->getCvsMass(Cv_ks.data());
 

@@ -149,8 +149,10 @@ public:
 
   /*!
    * \brief Compute species V-E specific heats at constant volume.
+   * \param[in] val_T - Temperature.
+   * \param[in] vibe_only - Leave out the electronic part.
    */
-  vector<su2double>& ComputeSpeciesCvVibEle(su2double val_T) final;
+  vector<su2double>& ComputeSpeciesCvVibEle(su2double val_T, bool vibe_only = false) final;
 
   /*!
    * \brief Compute mixture energies (total internal energy and vibrational energy).
