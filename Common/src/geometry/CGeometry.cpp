@@ -4301,6 +4301,8 @@ void CGeometry::SetWallVelocity(const CConfig* config, bool print) {
    The grid velocity is not changed, the mesh does not move with these walls. ---*/
 
   for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
+    /*--- Slip walls do not use a velocity. They could replace the velocity of a node shared with a no-slip wall. ---*/
+    if (!config->GetViscous_Wall(iMarker)) continue;
     const auto motion = GetWallMotion(config, iMarker);
     if (motion.source != WallVelocitySource::SLIDING_WALL) continue;
 

@@ -121,23 +121,33 @@ TEST_CASE("Corner of a sliding wall with another wall", "[MovingWall]") {
   UnitQuadTestCase test;
   SetMovingWall(test, false);
   test.SetOption("MARKER_HEATFLUX= (x_minus, 0.0, y_minus, 0.0)");
-  test.SetOption("MARKER_CUSTOM= (x_plus, y_plus, z_minus, z_plus)");
-  test.AddOption("SURFACE_TRANSLATION_RATE= 5.0 0.0 0.0");
+  test.SetOption("MARKER_CUSTOM= (x_plus, y_plus, z_plus)");
+  test.AddOption("MARKER_EULER= (z_minus)");
+  test.SetOption("MARKER_MOVING= ( y_minus, z_minus )");
+  test.SetOption("SURFACE_MOVEMENT= MOVING_WALL, MOVING_WALL");
+  test.SetOption("SURFACE_ROTATION_RATE= 0.0 0.0 2.0 0.0 0.0 0.0");
+  test.AddOption("SURFACE_TRANSLATION_RATE= 5.0 0.0 0.0 50.0 0.0 0.0");
   test.InitConfig();
   const int lastRank = SU2_MPI::GetSize() - 1;
   test.InitGeometry(true, [&](const su2double* coord) { return coord[0] < 1e-6 ? 0 : std::min(lastRank, 1); });
   test.InitSolver();
 
-  /*--- The corner belongs to the wall x = 0, otherwise it would move through that wall. ---*/
+  /*--- The corner belongs to the wall x = 0, otherwise it would move through that wall. The slip wall z = 0 also
+   * slides, this must not change the points it shares with the wall y = 0. ---*/
   auto* geometry = test.geometry.get();
   auto* nodes = geometry->nodes;
   geometry->SetWallVelocity(test.config.get());
   unsigned long nHaloCorner = 0;
   for (auto iMarker = 0u; iMarker < test.config->GetnMarker_All(); ++iMarker) {
-    if (test.config->GetMarker_All_TagBound(iMarker) != "y_minus") continue;
+    const auto& tag = test.config->GetMarker_All_TagBound(iMarker);
+    if (tag != "y_minus" && tag != "z_minus") continue;
     for (auto iVertex = 0ul; iVertex < geometry->nVertex[iMarker]; ++iVertex) {
       const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
       const auto* coord = nodes->GetCoord(iPoint);
+      if (tag == "z_minus") {
+        if (coord[1] > 1e-6) CHECK(SU2_TYPE::GetValue(nodes->GetWallVel(iPoint)[0]) == 0.0);
+        continue;
+      }
       const bool corner = coord[0] < 1e-6;
       nHaloCorner += corner && !nodes->GetDomain(iPoint);
       CHECK(SU2_TYPE::GetValue(nodes->GetWallVel(iPoint)[0]) == Approx(corner ? 0.0 : 5.0));
