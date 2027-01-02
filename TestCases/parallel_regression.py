@@ -1993,7 +1993,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.147519, 0.287741, -8.178121, -2.484713, -7.128928, -1.875725, 73303.000000, 73303.000000, 0.020074, 82.376000]
+    Jones_tc_restart.test_vals = [-0.147519, 0.287741, -8.178121, -2.484713, -7.128927, -1.875725, 73303.000000, 73303.000000, 0.020074, 82.376000]
     # The second BGS residual is near the numerical floor and varies between builds.
     Jones_tc_restart.tol = [1e-5, 5e-4] + [1e-5] * 8
     test_list.append(Jones_tc_restart)

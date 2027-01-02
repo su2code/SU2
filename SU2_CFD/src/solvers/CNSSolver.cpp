@@ -407,8 +407,8 @@ void CNSSolver::SetNoSlipMomentumRows(const CGeometry* geometry, unsigned long i
 
   if (!dynamic_grid || (nodes->GetDelta_Time(iPoint) == 0.0)) return;
 
-  const su2double Vol = geometry->nodes->GetVolume(iPoint) + geometry->nodes->GetPeriodicVolume(iPoint);
-  const su2double Scale = 1.0 + Vol / nodes->GetDelta_Time(iPoint);
+  /*--- Only the volume of this copy of a periodic node, BC_Periodic adds the blocks of all copies. ---*/
+  const su2double Scale = 1.0 + geometry->nodes->GetVolume(iPoint) / nodes->GetDelta_Time(iPoint);
   const auto* GridVel = geometry->nodes->GetGridVel(iPoint);
   auto* Block = Jacobian.GetBlock(iPoint, iPoint);
   for (auto iDim = 0u; iDim < nDim; iDim++) Block[(iDim + 1) * nVar] = SU2_TYPE::GetValue(-GridVel[iDim] * Scale);

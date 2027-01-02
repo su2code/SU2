@@ -27,6 +27,7 @@
 #include "catch.hpp"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
 #include "../../UnitQuadTestCase.hpp"
 
@@ -249,10 +250,108 @@ TEST_CASE("Momentum rows of moving no-slip walls keep the wall velocity", "[Movi
         SU2_MPI::Allreduce(&maxRatioError, &errAll, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
         SU2_MPI::Allreduce(&maxOther, &otherAll, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
         CHECK(rowsAll > 0);
-        CHECK(errAll <= 1e-12);
+        /*--- The matrix may be stored in single precision (mixed-precision builds). ---*/
+        CHECK(errAll <= 16 * std::numeric_limits<su2mixedfloat>::epsilon());
         CHECK(otherAll == 0.0);
       }
     }
+  }
+}
+
+/*--- A wall node on a periodic boundary has a copy on each periodic face; BC_Periodic adds the diagonal blocks of the
+ * copies and PrepareImplicitIteration the pseudo-time term of the total volume. The summed momentum rows must still
+ * give dm = v_g drho, also for a pseudo-time term much larger than the 1 on the diagonal. ---*/
+
+TEST_CASE("Momentum rows of moving no-slip walls on periodic boundaries", "[MovingWall]") {
+  for (const auto nDim : {2u, 3u}) {
+    INFO("nDim = " << nDim);
+    UnitQuadTestCase test;
+    test.SetOption("KIND_VERIFICATION_SOLUTION= NO_VERIFICATION_SOLUTION");
+    test.SetOption(std::string("MESH_FORMAT= ") + (nDim == 2 ? "RECTANGLE" : "BOX"));
+    test.SetOption("MARKER_HEATFLUX= (x_minus, 0.0)");
+    test.SetOption(std::string("MARKER_CUSTOM= ") + (nDim == 2 ? "(x_plus)" : "(x_plus, z_minus, z_plus)"));
+    test.AddOption("MARKER_PERIODIC= (y_minus, y_plus, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)");
+    test.SetOption("VISCOSITY_MODEL= CONSTANT_VISCOSITY");
+    test.AddOption("MU_CONSTANT= 1e-3");
+    test.AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
+    test.AddOption("CONV_NUM_METHOD_FLOW= ROE");
+    test.AddOption("MUSCL_FLOW= NO");
+    test.AddOption("TIME_DISCRE_FLOW= EULER_IMPLICIT");
+    test.AddOption("GRID_MOVEMENT= STEADY_TRANSLATION");
+    test.AddOption("TRANSLATION_RATE= 30.0 80.0 -50.0");
+    test.InitConfig();
+    test.InitGeometry(true);
+    auto* geometry = test.geometry.get();
+    auto* config = test.config.get();
+    for (auto iPeriodic = 1u; iPeriodic <= config->GetnMarker_Periodic() / 2; iPeriodic++)
+      geometry->MatchPeriodic(config, iPeriodic);
+    geometry->PreprocessPeriodicComms(geometry, config);
+    geometry->UpdatePeriodicVolumes(config);
+    test.InitSolver();
+
+    auto* solver = test.solver[FLOW_SOL];
+    auto* nodes = solver->GetNodes();
+    const su2double gamma = config->GetGamma();
+    const su2double gridVel[3] = {30.0, 80.0, -50.0};
+
+    /*--- A smooth state periodic in y, the wall nodes moving with the wall, a small time step (V/dt >> 1). ---*/
+    const auto setTimeStep = [&]() {
+      for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); ++iPoint) nodes->SetDelta_Time(iPoint, 1e-9);
+    };
+    for (auto iPoint = 0ul; iPoint < geometry->GetnPoint(); ++iPoint) {
+      const auto* x = geometry->nodes->GetCoord(iPoint);
+      const bool onWall = fabs(x[0]) < 1e-6;
+      const su2double rho = solver->GetDensity_Inf() * (1.0 + 0.1 * x[0]);
+      const su2double p = solver->GetPressure_Inf() * (1.0 + 0.05 * x[0]);
+      su2double vel2 = 0.0;
+      nodes->SetSolution(iPoint, 0, rho);
+      for (auto iDim = 0u; iDim < nDim; ++iDim) {
+        geometry->nodes->SetGridVel(iPoint, iDim, gridVel[iDim]);
+        const su2double vel = onWall ? gridVel[iDim] : gridVel[iDim] + 40.0 * x[0] * (iDim + 1.0);
+        nodes->SetSolution(iPoint, iDim + 1, rho * vel);
+        vel2 += vel * vel;
+      }
+      nodes->SetSolution(iPoint, nDim + 1, p / (gamma - 1.0) + 0.5 * rho * vel2);
+    }
+    setTimeStep();
+    solver->Preprocessing(geometry, test.solver, config, MESH_0, NO_RK_ITER, RUNTIME_FLOW_SYS, false);
+    setTimeStep();
+    solver->LinSysRes.SetValZero();
+    solver->Jacobian.SetValZero();
+    solver->Upwind_Residual(geometry, test.solver, nullptr, config, MESH_0);
+    for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); ++iMarker) {
+      if (config->GetMarker_All_KindBC(iMarker) == HEAT_FLUX)
+        solver->BC_HeatFlux_Wall(geometry, test.solver, nullptr, nullptr, config, iMarker);
+    }
+    solver->BC_Periodic(geometry, test.solver, nullptr, config);
+    solver->PrepareImplicitIteration(geometry, test.solver, config);
+
+    /*--- At the wall nodes on the periodic faces that own the linear system rows: dm = v_g drho. ---*/
+    const auto nVar = nDim + 2;
+    double maxError = 0.0, largestTimeTerm = 0.0;
+    int masterRows = 0;
+    for (auto iPoint = 0ul; iPoint < geometry->GetnPointDomain(); ++iPoint) {
+      if (fabs(geometry->nodes->GetCoord(iPoint)[0]) > 1e-6 || !geometry->nodes->GetPeriodicBoundary(iPoint)) continue;
+      const auto* diag = solver->Jacobian.GetBlock(iPoint, iPoint);
+      for (auto iDim = 0u; iDim < nDim; ++iDim) {
+        const auto row = iDim + 1;
+        if (diag[row * nVar] == 0.0) continue;  // passive copy, its rows are fixed
+        const double ratio =
+            -double(diag[row * nVar]) / double(diag[row * nVar + row]) / SU2_TYPE::GetValue(gridVel[iDim]);
+        maxError = std::max(maxError, fabs(ratio - 1.0));
+        largestTimeTerm = std::max(largestTimeTerm, double(diag[row * nVar + row]));
+        masterRows++;
+      }
+    }
+    int masterRowsAll = 0;
+    double maxErrorAll = 0.0, largestTimeTermAll = 0.0;
+    SU2_MPI::Allreduce(&masterRows, &masterRowsAll, 1, MPI_INT, MPI_SUM, SU2_MPI::GetComm());
+    SU2_MPI::Allreduce(&maxError, &maxErrorAll, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+    SU2_MPI::Allreduce(&largestTimeTerm, &largestTimeTermAll, 1, MPI_DOUBLE, MPI_MAX, SU2_MPI::GetComm());
+    CHECK(masterRowsAll > 0);
+    CHECK(largestTimeTermAll > 1e3);
+    /*--- The matrix may be stored in single precision (mixed-precision builds). ---*/
+    CHECK(maxErrorAll <= 16 * std::numeric_limits<su2mixedfloat>::epsilon());
   }
 }
 
