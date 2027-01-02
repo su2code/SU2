@@ -843,3 +843,59 @@ TEST_CASE("Isothermal wall: the integrated heat flux equals the energy residual"
   const double total = SU2_TYPE::GetValue(solver.GetTotal_HeatFlux() / config->GetHeat_Flux_Ref());
   CHECK(total == Approx(residual).epsilon(1e-10));
 }
+
+TEST_CASE("Friction at an exactly cancelling trailing edge", "[BoundaryFaceGroups]") {
+  if (SU2_MPI::GetSize() > 1) return;
+  WriteLMesh("face_groups_friction_cusp.su2", false);
+  auto test = BuildGeometry(
+      "SOLVER= NAVIER_STOKES\nREYNOLDS_NUMBER= 1000\nMARKER_HEATFLUX= ( wall, 0.0 )\n"
+      "MARKER_MONITORING= ( wall )\nMESH_FILENAME= face_groups_friction_cusp.su2\nMESH_FORMAT= SU2\n"
+      "MACH_NUMBER= 0.3\nMARKER_FAR= ( far )\n");
+  auto* geometry = test.geometry.get();
+  auto* config = test.config.get();
+  /*--- Fold the wall corner (2,0) into a plate end, its two faces then cancel. ---*/
+  unsigned long cusp = geometry->GetnPoint(), neighbor = geometry->GetnPoint();
+  for (unsigned long point = 0; point < geometry->GetnPoint(); ++point) {
+    if (PointKey(*geometry, point, 0.5) == Key{4, 0, 0}) cusp = point;
+    if (PointKey(*geometry, point, 0.5) == Key{4, 1, 0}) neighbor = point;
+  }
+  REQUIRE(cusp < geometry->GetnPoint());
+  REQUIRE(neighbor < geometry->GetnPoint());
+  geometry->nodes->SetCoord(neighbor, 0, 1.5);
+  geometry->nodes->SetCoord(neighbor, 1, 0.0);
+  geometry->SetBoundControlVolume(config, UPDATE);
+  geometry->SetGlobal_to_Local_Point();
+  geometry->PreprocessP2PComms(geometry, config);
+
+  CNSSolver solver(geometry, config, MESH_0);
+  auto* nodes = static_cast<CNSVariable*>(solver.GetNodes());
+  /*--- The same shear du/dy everywhere. ---*/
+  const double shear = 2.0;
+  for (unsigned long point = 0; point < geometry->GetnPoint(); ++point) {
+    nodes->SetPrimVar(point, 0.0, 0.0, solver.GetFluidModel());
+    nodes->SetSecondaryVar(point, solver.GetFluidModel());
+    for (unsigned short iVar = 0; iVar < 3; ++iVar)
+      for (unsigned short iDim = 0; iDim < 2; ++iDim) nodes->GetGradient_Primitive()(point, iVar, iDim) = 0.0;
+    nodes->GetGradient_Primitive()(point, 1, 1) = shear;
+  }
+  solver.Friction_Forces(geometry, config);
+  solver.Buffet_Monitoring(geometry, config);
+
+  unsigned short wall = 0;
+  while (wall < geometry->GetnMarker() && config->GetMarker_All_TagBound(wall) != "wall") ++wall;
+  REQUIRE(wall < geometry->GetnMarker());
+  const auto vertex = geometry->nodes->GetVertex(cusp, wall);
+  REQUIRE(vertex >= 0);
+  REQUIRE(geometry->GetnVertexGroups(wall, vertex) == 2);
+
+  /*--- Both sides have the stress mu du/dy, with opposite directions. ---*/
+  const double stress = shear * SU2_TYPE::GetValue(nodes->GetLaminarViscosity(cusp));
+  REQUIRE(stress > 0.0);
+  CHECK(SU2_TYPE::GetValue(solver.GetWallShearStress(wall, vertex)) == Approx(stress).epsilon(1e-10));
+  CHECK(SU2_TYPE::GetValue(solver.GetYPlus(wall, vertex)) > 0.0);
+  for (unsigned short iDim = 0; iDim < 2; ++iDim)
+    CHECK(SU2_TYPE::GetValue(solver.GetCSkinFriction(wall, vertex, iDim)) == Approx(0.0).margin(1e-14));
+  /*--- No direction, so the sensor is in the middle between attached (0) and separated (1). ---*/
+  CHECK(SU2_TYPE::GetValue(solver.GetBuffetSensor(wall, vertex)) == Approx(0.5).epsilon(1e-10));
+  CHECK(std::isfinite(SU2_TYPE::GetValue(solver.GetTotal_Buffet_Metric())));
+}

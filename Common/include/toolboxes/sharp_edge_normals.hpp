@@ -253,20 +253,36 @@ inline size_t MergeConvexNormals(unsigned short nDim, size_t nFaces, const Norma
 }
 
 /*!
- * \brief Orthonormal basis Q (rows) of the span of nNormals normals: Gram-Schmidt in the given order, a normal dropped
- * when its orthogonalized squared norm (relative to its own) is below PARALLEL_SIN2. \return Rank (number of rows of Q,
- * at most nDim).
+ * \brief Orthonormal basis Q (rows) of the span of nNormals normals. Normals that are nearly parallel or opposite (e.g.
+ * both sides of a thin trailing edge) are replaced by their mean direction, so that the velocity follows the mean plane
+ * and not the side that comes first. Then Gram-Schmidt in the given order, a normal is dropped when its orthogonalized
+ * squared norm (relative to its own) is below PARALLEL_SIN2. \return Rank (number of rows of Q, at most nDim).
  */
 template <class Normals, class Rows>
 inline unsigned short Basis(unsigned short nDim, size_t nNormals, const Normals& normals, Rows& Q) {
+  auto dot = [&](const auto& a, const auto& b) -> su2double {
+    su2double d = 0.0;
+    for (unsigned short k = 0; k < nDim; ++k) d += a[k] * b[k];
+    return d;
+  };
   unsigned short rank = 0;
+  std::vector<char> merged(nNormals, false);
   for (size_t a = 0; a < nNormals && rank < nDim; ++a) {
-    su2double v[3] = {0.0, 0.0, 0.0}, norm2 = 0.0;
-    for (unsigned short d = 0; d < nDim; ++d) {
-      v[d] = normals[a][d];
-      norm2 += v[d] * v[d];
+    const su2double normA2 = dot(normals[a], normals[a]);
+    if (merged[a] || !(normA2 > 0.0)) continue;
+    su2double v[3] = {0.0, 0.0, 0.0};
+    for (unsigned short d = 0; d < nDim; ++d) v[d] = normals[a][d];
+    for (size_t b = a + 1; b < nNormals; ++b) {
+      const su2double normB2 = dot(normals[b], normals[b]);
+      if (merged[b] || !(normB2 > 0.0)) continue;
+      const su2double dotAB = dot(normals[a], normals[b]);
+      if (normA2 * normB2 - dotAB * dotAB >= PARALLEL_SIN2 * normA2 * normB2) continue;
+      merged[b] = true;
+      /*--- Every normal counts the same, independently of its area. ---*/
+      const su2double scale = (dotAB < 0.0 ? -1.0 : 1.0) * sqrt(normA2 / normB2);
+      for (unsigned short d = 0; d < nDim; ++d) v[d] += scale * normals[b][d];
     }
-    if (!(norm2 > 0.0)) continue;
+    const su2double norm2 = dot(v, v);
     for (unsigned short r = 0; r < rank; ++r) {
       su2double proj = 0.0;
       for (unsigned short d = 0; d < nDim; ++d) proj += Q[r][d] * v[d];

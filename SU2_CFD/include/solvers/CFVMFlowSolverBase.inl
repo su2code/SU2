@@ -2806,15 +2806,17 @@ void CFVMFlowSolverBase<V, FlowRegime>::Friction_Forces(const CGeometry* geometr
       /*--- Compute wall shear stress (using the stress tensor). Compute wall skin friction coefficient, and heat flux
        * on the wall ---*/
 
-      su2double TauTangent[MAXNDIM] = {0.0};
+      /*--- The magnitudes are averaged, because the friction vectors of the two sides of a sharp edge can cancel. ---*/
+      su2double TauTangent[MAXNDIM] = {0.0}, ShearStress = 0.0;
       for (size_t iGroup = 0; iGroup < nGroups; iGroup++) {
         su2double GroupNormal[MAXNDIM] = {0.0}, GroupArea = 0.0, GroupTangent[MAXNDIM] = {0.0};
         geometry->GetVertexGroupNormal(iMarker, iVertex, iGroup, GroupNormal, GroupArea);
         GeometryToolbox::TangentProjection(nDim, Tau, GroupNormal, GroupTangent);
         for (auto iDim = 0u; iDim < nDim; iDim++) TauTangent[iDim] += GroupArea / WettedArea * GroupTangent[iDim];
+        ShearStress += GroupArea / WettedArea * GeometryToolbox::Norm(int(MAXNDIM), GroupTangent);
       }
 
-      WallShearStress[iMarker][iVertex] = GeometryToolbox::Norm(int(MAXNDIM), TauTangent);
+      WallShearStress[iMarker][iVertex] = ShearStress;
 
       /*--- For wall functions, the wall stresses need to be scaled by the wallfunction stress Tau_Wall---*/
       if (wallfunctions && (YPlus[iMarker][iVertex] > minYPlus)){

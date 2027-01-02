@@ -471,6 +471,50 @@ TEST_CASE("Sharp-edge normals: slip normals of a convex fold of 120 degrees", "[
   }
 }
 
+TEST_CASE("Sharp-edge normals: thin trailing edges follow the mean plane", "[SharpEdgeNormals]") {
+  const double pi = 4.0 * std::atan(1.0);
+  /*--- Normals of the two sides of a trailing edge with the given included angle, the chord line is turned by 20
+   * degrees. The areas of the two sides and their order must not matter. ---*/
+  const double chord = 20.0 * pi / 180.0;
+  for (const double included : {0.0, 1.0, 2.0, 2.5, 3.0, 16.0}) {
+    for (const bool swap : {false, true}) {
+      for (const double area : {1.0, 0.01}) {
+        for (const unsigned short nDim : {2, 3}) {
+          INFO("included angle " << included << ", swapped " << swap << ", area " << area << ", nDim " << nDim);
+          const double half = 0.5 * included * pi / 180.0;
+          std::vector<std::array<su2double, 3>> N(nDim);
+          const double upper = chord + 0.5 * pi - half, lower = chord - 0.5 * pi + half;
+          N[swap ? 1 : 0] = {area * std::cos(upper), area * std::sin(upper), 0.0};
+          N[swap ? 0 : 1] = {std::cos(lower), std::sin(lower), 0.0};
+          /*--- In 3D also the tip of the trailing edge. ---*/
+          if (nDim == 3) N[2] = {0.0, 0.0, 1.0};
+          su2double Q[3][3] = {{0.0}};
+          const auto rank = SharpEdgeNormals::Basis(nDim, N.size(), N, Q);
+          const bool thin = included < 2.56;
+          REQUIRE(rank == (thin ? nDim - 1 : nDim));
+          /*--- What is left of a unit velocity along the chord line, and of one normal to it. ---*/
+          const double along[3] = {std::cos(chord), std::sin(chord), 0.0};
+          const double across[3] = {-std::sin(chord), std::cos(chord), 0.0};
+          double restAlong[3], restAcross[3];
+          for (int d = 0; d < 3; ++d) {
+            restAlong[d] = along[d];
+            restAcross[d] = across[d];
+            for (int r = 0; r < rank; ++r)
+              for (int k = 0; k < 3; ++k) {
+                restAlong[d] -= SU2_TYPE::GetValue(Q[r][d] * Q[r][k]) * along[k];
+                restAcross[d] -= SU2_TYPE::GetValue(Q[r][d] * Q[r][k]) * across[k];
+              }
+          }
+          for (int d = 0; d < 3; ++d) {
+            CHECK(restAlong[d] == Approx(thin ? along[d] : 0.0).margin(1e-12));
+            CHECK(restAcross[d] == Approx(0.0).margin(1e-12));
+          }
+        }
+      }
+    }
+  }
+}
+
 TEST_CASE("Sharp-edge normals: gradient correction over the basis", "[SharpEdgeNormals]") {
   std::mt19937 gen(515);
   std::uniform_real_distribution<double> uni(-1.0, 1.0);

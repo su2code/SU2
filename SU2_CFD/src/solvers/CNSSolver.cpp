@@ -221,14 +221,15 @@ void CNSSolver::Buffet_Monitoring(const CGeometry *geometry, const CConfig *conf
 
       for (iVertex = 0; iVertex < geometry->nVertex[iMarker]; iVertex++) {
 
-        /*--- Perform dot product of skin friction with freestream velocity ---*/
+        /*--- Cosine of the angle between skin friction and freestream velocity. It is zero where the friction vector
+         * vanishes, e.g. where the two sides of a sharp trailing edge cancel. ---*/
 
         const su2double SkinFrictionMag = GeometryToolbox::Norm(nDim, CSkinFriction[iMarker][iVertex]);
-        su2double SkinFrictionDot = GeometryToolbox::DotProduct(nDim, CSkinFriction[iMarker][iVertex], Vel_FS);
-
-        /*--- Normalize the dot product ---*/
-
-        SkinFrictionDot /= SkinFrictionMag*VelMag_FS;
+        su2double SkinFrictionDot = 0.0;
+        if (SkinFrictionMag > EPS) {
+          SkinFrictionDot = GeometryToolbox::DotProduct(nDim, CSkinFriction[iMarker][iVertex], Vel_FS);
+          SkinFrictionDot /= SkinFrictionMag*VelMag_FS;
+        }
 
         /*--- Compute Heaviside function ---*/
 
