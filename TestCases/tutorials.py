@@ -186,7 +186,7 @@ def main():
     tutorial_inv_bump.cfg_dir    = "../Tutorials/compressible_flow/Inviscid_Bump"
     tutorial_inv_bump.cfg_file   = "inv_channel.cfg"
     tutorial_inv_bump.test_iter  = 0
-    tutorial_inv_bump.test_vals = [-1.437425, 4.075857, 0.085905, 0.123625]
+    tutorial_inv_bump.test_vals = [-1.437425, 4.075857, 0.014916, 0.026776]
     test_list.append(tutorial_inv_bump)
 
     # Inviscid Wedge
@@ -194,7 +194,7 @@ def main():
     tutorial_inv_wedge.cfg_dir    = "../Tutorials/compressible_flow/Inviscid_Wedge"
     tutorial_inv_wedge.cfg_file   = "inv_wedge_HLLC.cfg"
     tutorial_inv_wedge.test_iter  = 0
-    tutorial_inv_wedge.test_vals = [-0.481460, 5.253008, -0.191841, 0.033699]
+    tutorial_inv_wedge.test_vals = [-0.481460, 5.253008, -0.233459, 0.041019]
     tutorial_inv_wedge.no_restart = True
     test_list.append(tutorial_inv_wedge)
 
@@ -221,7 +221,7 @@ def main():
     tutorial_inv_onera.cfg_dir    = "../Tutorials/compressible_flow/Inviscid_ONERAM6"
     tutorial_inv_onera.cfg_file   = "inv_ONERAM6.cfg"
     tutorial_inv_onera.test_iter  = 0
-    tutorial_inv_onera.test_vals = [-5.204928, -4.597762, 0.243858, 0.110778]
+    tutorial_inv_onera.test_vals = [-5.204928, -4.597762, 0.250116, 0.092787]
     tutorial_inv_onera.no_restart = True
     test_list.append(tutorial_inv_onera)
 
@@ -230,7 +230,7 @@ def main():
     tutorial_lam_cylinder.cfg_dir    = "../Tutorials/compressible_flow/Laminar_Cylinder"
     tutorial_lam_cylinder.cfg_file   = "lam_cylinder.cfg"
     tutorial_lam_cylinder.test_iter  = 0
-    tutorial_lam_cylinder.test_vals = [-6.162141, -0.699617, 0.009107, 47.493086]
+    tutorial_lam_cylinder.test_vals = [-6.162141, -0.699617, -0.116342, 42.008384]
     tutorial_lam_cylinder.no_restart = True
     test_list.append(tutorial_lam_cylinder)
 
@@ -351,7 +351,7 @@ def main():
     tutorial_design_inv_naca0012.cfg_dir    = "../Tutorials/design/Inviscid_2D_Unconstrained_NACA0012"
     tutorial_design_inv_naca0012.cfg_file   = "inv_NACA0012_basic.cfg"
     tutorial_design_inv_naca0012.test_iter  = 0
-    tutorial_design_inv_naca0012.test_vals = [-3.585391, -2.989014, 0.142510, 0.172748]
+    tutorial_design_inv_naca0012.test_vals = [-3.585391, -2.989014, 0.156436, 0.193853]
     tutorial_design_inv_naca0012.no_restart = True
     test_list.append(tutorial_design_inv_naca0012)
 

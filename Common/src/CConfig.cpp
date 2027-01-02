@@ -2191,8 +2191,12 @@ void CConfig::SetConfig_Options() {
    * on stagnation. 0 disables it, as MG_STARTUP_STAGNATION= 0 does. DEFAULT: 5 \ingroup Config*/
   addUnsignedLongOption("MG_STARTUP_STAGNATION_ITER", MGOptions.MG_Startup_Stagnation_Iter, 5);
   /*!\brief MG_CFL_SCALING\n DESCRIPTION: Per-level CFL scaling factors for coarse MG levels. Entry i is the ratio CFL(i+1)/CFL(i).
-   * If fewer values than nMGLevels are given, the last value is repeated. DEFAULT: 0.25 (i.e., 1/4 per level) \ingroup Config*/
+   * If fewer values than nMGLevels are given, the last value is repeated. DEFAULT: 0.5 \ingroup Config*/
   addDoubleListOption("MG_CFL_SCALING", nMG_CflScaling_p, MG_CflScaling_p);
+  /*!\brief MG_LINEAR_SOLVER_ITER\n DESCRIPTION: Maximum linear solver iterations on coarse MG levels. Entry i applies to level i+1;
+   * the last value is repeated, and the cap never exceeds LINEAR_SOLVER_ITER. The active Full-MG startup level and
+   * the discrete adjoint are not capped. DEFAULT: 3 \ingroup Config*/
+  addUShortListOption("MG_LINEAR_SOLVER_ITER", nMG_LinSolIter_p, MG_LinSolIter_p);
 
   /*!\par CONFIG_CATEGORY: Spatial Discretization \ingroup Config*/
   /*--- Options related to the spatial discretization ---*/
@@ -5581,7 +5585,17 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
         MGOptions.MG_CflScaling[i] = (i < nMG_CflScaling_p) ? MG_CflScaling_p[i] : MG_CflScaling_p[nMG_CflScaling_p - 1];
     } else {
       for (unsigned short i = 0; i < nMGLevels; ++i)
-        MGOptions.MG_CflScaling[i] = 0.25;
+        MGOptions.MG_CflScaling[i] = 0.5;
+    }
+
+    /*--- Linear solver iteration cap per level; level 0 always uses LINEAR_SOLVER_ITER. The discrete
+     *    adjoint transposes each recorded solve with LINEAR_SOLVER_ITER, so it caps no level. ---*/
+    for (unsigned short i = 0; i < nMG_LinSolIter_p; ++i)
+      if (MG_LinSolIter_p[i] == 0) SU2_MPI::Error("MG_LINEAR_SOLVER_ITER entries must be positive.", CURRENT_FUNCTION);
+    MGOptions.MG_LinSolIter.assign(nMGLevels + 1, Linear_Solver_Iter);
+    for (unsigned short i = 1; (i <= nMGLevels) && !DiscreteAdjoint; ++i) {
+      const unsigned long cap = (nMG_LinSolIter_p != 0) ? MG_LinSolIter_p[min<unsigned short>(i - 1, nMG_LinSolIter_p - 1)] : 3;
+      MGOptions.MG_LinSolIter[i] = min<unsigned long>(cap, Linear_Solver_Iter);
     }
   }
 

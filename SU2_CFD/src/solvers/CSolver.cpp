@@ -2324,9 +2324,10 @@ void CSolver::AdaptCFLNumber(CGeometry **geometry,
 void CSolver::SetResidual_RMS(const CGeometry *geometry, const CConfig *config, bool force) {
   SU2_ZONE_SCOPED
 
-  /*--- On coarse levels the reduction is skipped for performance, unless MG_Smooth_EarlyExit
-   *    needs it or the caller asks for it. ---*/
-  if (!force && geometry->GetMGLevel() != MESH_0 && !config->GetMGOptions().MG_Smooth_EarlyExit) return;
+  /*--- On coarse levels the reduction is skipped for performance, unless MG_Smooth_EarlyExit or
+   *    MG_Smooth_Output needs it, or the caller asks for it. ---*/
+  if (!force && geometry->GetMGLevel() != MESH_0 && !config->GetMGOptions().MG_Smooth_EarlyExit &&
+      !config->GetMGOptions().MG_Smooth_Output) return;
 
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
 

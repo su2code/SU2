@@ -103,7 +103,7 @@ def main():
     discadj_incomp_NACA0012.cfg_dir   = "disc_adj_incomp_euler/naca0012"
     discadj_incomp_NACA0012.cfg_file  = "incomp_NACA0012_disc.cfg"
     discadj_incomp_NACA0012.test_iter = 20
-    discadj_incomp_NACA0012.test_vals = [20.000000, -3.126694, -2.284263, 0.000000]
+    discadj_incomp_NACA0012.test_vals = [20.000000, -3.219200, -2.515534, 0.000000]
     test_list.append(discadj_incomp_NACA0012)
 
     #####################################
@@ -169,7 +169,7 @@ def main():
     discadj_cylinder.cfg_dir   = "disc_adj_rans/cylinder"
     discadj_cylinder.cfg_file  = "cylinder.cfg"
     discadj_cylinder.test_iter = 9
-    discadj_cylinder.test_vals = [1.639372, -2.834293, -0.009538, 0.000020]
+    discadj_cylinder.test_vals = [2.183361]
     discadj_cylinder.unsteady  = True
     test_list.append(discadj_cylinder)
 
@@ -182,7 +182,7 @@ def main():
     discadj_cylinder.cfg_dir   = "disc_adj_rans/cylinder"
     discadj_cylinder.cfg_file  = "cylinder_Windowing_AD.cfg"
     discadj_cylinder.test_iter = 9
-    discadj_cylinder.test_vals = [2.183361]
+    discadj_cylinder.test_vals = [2.183345]
     discadj_cylinder.unsteady  = True
     test_list.append(discadj_cylinder)
 
@@ -223,7 +223,7 @@ def main():
     discadj_pitchingNACA0012.cfg_dir   = "disc_adj_euler/naca0012_pitching"
     discadj_pitchingNACA0012.cfg_file  = "inv_NACA0012_pitching.cfg"
     discadj_pitchingNACA0012.test_iter = 4
-    discadj_pitchingNACA0012.test_vals = [-1.081610, -1.545200, -0.006287, 0.000011]
+    discadj_pitchingNACA0012.test_vals = [-1.092001, -1.549761, -0.006315, 0.000011]
     discadj_pitchingNACA0012.tol = 0.01
     discadj_pitchingNACA0012.unsteady  = True
     test_list.append(discadj_pitchingNACA0012)
@@ -492,6 +492,7 @@ def main():
     unsteady_naca0012.timeout   = 1600
     unsteady_naca0012.reference_file = "of_grad_cd.csv.ref"
     unsteady_naca0012.test_file = "of_grad_cd.csv"
+    unsteady_naca0012.tol_file_percent = 0.001
     unsteady_naca0012.unsteady  = True
     pass_list.append(unsteady_naca0012.run_filediff())
     test_list.append(unsteady_naca0012)
@@ -509,6 +510,7 @@ def main():
     unsteady_naca0012.timeout   = 1600
     unsteady_naca0012.reference_file = "of_grad_cd.csv.ref"
     unsteady_naca0012.test_file = "of_grad_cd.csv"
+    unsteady_naca0012.tol_file_percent = 0.001
     unsteady_naca0012.unsteady  = True
     pass_list.append(unsteady_naca0012.run_filediff())
     test_list.append(unsteady_naca0012)

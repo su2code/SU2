@@ -89,7 +89,8 @@ void CSingleGridIntegration::SingleGrid_Iteration(CGeometry ****geometry, CSolve
 
   /*--- Reduce the coarse-level residuals over the ranks, unless the time integration already did. ---*/
 
-  if ((FinestMesh != MESH_0) && !config[iZone]->GetMGOptions().MG_Smooth_EarlyExit) {
+  if ((FinestMesh != MESH_0) && !config[iZone]->GetMGOptions().MG_Smooth_EarlyExit &&
+      !config[iZone]->GetMGOptions().MG_Smooth_Output) {
     solvers_fine[Solver_Position]->SetResidual_RMS(geometry_fine, config[iZone], true);
   }
 

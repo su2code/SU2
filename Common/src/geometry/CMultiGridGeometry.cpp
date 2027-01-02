@@ -43,6 +43,15 @@ namespace {
  *    degrees. ---*/
 constexpr passivedouble EULER_WALL_MAX_CURVATURE = 45.0;
 
+/*--- Index of a coarse CV that does not exist, and of a fine point with no parent yet. ---*/
+constexpr auto NO_CV = std::numeric_limits<unsigned long>::max();
+
+/*--- Whether two points of a grid share an edge. ---*/
+bool AreNeighbors(const CGeometry* grid, unsigned long iPoint, unsigned long jPoint) {
+  const auto neighbors = grid->nodes->GetPoints(iPoint);
+  return std::find(neighbors.begin(), neighbors.end(), jPoint) != neighbors.end();
+}
+
 /*--- Fine points one coarse CV may hold: a quadrilateral in 2D, a hexahedron in 3D. ---*/
 constexpr short int MaxAgglomSize(unsigned short nDim) { return (nDim == 2) ? 4 : 8; }
 
@@ -69,7 +78,383 @@ vector<unsigned long> MarkerSetClasses(unsigned long nEntity, vector<std::pair<u
   return classOfEntity;
 }
 
+/*--- Unit normal of a boundary at a vertex, false if the marker does not reach iPoint. Boundary
+ *    normals point into the domain. ---*/
+bool VertexUnitNormal(const CGeometry* grid, unsigned short nDim, unsigned long iPoint, unsigned short iMarker,
+                      su2double* unitNormal) {
+  const long iVertex = grid->nodes->GetVertex(iPoint, iMarker);
+  if (iVertex == -1) return false;
+  grid->vertex[iMarker][iVertex]->GetNormal(unitNormal);
+  const su2double nrm = GeometryToolbox::Norm(nDim, unitNormal);
+  if (nrm <= 0.0) return false;
+  for (unsigned short d = 0; d < nDim; ++d) unitNormal[d] /= nrm;
+  return true;
+}
+
+/*--- Whether a 3D node is treated as off a symmetry plane that its other boundaries meet at an angle. ---*/
+bool AbsorbedSymmetry(const CGeometry* grid, const CConfig* config, unsigned long iPoint, unsigned short iMarker) {
+  const auto nDim = grid->GetnDim();
+  if ((nDim != 3) || (config->GetMarker_All_KindBC(iMarker) != SYMMETRY_PLANE)) return false;
+
+  su2double nSym[3] = {0.0}, nOther[3] = {0.0};
+  if (!VertexUnitNormal(grid, nDim, iPoint, iMarker, nSym)) return false;
+
+  bool hasOther = false;
+  for (auto jMarker = 0u; jMarker < grid->GetnMarker(); jMarker++) {
+    const auto bc = config->GetMarker_All_KindBC(jMarker);
+    if ((bc == SEND_RECEIVE) || (bc == SYMMETRY_PLANE) || (grid->nodes->GetVertex(iPoint, jMarker) < 0)) continue;
+    if ((bc == PERIODIC_BOUNDARY) || !VertexUnitNormal(grid, nDim, iPoint, jMarker, nOther)) return false;
+    if (fabs(GeometryToolbox::DotProduct(nDim, nSym, nOther)) >= sqrt(0.5)) return false;
+    hasOther = true;
+  }
+  return hasOther;
+}
+
+bool HasElements(const CGeometry* grid);
+
 }  // namespace
+
+/*--- State and helpers of the passes that repair the coarse CVs of the agglomeration. ---*/
+class CMultiGridGeometry::CCoarseRepair {
+ public:
+  CCoarseRepair(CMultiGridGeometry& coarse, CGeometry* fine, const CConfig* config, const vector<char>& mixedBC,
+                const vector<char>& onPeriodic, const vector<char>& onPhysBoundary,
+                const vector<unsigned long>& neverGrewCV, unsigned long firstLineCV, unsigned long endLineCV);
+
+  /*--- A CV left holding a single child joins the neighbour it shares the most face with, even where
+   *    that takes the neighbour one past maxAgglomSize. ---*/
+  void MergeSingleChildren();
+
+  /*--- An interior CV losing more than a quarter of its surface to faces that cancel against one
+   *    interior neighbour merges into that neighbour. ---*/
+  void MergeTrapped();
+
+  /*--- A group of halo points whose neighbors on this rank all lie in one coarse CV is enclosed by it.
+   *    The rank owning the group then gets a coarse CV with one neighbor and cancelling face normals,
+   *    so one member around the group moves to another CV. ---*/
+  void FreeEnclosedHalos(unsigned long& Index_CoarseCV);
+
+ private:
+  CMultiGridGeometry& coarse;
+  CPoint* nodes;
+  CGeometry* fine;
+  const unsigned short nDim;
+  const short int maxAgglomSize;
+  const unsigned long nCV; /*!< \brief Coarse CVs the agglomeration made. */
+  const unsigned long firstLineCV, endLineCV;
+
+  vector<bool> mustStayAlone; /*!< \brief CVs left exactly as the agglomeration made them. */
+  vector<bool> cvOnBoundary;  /*!< \brief CVs holding a physical boundary node. */
+  vector<bool> neverGrew;     /*!< \brief Paved columns that never advanced past their seed layer. */
+  vector<unsigned long> cvMarkerClass;
+
+  bool IsPaved(unsigned long iCV) const { return (iCV >= firstLineCV) && (iCV < endLineCV); }
+
+  /*--- A boundary CV the paving built is the base of a stack and keeps its footprint. ---*/
+  bool IsStackBase(unsigned long iCV) const { return cvOnBoundary[iCV] && IsPaved(iCV) && !neverGrew[iCV]; }
+
+  /*--- Whether jCV may take children from iCV: the agglomeration has not pinned it, and it sits on
+   *    the same boundaries. ---*/
+  bool MayMerge(unsigned long iCV, unsigned long jCV) const {
+    return !mustStayAlone[jCV] && !IsStackBase(jCV) && (cvMarkerClass[jCV] == cvMarkerClass[iCV]);
+  }
+
+  void GiveChild(unsigned long iFinePoint, unsigned long toCV) {
+    const auto nChildren = nodes->GetnChildren_CV(toCV);
+    nodes->SetChildren_CV(toCV, nChildren, iFinePoint);
+    nodes->SetnChildren_CV(toCV, nChildren + 1);
+    fine->nodes->SetParent_CV(iFinePoint, toCV);
+  }
+
+  void MergeInto(unsigned long fromCV, unsigned long toCV) {
+    for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(fromCV); iChildren++)
+      GiveChild(nodes->GetChildren_CV(fromCV, iChildren), toCV);
+    nodes->SetnChildren_CV(fromCV, 0);
+  }
+
+  void RemoveChild(unsigned long fromCV, unsigned long iFinePoint) {
+    vector<unsigned long> kept;
+    for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(fromCV); iChildren++)
+      if (nodes->GetChildren_CV(fromCV, iChildren) != iFinePoint)
+        kept.push_back(nodes->GetChildren_CV(fromCV, iChildren));
+    nodes->SetChildren_CV(fromCV, kept);
+    nodes->SetnChildren_CV(fromCV, kept.size());
+  }
+
+  /*--- Dual-face area between the children of two coarse CVs. ---*/
+  su2double SharedFaceArea(unsigned long iCV, unsigned long jCV) const;
+
+  /*--- Neighbour sharing the most dual-face area that may take this CV, the one with fewer children on
+   *    a tie, NO_CV if there is none. Neighbours an earlier merge in the same pass emptied are not
+   *    revived. ---*/
+  unsigned long BestPartner(unsigned long iCV) const;
+
+  /*--- Whether the children of a CV other than one excluded point form one connected set. ---*/
+  bool ConnectedWithout(unsigned long iCV, unsigned long except) const;
+};
+
+CMultiGridGeometry::CCoarseRepair::CCoarseRepair(CMultiGridGeometry& coarse_, CGeometry* fine_, const CConfig* config,
+                                                 const vector<char>& mixedBC, const vector<char>& onPeriodic,
+                                                 const vector<char>& onPhysBoundary,
+                                                 const vector<unsigned long>& neverGrewCV, unsigned long firstLineCV_,
+                                                 unsigned long endLineCV_)
+    : coarse(coarse_),
+      nodes(coarse_.nodes),
+      fine(fine_),
+      nDim(coarse_.GetnDim()),
+      maxAgglomSize(MaxAgglomSize(coarse_.GetnDim())),
+      nCV(coarse_.GetnPointDomain()),
+      firstLineCV(firstLineCV_),
+      endLineCV(endLineCV_),
+      mustStayAlone(nCV, false),
+      cvOnBoundary(nCV, false),
+      neverGrew(nCV, false) {
+  for (auto iCV = 0ul; iCV < nCV; iCV++)
+    for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(iCV); iChildren++) {
+      const auto iFinePoint = nodes->GetChildren_CV(iCV, iChildren);
+      if (mixedBC[iFinePoint] || onPeriodic[iFinePoint]) mustStayAlone[iCV] = true;
+      if (onPhysBoundary[iFinePoint]) cvOnBoundary[iCV] = true;
+    }
+
+  /*--- Comparing marker-set classes keeps a merge inside one boundary. Halo points hold the parent
+   *    sentinel and drop out. ---*/
+  vector<std::pair<unsigned long, unsigned short>> cvMarker;
+  for (auto iMarker = 0u; iMarker < fine->GetnMarker(); iMarker++) {
+    if (config->GetMarker_All_KindBC(iMarker) == SEND_RECEIVE) continue;
+    for (auto iVertex = 0ul; iVertex < fine->nVertex[iMarker]; iVertex++) {
+      const auto iParent = fine->nodes->GetParent_CV(fine->vertex[iMarker][iVertex]->GetNode());
+      if (iParent < nCV) cvMarker.push_back({iParent, static_cast<unsigned short>(iMarker)});
+    }
+  }
+  cvMarkerClass = MarkerSetClasses(nCV, cvMarker);
+
+  for (auto iCV : neverGrewCV)
+    if (iCV < nCV) neverGrew[iCV] = true;
+}
+
+su2double CMultiGridGeometry::CCoarseRepair::SharedFaceArea(unsigned long iCV, unsigned long jCV) const {
+  su2double area = 0.0;
+  for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(iCV); iChildren++) {
+    const auto iFinePoint = nodes->GetChildren_CV(iCV, iChildren);
+    for (auto iNeigh = 0u; iNeigh < fine->nodes->GetnPoint(iFinePoint); iNeigh++) {
+      if (fine->nodes->GetParent_CV(fine->nodes->GetPoint(iFinePoint, iNeigh)) != jCV) continue;
+      area += GeometryToolbox::Norm(nDim, fine->edges->GetNormal(fine->nodes->GetEdge(iFinePoint, iNeigh)));
+    }
+  }
+  return area;
+}
+
+unsigned long CMultiGridGeometry::CCoarseRepair::BestPartner(unsigned long iCV) const {
+  auto best = NO_CV;
+  auto best_nChildren = std::numeric_limits<unsigned short>::max();
+  su2double best_area = -1.0;
+  for (auto jCV : nodes->GetPoints(iCV)) {
+    const auto nChildren = nodes->GetnChildren_CV(jCV);
+    if ((nChildren == 0) || !MayMerge(iCV, jCV)) continue;
+    const auto area = SharedFaceArea(iCV, jCV);
+    if ((area > best_area * (1.0 + 1e-6)) || ((area >= best_area * (1.0 - 1e-6)) && (nChildren < best_nChildren))) {
+      best_nChildren = nChildren;
+      best_area = area;
+      best = jCV;
+    }
+  }
+  return best;
+}
+
+bool CMultiGridGeometry::CCoarseRepair::ConnectedWithout(unsigned long iCV, unsigned long except) const {
+  const auto nFineDomain = fine->GetnPointDomain();
+  vector<unsigned long> stack, reached;
+  for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(iCV); iChildren++) {
+    if (nodes->GetChildren_CV(iCV, iChildren) == except) continue;
+    stack.push_back(nodes->GetChildren_CV(iCV, iChildren));
+    break;
+  }
+  if (stack.empty()) return false;
+  reached = stack;
+  while (!stack.empty()) {
+    const auto iFinePoint = stack.back();
+    stack.pop_back();
+    for (auto jFinePoint : fine->nodes->GetPoints(iFinePoint)) {
+      if ((jFinePoint == except) || (jFinePoint >= nFineDomain) || (fine->nodes->GetParent_CV(jFinePoint) != iCV))
+        continue;
+      if (find(reached.begin(), reached.end(), jFinePoint) != reached.end()) continue;
+      reached.push_back(jFinePoint);
+      stack.push_back(jFinePoint);
+    }
+  }
+  return reached.size() + 1 == nodes->GetnChildren_CV(iCV);
+}
+
+void CMultiGridGeometry::CCoarseRepair::MergeSingleChildren() {
+  for (auto iCoarsePoint = 0ul; iCoarsePoint < nCV; iCoarsePoint++) {
+    if (nodes->GetnChildren_CV(iCoarsePoint) != 1) continue;
+    if (mustStayAlone[iCoarsePoint] || IsStackBase(iCoarsePoint)) continue;
+    if (nodes->GetnPoint(iCoarsePoint) <= 1) continue;
+
+    const auto iTarget = BestPartner(iCoarsePoint);
+    if (iTarget != NO_CV) MergeInto(iCoarsePoint, iTarget);
+  }
+}
+
+void CMultiGridGeometry::CCoarseRepair::MergeTrapped() {
+  auto mayJoin = [&](unsigned long iCV) { return !mustStayAlone[iCV] && !cvOnBoundary[iCV]; };
+  const int maxMergedSize = maxAgglomSize + maxAgglomSize / 2;
+
+  /*--- Per neighbour, the summed normal of the shared fine faces and, last, their summed area. ---*/
+  map<unsigned long, std::array<su2double, 4>> faces;
+
+  for (auto iCoarsePoint = 0ul; iCoarsePoint < nCV; iCoarsePoint++) {
+    const int nChildren = nodes->GetnChildren_CV(iCoarsePoint);
+    if ((nChildren == 0) || !mayJoin(iCoarsePoint)) continue;
+
+    faces.clear();
+    su2double surface = 0.0;
+    for (auto iChildren = 0; iChildren < nChildren; iChildren++) {
+      const auto iFinePoint = nodes->GetChildren_CV(iCoarsePoint, iChildren);
+      for (auto iNeigh = 0u; iNeigh < fine->nodes->GetnPoint(iFinePoint); iNeigh++) {
+        const auto jCV = fine->nodes->GetParent_CV(fine->nodes->GetPoint(iFinePoint, iNeigh));
+        if (jCV == iCoarsePoint) continue;
+        const auto iEdge = fine->nodes->GetEdge(iFinePoint, iNeigh);
+        const auto* normal = fine->edges->GetNormal(iEdge);
+        const su2double area = GeometryToolbox::Norm(nDim, normal);
+        surface += area;
+        if (jCV >= nCV) continue;
+
+        const su2double sign = (fine->edges->GetNode(iEdge, 0) == iFinePoint) ? 1.0 : -1.0;
+        auto& face = faces[jCV];
+        for (auto iDim = 0u; iDim < nDim; iDim++) face[iDim] += sign * normal[iDim];
+        face[3] += area;
+      }
+    }
+
+    auto best = NO_CV;
+    su2double mostCancelled = 0.25 * surface;
+    for (const auto& face : faces) {
+      const auto jCoarsePoint = face.first;
+      if (!mayJoin(jCoarsePoint) || (nChildren + nodes->GetnChildren_CV(jCoarsePoint) > maxMergedSize)) continue;
+      const su2double cancelled = face.second[3] - GeometryToolbox::Norm(nDim, face.second.data());
+      if (cancelled > mostCancelled) {
+        mostCancelled = cancelled;
+        best = jCoarsePoint;
+      }
+    }
+    if (best != NO_CV) MergeInto(iCoarsePoint, best);
+  }
+}
+
+void CMultiGridGeometry::CCoarseRepair::FreeEnclosedHalos(unsigned long& Index_CoarseCV) {
+  const auto nFineDomain = fine->GetnPointDomain();
+  vector<char> visited(fine->GetnPoint(), 0);
+  vector<unsigned long> group, around;
+
+  for (auto iSeed = nFineDomain; iSeed < fine->GetnPoint(); iSeed++) {
+    if (visited[iSeed]) continue;
+
+    /*--- Collect the connected group of halo points and the domain points around it. ---*/
+    group.assign(1, iSeed);
+    around.clear();
+    visited[iSeed] = 1;
+    for (auto k = 0ul; k < group.size(); k++) {
+      for (auto jFinePoint : fine->nodes->GetPoints(group[k])) {
+        if (jFinePoint >= nFineDomain) {
+          if (!visited[jFinePoint]) {
+            visited[jFinePoint] = 1;
+            group.push_back(jFinePoint);
+          }
+        } else if (find(around.begin(), around.end(), jFinePoint) == around.end()) {
+          around.push_back(jFinePoint);
+        }
+      }
+    }
+    if (around.empty()) continue;
+
+    const auto enclosing = fine->nodes->GetParent_CV(around[0]);
+    bool enclosed = (enclosing < nCV);
+    for (auto iFinePoint : around) enclosed = enclosed && (fine->nodes->GetParent_CV(iFinePoint) == enclosing);
+    if (!enclosed || (nodes->GetnChildren_CV(enclosing) < 2)) continue;
+
+    /*--- Move the member around the group with the largest face to a neighboring CV, keeping the
+     *    enclosing CV connected when possible. A new CV takes it when no neighbor may. ---*/
+    unsigned long moved = NO_CV, toCV = NO_CV;
+    su2double bestArea = -1.0;
+    for (const bool needConnected : {true, false}) {
+      for (auto iFinePoint : around) {
+        if (needConnected && !ConnectedWithout(enclosing, iFinePoint)) continue;
+        for (auto iNeigh = 0u; iNeigh < fine->nodes->GetnPoint(iFinePoint); iNeigh++) {
+          const auto jCV = fine->nodes->GetParent_CV(fine->nodes->GetPoint(iFinePoint, iNeigh));
+          if ((jCV >= nCV) || (jCV == enclosing) || !MayMerge(enclosing, jCV)) continue;
+          const auto area =
+              GeometryToolbox::Norm(nDim, fine->edges->GetNormal(fine->nodes->GetEdge(iFinePoint, iNeigh)));
+          if (area > bestArea) {
+            bestArea = area;
+            moved = iFinePoint;
+            toCV = jCV;
+          }
+        }
+      }
+      if (moved != NO_CV) break;
+    }
+    if (moved == NO_CV) {
+      moved = around[0];
+      toCV = Index_CoarseCV++;
+      nodes->SetnChildren_CV(toCV, 0);
+      nodes->SetAgglomerate_Indirect(toCV, fine->nodes->GetAgglomerate_Indirect(moved));
+      coarse.nPointDomain = Index_CoarseCV;
+      coarse.nPoint = Index_CoarseCV;
+    }
+
+    RemoveChild(enclosing, moved);
+    GiveChild(moved, toCV);
+  }
+}
+
+const vector<unsigned long>* CMultiGridGeometry::BestWholeCell(unsigned long iPoint, const CGeometry* fine_grid,
+                                                               const CConfig* config,
+                                                               vector<vector<unsigned long>>& cells) const {
+  /*--- A grid without elements, a coarse one, offers the 4-cycles of its connectivity as quadrilaterals. ---*/
+  cells.clear();
+  if (HasElements(fine_grid)) {
+    for (auto iElem = 0u; iElem < fine_grid->nodes->GetnElem(iPoint); ++iElem) {
+      const auto* cellElem = fine_grid->elem[fine_grid->nodes->GetElem(iPoint, iElem)];
+      if ((cellElem->GetVTK_Type() != QUADRILATERAL) && (cellElem->GetVTK_Type() != HEXAHEDRON)) continue;
+      cells.emplace_back();
+      for (auto iNode = 0u; iNode < cellElem->GetnNodes(); ++iNode)
+        if (cellElem->GetNode(iNode) != iPoint) cells.back().push_back(cellElem->GetNode(iNode));
+    }
+  } else if (nDim == 2) {
+    const auto neighbours = fine_grid->nodes->GetPoints(iPoint);
+    for (auto a : neighbours)
+      for (auto b : neighbours) {
+        if ((a >= b) || AreNeighbors(fine_grid, a, b)) continue;
+        for (auto m : fine_grid->nodes->GetPoints(a))
+          if ((m != iPoint) && AreNeighbors(fine_grid, m, b) && !AreNeighbors(fine_grid, m, iPoint))
+            cells.push_back({a, m, b});
+      }
+  }
+
+  /*--- Of the free cells, the one pressing hardest against what is already agglomerated, then the
+   *    lowest global index, so the choice does not depend on the partitioning. ---*/
+  const vector<unsigned long>* best = nullptr;
+  unsigned long bestContact = 0, bestKey = NO_CV;
+  for (const auto& cell : cells) {
+    bool free = true;
+    unsigned long contact = 0, key = fine_grid->nodes->GetGlobalIndex(iPoint);
+    for (auto kPoint : cell) {
+      key = std::min(key, fine_grid->nodes->GetGlobalIndex(kPoint));
+      free = free && !fine_grid->nodes->GetAgglomerate(kPoint) && fine_grid->nodes->GetDomain(kPoint) &&
+             GeometricalCheck(kPoint, fine_grid, config);
+      if (!free) break;
+      for (auto mPoint : fine_grid->nodes->GetPoints(kPoint)) contact += fine_grid->nodes->GetAgglomerate(mPoint);
+    }
+    if (!free) continue;
+    if (!best || (contact > bestContact) || ((contact == bestContact) && (key < bestKey))) {
+      best = &cell;
+      bestContact = contact;
+      bestKey = key;
+    }
+  }
+  return best;
+}
 
 CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, unsigned short iMesh) : CGeometry() {
   nDim = fine_grid->GetnDim();  // Write the number of dimensions of the coarse grid.
@@ -104,9 +489,6 @@ CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, un
       }
     }
   }
-
-  /*--- Index of a coarse CV that does not exist, and of a fine point with no parent yet. ---*/
-  constexpr auto NO_CV = std::numeric_limits<unsigned long>::max();
 
   /*--- Clear the parents the halo points were given when this fine grid was itself agglomerated.
    *    Everything below reads NO_CV as "not agglomerated on this rank". ---*/
@@ -387,6 +769,7 @@ CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, un
   vector<char> inCV(fine_grid->GetnPoint(), 0);
   vector<char> isCandidate(fine_grid->GetnPoint(), 0);
   vector<unsigned long> members, candidates;
+  vector<vector<unsigned long>> wholeCells;
   members.reserve(maxAgglomSize);
 
   /*--- A local frame at the seed: up to nDim of its incident edges, as mutually orthogonal as
@@ -433,6 +816,11 @@ CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, un
       };
 
       addMember(iPoint);
+
+      /*--- A seed standing in a free quadrilateral or hexahedron takes that element whole, so
+       *    leftover structured mesh is tiled by whole cells. ---*/
+      if (const auto* cell = BestWholeCell(iPoint, fine_grid, config, wholeCells))
+        for (auto kPoint : *cell) addMember(kPoint);
 
       edgeDir.clear();
       edgeLen.clear();
@@ -494,7 +882,7 @@ CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, un
         }
 
         unsigned long best = NO_CV;
-        unsigned short best_shared = 0;
+        unsigned short best_shared = 0, best_flush = 0;
         su2double best_dist = std::numeric_limits<su2double>::max();
 
         for (auto CVPoint : candidates) {
@@ -502,6 +890,27 @@ CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, un
 
           unsigned short shared = 0;
           for (auto jPoint : fine_grid->nodes->GetPoints(CVPoint)) shared += inCV[jPoint];
+          /*--- In 2D a CV of three or more nodes only takes nodes touching two members, so it cannot
+           *    grow into a chain. ---*/
+          if ((nDim == 2) && (nChildren >= 3) && (shared < 2)) continue;
+
+          /*--- A pair does not grow into a line of three, the third node then seeds a pair of its own,
+           *    so the cells of a row keep the phase of the cells beside them. ---*/
+          if ((nDim == 2) && (nChildren == 2) && (shared == 1)) {
+            const auto around = fine_grid->nodes->GetPoints(CVPoint);
+            const bool firstTouches = std::find(around.begin(), around.end(), members[0]) != around.end();
+            const auto tip = firstTouches ? members[0] : members[1], tail = firstTouches ? members[1] : members[0];
+            su2double along[MAXNDIM] = {0.0}, across[MAXNDIM] = {0.0};
+            for (unsigned short d = 0; d < nDim; ++d) {
+              along[d] = fine_grid->nodes->GetCoord(CVPoint, d) - fine_grid->nodes->GetCoord(tip, d);
+              across[d] = fine_grid->nodes->GetCoord(tip, d) - fine_grid->nodes->GetCoord(tail, d);
+            }
+            const su2double lenAlong = GeometryToolbox::Norm(nDim, along);
+            const su2double lenAcross = GeometryToolbox::Norm(nDim, across);
+            if ((lenAlong > 0.0) && (lenAcross > 0.0) &&
+                (GeometryToolbox::DotProduct(nDim, along, across) > 0.5 * lenAlong * lenAcross))
+              continue;
+          }
 
           /*--- Distance to the centroid in cells: the offset is scaled by the seed edge pointing
            *    most nearly along it. ---*/
@@ -522,9 +931,24 @@ CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, un
             dist = r * r;
           }
 
-          if ((shared > best_shared) || ((shared == best_shared) && (dist < best_dist))) {
+          /*--- Between equals, the node lying flush against the same neighbouring CVs as the members
+           *    keeps the cells of a structured mesh in line with those already made. ---*/
+          unsigned short flush = 0;
+          for (auto jPoint : fine_grid->nodes->GetPoints(CVPoint)) {
+            if (!fine_grid->nodes->GetAgglomerate(jPoint) || inCV[jPoint]) continue;
+            bool lies = false;
+            for (auto kPoint : members)
+              for (auto lPoint : fine_grid->nodes->GetPoints(kPoint))
+                lies = lies || ((lPoint != jPoint) && fine_grid->nodes->GetAgglomerate(lPoint) && !inCV[lPoint] &&
+                                (fine_grid->nodes->GetParent_CV(lPoint) == fine_grid->nodes->GetParent_CV(jPoint)));
+            flush += lies;
+          }
+
+          if ((shared > best_shared) || ((shared == best_shared) && (flush > best_flush)) ||
+              ((shared == best_shared) && (flush == best_flush) && (dist < best_dist))) {
             best = CVPoint;
             best_shared = shared;
+            best_flush = flush;
             best_dist = dist;
           }
         }
@@ -567,153 +991,12 @@ CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, un
 
   SetPoint_Connectivity(fine_grid);
 
-  /*--- Coarse CVs the repair passes must leave exactly as the agglomeration made them, and those
-   *    holding a boundary node at all. ---*/
-  vector<bool> mustStayAlone(nPointDomain, false);
-  vector<bool> cvOnBoundary(nPointDomain, false);
-  for (auto iCoarsePoint = 0ul; iCoarsePoint < nPointDomain; iCoarsePoint++)
-    for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(iCoarsePoint); iChildren++) {
-      const auto iFinePoint = nodes->GetChildren_CV(iCoarsePoint, iChildren);
-      if (mixedBC[iFinePoint] || onPeriodic[iFinePoint]) mustStayAlone[iCoarsePoint] = true;
-      if (onPhysBoundary[iFinePoint]) cvOnBoundary[iCoarsePoint] = true;
-    }
-
-  /*--- Which physical boundaries each coarse CV sits on, as a marker-set class. Comparing classes
-   *    keeps a merge inside one boundary. Halo points hold the parent sentinel and drop out. ---*/
-  vector<std::pair<unsigned long, unsigned short>> cvMarker;
-  for (auto iMarker = 0u; iMarker < fine_grid->GetnMarker(); iMarker++) {
-    if (config->GetMarker_All_KindBC(iMarker) == SEND_RECEIVE) continue;
-    for (auto iVertex = 0ul; iVertex < fine_grid->nVertex[iMarker]; iVertex++) {
-      const auto iParent = fine_grid->nodes->GetParent_CV(fine_grid->vertex[iMarker][iVertex]->GetNode());
-      if (iParent < nPointDomain) cvMarker.push_back({iParent, static_cast<unsigned short>(iMarker)});
-    }
-  }
-  const auto cvMarkerClass = MarkerSetClasses(nPointDomain, cvMarker);
-
-  /*--- Columns that never advanced past their seed layer, which are not stacks. ---*/
-  vector<bool> neverGrew(nPointDomain, false);
-  for (auto iCV : neverGrewCV)
-    if (iCV < nPointDomain) neverGrew[iCV] = true;
-
-  /*--- A boundary CV the paving built is the base of a stack and keeps its footprint. ---*/
-  auto isStackBase = [&](unsigned long iCoarsePoint) {
-    return cvOnBoundary[iCoarsePoint] && (iCoarsePoint >= firstLineCV) && (iCoarsePoint < endLineCV) &&
-           !neverGrew[iCoarsePoint];
-  };
-
-  /*--- The coarse connectivity only knows about CVs of this rank, so a CV reaching over a partition
-   *    boundary can look isolated. ---*/
-  vector<bool> touchesPartition(nPointDomain, false);
-  for (auto iCoarsePoint = 0ul; iCoarsePoint < nPointDomain; iCoarsePoint++) {
-    for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(iCoarsePoint); iChildren++) {
-      const auto iFinePoint = nodes->GetChildren_CV(iCoarsePoint, iChildren);
-      for (auto iFinePoint_Neighbor : fine_grid->nodes->GetPoints(iFinePoint)) {
-        if (fine_grid->nodes->GetParent_CV(iFinePoint_Neighbor) == NO_CV) {
-          touchesPartition[iCoarsePoint] = true;
-          break;
-        }
-      }
-      if (touchesPartition[iCoarsePoint]) break;
-    }
-  }
-
-  /*--- Whether jCV may take children from iCV: the agglomeration has not pinned it, and it sits on
-   *    the same boundaries. ---*/
-  auto mayMerge = [&](unsigned long iCV, unsigned long jCV) {
-    return !mustStayAlone[jCV] && !isStackBase(jCV) && (cvMarkerClass[jCV] == cvMarkerClass[iCV]);
-  };
-
-  /*--- Append one fine point to a coarse CV. ---*/
-  auto giveChild = [&](unsigned long iFinePoint, unsigned long toCV) {
-    const auto nChildren = nodes->GetnChildren_CV(toCV);
-    nodes->SetChildren_CV(toCV, nChildren, iFinePoint);
-    nodes->SetnChildren_CV(toCV, nChildren + 1);
-    fine_grid->nodes->SetParent_CV(iFinePoint, toCV);
-  };
-
-  /*--- Empty one coarse CV into another. ---*/
-  auto mergeInto = [&](unsigned long fromCV, unsigned long toCV) {
-    for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(fromCV); iChildren++)
-      giveChild(nodes->GetChildren_CV(fromCV, iChildren), toCV);
-    nodes->SetnChildren_CV(fromCV, 0);
-  };
-
-  /*--- Neighbour with the fewest children that may take this CV, NO_CV if there is none. Neighbours
-   *    an earlier merge in the same pass emptied are not revived. ---*/
-  auto smallestPartner = [&](unsigned long iCV, unsigned short maxPartnerSize, bool keepOffPartition) {
-    auto best = NO_CV;
-    auto best_nChildren = std::numeric_limits<unsigned short>::max();
-    for (auto jCV : nodes->GetPoints(iCV)) {
-      const auto nChildren = nodes->GetnChildren_CV(jCV);
-      if ((nChildren == 0) || (nChildren > maxPartnerSize) || (nChildren >= best_nChildren)) continue;
-      if (keepOffPartition && touchesPartition[jCV]) continue;
-      if (!mayMerge(iCV, jCV)) continue;
-      best_nChildren = nChildren;
-      best = jCV;
-    }
-    return best;
-  };
-
-  /*--- A CV with a single coarse neighbour is merged into it. ---*/
-
-  for (auto iCoarsePoint = 0ul; iCoarsePoint < nPointDomain; iCoarsePoint++) {
-    if (mustStayAlone[iCoarsePoint] || touchesPartition[iCoarsePoint]) continue;
-    if (nodes->GetnPoint(iCoarsePoint) != 1) continue;
-
-    const auto iTarget = nodes->GetPoint(iCoarsePoint, 0);
-    if (isStackBase(iCoarsePoint) || !mayMerge(iCoarsePoint, iTarget)) continue;
-    /*--- Two boundary rows that already hold more than one node each must never fuse into one
-     *    oversized CV. A genuine singleton leftover may still be absorbed. ---*/
-    if (cvOnBoundary[iCoarsePoint] && cvOnBoundary[iTarget] && (nodes->GetnChildren_CV(iCoarsePoint) > 1)) continue;
-
-    /*--- Make room in the target by handing its last children to its other neighbours. The merge
-     *    runs whether or not that succeeds, so the size limit can still be exceeded. ---*/
-    int nAfterMerge = nodes->GetnChildren_CV(iTarget) + nodes->GetnChildren_CV(iCoarsePoint);
-    for (auto jCoarsePoint : nodes->GetPoints(iTarget)) {
-      if (nAfterMerge <= maxAgglomSize) break;
-      /*--- The isolated CV hands anything it takes straight back below. ---*/
-      if ((jCoarsePoint == iCoarsePoint) || !mayMerge(iTarget, jCoarsePoint)) continue;
-
-      while ((nAfterMerge > maxAgglomSize) && (nodes->GetnChildren_CV(jCoarsePoint) < maxAgglomSize)) {
-        const auto nChildren = nodes->GetnChildren_CV(iTarget);
-        if (nChildren == 0) break;
-        giveChild(nodes->GetChildren_CV(iTarget, nChildren - 1), jCoarsePoint);
-        nodes->SetnChildren_CV(iTarget, nChildren - 1);
-        nAfterMerge--;
-      }
-    }
-
-    mergeInto(iCoarsePoint, iTarget);
-  }
-
-  /*--- A CV left holding a single child joins the neighbour with the fewest, even where that takes
-   the neighbour one past maxAgglomSize. ---*/
-
-  for (auto iCoarsePoint = 0ul; iCoarsePoint < nPointDomain; iCoarsePoint++) {
-    if (nodes->GetnChildren_CV(iCoarsePoint) != 1) continue;
-    if (mustStayAlone[iCoarsePoint] || isStackBase(iCoarsePoint)) continue;
-    /*--- Already handled above, or truly islanded. ---*/
-    if (nodes->GetnPoint(iCoarsePoint) <= 1) continue;
-
-    const auto iTarget = smallestPartner(iCoarsePoint, std::numeric_limits<unsigned short>::max(), false);
-    if (iTarget != NO_CV) mergeInto(iCoarsePoint, iTarget);
-  }
-
-  /*--- Merge a paved CV of at most SMALL_STACK_CV children into an equally small neighbour, which
-   the two passes above do not reach. Two of them can never exceed maxAgglomSize together. ---*/
-
-  constexpr unsigned short SMALL_STACK_CV = 2; /*!< \brief The block size a narrow stack emits
-                                                     between flushes; see BlockFor. */
-
-  for (auto iCoarsePoint = 0ul; iCoarsePoint < nPointDomain; iCoarsePoint++) {
-    const auto nChildren = nodes->GetnChildren_CV(iCoarsePoint);
-    if ((nChildren == 0) || (nChildren > SMALL_STACK_CV)) continue;
-    if (mustStayAlone[iCoarsePoint] || isStackBase(iCoarsePoint) || touchesPartition[iCoarsePoint]) continue;
-    /*--- Interior stack fragments only, a boundary row keeps its footprint. ---*/
-    if (cvOnBoundary[iCoarsePoint]) continue;
-
-    const auto iTarget = smallestPartner(iCoarsePoint, SMALL_STACK_CV, true);
-    if (iTarget != NO_CV) mergeInto(iCoarsePoint, iTarget);
+  {
+    CCoarseRepair repair(*this, fine_grid, config, mixedBC, onPeriodic, onPhysBoundary, neverGrewCV, firstLineCV,
+                         endLineCV);
+    repair.MergeSingleChildren();
+    repair.MergeTrapped();
+    repair.FreeEnclosedHalos(Index_CoarseCV);
   }
 
   /*--- Compact the coarse numbering, squeezing out the indices the repair passes emptied. The
@@ -914,8 +1197,7 @@ CMultiGridGeometry::CMultiGridGeometry(CGeometry* fine_grid, CConfig* config, un
   if (iMesh != MESH_0) {
     /*--- Seed the coarse-level CFL with the same per-level reduction CMultiGridIntegration
           applies after every cycle. ---*/
-    const su2double scale = max(su2double(1e-6), min(su2double(1.0), config->GetMGOptions().MG_CflScaling[iMesh - 1]));
-    config->SetCFL(iMesh, config->GetCFL(iMesh - 1) * scale);
+    config->SetCFL(iMesh, config->GetCFL(iMesh - 1) * config->GetMGOptions().MG_CflScaling[iMesh - 1]);
   }
 
   const su2double ratio = su2double(Global_nPointFine) / su2double(Global_nPointCoarse);
@@ -996,6 +1278,7 @@ vector<char> CMultiGridGeometry::FindMixedBoundaryNodes(const CGeometry* fine_gr
     const auto bc = static_cast<short>(config->GetMarker_All_KindBC(iMarker));
     for (auto iVertex = 0ul; iVertex < fine_grid->GetnVertex(iMarker); iVertex++) {
       const auto iPoint = fine_grid->vertex[iMarker][iVertex]->GetNode();
+      if (AbsorbedSymmetry(fine_grid, config, iPoint, iMarker)) continue;
       if (firstBC[iPoint] < 0)
         firstBC[iPoint] = bc;
       else if (firstBC[iPoint] != bc)
@@ -1125,7 +1408,7 @@ void CMultiGridGeometry::SetPoint_Connectivity(const CGeometry* fine_grid) {
         const auto iParent = fine_grid->nodes->GetParent_CV(iFinePoint_Neighbor);
         /*--- Skip neighbors whose parent is not known yet, halo points still hold the sentinel until
          the MPI relay has run. ---*/
-        if (iParent == std::numeric_limits<unsigned long>::max()) continue;
+        if (iParent == NO_CV) continue;
         /*--- If it is not the target coarse point, it is a coarse neighbor. ---*/
         if (iParent != iCoarsePoint) {
           /*--- Avoid duplicates. ---*/
@@ -1540,19 +1823,6 @@ su2double CMultiGridGeometry::ComputeLocalCurvature(const CGeometry* fine_grid, 
 
 namespace {
 
-/*--- Unit normal of a boundary at a vertex, false if the marker does not reach iPoint. Boundary
- *    normals point into the domain. ---*/
-bool VertexUnitNormal(const CGeometry* grid, unsigned short nDim, unsigned long iPoint, unsigned short iMarker,
-                      su2double* unitNormal) {
-  const long iVertex = grid->nodes->GetVertex(iPoint, iMarker);
-  if (iVertex == -1) return false;
-  grid->vertex[iMarker][iVertex]->GetNormal(unitNormal);
-  const su2double nrm = GeometryToolbox::Norm(nDim, unitNormal);
-  if (nrm <= 0.0) return false;
-  for (unsigned short d = 0; d < nDim; ++d) unitNormal[d] /= nrm;
-  return true;
-}
-
 /*--- Fine layers the next coarse CV of a column holds: two, or one if that would exceed the
  *    agglomeration size limit. ---*/
 unsigned long BlockFor(short int maxAgglomSize, size_t width) {
@@ -1666,11 +1936,13 @@ CMultiGridGeometry::CFrontSeeds CMultiGridGeometry::SeedFrontNodes(const CGeomet
 
       std::array<su2double, MAXNDIM> n0{};
       for (unsigned short d = 0; d < nDim; ++d) n0[d] = Normal[d];
+
       seeds.node.push_back(iPoint);
       seeds.normal.push_back(n0);
       seeds.strength.push_back(strength);
       /*--- Paving order: a no-slip wall first, a slip wall next, everything else last. ---*/
-      seeds.tier.push_back(config->GetViscous_Wall(iMarker) ? 0 : (bc == EULER_WALL) ? 1 : 2);
+      const bool slipWall = (bc == EULER_WALL) || (bc == SYMMETRY_PLANE);
+      seeds.tier.push_back(config->GetViscous_Wall(iMarker) ? 0 : slipWall ? 1 : 2);
       taken[iPoint] = 1;
     }
   }
@@ -1904,6 +2176,102 @@ vector<vector<unsigned long>> CMultiGridGeometry::BuildFrontPatches(const CFront
   return groups;
 }
 
+namespace {
+
+/*--- Pairs each column a single node wide with a neighbouring column it stands beside on every layer,
+ *    another narrow one first, then a wide one; -1 where a column has no partner. ---*/
+vector<long> PairNarrowColumns(const CGeometry* fine_grid, const vector<vector<vector<unsigned long>>>& byLayer,
+                               const vector<char>& isSeeded, const vector<char>& tierOf,
+                               const vector<unsigned long>& columnOf, size_t maxOversize) {
+  const auto nColumn = byLayer.size();
+  vector<long> partnerOf(nColumn, -1);
+
+  auto isNarrow = [&](unsigned long iColumn) {
+    return isSeeded[iColumn] && (byLayer[iColumn].size() > 1) && (byLayer[iColumn][0].size() == 1);
+  };
+
+  /*--- Both columns must stand shoulder to shoulder over every layer they share, otherwise the
+   *    cells the merge makes are not compact. ---*/
+  auto aligned = [&](unsigned long iColumn, unsigned long jColumn) {
+    const auto nCommon = std::min(byLayer[iColumn].size(), byLayer[jColumn].size());
+    for (auto iLayer = 1ul; iLayer < nCommon; ++iLayer) {
+      const auto iPoint = byLayer[iColumn][iLayer].front();
+      const auto& jLayer = byLayer[jColumn][iLayer];
+      bool touch = false;
+      for (auto kPoint : fine_grid->nodes->GetPoints(iPoint))
+        touch = touch || (std::find(jLayer.begin(), jLayer.end(), kPoint) != jLayer.end());
+      if (!touch) return false;
+    }
+    return nCommon > 1;
+  };
+
+  /*--- Taken in global index order, so the pairing does not depend on the partitioning. ---*/
+  vector<unsigned long> narrow;
+  for (auto iColumn = 0ul; iColumn < nColumn; ++iColumn)
+    if (isNarrow(iColumn)) narrow.push_back(iColumn);
+  std::sort(narrow.begin(), narrow.end(), [&](unsigned long a, unsigned long b) {
+    return fine_grid->nodes->GetGlobalIndex(byLayer[a][0].front()) <
+           fine_grid->nodes->GetGlobalIndex(byLayer[b][0].front());
+  });
+
+  /*--- A column a narrow one may lean on when no narrow neighbour is left: seeded, grown, and
+   *    narrow enough that the merged block stays within the oversize limit. ---*/
+  auto isWide = [&](unsigned long iColumn) {
+    return isSeeded[iColumn] && (byLayer[iColumn].size() > 1) && (byLayer[iColumn][0].size() > 1) &&
+           (2 * (byLayer[iColumn][0].size() + 1) <= maxOversize);
+  };
+
+  /*--- Narrow neighbours pair first, the narrow columns left over then join a wide one. ---*/
+  for (const bool toWide : {false, true}) {
+    for (auto iColumn : narrow) {
+      if (partnerOf[iColumn] >= 0) continue;
+      auto best = NO_CV;
+      auto bestKey = std::numeric_limits<unsigned long>::max();
+
+      for (auto jPoint : fine_grid->nodes->GetPoints(byLayer[iColumn][1].front())) {
+        const auto jColumn = columnOf[jPoint];
+        if ((jColumn == NO_CV) || (jColumn == iColumn) || (partnerOf[jColumn] >= 0)) continue;
+        if (toWide ? !isWide(jColumn) : !isNarrow(jColumn)) continue;
+        /*--- The column above a corner, tier 0, may pair with either side. ---*/
+        if ((tierOf[jColumn] != tierOf[iColumn]) && (tierOf[jColumn] != 0) && (tierOf[iColumn] != 0)) continue;
+        if (!aligned(iColumn, jColumn)) continue;
+
+        const auto key = fine_grid->nodes->GetGlobalIndex(byLayer[jColumn][0].front());
+        if (key < bestKey) {
+          bestKey = key;
+          best = jColumn;
+        }
+      }
+
+      if (best == NO_CV) continue;
+      partnerOf[iColumn] = static_cast<long>(best);
+      partnerOf[best] = static_cast<long>(iColumn);
+    }
+  }
+  return partnerOf;
+}
+
+/*--- The neighbour of a point most aligned with a direction, NO_CV if none lies ahead of it. ---*/
+unsigned long NextAlong(const CGeometry* grid, unsigned long iPoint, const su2double* dir) {
+  const auto nDim = grid->GetnDim();
+  auto next = NO_CV;
+  su2double bestAlign = 0.0;
+  for (auto jPoint : grid->nodes->GetPoints(iPoint)) {
+    su2double step[3] = {0.0};
+    GeometryToolbox::Distance(nDim, grid->nodes->GetCoord(jPoint), grid->nodes->GetCoord(iPoint), step);
+    const su2double len = GeometryToolbox::Norm(nDim, step);
+    if (len <= 0.0) continue;
+    const su2double align = GeometryToolbox::DotProduct(nDim, step, dir) / len;
+    if (align > bestAlign) {
+      bestAlign = align;
+      next = jPoint;
+    }
+  }
+  return next;
+}
+
+}  // namespace
+
 string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, const CGeometry* fine_grid,
                                                const CConfig* config, unsigned short iMesh, const vector<char>& mixedBC,
                                                const vector<char>& onPhysBoundary, const vector<char>& onPeriodic,
@@ -1913,9 +2281,15 @@ string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, co
   const auto nPointFine = fine_grid->GetnPoint();
   constexpr auto NO_COLUMN = std::numeric_limits<unsigned long>::max();
   const short int maxAgglomSize = MaxAgglomSize(nDim);
+  /*--- Largest CV a parity leftover may form by joining its neighbour. ---*/
+  const size_t maxOversize = 3 * maxAgglomSize / 2;
 
   /*--- SeedFrontNodes returns the seeds ordered by anisotropy. ---*/
-  const auto seeds = SeedFrontNodes(fine_grid, config);
+  auto seeds = SeedFrontNodes(fine_grid, config);
+
+  /*--- A node where two conditions meet stays a CV of its own, and the column above it is paved
+   *    before any other, so no column from either side reaches over to the other. ---*/
+  for (auto si = 0ul; si < seeds.node.size(); ++si) seeds.tier[si] = mixedBC[seeds.node[si]] ? 0 : seeds.tier[si] + 1;
   vector<CWalkState> walkOf;
   const auto patches = BuildFrontPatches(seeds, fine_grid, config, mixedBC, walkOf);
 
@@ -2035,7 +2409,7 @@ string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, co
 
   /*--- One tier is paved out everywhere before the next starts, so an inherited column belongs to
    *    the tier that is running. ---*/
-  constexpr char N_TIER = 3;
+  constexpr char N_TIER = 4;
   vector<unsigned long> active;
   for (char tier = 0; tier < N_TIER; ++tier) {
     /*--- The columns of this tier still advancing, in seed order. A column that stops drops out at
@@ -2148,7 +2522,7 @@ string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, co
 
               if (admissible(best)) {
                 candidates.push_back(best);
-                stepDir.push_back(bestStep);
+                stepDir.push_back(marching);
               } else if (!fine_grid->nodes->GetDomain(best) && (haloSlot[best] >= 0) &&
                          (haloClaim[best] == NO_COLUMN)) {
                 haloWanted.push_back(best);
@@ -2164,10 +2538,39 @@ string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, co
             std::sort(distinct.begin(), distinct.end());
             distinct.erase(std::unique(distinct.begin(), distinct.end()), distinct.end());
             if (distinct.size() != width) return false;
-            return true;
+            /*--- The layer must stay connected, or its blocks split into strands. ---*/
+            vector<unsigned long> reached(1, distinct[0]);
+            for (size_t k = 0; k < reached.size(); ++k)
+              for (auto jPoint : fine_grid->nodes->GetPoints(reached[k]))
+                if (std::binary_search(distinct.begin(), distinct.end(), jPoint) &&
+                    (std::find(reached.begin(), reached.end(), jPoint) == reached.end()))
+                  reached.push_back(jPoint);
+            return reached.size() == width;
           };
 
-          if (complete(candidates)) {
+          /*--- A column follows the stiff direction of the mesh. A step whose edges couple far more
+           *    weakly than the stiffest edge at their node runs along a thin layer, not across it,
+           *    and is left to a column crossing that layer. ---*/
+          auto stiffStep = [&](const vector<unsigned long>& set) {
+            constexpr passivedouble STIFF_FRACTION = 0.1;
+            passivedouble ratio = 0.0;
+            for (auto iPoint : layer[iColumn]) {
+              passivedouble wStep = 0.0, wMax = 0.0;
+              for (auto iNeigh = 0u; iNeigh < fine_grid->nodes->GetnPoint(iPoint); ++iNeigh) {
+                const auto jPoint = fine_grid->nodes->GetPoint(iPoint, iNeigh);
+                const auto iEdge = fine_grid->nodes->GetEdge(iPoint, iNeigh);
+                const passivedouble w = SU2_TYPE::GetValue(
+                    GeometryToolbox::Norm(nDim, fine_grid->edges->GetNormal(iEdge)) *
+                    (1.0 / fine_grid->nodes->GetVolume(iPoint) + 1.0 / fine_grid->nodes->GetVolume(jPoint)));
+                wMax = std::max(wMax, w);
+                if (std::find(set.begin(), set.end(), jPoint) != set.end()) wStep = std::max(wStep, w);
+              }
+              ratio += (wMax > 0.0) ? wStep / wMax : 1.0;
+            }
+            return ratio >= STIFF_FRACTION * passivedouble(layer[iColumn].size());
+          };
+
+          if (complete(candidates) && stiffStep(candidates)) {
             for (auto jPoint : candidates) {
               columnOf[jPoint] = iColumn;
               layerOf[jPoint] = iRound;
@@ -2328,6 +2731,16 @@ string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, co
     }
   }
 
+  /*--- Last-layer nodes whose next step, the way they travel, lands on free mesh. ---*/
+  vector<char> openAhead(nPointFine, 0);
+  for (auto iColumn = 0ul; iColumn < layer.size(); ++iColumn) {
+    for (size_t k = 0; k < layer[iColumn].size(); ++k) {
+      const auto iPoint = layer[iColumn][k];
+      const auto next = NextAlong(fine_grid, iPoint, dirOf[iColumn][k].data());
+      openAhead[iPoint] = (next != NO_CV) && admissible(next);
+    }
+  }
+
   /*--- Gather each column by layer. ---*/
   const auto nColumn = layer.size();
   vector<vector<vector<unsigned long>>> byLayer(nColumn);
@@ -2337,6 +2750,11 @@ string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, co
     if (byLayer[iColumn].size() <= layerOf[iPoint]) byLayer[iColumn].resize(layerOf[iPoint] + 1);
     byLayer[iColumn][layerOf[iPoint]].push_back(iPoint);
   }
+
+  /*--- A boundary run with an odd number of seeds, and every node where two boundaries meet,
+   *    leaves one column a single node wide. Two such columns side by side are emitted together,
+   *    so the domain gets square cells instead of a file of narrow ones. ---*/
+  const auto partnerOf = PairNarrowColumns(fine_grid, byLayer, isSeeded, tierOf, columnOf, maxOversize);
 
   auto emitGroup = [&](const vector<unsigned long>& group) {
     nodes->SetChildren_CV(Index_CoarseCV, group);
@@ -2350,11 +2768,12 @@ string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, co
 
   auto minDepth = std::numeric_limits<unsigned long>::max(), maxDepth = 0ul;
   vector<unsigned long> group;
+  vector<vector<unsigned long>> paired;
 
   /*--- Hand a set of nodes out as coarse CVs, each connected and within the size limit. ---*/
   vector<char> inSet(nPointFine, 0);
   vector<unsigned long> chunk, stack;
-  auto emitConnected = [&](const vector<unsigned long>& set) {
+  auto emitConnected = [&](const vector<unsigned long>& set, size_t maxSize) {
     for (auto iPoint : set) inSet[iPoint] = 1;
 
     for (auto iSeed : set) {
@@ -2363,13 +2782,13 @@ string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, co
       stack.assign(1, iSeed);
       inSet[iSeed] = 0;
 
-      while (!stack.empty() && (chunk.size() < static_cast<size_t>(maxAgglomSize))) {
+      while (!stack.empty() && (chunk.size() < maxSize)) {
         const auto iPoint = stack.back();
         stack.pop_back();
         chunk.push_back(iPoint);
         for (auto jPoint : fine_grid->nodes->GetPoints(iPoint)) {
           if (!inSet[jPoint]) continue;
-          if (chunk.size() + stack.size() >= static_cast<size_t>(maxAgglomSize)) break;
+          if (chunk.size() + stack.size() >= maxSize) break;
           inSet[jPoint] = 0;
           stack.push_back(jPoint);
         }
@@ -2395,7 +2814,8 @@ string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, co
 
     auto iLayer = 0ul;
     if (isSeeded[iColumn]) {
-      /*--- The boundary row is a coarse CV of its own, which fixes the footprint above it. ---*/
+      /*--- The boundary row is a coarse CV of its own, which fixes the footprint above it. A
+       *    paired column keeps its own row, which may hold a boundary condition of its own. ---*/
       const auto baseCV = emitGroup(layers[0]);
       ct[P_CVS]++;
       ct[P_COVERED] += layers[0].size();
@@ -2403,22 +2823,58 @@ string CMultiGridGeometry::PaveAdvancingFronts(unsigned long& Index_CoarseCV, co
       iLayer = 1;
     }
 
+    /*--- Of a pair, the column of lower index emits what stands above both boundary rows. ---*/
+    if ((partnerOf[iColumn] >= 0) && (partnerOf[iColumn] < static_cast<long>(iColumn))) continue;
+
+    const auto* emitted = &layers;
+    /*--- The block depth follows the widest of the columns, as it would for each on its own. ---*/
+    auto blockWidth = layers.back().size();
+    auto maxSize = static_cast<size_t>(maxAgglomSize);
+    if (partnerOf[iColumn] > static_cast<long>(iColumn)) {
+      const auto& other = byLayer[partnerOf[iColumn]];
+      paired = layers;
+      for (auto k = 1ul; k < other.size(); ++k) {
+        if (k < paired.size())
+          paired[k].insert(paired[k].end(), other[k].begin(), other[k].end());
+        else
+          paired.push_back(other[k]);
+      }
+      emitted = &paired;
+      blockWidth = std::max(blockWidth, other.back().size());
+      /*--- A narrow column leaning on a wide one is a parity strip, its cells may be oversized. ---*/
+      if (blockWidth > 1) maxSize = maxOversize;
+    }
+    const auto block = BlockFor(maxAgglomSize, blockWidth);
+
     /*--- Above it, consecutive layers are blocked so the coarse cell coarsens by the same ratio
      *    along the column as the patch does across it. ---*/
-    while (iLayer < layers.size()) {
+    while (iLayer < emitted->size()) {
       group.clear();
-      const auto block = BlockFor(maxAgglomSize, layers[iLayer].size());
-      for (auto k = 0ul; (k < block) && (iLayer < layers.size()); ++k) {
-        if (!group.empty() && (group.size() + layers[iLayer].size() > static_cast<size_t>(maxAgglomSize))) break;
-        group.insert(group.end(), layers[iLayer].begin(), layers[iLayer].end());
+      auto groupSize = maxSize;
+      for (auto k = 0ul; (k < block) && (iLayer < emitted->size()); ++k) {
+        if (!group.empty() && (group.size() + (*emitted)[iLayer].size() > maxSize)) break;
+        group.insert(group.end(), (*emitted)[iLayer].begin(), (*emitted)[iLayer].end());
         iLayer++;
       }
       /*--- A single layer wider than the limit still has to go somewhere. ---*/
       if (group.empty()) {
-        group = layers[iLayer];
+        group = (*emitted)[iLayer];
         iLayer++;
       }
-      emitConnected(group);
+      /*--- An odd last layer facing free mesh is left to the domain pass, which can pair it with
+       *    that mesh. Otherwise it joins the block below instead of standing one layer thick. ---*/
+      if ((block > 1) && (iLayer + 1 == emitted->size())) {
+        bool open = true;
+        for (auto iPoint : emitted->back()) open = open && openAhead[iPoint];
+        if (open) {
+          iLayer++;
+        } else if (group.size() + emitted->back().size() <= static_cast<size_t>(maxOversize)) {
+          group.insert(group.end(), emitted->back().begin(), emitted->back().end());
+          groupSize = group.size();
+          iLayer++;
+        }
+      }
+      emitConnected(group, groupSize);
     }
   }
   if (minDepth == std::numeric_limits<unsigned long>::max()) minDepth = 0;

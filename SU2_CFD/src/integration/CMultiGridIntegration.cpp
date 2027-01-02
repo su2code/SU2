@@ -457,7 +457,8 @@ void CMultiGridIntegration::MultiGrid_Iteration(CGeometry ****geometry,
   /*--- Coarse-level residuals are per-rank partial sums; reduce once so the promotion criterion
    *    agrees on every rank. The smoothing early exit already reduces when it is on. ---*/
 
-  if (fmg_warmup && !config[iZone]->GetMGOptions().MG_Smooth_EarlyExit) {
+  if (fmg_warmup && !config[iZone]->GetMGOptions().MG_Smooth_EarlyExit &&
+      !config[iZone]->GetMGOptions().MG_Smooth_Output) {
     solver_container[iZone][iInst][FinestMesh][Solver_Position]->SetResidual_RMS(
         geometry[iZone][iInst][FinestMesh], config[iZone], true);
   }
@@ -655,13 +656,15 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
 
     Space_Integration(geometry_fine, solver_container_fine, numerics_fine, config, iMesh, NO_RK_ITER, RunTime_EqSystem);
 
-    /*--- LinSysRes = R(u_N) here, before tau is added by SetResidual_Term. ---*/
-    BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
-      lastPreSmoothRMS[iMesh][1] = ComputeLinSysResRMS(solver_fine);
-    }
-    END_SU2_OMP_SAFE_GLOBAL_ACCESS
-
     SetResidual_Term(geometry_fine, solver_fine);
+
+    const auto& mgOpts = config->GetMGOptions();
+
+    /*--- Defect left by the pre-smoothing, forcing term included. ---*/
+    if (mgOpts.MG_Smooth_Output) {
+      const su2double defect = sqrt(solver_fine->LinSysRes.squaredNorm() / geometry_fine->GetGlobal_nPointDomain());
+      SU2_OMP_SAFE_GLOBAL_ACCESS(lastPreSmoothRMS[iMesh][1] = SU2_TYPE::GetValue(defect);)
+    }
 
     /*--- Compute $r_(k+1) = F_(k+1)(I^(k+1)_k u_k)$ ---*/
 
@@ -710,7 +713,6 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
 
     GetProlongated_Correction(RunTime_EqSystem, solver_fine, solver_coarse, geometry_fine, geometry_coarse, config);
 
-    const auto& mgOpts = config->GetMGOptions();
     SmoothProlongated_Correction(RunTime_EqSystem, solver_fine, geometry_fine, mgOpts.MG_CorrecSmooth[iMesh], mgOpts.MG_Smooth_Coeff, config, iMesh);
 
     SetProlongated_Correction(solver_fine, geometry_fine, config, iMesh);
@@ -801,7 +803,8 @@ void CMultiGridIntegration::PreSmoothing(unsigned short RunTime_EqSystem,
 
   const auto& mgOpts = config->GetMGOptions();
   const bool classical_rk4 = (config->GetKind_TimeIntScheme() == CLASSICAL_RK4_EXPLICIT);
-  const unsigned short nPreSmooth = mgOpts.MG_PreSmooth[iMesh];
+  /*--- The coarsest level is smoothed at least once. ---*/
+  const unsigned short nPreSmooth = max<unsigned short>(mgOpts.MG_PreSmooth[iMesh], (iMesh == config->GetnMGLevels()) ? 1 : 0);
   const unsigned long timeIter = config->GetTimeIter();
   const bool early_exit = mgOpts.MG_Smooth_EarlyExit && (nPreSmooth > 1);
   const bool need_per_step_rms = early_exit || mgOpts.MG_Smooth_Output;
