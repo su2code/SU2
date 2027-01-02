@@ -98,13 +98,19 @@ constexpr passivedouble AVOGAD_CONSTANT = 6.0221415E26;       /*!< \brief Avogad
 constexpr passivedouble FUND_ELEC_CHARGE_CGS = 4.8032047E-10; /*!< \brief Fundamental electric charge in CGS units, cm^(3/2) g^(1/2) s^(-1). */
 constexpr passivedouble STD_REF_TEMP = 298.15;  /*!< \brief Standard reference temperature for enthalpy in Kelvin. */
 
+#ifndef SU2_MAX_TRANSPORTED_SPECIES
+#define SU2_MAX_TRANSPORTED_SPECIES 20
+#endif
 /*!
  * \brief Maximum number of transported species (scalar equations of the species model).
- * \note Sizes the stack storage of the species edge-flux kernel and the static arrays of the species solver. It
- *       must not exceed the limits of the linear algebra (CSysMatrix::MAXNVAR), the multigrid and the limiters;
- *       static_asserts at those places fail to compile when it does, and name the limit to raise.
+ * \note Set with the Meson option -Dmax-species. The static arrays of the linear algebra, gradients, limiters,
+ *       multigrid and adjoint are sized from it.
  */
-constexpr unsigned short MAX_TRANSPORTED_SPECIES = 20;
+constexpr unsigned short MAX_TRANSPORTED_SPECIES = SU2_MAX_TRANSPORTED_SPECIES;
+/*! \brief Maximum number of primitive variables of the NEMO solver, which include its species. */
+constexpr unsigned short MAX_NEMO_VARS = 25;
+/*! \brief Maximum number of variables of any solver, set by NEMO or by the transported species. */
+constexpr unsigned short MAX_SOLVER_VARS = std::max(MAX_NEMO_VARS, MAX_TRANSPORTED_SPECIES);
 constexpr passivedouble EPS = 1.0E-16;        /*!< \brief Error scale. */
 constexpr passivedouble TURB_EPS = 1.0E-16;   /*!< \brief Turbulent Error scale. */
 
@@ -950,6 +956,7 @@ enum class CENTERED {
   JST_MAT,        /*!< \brief JST with matrix dissipation. */
   JST_KE,         /*!< \brief Kinetic Energy preserving Jameson-Smith-Turkel centered numerical method. */
   LD2,            /*!< \brief Low-Dissipation Low-Dispersion (LD2) centered scheme. */
+  KEEP,           /*!< \brief Kinetic Energy and Entropy Preserving centered scheme (Kuya et al., JCP 2023). */
   CDS             /*!< \brief Central Difference Scheme used for pressure based solver. */
 };
 static const MapType<std::string, CENTERED> Centered_Map = {
@@ -959,6 +966,7 @@ static const MapType<std::string, CENTERED> Centered_Map = {
   MakePair("JST_MAT", CENTERED::JST_MAT)
   MakePair("LAX-FRIEDRICH", CENTERED::LAX)
   MakePair("LD2", CENTERED::LD2)
+  MakePair("KEEP", CENTERED::KEEP)
   MakePair("CDS", CENTERED::CDS)
 };
 
@@ -1660,10 +1668,9 @@ struct CanteraOptions {
   unsigned short n_species_names = 0;              /*!< \brief Number of species names. */
   std::string* species_names = nullptr;            /*!< \brief Names of the species, the last one is the remainder. */
   bool combustion = false;                         /*!< \brief Add the chemical source terms to the species equations. */
-  su2double spark_temperature = 1000.0;            /*!< \brief Temperature inside the spark region while it is active. */
-  bool source_jacobian = true;                     /*!< \brief Diagonal chemical sink Jacobian in the implicit species equations. */
   su2double min_temperature = 500.0;               /*!< \brief Temperature below which the chemistry is skipped. */
   bool correction_velocity = true;                 /*!< \brief Correction velocity of the species diffusion fluxes. */
+  bool block_preconditioner = false;               /*!< \brief Precondition the species with full blocks. */
 };
 
 /*!
@@ -1682,6 +1689,18 @@ static const MapType<std::string, TURB_SGS_MODEL> SGS_Model_Map = {
   MakePair("SMAGORINSKY",  TURB_SGS_MODEL::SMAGORINSKY)
   MakePair("WALE",         TURB_SGS_MODEL::WALE)
   MakePair("VREMAN",       TURB_SGS_MODEL::VREMAN)
+};
+
+/*!
+ * \brief Running-average methods for the TIME_AVERAGE volume output fields (see COutput::SetAvgVolumeOutputValue).
+ */
+enum class TIME_AVG_METHOD {
+  CUMULATIVE,   /*!< \brief Every sample has the same weight 1/N. */
+  EXPONENTIAL   /*!< \brief Exponential moving average, every new sample has the fixed weight TIME_AVG_EXP_CONST. */
+};
+static const MapType<std::string, TIME_AVG_METHOD> TimeAvgMethod_Map = {
+  MakePair("CUMULATIVE",  TIME_AVG_METHOD::CUMULATIVE)
+  MakePair("EXPONENTIAL", TIME_AVG_METHOD::EXPONENTIAL)
 };
 
 /*!
@@ -2225,6 +2244,18 @@ static const MapType<std::string, INLET_TYPE> Inlet_Map = {
 };
 
 /*!
+ * \brief Velocity of the backflow that enters a static-pressure outlet from its reservoir (MARKER_OUTLET_BACKFLOW).
+ */
+enum class OUTLET_BACKFLOW_TYPE {
+  DIRECTION,           /*!< \brief Along the given direction (zero: inward normal), no other velocity. */
+  INTERIOR_TANGENTIAL, /*!< \brief Along the inward normal, plus the tangential velocity of the interior. */
+};
+static const MapType<std::string, OUTLET_BACKFLOW_TYPE> OutletBackflow_Map = {
+  MakePair("DIRECTION", OUTLET_BACKFLOW_TYPE::DIRECTION)
+  MakePair("INTERIOR_TANGENTIAL", OUTLET_BACKFLOW_TYPE::INTERIOR_TANGENTIAL)
+};
+
+/*!
  * \brief Types outlet boundary treatments
  */
 enum class INC_OUTLET_TYPE {
@@ -2434,10 +2465,14 @@ enum class OUTPUT_TYPE {
   PARAVIEW_XML,            /*!< \brief Paraview XML with binary data format */
   SURFACE_PARAVIEW_XML,    /*!< \brief Surface Paraview XML with binary data format */
   PARAVIEW_MULTIBLOCK,     /*!< \brief Paraview XML Multiblock */
+  PARAVIEW_HDF,            /*!< \brief Paraview HDF5 time series with the mesh in one master file */
+  PARAVIEW_PARALLEL,       /*!< \brief Paraview parallel XML (.pvtu), one piece per rank. */
+  SURFACE_PARAVIEW_PARALLEL, /*!< \brief Surface Paraview parallel XML (.pvtu), one piece per rank. */
   CGNS,                    /*!< \brief CGNS format. */
   SURFACE_CGNS,            /*!< \brief CGNS format. */
   STL_ASCII,               /*!< \brief STL ASCII format for surface solution output. */
   STL_BINARY,              /*!< \brief STL binary format for surface solution output. Not implemented yet. */
+  RESTART_AVERAGES,        /*!< \brief SU2 binary file of the running averages, to continue them on restart. */
 };
 static const MapType<std::string, OUTPUT_TYPE> Output_Map = {
   MakePair("TECPLOT_ASCII", OUTPUT_TYPE::TECPLOT_ASCII)
@@ -2453,6 +2488,9 @@ static const MapType<std::string, OUTPUT_TYPE> Output_Map = {
   MakePair("PARAVIEW", OUTPUT_TYPE::PARAVIEW_XML)
   MakePair("SURFACE_PARAVIEW", OUTPUT_TYPE::SURFACE_PARAVIEW_XML)
   MakePair("PARAVIEW_MULTIBLOCK", OUTPUT_TYPE::PARAVIEW_MULTIBLOCK)
+  MakePair("PARAVIEW_HDF", OUTPUT_TYPE::PARAVIEW_HDF)
+  MakePair("PARAVIEW_PARALLEL", OUTPUT_TYPE::PARAVIEW_PARALLEL)
+  MakePair("SURFACE_PARAVIEW_PARALLEL", OUTPUT_TYPE::SURFACE_PARAVIEW_PARALLEL)
   MakePair("MESH", OUTPUT_TYPE::MESH)
   MakePair("MESH_BINARY", OUTPUT_TYPE::MESH_BINARY)
   MakePair("RESTART_ASCII", OUTPUT_TYPE::RESTART_ASCII)
@@ -2461,6 +2499,7 @@ static const MapType<std::string, OUTPUT_TYPE> Output_Map = {
   MakePair("SURFACE_CGNS", OUTPUT_TYPE::SURFACE_CGNS)
   MakePair("STL_ASCII", OUTPUT_TYPE::STL_ASCII)
   MakePair("STL_BINARY", OUTPUT_TYPE::STL_BINARY)
+  MakePair("RESTART_AVERAGES", OUTPUT_TYPE::RESTART_AVERAGES)
 };
 
 /*!
@@ -2475,6 +2514,9 @@ inline bool isParaview(OUTPUT_TYPE format) {
     case OUTPUT_TYPE::PARAVIEW_XML:
     case OUTPUT_TYPE::SURFACE_PARAVIEW_XML:
     case OUTPUT_TYPE::PARAVIEW_MULTIBLOCK:
+    case OUTPUT_TYPE::PARAVIEW_HDF:
+    case OUTPUT_TYPE::PARAVIEW_PARALLEL:
+    case OUTPUT_TYPE::SURFACE_PARAVIEW_PARALLEL:
       return true;
     default:
       return false;
@@ -2968,8 +3010,8 @@ enum class MPI_QUANTITIES {
   SENSOR               ,  /*!< \brief Dissipation sensor communication. */
   AUXVAR_GRADIENT      ,  /*!< \brief Auxiliary variable gradient communication. */
   COORDINATES          ,  /*!< \brief Vertex coordinates communication. */
-  COORDINATES_OLD      ,  /*!< \brief Old vertex coordinates communication. */
   MAX_LENGTH           ,  /*!< \brief Maximum length communication. */
+  WALL_DISTANCE        ,  /*!< \brief Wall distance and roughness of the nearest wall communication. */
   GRID_VELOCITY        ,  /*!< \brief Grid velocity communication. */
   SOLUTION_EDDY        ,  /*!< \brief Turbulent solution plus eddy viscosity communication. */
   STOCH_SOURCE_LANG    ,  /*!< \brief Stochastic source term for Langevin equations communication. */

@@ -246,7 +246,7 @@ void CSinglezoneDriver::Output(unsigned long TimeIter) {
                                                                TimeIter, StopCalc);
 
   /*--- Save iteration solution for libROM ---*/
-  if (config_container[MESH_0]->GetSave_libROM()) {
+  if (config_container[MESH_0]->GetSave_libROM() && !COutput::GetResultFilesSkipped()) {
     solver_container[ZONE_0][INST_0][MESH_0][FLOW_SOL]->SavelibROM(geometry_container[ZONE_0][INST_0][MESH_0],
                                                                    config_container[ZONE_0], StopCalc);
     wrote_files = true;
@@ -318,9 +318,11 @@ bool CSinglezoneDriver::Monitor(unsigned long TimeIter){
     if ((MaxIterationsReached || InnerConvergence) && (rank == MASTER_NODE)) {
       cout << "\n----------------------------- Solver Exit -------------------------------" << endl;
       if (output_container[ZONE_0]->GetConvergenceInterrupted())
-        cout << "Interrupt signal received, exiting before the convergence criteria were satisfied." << endl;
+        cout << (COutput::GetStopFileFound() ? "Stop file found" : "Interrupt signal received")
+             << ", exiting before the convergence criteria were satisfied." << endl;
       else if (InnerConvergence) cout << "All convergence criteria satisfied." << endl;
       else cout << "\nMaximum number of iterations reached (ITER = " << nInnerIter << ") before convergence." << endl;
+      if (COutput::GetResultFilesSkipped()) cout << "Result files are not written (SIGINT)." << endl;
       output_container[ZONE_0]->PrintConvergenceSummary();
       cout << "-------------------------------------------------------------------------" << endl;
     }
@@ -336,15 +338,23 @@ bool CSinglezoneDriver::Monitor(unsigned long TimeIter){
 
     FinalTimeReached = CurTime >= MaxTime;
     MaxIterationsReached = TimeIter+1 >= nTimeIter;
+    /*--- Second order dual time restarts need two consecutive solutions, hence the stop is delayed by one step. ---*/
+    const bool DelayStop = (config_container[ZONE_0]->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND) &&
+                           !config_container[ZONE_0]->GetDiscrete_Adjoint();
+    const bool StopFileFound = COutput::CheckStopFile(DelayStop);
 
-    if ((FinalTimeReached || MaxIterationsReached || TimeConvergence) && (rank == MASTER_NODE)){
+    if ((FinalTimeReached || MaxIterationsReached || TimeConvergence || StopFileFound) && (rank == MASTER_NODE)){
       cout << "\n----------------------------- Solver Exit -------------------------------";
       if (TimeConvergence) cout << "\nAll windowed time-averaged convergence criteria are fullfilled." << endl;
       if (FinalTimeReached) cout << "\nMaximum time reached (MAX_TIME = " << MaxTime << "s)." << endl;
       if (MaxIterationsReached) cout << "\nMaximum number of time iterations reached (TIME_ITER = " << nTimeIter << ")." << endl;
+      if (StopFileFound)
+        cout << (COutput::GetStopFileFound() ? "\nStop file found" : "\nInterrupt signal received")
+             << ", exiting after time iteration " << TimeIter << "." << endl;
+      if (COutput::GetResultFilesSkipped()) cout << "Result files are not written (SIGINT)." << endl;
       cout << "-------------------------------------------------------------------------" << endl;
     }
-    StopCalc = FinalTimeReached || MaxIterationsReached || TimeConvergence;
+    StopCalc = FinalTimeReached || MaxIterationsReached || TimeConvergence || StopFileFound;
   }
 
   /*--- Reset the inner convergence --- */

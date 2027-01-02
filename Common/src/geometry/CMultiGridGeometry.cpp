@@ -1239,6 +1239,9 @@ void CMultiGridGeometry::MatchActuator_Disk(const CConfig* config) {
 
 void CMultiGridGeometry::SetControlVolume(const CGeometry* fine_grid, unsigned short action) {
   BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+    /*--- Coarse coordinates change with the fine grid, any cached LSQ metrics are stale. ---*/
+    if (action != ALLOCATE) InvalidateLSQMetricCache();
+
     /*--- Compute the area of the coarse volume ---*/
     for (auto iCoarsePoint = 0u; iCoarsePoint < nPoint; iCoarsePoint++) {
       nodes->SetVolume(iCoarsePoint, 0.0);
@@ -1254,6 +1257,23 @@ void CMultiGridGeometry::SetControlVolume(const CGeometry* fine_grid, unsigned s
     if (action != ALLOCATE) {
       edges->SetZeroValues();
     }
+    edges->SetZeroDiffusionCoeff();
+
+    /*--- Diffusion coefficient |n|/d of a fine edge, d = |e|^2 / max(|e.n|/|n|, 0.1|e|) for the edge vector e.
+     *    An agglomerated fine grid supplies its own summed coefficient. ---*/
+    const bool fineIsAgglomerated = fine_grid->edges->GetDiffusionCoeff().size() > 0;
+    auto fineDiffusionCoeff = [&](unsigned long iEdge) -> su2double {
+      if (fineIsAgglomerated) return fine_grid->edges->GetDiffusionCoeff(iEdge);
+      const auto* normal = fine_grid->edges->GetNormal(iEdge);
+      su2double edgeVector[MAXNDIM] = {0.0};
+      GeometryToolbox::Distance(nDim, fine_grid->nodes->GetCoord(fine_grid->edges->GetNode(iEdge, 1)),
+                                fine_grid->nodes->GetCoord(fine_grid->edges->GetNode(iEdge, 0)), edgeVector);
+      const su2double dist2 = GeometryToolbox::SquaredNorm(nDim, edgeVector);
+      const su2double area = GeometryToolbox::Norm(nDim, normal);
+      if (dist2 <= 0.0 || area <= 0.0) return 0.0;
+      const su2double projDist = fabs(GeometryToolbox::DotProduct(nDim, edgeVector, normal)) / area;
+      return area * max(projDist, 0.1 * sqrt(dist2)) / dist2;
+    };
 
     for (auto iCoarsePoint = 0u; iCoarsePoint < nPoint; iCoarsePoint++)
       for (auto iChildren = 0u; iChildren < nodes->GetnChildren_CV(iCoarsePoint); iChildren++) {
@@ -1276,6 +1296,7 @@ void CMultiGridGeometry::SetControlVolume(const CGeometry* fine_grid, unsigned s
             } else {
               edges->AddNormal(CoarseEdge, Normal);
             }
+            edges->AddDiffusionCoeff(CoarseEdge, fineDiffusionCoeff(FineEdge));
           }
         }
       }
@@ -1592,8 +1613,9 @@ CMultiGridGeometry::CFrontSeeds CMultiGridGeometry::SeedFrontNodes(const CGeomet
   CFrontSeeds seeds;
   vector<char> taken(fine_grid->GetnPoint(), 0);
 
-  /*--- Stiffness the smoother sees across an edge, from the dual face it carries. ---*/
-  auto edgeWeight = [&](unsigned long iPoint, unsigned short iNeigh) {
+  /*--- Stiffness the smoother sees across an edge, from the dual face it carries. The return type
+   *    is needed with AD, an expression would keep a reference to the local area. ---*/
+  auto edgeWeight = [&](unsigned long iPoint, unsigned short iNeigh) -> su2double {
     const auto jPoint = fine_grid->nodes->GetPoint(iPoint, iNeigh);
     const auto iEdge = fine_grid->nodes->GetEdge(iPoint, iNeigh);
     const su2double area = GeometryToolbox::Norm(nDim, fine_grid->edges->GetNormal(iEdge));
@@ -1613,12 +1635,6 @@ CMultiGridGeometry::CFrontSeeds CMultiGridGeometry::SeedFrontNodes(const CGeomet
 
     if (wMax <= 0.0) return su2double(0.0);
     return (wMin > 0.0) ? wMax / wMin : su2double(1.0);
-  };
-
-  /*--- Paving order: a no-slip wall first, a slip wall next, everything else last. ---*/
-  auto tierOfBC = [](unsigned short bc) -> char {
-    if ((bc == HEAT_FLUX) || (bc == ISOTHERMAL) || (bc == CHT_WALL_INTERFACE) || (bc == SMOLUCHOWSKI_MAXWELL)) return 0;
-    return (bc == EULER_WALL) ? 1 : 2;
   };
 
   for (auto iMarker = 0u; iMarker < fine_grid->GetnMarker(); iMarker++) {
@@ -1653,7 +1669,8 @@ CMultiGridGeometry::CFrontSeeds CMultiGridGeometry::SeedFrontNodes(const CGeomet
       seeds.node.push_back(iPoint);
       seeds.normal.push_back(n0);
       seeds.strength.push_back(strength);
-      seeds.tier.push_back(tierOfBC(bc));
+      /*--- Paving order: a no-slip wall first, a slip wall next, everything else last. ---*/
+      seeds.tier.push_back(config->GetViscous_Wall(iMarker) ? 0 : (bc == EULER_WALL) ? 1 : 2);
       taken[iPoint] = 1;
     }
   }

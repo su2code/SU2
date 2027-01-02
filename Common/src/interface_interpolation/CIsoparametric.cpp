@@ -224,6 +224,10 @@ void CIsoparametric::SetTransferCoeff(CGeometry**** geometry, const CConfig* con
           /*--- Detect a very bad candidate (NaN). ---*/
           if (candidate.distance != candidate.distance) continue;
 
+          /*--- Negative coefficients, or a failed mapping, mean that the target is not inside the candidate. ---*/
+          candidate.outside = candidate.error > 0;
+          for (auto iNode = 0u; iNode < nNode; ++iNode) candidate.outside |= candidate.isoparams[iNode] < 0.0;
+
           /*--- Check if the candidate is an improvement, update donor if so. ---*/
           if (candidate < donor) donor = candidate;
         }
@@ -264,64 +268,42 @@ void CIsoparametric::SetTransferCoeff(CGeometry**** geometry, const CConfig* con
 }
 
 int CIsoparametric::LineIsoparameters(const su2double X[][3], const su2double* xj, su2double* isoparams) {
-  /*--- Project the target point onto the line. ---*/
+  /*--- Position of the projected target along the line, negative before X[0] and larger than 1 past X[1]. ---*/
 
-  su2double normal[2] = {0.0};
-  LineNormal(X, normal);
-  su2double xprj[2] = {0.0};
-  PointPlaneProjection<su2double, 2>(xj, X[0], normal, xprj);
-
-  su2double l01 = Distance(2, X[0], X[1]);
-  su2double l0j = Distance(2, X[0], xprj);
-  su2double lj1 = Distance(2, xprj, X[1]);
+  su2double r01[2] = {0.0}, r0j[2] = {0.0};
+  Distance(2, X[1], X[0], r01);
+  Distance(2, xj, X[0], r0j);
+  const su2double position = DotProduct(2, r0j, r01) / SquaredNorm(2, r01);
 
   /*--- Detect out of bounds point. ---*/
 
-  const int outOfBounds = (l0j + lj1) > (2 * l01);
+  const int outOfBounds = (position < -0.5) || (position > 1.5);
 
-  isoparams[0] = max(-0.5, min(lj1 / l01, 1.5));
-  isoparams[1] = 1.0 - isoparams[0];
+  isoparams[1] = max(-0.5, min(position, 1.5));
+  isoparams[0] = 1.0 - isoparams[1];
 
   return outOfBounds;
 }
 
 int CIsoparametric::TriangleIsoparameters(const su2double X[][3], const su2double* xj, su2double* isoparams) {
-  /*--- The isoparameters are the solution to the determined system X^T * isoparams = xj.
-   *    For which we solve the normal equations to avoid divisions by zero.
+  /*--- The position relative to X[0] is a combination of the two edges that start there. The normal
+   *    equations of that system also project the target point onto the triangle.
    *    This is consistent with the shape functions of the linear triangular element. ---*/
 
   const su2double extrapTol = -0.5;
 
-  /*--- Project the target point onto the triangle. ---*/
+  su2double r01[3] = {0.0}, r02[3] = {0.0}, r0j[3] = {0.0};
+  Distance(3, X[1], X[0], r01);
+  Distance(3, X[2], X[0], r02);
+  Distance(3, xj, X[0], r0j);
 
-  su2double normal[3] = {0.0}, xproj[3] = {0.0};
-  TriangleNormal(X, normal);
-  PointPlaneProjection<su2double, 3>(xj, X[0], normal, xproj);
+  const su2double a11 = SquaredNorm(3, r01), a12 = DotProduct(3, r01, r02), a22 = SquaredNorm(3, r02);
+  const su2double b1 = DotProduct(3, r01, r0j), b2 = DotProduct(3, r02, r0j);
+  const su2double det = a11 * a22 - a12 * a12;
 
-  su2double A[3][3] = {{0.0}};  // = X*X^T
-  for (int i = 0; i < 3; ++i) {
-    for (int j = 0; j < 3; ++j)
-      for (int k = 0; k < 3; ++k) A[i][j] += X[i][k] * X[j][k];
-
-    isoparams[i] = 0.0;  // use isoparams as rhs
-    for (int k = 0; k < 3; ++k) isoparams[i] += X[i][k] * xproj[k];
-  }
-
-  /*--- Solve system by in-place Gaussian elimination without pivoting. ---*/
-
-  /*--- Transform system in Upper Matrix. ---*/
-  for (int i = 1; i < 3; ++i) {
-    for (int j = 0; j < i; ++j) {
-      su2double w = A[i][j] / A[j][j];
-      for (int k = j; k < 3; ++k) A[i][k] -= w * A[j][k];
-      isoparams[i] -= w * isoparams[j];
-    }
-  }
-  /*--- Backwards substitution. ---*/
-  for (int i = 2; i >= 0; --i) {
-    for (int j = i + 1; j < 3; ++j) isoparams[i] -= A[i][j] * isoparams[j];
-    isoparams[i] /= A[i][i];
-  }
+  isoparams[1] = (b1 * a22 - b2 * a12) / det;
+  isoparams[2] = (b2 * a11 - b1 * a12) / det;
+  isoparams[0] = 1.0 - isoparams[1] - isoparams[2];
 
   /*--- Detect out of bounds point. ---*/
   const int outOfBounds = (isoparams[0] < extrapTol) || (isoparams[1] < extrapTol) || (isoparams[2] < extrapTol);

@@ -143,6 +143,57 @@ TEST_CASE("Set bound control volume", "[Geometry]") {
   CHECK(TestCase->geometry->vertex[5][3]->GetNormal()[2] == 0.03125);
 }
 
+TEST_CASE("Merging of slip wall normals", "[Geometry]") {
+  UnitQuadTestCase field;
+  field.SetOption("MARKER_HEATFLUX= (NONE)");
+  field.SetOption("MARKER_CUSTOM= (x_minus, y_minus, z_plus)");
+  field.AddOption("MARKER_EULER= (x_plus, y_plus)");
+  field.AddOption("MARKER_SYM= (z_minus)");
+  field.AddOption("MARKER_DEFORM_MESH_SYM_PLANE= (z_minus)");
+  field.InitConfig();
+  field.InitGeometry();
+  auto& geometry = *field.geometry;
+
+  /*--- Bend the two walls, the symmetry plane remains flat. ---*/
+  for (auto iPoint = 0ul; iPoint < geometry.GetnPoint(); ++iPoint) {
+    const su2double x = geometry.nodes->GetCoord(iPoint, 0), y = geometry.nodes->GetCoord(iPoint, 1);
+    geometry.nodes->SetCoord(iPoint, 0, x + 0.2 * x * y * (1 - y));
+    geometry.nodes->SetCoord(iPoint, 1, y + 0.2 * y * x * (1 - x));
+  }
+  geometry.SetControlVolume(field.config.get(), UPDATE);
+  geometry.SetBoundControlVolume(field.config.get(), UPDATE);
+
+  /*--- The curved walls act as one surface (same normal), the plane has to remain a separate constraint. ---*/
+  const auto xPlus = field.config->GetMarker_All_TagBound("x_plus");
+  const auto yPlus = field.config->GetMarker_All_TagBound("y_plus");
+  const auto zMinus = field.config->GetMarker_All_TagBound("z_minus");
+
+  auto checkSharedNodes = [&](unsigned short iMarker, unsigned short jMarker, unsigned short other, int expected) {
+    auto unitNormal = [&](unsigned short marker, unsigned long iVertex) {
+      std::array<su2double, 3> normal{};
+      const auto it = geometry.symmetryNormals[marker].find(iVertex);
+      if (it != geometry.symmetryNormals[marker].end()) return it->second;
+      geometry.vertex[marker][iVertex]->GetNormal(normal.data());
+      const su2double area = GeometryToolbox::Norm(3, normal.data());
+      for (auto& component : normal) component /= area;
+      return normal;
+    };
+    auto nShared = 0;
+    for (auto iVertex = 0ul; iVertex < geometry.GetnVertex(iMarker); ++iVertex) {
+      const auto iPoint = geometry.vertex[iMarker][iVertex]->GetNode();
+      const auto jVertex = geometry.nodes->GetVertex(iPoint, jMarker);
+      if (jVertex < 0 || geometry.nodes->GetVertex(iPoint, other) >= 0) continue;
+      ++nShared;
+      const auto iNormal = unitNormal(iMarker, iVertex), jNormal = unitNormal(jMarker, jVertex);
+      CHECK(GeometryToolbox::DotProduct(3, iNormal.data(), jNormal.data()) == Approx(expected).margin(1e-12));
+    }
+    CHECK(nShared == 4);
+  };
+  checkSharedNodes(xPlus, yPlus, zMinus, 1);
+  checkSharedNodes(xPlus, zMinus, yPlus, 0);
+  checkSharedNodes(yPlus, zMinus, xPlus, 0);
+}
+
 TEST_CASE("Periodic slip-wall normal", "[Periodic]") {
   const bool multigrid = GENERATE(false, true);
   UnitQuadTestCase field;
@@ -198,6 +249,45 @@ TEST_CASE("Periodic slip-wall normal", "[Periodic]") {
   SU2_MPI::Allreduce(&checked, &total, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
   REQUIRE(total > 0);
   CHECK(error < 1e-12);
+}
+
+TEST_CASE("Surface areas on the coarse grids", "[Multigrid]") {
+  UnitQuadTestCase field;
+  field.SetOption("MESH_BOX_LENGTH= 2,1,1");
+  field.AddOption("MGLEVEL= 1\nMG_MIN_MESHSIZE= 1");
+  field.InitConfig();
+  field.InitGeometry(true);
+  const auto* config = field.config.get();
+  auto* fine = field.geometry.get();
+  CMultiGridGeometry coarse(fine, field.config.get(), 1);
+  REQUIRE(config->GetnMGLevels() == 1);
+  coarse.SetPoint_Connectivity(fine);
+  coarse.SetEdges();
+  coarse.SetVertex(fine, config);
+  coarse.SetControlVolume(fine, ALLOCATE);
+  coarse.SetBoundControlVolume(fine, config, ALLOCATE);
+  coarse.SetCoord(fine);
+  coarse.PreprocessP2PComms(&coarse, field.config.get());
+  CGeometry* grids[] = {fine, &coarse};
+
+  /*--- Areas of the box: length in x times 1 on the lower wall, 1 on the side. ---*/
+  auto checkAreas = [&](double length) {
+    for (const auto* grid : grids) {
+      for (auto iMarker = 0u; iMarker < grid->GetnMarker(); ++iMarker) {
+        const auto tag = config->GetMarker_All_TagBound(iMarker);
+        if (tag == "y_minus") CHECK(SU2_TYPE::GetValue(grid->GetSurfaceArea(config, iMarker)) == Approx(length));
+        if (tag == "x_minus") CHECK(SU2_TYPE::GetValue(grid->GetSurfaceArea(config, iMarker)) == Approx(1.0));
+      }
+    }
+  };
+  CGeometry::ComputeSurfaceAreaAllGrids(grids, config);
+  checkAreas(2.0);
+
+  /*--- Stretch the box in x. ---*/
+  for (auto iPoint = 0ul; iPoint < fine->GetnPoint(); ++iPoint)
+    fine->nodes->SetCoord(iPoint, 0, 1.5 * fine->nodes->GetCoord(iPoint, 0));
+  CGeometry::UpdateGeometry(grids, field.config.get());
+  checkAreas(3.0);
 }
 
 TEST_CASE("Periodic volume refresh after mesh deformation", "[Periodic]") {
@@ -262,4 +352,57 @@ TEST_CASE("Wall-normal edge spacing", "[Geometry]") {
   CHECK(GeometryToolbox::WallNormalEdgeLength(3, origin, tangentEdge, normal) == Approx(0.0).margin(1e-14));
   CHECK(GeometryToolbox::WallNormalEdgeLength(2, origin, skewEdge, normal) == Approx(0.5));
   CHECK(GeometryToolbox::WallNormalEdgeLength(3, skewEdge, origin, normal) == Approx(0.5));
+}
+
+TEST_CASE("Viscous coefficients on the coarse grids", "[Multigrid]") {
+  UnitQuadTestCase field;
+  field.AddOption("MGLEVEL= 1\nMG_MIN_MESHSIZE= 1");
+  field.InitConfig();
+  field.InitGeometry(true);
+  auto* config = field.config.get();
+  auto* fine = field.geometry.get();
+  CMultiGridGeometry coarse(fine, config, 1);
+  REQUIRE(config->GetnMGLevels() == 1);
+  coarse.SetPoint_Connectivity(fine);
+  coarse.SetEdges();
+  coarse.SetVertex(fine, config);
+  coarse.SetControlVolume(fine, ALLOCATE);
+  coarse.SetBoundControlVolume(fine, config, ALLOCATE);
+  coarse.SetCoord(fine);
+  coarse.PreprocessP2PComms(&coarse, config);
+  CGeometry* grids[] = {fine, &coarse};
+
+  /*--- Compare with the sum of |n|/d over the fine edges that cross each coarse face. ---*/
+  auto checkCoefficients = [&]() {
+    std::vector<double> sum(coarse.GetnEdge(), 0.0);
+    for (auto iEdge = 0ul; iEdge < fine->GetnEdge(); ++iEdge) {
+      const auto iPoint = fine->edges->GetNode(iEdge, 0), jPoint = fine->edges->GetNode(iEdge, 1);
+      const auto iCoarse = fine->nodes->GetParent_CV(iPoint), jCoarse = fine->nodes->GetParent_CV(jPoint);
+      if (iCoarse == jCoarse) continue;
+      double dist2 = 0.0, area2 = 0.0, proj = 0.0;
+      for (auto iDim = 0u; iDim < 3; ++iDim) {
+        const double e = SU2_TYPE::GetValue(fine->nodes->GetCoord(jPoint, iDim) - fine->nodes->GetCoord(iPoint, iDim));
+        const double n = SU2_TYPE::GetValue(fine->edges->GetNormal(iEdge)[iDim]);
+        dist2 += e * e;
+        area2 += n * n;
+        proj += e * n;
+      }
+      sum[coarse.FindEdge(iCoarse, jCoarse)] += std::max(fabs(proj), 0.1 * sqrt(area2 * dist2)) / dist2;
+    }
+    for (auto iEdge = 0ul; iEdge < coarse.GetnEdge(); ++iEdge) {
+      CHECK(sum[iEdge] > 0.0);
+      CHECK(SU2_TYPE::GetValue(coarse.edges->GetDiffusionCoeff(iEdge)) == Approx(sum[iEdge]));
+    }
+  };
+  checkCoefficients();
+
+  /*--- An update on the same mesh keeps the sums. ---*/
+  CGeometry::UpdateGeometry(grids, config);
+  checkCoefficients();
+
+  /*--- Shear the box, so that the edges are not aligned with the face normals. ---*/
+  for (auto iPoint = 0ul; iPoint < fine->GetnPoint(); ++iPoint)
+    fine->nodes->AddCoord(iPoint, 0, 2.0 * fine->nodes->GetCoord(iPoint, 1));
+  CGeometry::UpdateGeometry(grids, config);
+  checkCoefficients();
 }

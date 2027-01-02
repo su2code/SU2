@@ -147,6 +147,10 @@ void CIntegration::Space_Integration(CGeometry *geometry,
 
   /*--- Strong boundary conditions (Navier-Stokes and Dirichlet type BCs) ---*/
 
+  /*--- Only the flow depends on the heat transfer, for these solvers it is like any other no-slip wall.
+   *    Evaluated outside of the loop because of GCC bug 109934 (wrong code at -O3, fixed in GCC 13.4). ---*/
+  const bool scalar_solver = MainSolver == TURB_SOL || MainSolver == TRANS_SOL || MainSolver == SPECIES_SOL;
+
   for (iMarker = 0; iMarker < config->GetnMarker_All(); iMarker++)
     switch (config->GetMarker_All_KindBC(iMarker)) {
       case ISOTHERMAL:
@@ -156,7 +160,11 @@ void CIntegration::Space_Integration(CGeometry *geometry,
         solver_container[MainSolver]->BC_HeatFlux_Wall(geometry, solver_container, conv_bound_numerics, visc_bound_numerics, config, iMarker);
         break;
       case HEAT_TRANSFER:
-        solver_container[MainSolver]->BC_HeatTransfer_Wall(geometry, config, iMarker);
+        if (scalar_solver) {
+          solver_container[MainSolver]->BC_HeatFlux_Wall(geometry, solver_container, conv_bound_numerics, visc_bound_numerics, config, iMarker);
+        } else {
+          solver_container[MainSolver]->BC_HeatTransfer_Wall(geometry, config, iMarker);
+        }
         break;
       case CUSTOM_BOUNDARY:
         solver_container[MainSolver]->BC_Custom(geometry, solver_container, conv_bound_numerics, visc_bound_numerics, config, iMarker);

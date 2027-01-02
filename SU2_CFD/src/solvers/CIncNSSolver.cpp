@@ -67,15 +67,23 @@ CIncNSSolver::CIncNSSolver(CGeometry *geometry, CConfig *config, unsigned short 
     SPvals.Streamwise_Periodic_PressureDrop = config->GetStreamwise_Periodic_PressureDrop();
 }
 
-void CIncNSSolver::ApplySpark(CGeometry* geometry, CSolver** solver_container, const CConfig* config) {
+void CIncNSSolver::ApplySpark(CGeometry* geometry, CSolver** solver_container, const CConfig* config,
+                              unsigned short iMesh) {
   CFluidModel* fluid_model_local = solver_container[FLOW_SOL]->GetFluidModel();
+  CVariable* species_nodes = solver_container[SPECIES_SOL]->GetNodes();
+  const auto n_species = solver_container[SPECIES_SOL]->GetnVar();
+  unsigned long n_failed = 0;
   SU2_OMP_FOR_STAT(omp_chunk_size)
   for (auto i_point = 0u; i_point < nPoint; i_point++) {
     if (!InSpark(config, geometry->nodes->GetCoord(i_point))) continue;
-    const su2double* scalars = solver_container[SPECIES_SOL]->GetNodes()->GetSolution(i_point);
-    nodes->SetTemperature(i_point, config->GetSpark_Temperature(), TemperatureLimits);
-    fluid_model_local->SetTDState_T(config->GetSpark_Temperature(), scalars);
-    nodes->SetSolution(i_point, nDim + 1, fluid_model_local->GetEnthalpy());
+    su2double scalars[MAX_TRANSPORTED_SPECIES] = {};
+    for (auto i_var = 0u; i_var < n_species; i_var++) scalars[i_var] = species_nodes->GetSolution(i_point, i_var);
+    if (!fluid_model_local->SetTDState_Equilibrium_h(nodes->GetSolution(i_point, nDim + 1), scalars)) {
+      if (i_point < nPointDomain) n_failed++;
+      continue;
+    }
+    for (auto i_var = 0u; i_var < n_species; i_var++) species_nodes->SetSolution(i_point, i_var, scalars[i_var]);
+    nodes->SetTemperature(i_point, fluid_model_local->GetTemperature(), TemperatureLimits);
     nodes->SetDensity(i_point, fluid_model_local->GetDensity());
     nodes->SetSpecificHeatCp(i_point, fluid_model_local->GetCp());
     nodes->SetSpecificHeatCv(i_point, fluid_model_local->GetCv());
@@ -83,6 +91,25 @@ void CIncNSSolver::ApplySpark(CGeometry* geometry, CSolver** solver_container, c
     nodes->SetLaminarViscosity(i_point, fluid_model_local->GetLaminarViscosity());
   }
   END_SU2_OMP_FOR
+
+  if (iMesh != MESH_0 || SparkErrorReported) return;
+
+  SU2_OMP_ATOMIC
+  SparkErrorCounter += n_failed;
+
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+    unsigned long n_failed_global = 0;
+    SU2_MPI::Allreduce(&SparkErrorCounter, &n_failed_global, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
+    SparkErrorCounter = 0;
+    if (n_failed_global > 0) {
+      SparkErrorReported = true;
+      if (rank == MASTER_NODE) {
+        cout << "WARNING: The chemical equilibrium failed at " << n_failed_global
+             << " points inside the spark, they are not ignited. This is reported only once." << endl;
+      }
+    }
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
 }
 
 void CIncNSSolver::Preprocessing(CGeometry *geometry, CSolver **solver_container, CConfig *config, unsigned short iMesh,
@@ -100,7 +127,7 @@ void CIncNSSolver::Preprocessing(CGeometry *geometry, CSolver **solver_container
 
   if (energy && combustion) {
     SU2_OMP_SAFE_GLOBAL_ACCESS(config->SetGlobalParam(config->GetKind_Solver(), RunTime_EqSystem);)
-    if (SparkActive(config)) ApplySpark(geometry, solver_container, config);
+    if (SparkActive(config)) ApplySpark(geometry, solver_container, config, iMesh);
   }
 
   /*--- Common preprocessing steps (implemented by CEulerSolver) ---*/
@@ -804,6 +831,10 @@ void CIncNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_containe
     if (config->GetWallFunction_Treatment(Marker_Tag) != WALL_FUNCTIONS::STANDARD_FUNCTION)
       continue;
 
+    /*--- Motion of the wall, for the velocity relative to the wall. ---*/
+
+    const auto wallMotion = geometry->GetWallMotion(config, iMarker);
+
     /*--- Loop over all of the vertices on this boundary marker ---*/
 
     SU2_OMP_FOR_DYN(OMP_MIN_SIZE)
@@ -830,12 +861,16 @@ void CIncNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_containe
       for (auto iDim = 0u; iDim < nDim; iDim++)
         UnitNormal[iDim] = -Normal[iDim]/Area;
 
-      /*--- Get the velocity, pressure, and temperature at the nearest
-       (normal) interior point. ---*/
+      /*--- Get the velocity, pressure, and temperature at the nearest (normal) interior point. On a moving wall
+       the velocity is taken relative to the wall (as in the law of the wall), i.e. minus the velocity of the wall
+       motion evaluated at that point. ---*/
+
+      su2double WallVel[MAXNDIM] = {0.0};
+      geometry->GetWallVelocityAtPoint(wallMotion, iPoint, Point_Normal, WallVel);
 
       su2double Vel[MAXNDIM] = {0.0};
       for (auto iDim = 0u; iDim < nDim; iDim++)
-        Vel[iDim] = nodes->GetVelocity(Point_Normal,iDim);
+        Vel[iDim] = nodes->GetVelocity(Point_Normal,iDim) - WallVel[iDim];
 
       /*--- Compute the wall-parallel velocity at first point off the wall ---*/
 
@@ -882,12 +917,14 @@ void CIncNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_containe
 
       if (Y_Plus_Start < config->GetwallModel_MinYPlus()) {
         smallYPlusCounter++;
+        YPlus[iMarker][iVertex] = Y_Plus_Start;
+        nodes->SetTau_Wall(iPoint, -1.0);
         continue;
       }
 
-      /*--- Convergence criterium for the Newton solver, note that 1e-10 is too large ---*/
+      /*--- Newton convergence criterion, relative to y+ because the round-off of diff grows with y+. ---*/
       const su2double tol = 1e-12;
-      while (fabs(diff) > tol) {
+      while (fabs(diff) > tol * max(su2double(1.0), Y_Plus)) {
 
         /*--- Friction velocity and u+ ---*/
 
@@ -928,8 +965,8 @@ void CIncNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_containe
           notConvergedCounter++;
           // use some safe values for convergence
           Y_Plus = 30.0;
-          Eddy_Visc_Wall = 1.0;
-          U_Tau = 1.0;
+          U_Tau = Y_Plus * Lam_Visc_Wall / (Density_Wall * WallDistMod);
+          Eddy_Visc_Wall = kappa * Y_Plus * Lam_Visc_Wall;
           break;
         }
       }
@@ -962,7 +999,7 @@ void CIncNSSolver::SetTau_Wall_WF(CGeometry *geometry, CSolver **solver_containe
       SU2_MPI::Allreduce(&globalCounter1, &notConvergedCounter, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
       SU2_MPI::Allreduce(&globalCounter2, &smallYPlusCounter, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
 
-      const bool write_iter = (config->GetTimeIter() % config->GetVolumeOutputFrequency(0) == 0);
+      const bool write_iter = (config->GetInnerIter() % config->GetVolumeOutputFrequency(0) == 0);
       if (rank == MASTER_NODE && write_iter) {
         if (notConvergedCounter)
           cout << "Warning: Computation of wall coefficients (y+) did not converge in "

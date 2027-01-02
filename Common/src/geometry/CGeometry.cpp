@@ -616,15 +616,12 @@ void CGeometry::GetCommCountAndType(const CConfig* config, MPI_QUANTITIES commTy
       COUNT_PER_POINT = nDim;
       MPI_TYPE = COMM_TYPE::DOUBLE;
       break;
-    case MPI_QUANTITIES::COORDINATES_OLD:
-      if (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND)
-        COUNT_PER_POINT = nDim * 2;
-      else
-        COUNT_PER_POINT = nDim;
-      MPI_TYPE = COMM_TYPE::DOUBLE;
-      break;
     case MPI_QUANTITIES::MAX_LENGTH:
       COUNT_PER_POINT = 1;
+      MPI_TYPE = COMM_TYPE::DOUBLE;
+      break;
+    case MPI_QUANTITIES::WALL_DISTANCE:
+      COUNT_PER_POINT = 2;
       MPI_TYPE = COMM_TYPE::DOUBLE;
       break;
     case MPI_QUANTITIES::NEIGHBORS:
@@ -703,20 +700,12 @@ void CGeometry::InitiateComms(CGeometry* geometry, const CConfig* config, MPI_QU
           vector = nodes->GetGridVel(iPoint);
           for (iDim = 0; iDim < nDim; iDim++) bufDSend[buf_offset + iDim] = vector[iDim];
           break;
-        case MPI_QUANTITIES::COORDINATES_OLD:
-          vector = nodes->GetCoord_n(iPoint);
-          for (iDim = 0; iDim < nDim; iDim++) {
-            bufDSend[buf_offset + iDim] = vector[iDim];
-          }
-          if (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND) {
-            vector = nodes->GetCoord_n1(iPoint);
-            for (iDim = 0; iDim < nDim; iDim++) {
-              bufDSend[buf_offset + nDim + iDim] = vector[iDim];
-            }
-          }
-          break;
         case MPI_QUANTITIES::MAX_LENGTH:
           bufDSend[buf_offset] = nodes->GetMaxLength(iPoint);
+          break;
+        case MPI_QUANTITIES::WALL_DISTANCE:
+          bufDSend[buf_offset] = nodes->GetWall_Distance(iPoint);
+          bufDSend[buf_offset + 1] = nodes->GetRoughnessHeight(iPoint);
           break;
         case MPI_QUANTITIES::NEIGHBORS:
           bufSSend[buf_offset] = geometry->nodes->GetnNeighbor(iPoint);
@@ -803,13 +792,12 @@ void CGeometry::CompleteComms(CGeometry* geometry, const CConfig* config, MPI_QU
         case MPI_QUANTITIES::GRID_VELOCITY:
           for (iDim = 0; iDim < nDim; iDim++) nodes->SetGridVel(iPoint, iDim, bufDRecv[buf_offset + iDim]);
           break;
-        case MPI_QUANTITIES::COORDINATES_OLD:
-          nodes->SetCoord_n(iPoint, &bufDRecv[buf_offset]);
-          if (config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND)
-            nodes->SetCoord_n1(iPoint, &bufDRecv[buf_offset + nDim]);
-          break;
         case MPI_QUANTITIES::MAX_LENGTH:
           nodes->SetMaxLength(iPoint, bufDRecv[buf_offset]);
+          break;
+        case MPI_QUANTITIES::WALL_DISTANCE:
+          nodes->SetWall_Distance(iPoint, bufDRecv[buf_offset]);
+          nodes->SetRoughnessHeight(iPoint, bufDRecv[buf_offset + 1]);
           break;
         case MPI_QUANTITIES::NEIGHBORS:
           nodes->SetnNeighbor(iPoint, bufSRecv[buf_offset]);
@@ -2890,11 +2878,12 @@ void CGeometry::UpdateGeometry(CGeometry** geometry_container, CConfig* config) 
     geometry_container[iMesh]->SetControlVolume(geometry_container[iMesh - 1], UPDATE);
     geometry_container[iMesh]->SetBoundControlVolume(geometry_container[iMesh - 1], config, UPDATE);
     geometry_container[iMesh]->SetCoord(geometry_container[iMesh - 1]);
+    geometry_container[iMesh]->SetMaxLength(config);
     geometry_container[iMesh]->UpdatePeriodicVolumes(config);
   }
 
   /*--- Compute the global surface areas for all markers. ---*/
-  geometry_container[MESH_0]->ComputeSurfaceAreaCfgFile(config);
+  ComputeSurfaceAreaAllGrids(geometry_container, config);
 }
 
 void CGeometry::SetCustomBoundary(CConfig* config) {
@@ -2954,6 +2943,15 @@ void CGeometry::UpdateCustomBoundaryConditions(CGeometry** geometry_container, C
       }
     }
   }
+}
+
+void CGeometry::ComputeSurfaceAreaAllGrids(CGeometry** geometry_container, const CConfig* config) {
+  geometry_container[MESH_0]->ComputeSurfaceAreaCfgFile(config);
+
+  SU2_OMP_MASTER
+  for (auto iMesh = 1u; iMesh <= config->GetnMGLevels(); iMesh++)
+    geometry_container[iMesh]->SurfaceAreaCfgFile = geometry_container[MESH_0]->SurfaceAreaCfgFile;
+  END_SU2_OMP_MASTER
 }
 
 void CGeometry::ComputeSurfaceAreaCfgFile(const CConfig* config){
@@ -3227,8 +3225,8 @@ void CGeometry::ComputeSurfStraightness(const CConfig* config, bool print_on_scr
     Local_TagBound = config->GetMarker_All_TagBound(iMarker);
 
     /*--- Marker has to be Symmetry or Euler. Additionally marker can't be a
-          moving surface and Grid Movement Elasticity is forbidden as well. All
-          other GridMovements are rigid. ---*/
+          moving surface or listed in MARKER_DEFORM_MESH, because its shape can
+          change. Markers in MARKER_DEFORM_MESH_SYM_PLANE are checked. ---*/
     if ((config->GetMarker_All_KindBC(iMarker) == SYMMETRY_PLANE ||
          config->GetMarker_All_KindBC(iMarker) == EULER_WALL) &&
         !config->GetMarker_Moving_Bool(Local_TagBound) && !config->GetMarker_Deform_Mesh_Bool(Local_TagBound)) {
@@ -3319,6 +3317,56 @@ void CGeometry::ComputeSurfStraightness(const CConfig* config, bool print_on_scr
   }        // if print_on_scren
 }
 
+void CGeometry::WarnCurvedSymmetryMarkers(const CConfig* config) const {
+  if (!config->GetFluidProblem()) return;
+
+  /*--- Larger than the tolerance of ComputeSurfStraightness, which the round-off in the
+   *    coordinates of a flat plane can exceed. ---*/
+  constexpr passivedouble tolerance = 1.0e-4;
+
+  const auto nMarkerCfg = config->GetnMarker_CfgFile();
+  vector<int> isCurvedLocal(nMarkerCfg, 0), isCurved(nMarkerCfg, 0);
+
+  for (auto iMarker = 0u; iMarker < nMarker; iMarker++) {
+    if (config->GetMarker_All_KindBC(iMarker) != SYMMETRY_PLANE) continue;
+
+    const auto tag = config->GetMarker_All_TagBound(iMarker);
+    if (config->GetMarker_Moving_Bool(tag) || config->GetMarker_Deform_Mesh_Bool(tag)) continue;
+
+    /*--- Compare all unit normals with the first one. The sign is ignored, because one marker can
+     *    contain two parallel sides of a channel, which are both flat. ---*/
+    su2double refNormal[MAXNDIM] = {0.0};
+    bool refDefined = false, curved = false;
+
+    for (auto iVertex = 0ul; iVertex < nVertex[iMarker] && !curved; iVertex++) {
+      su2double normal[MAXNDIM] = {0.0};
+      vertex[iMarker][iVertex]->GetNormal(normal);
+      const su2double area = GeometryToolbox::Norm(nDim, normal);
+      if (area <= 0.0) continue;
+
+      if (!refDefined) {
+        for (auto iDim = 0u; iDim < nDim; iDim++) refNormal[iDim] = normal[iDim] / area;
+        refDefined = true;
+        continue;
+      }
+      const su2double scale = (GeometryToolbox::DotProduct(nDim, normal, refNormal) < 0.0 ? -1.0 : 1.0) / area;
+      for (auto iDim = 0u; iDim < nDim; iDim++) {
+        if (fabs(normal[iDim] * scale - refNormal[iDim]) > tolerance) curved = true;
+      }
+    }
+    if (curved) isCurvedLocal[config->GetMarker_CfgFile_TagBound(tag)] = 1;
+  }
+
+  SU2_MPI::Allreduce(isCurvedLocal.data(), isCurved.data(), nMarkerCfg, MPI_INT, MPI_MAX, SU2_MPI::GetComm());
+
+  if (rank != MASTER_NODE) return;
+  for (auto iMarker = 0u; iMarker < nMarkerCfg; iMarker++) {
+    if (!isCurved[iMarker]) continue;
+    cout << "WARNING: MARKER_SYM " << config->GetMarker_CfgFile_TagBound(iMarker) << " is not a single "
+         << (nDim == 2 ? "straight line" : "plane") << ". If it is a curved wall, use MARKER_EULER." << endl;
+  }
+}
+
 void CGeometry::ComputeSurf_Curvature(CConfig* config) {
   unsigned short iMarker, iNeigh_Point, iDim, iNode, iNeighbor_Nodes, Neighbor_Node;
   unsigned long Neighbor_Point, iVertex, iPoint, jPoint, iElem_Bound, iEdge, nLocalVertex, MaxLocalVertex,
@@ -3333,6 +3381,9 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
   /*--- Allocate surface curvature ---*/
   K = new su2double[nPoint];
   for (iPoint = 0; iPoint < nPoint; iPoint++) K[iPoint] = 0.0;
+
+  /*--- Cusps (surface edge angle below 1e-3 rad) have no finite curvature and are always sharp edges. ---*/
+  vector<bool> cusp(nPoint, false);
 
   if (nDim == 2) {
     /*--- Loop over all the markers ---*/
@@ -3366,6 +3417,14 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
               Y1 = nodes->GetCoord(iPoint, 1);
               Y2 = nodes->GetCoord(Point_Edge[0], 1);
               Y3 = nodes->GetCoord(Point_Edge[1], 1);
+
+              /*--- The surface folds back on itself if both neighbors are in the same direction. ---*/
+              const su2double dot = (X2 - X1) * (X3 - X1) + (Y2 - Y1) * (Y3 - Y1);
+              const su2double cross = (X2 - X1) * (Y3 - Y1) - (Y2 - Y1) * (X3 - X1);
+              if (dot >= 0.0 && fabs(cross) <= 1e-3 * dot) {
+                cusp[iPoint] = true;
+                continue;
+              }
 
               radius = sqrt(((X2 - X1) * (X2 - X1) + (Y2 - Y1) * (Y2 - Y1)) *
                             ((X2 - X3) * (X2 - X3) + (Y2 - Y3) * (Y2 - Y3)) *
@@ -3568,7 +3627,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
     if (config->GetMarker_All_KindBC(iMarker) != SEND_RECEIVE) {
       for (iVertex = 0; iVertex < nVertex[iMarker]; iVertex++) {
         iPoint = vertex[iMarker][iVertex]->GetNode();
-        if (nodes->GetDomain(iPoint)) {
+        if (nodes->GetDomain(iPoint) && !cusp[iPoint]) {
           MaxK = max(MaxK, fabs(K[iPoint]));
           MinK = min(MinK, fabs(K[iPoint]));
           MeanK += fabs(K[iPoint]);
@@ -3589,6 +3648,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
   SU2_MPI::Allreduce(&MynPointDomain, &TotalnPointDomain, 1, MPI_UNSIGNED_LONG, MPI_SUM, SU2_MPI::GetComm());
 
   /*--- Compute the mean ---*/
+  TotalnPointDomain = max<unsigned long>(TotalnPointDomain, 1);
   MeanK /= su2double(TotalnPointDomain);
 
   /*--- Compute the standard deviation ---*/
@@ -3597,7 +3657,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
     if (config->GetMarker_All_KindBC(iMarker) != SEND_RECEIVE) {
       for (iVertex = 0; iVertex < nVertex[iMarker]; iVertex++) {
         iPoint = vertex[iMarker][iVertex]->GetNode();
-        if (nodes->GetDomain(iPoint)) {
+        if (nodes->GetDomain(iPoint) && !cusp[iPoint]) {
           SigmaK += (fabs(K[iPoint]) - MeanK) * (fabs(K[iPoint]) - MeanK);
         }
       }
@@ -3620,7 +3680,7 @@ void CGeometry::ComputeSurf_Curvature(CConfig* config) {
       for (iVertex = 0; iVertex < nVertex[iMarker]; iVertex++) {
         iPoint = vertex[iMarker][iVertex]->GetNode();
         if (nodes->GetDomain(iPoint)) {
-          if (fabs(K[iPoint]) > MeanK + config->GetRefSharpEdges() * SigmaK) {
+          if (cusp[iPoint] || fabs(K[iPoint]) > MeanK + config->GetRefSharpEdges() * SigmaK) {
             Point_Critical.push_back(iPoint);
           }
         }
@@ -4143,8 +4203,7 @@ void CGeometry::SetRotationalVelocity(const CConfig* config, bool print) {
   unsigned long iPoint;
   unsigned short iDim;
 
-  su2double GridVel[3] = {0.0, 0.0, 0.0}, Distance[3] = {0.0, 0.0, 0.0}, Center[3] = {0.0, 0.0, 0.0},
-            Omega[3] = {0.0, 0.0, 0.0}, xDot[3] = {0.0, 0.0, 0.0};
+  su2double Center[3] = {0.0, 0.0, 0.0}, Omega[3] = {0.0, 0.0, 0.0}, xDot[3] = {0.0, 0.0, 0.0};
 
   /*--- Center of rotation & angular velocity vector from config ---*/
 
@@ -4170,22 +4229,8 @@ void CGeometry::SetRotationalVelocity(const CConfig* config, bool print) {
   /*--- Loop over all nodes and set the rotational and translational velocity ---*/
 
   for (iPoint = 0; iPoint < nPoint; iPoint++) {
-    /*--- Get the coordinates of the current node ---*/
-
-    const su2double* Coord = nodes->GetCoord(iPoint);
-
-    /*--- Calculate the non-dim. distance from the rotation center ---*/
-
-    for (iDim = 0; iDim < nDim; iDim++) Distance[iDim] = (Coord[iDim] - Center[iDim]) / L_Ref;
-
-    /*--- Calculate the angular velocity as omega X r and add translational velocity ---*/
-
-    GridVel[0] = Omega[1] * (Distance[2]) - Omega[2] * (Distance[1]) + xDot[0];
-    GridVel[1] = Omega[2] * (Distance[0]) - Omega[0] * (Distance[2]) + xDot[1];
-    GridVel[2] = Omega[0] * (Distance[1]) - Omega[1] * (Distance[0]) + xDot[2];
-
-    /*--- Store the grid velocity at this node ---*/
-
+    su2double GridVel[3] = {0.0, 0.0, 0.0};
+    GeometryToolbox::RigidBodyVelocity(nDim, xDot, Omega, Center, L_Ref, nodes->GetCoord(iPoint), GridVel);
     nodes->SetGridVel(iPoint, GridVel);
   }
 }
@@ -4270,18 +4315,116 @@ void CGeometry::SetWallVelocity(const CConfig* config, bool print) {
     for (auto iVertex = 0ul; iVertex < nVertex[iMarker]; iVertex++) {
       const auto iPoint = vertex[iMarker][iVertex]->GetNode();
 
-      /*--- Calculate non-dim. position from rotation center ---*/
-      su2double r[MAXNDIM] = {0.0};
-      for (auto iDim = 0u; iDim < nDim; iDim++) r[iDim] = (nodes->GetCoord(iPoint, iDim) - Center[iDim]) / L_Ref;
+      su2double GridVel[MAXNDIM] = {0.0};
+      GeometryToolbox::RigidBodyVelocity(nDim, xDot, Omega, Center, L_Ref, nodes->GetCoord(iPoint), GridVel);
+      nodes->SetGridVel(iPoint, GridVel);
+    }
+  }
+}
 
-      /*--- Cross Product of angular velocity and distance from center to
-       get the rotational velocity. Note that we are adding on the velocity
-       due to pure translation as well. ---*/
+CGeometry::WallMotion CGeometry::GetWallMotion(const CConfig* config, unsigned short iMarker) const {
+  WallMotion motion;
+  if (!config->GetDynamic_Grid()) return motion;
 
-      su2double GridVel[MAXNDIM];
-      GeometryToolbox::CrossProduct(Omega, r, GridVel);
+  const auto SetRigidRates = [&](const su2double* xDot, const su2double* Omega, const su2double* Center) {
+    motion.source = WallVelocitySource::RIGID_RATES;
+    motion.LengthRef = config->GetLength_Ref();
+    for (auto iDim = 0u; iDim < MAXNDIM; iDim++) {
+      motion.xDot[iDim] = xDot[iDim] / config->GetVelocity_Ref();
+      motion.Omega[iDim] = Omega[iDim] / config->GetOmega_Ref();
+      motion.Center[iDim] = Center[iDim];
+    }
+  };
+  su2double xDot[MAXNDIM] = {0.0}, Omega[MAXNDIM] = {0.0}, Center[MAXNDIM] = {0.0};
+  const auto& tag = config->GetMarker_All_TagBound(iMarker);
 
-      for (auto iDim = 0u; iDim < nDim; iDim++) nodes->SetGridVel(iPoint, iDim, xDot[iDim] + GridVel[iDim]);
+  /*--- Walls with a prescribed surface motion (MARKER_MOVING). Only MOVING_WALL is a rigid motion given by rates,
+   *    the other kinds of surface movement deform the wall or are driven by an external solver. ---*/
+
+  if (config->GetMarker_All_Moving(iMarker) == YES) {
+    const auto jMarker = config->GetMarker_Moving(tag);
+    if (config->GetKind_SurfaceMovement(jMarker) == MOVING_WALL) {
+      for (auto iDim = 0u; iDim < MAXNDIM; iDim++) {
+        xDot[iDim] = config->GetMarkerTranslationRate(jMarker, iDim);
+        Omega[iDim] = config->GetMarkerRotationRate(jMarker, iDim);
+        Center[iDim] = config->GetMarkerMotion_Origin(jMarker, iDim);
+      }
+      SetRigidRates(xDot, Omega, Center);
+    } else {
+      motion.source = WallVelocitySource::GRID_VELOCITY_AT_WALL;
+    }
+    return motion;
+  }
+
+  const auto kind = config->GetKind_GridMovement();
+
+  /*--- Shrouds: the grid velocity of the wall node, which SetShroudVelocity can set to zero. ---*/
+
+  if (kind == ROTATING_FRAME || kind == STEADY_TRANSLATION) {
+    for (auto iShroud = 0u; iShroud < config->GetnMarker_Shroud(); iShroud++) {
+      if (config->GetMarker_Shroud(iShroud) == tag) {
+        motion.source = WallVelocitySource::GRID_VELOCITY_AT_WALL;
+        return motion;
+      }
+    }
+  }
+
+  /*--- On meshes that deform in time the grid velocity off the wall is not a wall velocity. In steady runs the mesh
+   *    deformation does not change the grid velocity. ---*/
+
+  bool deforming = config->GetDeform_Mesh();
+  for (auto kindSurf : {DEFORMING, AEROELASTIC, AEROELASTIC_RIGID_MOTION, EXTERNAL, EXTERNAL_ROTATION})
+    deforming = deforming || config->GetSurface_Movement(kindSurf);
+  deforming = deforming && config->GetTime_Domain();
+
+  /*--- If the mesh does not move (only MOVING_WALL markers move), the other walls are at rest. ---*/
+
+  if ((kind == NO_MOVEMENT) && !deforming) return motion;
+
+  const bool rigidMesh = (kind == ROTATING_FRAME || kind == RIGID_MOTION || kind == STEADY_TRANSLATION) && !deforming;
+
+  if (!rigidMesh) {
+    motion.source = WallVelocitySource::GRID_VELOCITY_AT_WALL;
+    return motion;
+  }
+
+  /*--- Rotating frame: the rigid-body velocity of the frame. ---*/
+
+  if (kind == ROTATING_FRAME) {
+    for (auto iDim = 0u; iDim < MAXNDIM; iDim++) {
+      xDot[iDim] = config->GetTranslation_Rate(iDim);
+      Omega[iDim] = config->GetRotation_Rate(iDim);
+      Center[iDim] = config->GetMotion_Origin(iDim);
+    }
+    SetRigidRates(xDot, Omega, Center);
+    return motion;
+  }
+
+  /*--- Rigid mesh motion: the grid velocity of any point is the rigid-body velocity of the wall there. ---*/
+
+  motion.source = WallVelocitySource::GRID_VELOCITY_OFF_WALL;
+  return motion;
+}
+
+void CGeometry::GetWallVelocityAtPoint(const WallMotion& motion, unsigned long iPoint, unsigned long jPoint,
+                                       su2double* WallVel) const {
+  for (auto iDim = 0u; iDim < MAXNDIM; iDim++) WallVel[iDim] = 0.0;
+
+  switch (motion.source) {
+    case WallVelocitySource::AT_REST:
+      break;
+
+    case WallVelocitySource::RIGID_RATES:
+      GeometryToolbox::RigidBodyVelocity(nDim, motion.xDot, motion.Omega, motion.Center, motion.LengthRef,
+                                         nodes->GetCoord(jPoint), WallVel);
+      break;
+
+    case WallVelocitySource::GRID_VELOCITY_OFF_WALL:
+    case WallVelocitySource::GRID_VELOCITY_AT_WALL: {
+      const auto kPoint = (motion.source == WallVelocitySource::GRID_VELOCITY_OFF_WALL) ? jPoint : iPoint;
+      const auto* GridVel = nodes->GetGridVel(kPoint);
+      for (auto iDim = 0u; iDim < nDim; iDim++) WallVel[iDim] = GridVel[iDim];
+      break;
     }
   }
 }
@@ -4736,6 +4879,70 @@ su2double NearestNeighborDistance(CGeometry* geometry, const CConfig* config, co
   const su2double Vol = geometry->nodes->GetVolume(iPoint) + geometry->nodes->GetPeriodicVolume(iPoint);
   return 2 * Vol / GeometryToolbox::Norm(3, Normal);
 }
+
+constexpr size_t VERTEX_CHUNK_SIZE = 32; /*!< \brief Chunk size for loops over the vertices of a marker. */
+
+/*! \brief Set the nearest-neighbor distance of all vertices of a grid. */
+void SetNearestNeighborDistances(CGeometry* geometry, const CConfig* config) {
+  for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); ++iMarker) {
+    const auto viscous = config->GetViscous_Wall(iMarker);
+
+    SU2_OMP_FOR_STAT(VERTEX_CHUNK_SIZE)
+    for (auto iVertex = 0u; iVertex < geometry->nVertex[iMarker]; iVertex++) {
+      const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
+      su2double dist = 0;
+      if (viscous && geometry->nodes->GetDomain(iPoint)) {
+        dist = NearestNeighborDistance(geometry, config, iPoint);
+      } else {
+        dist = geometry->nodes->GetWall_Distance(iPoint);
+      }
+      geometry->vertex[iMarker][iVertex]->SetNearestNeighborDistance(dist);
+    }
+    END_SU2_OMP_FOR
+  }
+}
+
+/*! \brief Whether the turbulence model is solved on the coarse grids, which the Full-MG startup does. */
+bool CoarseGridsNeedWallDistance(const CConfig* config) { return config->GetMGCycle() == MG_CYCLE::FULL; }
+
+/*! \brief Volume-average the wall distance and roughness of the children onto a coarse grid, and set its
+ *  nearest-neighbor distances. */
+void RestrictWallDistance(const CGeometry* geo_fine, CGeometry* geo_coarse, const CConfig* config) {
+  SU2_OMP_FOR_STAT(roundUpDiv(geo_coarse->GetnPointDomain(), omp_get_num_threads()))
+  for (auto iPoint = 0ul; iPoint < geo_coarse->GetnPointDomain(); iPoint++) {
+    su2double dist = 0.0, roughness = 0.0, vol = 0.0;
+    for (auto iChild = 0u; iChild < geo_coarse->nodes->GetnChildren_CV(iPoint); iChild++) {
+      const auto jPoint = geo_coarse->nodes->GetChildren_CV(iPoint, iChild);
+      const su2double volChild = geo_fine->nodes->GetVolume(jPoint);
+      dist += geo_fine->nodes->GetWall_Distance(jPoint) * volChild;
+      roughness += geo_fine->nodes->GetRoughnessHeight(jPoint) * volChild;
+      vol += volChild;
+    }
+    geo_coarse->nodes->SetWall_Distance(iPoint, dist / vol);
+    geo_coarse->nodes->SetRoughnessHeight(iPoint, roughness / vol);
+  }
+  END_SU2_OMP_FOR
+
+  /*--- Remove the round-off from the wall points, so they are not taken for interior neighbors. ---*/
+
+  for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); ++iMarker) {
+    if (!config->GetViscous_Wall(iMarker)) continue;
+
+    SU2_OMP_FOR_STAT(VERTEX_CHUNK_SIZE)
+    for (auto iVertex = 0u; iVertex < geo_coarse->nVertex[iMarker]; iVertex++) {
+      geo_coarse->nodes->SetWall_Distance(geo_coarse->vertex[iMarker][iVertex]->GetNode(), 0.0);
+    }
+    END_SU2_OMP_FOR
+  }
+
+  /*--- A halo agglomerate only holds the children on this rank, so take the owner's values. ---*/
+
+  geo_coarse->InitiateComms(geo_coarse, config, MPI_QUANTITIES::WALL_DISTANCE);
+  geo_coarse->CompleteComms(geo_coarse, config, MPI_QUANTITIES::WALL_DISTANCE);
+
+  SetNearestNeighborDistances(geo_coarse, config);
+}
+
 /*! \brief Average the vertex normals of a wall element and normalize the result.
  *  With active = false the vertex normals are read as passive values. */
 std::array<su2double, 3> WallElementNormal(const CGeometry* geometry, unsigned short iMarker, unsigned long iElem,
@@ -4805,6 +5012,48 @@ bool UsesWallDistanceLimiter(const CConfig* config) {
 }
 }  // namespace
 
+void CGeometry::SetMaxLength(CConfig* config) {
+  SU2_OMP_FOR_STAT(roundUpDiv(nPointDomain, omp_get_max_threads()))
+  for (unsigned long iPoint = 0; iPoint < nPointDomain; iPoint++) {
+    const su2double* Coord_i = nodes->GetCoord(iPoint);
+
+    /*--- If using AD, stop the recording to find the most distant
+     * neighbor, then enable it again and recompute the distance.
+     * This reduces the overhead of storing irrelevant computations. ---*/
+
+    const bool wasActive = AD::BeginPassive();
+
+    su2double max_delta = 0;
+    auto max_neighbor = iPoint;
+    for (unsigned short iNeigh = 0; iNeigh < nodes->GetnPoint(iPoint); iNeigh++) {
+      /*-- Calculate the cell-center to cell-center length ---*/
+
+      const unsigned long jPoint = nodes->GetPoint(iPoint, iNeigh);
+      const su2double* Coord_j = nodes->GetCoord(jPoint);
+
+      su2double delta = GeometryToolbox::SquaredDistance(nDim, Coord_i, Coord_j);
+
+      /*--- Only keep the maximum length ---*/
+
+      if (delta > max_delta) {
+        max_delta = delta;
+        max_neighbor = jPoint;
+      }
+    }
+
+    AD::EndPassive(wasActive);
+
+    /*--- Recompute and set. ---*/
+    const su2double* Coord_j = nodes->GetCoord(max_neighbor);
+    max_delta = GeometryToolbox::Distance(nDim, Coord_i, Coord_j);
+    nodes->SetMaxLength(iPoint, max_delta);
+  }
+  END_SU2_OMP_FOR
+
+  InitiateComms(this, config, MPI_QUANTITIES::MAX_LENGTH);
+  CompleteComms(this, config, MPI_QUANTITIES::MAX_LENGTH);
+}
+
 void CGeometry::ComputeWallDistance(const CConfig* const* config_container, CGeometry**** geometry_container,
                                     const int record_zone) {
   int nZone = config_container[ZONE_0]->GetnZone();
@@ -4862,6 +5111,14 @@ void CGeometry::ComputeWallDistance(const CConfig* const* config_container, CGeo
       for (int iZone = 0; iZone < nZone; iZone++) {
         CGeometry* geometry = geometry_container[iZone][iInst][MESH_0];
         geometry->SetWallDistance(noWallDistance);
+
+        if (!CoarseGridsNeedWallDistance(config_container[iZone])) continue;
+        for (unsigned short iMesh = 1; iMesh <= config_container[iZone]->GetnMGLevels(); iMesh++) {
+          CGeometry* geo_coarse = geometry_container[iZone][iInst][iMesh];
+          for (auto iPoint = 0ul; iPoint < geo_coarse->GetnPoint(); iPoint++) {
+            geo_coarse->nodes->SetWall_Distance(iPoint, noWallDistance);
+          }
+        }
       }
       continue;
     }
@@ -4927,21 +5184,12 @@ void CGeometry::ComputeWallDistance(const CConfig* const* config_container, CGeo
       const auto* config = config_container[iZone];
       auto* geometry = geometry_container[iZone][iInst][MESH_0];
 
-      for (unsigned short iMarker = 0; iMarker < config->GetnMarker_All(); ++iMarker) {
-        const auto viscous = config->GetViscous_Wall(iMarker);
+      SetNearestNeighborDistances(geometry, config);
 
-        SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
-        for (auto iVertex = 0u; iVertex < geometry->nVertex[iMarker]; iVertex++) {
-          const auto iPoint = geometry->vertex[iMarker][iVertex]->GetNode();
-          su2double dist = 0;
-          if (viscous && geometry->nodes->GetDomain(iPoint)) {
-            dist = NearestNeighborDistance(geometry, config, iPoint);
-          } else {
-            dist = geometry->nodes->GetWall_Distance(iPoint);
-          }
-          geometry->vertex[iMarker][iVertex]->SetNearestNeighborDistance(dist);
-        }
-        END_SU2_OMP_FOR
+      if (!CoarseGridsNeedWallDistance(config)) continue;
+      for (unsigned short iMesh = 1; iMesh <= config->GetnMGLevels(); iMesh++) {
+        RestrictWallDistance(geometry_container[iZone][iInst][iMesh - 1], geometry_container[iZone][iInst][iMesh],
+                             config);
       }
     }
   }

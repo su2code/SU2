@@ -27,6 +27,8 @@
 
 #include <iostream>
 #include <csignal>
+#include <cstdio>
+#include <fstream>
 
 #include "../../../Common/include/geometry/CGeometry.hpp"
 #include "../../include/solvers/CSolver.hpp"
@@ -42,6 +44,8 @@
 #include "../../include/output/filewriter/CSTLFileWriter.hpp"
 #include "../../include/output/filewriter/CParaviewBinaryFileWriter.hpp"
 #include "../../include/output/filewriter/CParaviewXMLFileWriter.hpp"
+#include "../../include/output/filewriter/CParaviewHDFFileWriter.hpp"
+#include "../../include/output/filewriter/CParaviewPVTUFileWriter.hpp"
 #include "../../include/output/filewriter/CParaviewVTMFileWriter.hpp"
 #include "../../include/output/filewriter/CTecplotFileWriter.hpp"
 #include "../../include/output/filewriter/CTecplotBinaryFileWriter.hpp"
@@ -53,10 +57,49 @@
 
 namespace {
 volatile sig_atomic_t STOP;
+volatile sig_atomic_t SKIP_SAVE;
+bool SKIP_RESULT_FILES = false;  /*!< \brief SKIP_SAVE agreed on by all ranks. */
+bool STOP_RECEIVED = false;  /*!< \brief STOP agreed on by all ranks. */
 
 void signalHandler(int signum) {
-   std::cout << "Interrupt signal (" << signum << ") received, saving files and exiting.\n";
    STOP = 1;
+   /*--- A second SIGINT terminates immediately. ---*/
+   if (signum == SIGINT) {
+     SKIP_SAVE = 1;
+     signal(SIGINT, SIG_DFL);
+   }
+}
+
+/*--- Creating this file in the working directory stops the solver and saves the files. ---*/
+constexpr char STOP_FILE_NAME[] = "su2_stop";
+bool STOP_FILE_FOUND = false;
+bool STOP_FILE_DELAYED = false;
+
+/*--- Local (non-collective) check, only the master rank accesses the file system. ---*/
+bool LocalStopFileCheck() {
+  if (STOP_FILE_FOUND) return true;
+  if (SU2_MPI::GetRank() != MASTER_NODE) return false;
+
+  /*--- Access the file system at most once per second. ---*/
+  static double lastCheck = -1.0;
+  const double now = SU2_MPI::Wtime();
+  if (lastCheck >= 0.0 && now - lastCheck < 1.0) return false;
+  lastCheck = now;
+
+  if (!std::ifstream(STOP_FILE_NAME).good()) return false;
+  std::remove(STOP_FILE_NAME);
+  std::cout << "Stop file \"" << STOP_FILE_NAME << "\" found, saving files and exiting.\n";
+  return true;
+}
+
+/*--- Remove a stop file left by a previous run, once per process. ---*/
+void RemoveOldStopFile() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  if (SU2_MPI::GetRank() != MASTER_NODE || !std::ifstream(STOP_FILE_NAME).good()) return;
+  std::remove(STOP_FILE_NAME);
+  std::cout << "WARNING: removed the stop file \"" << STOP_FILE_NAME << "\" left by a previous run.\n";
 }
 
 /*!
@@ -89,6 +132,35 @@ void ReadHistoryFile(const string& filename, bool tecplot, char sep, vector<stri
   }
 }
 }
+
+bool COutput::CheckStopFile(bool delayOneStep) {
+  /*--- An interrupt signal received on any rank also stops the solver. ---*/
+  const unsigned short local[3] = {static_cast<unsigned short>(LocalStopFileCheck()),
+                                   static_cast<unsigned short>(STOP != 0),
+                                   static_cast<unsigned short>(SKIP_SAVE != 0)};
+  unsigned short global[3] = {0, 0, 0};
+  SU2_MPI::Allreduce(local, global, 3, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
+  STOP_FILE_FOUND = global[0] > 0;
+  if (global[1] > 0) STOP = 1;
+  STOP_RECEIVED = global[1] > 0;
+  SKIP_RESULT_FILES = global[2] > 0;
+  if (!STOP_FILE_FOUND && !STOP_RECEIVED) return false;
+
+  /*--- First detection with a delayed stop: write the restart of this step and stop after the next one.
+   *    No delay when the result files are skipped. ---*/
+  if (delayOneStep && !STOP_FILE_DELAYED && !SKIP_RESULT_FILES) {
+    STOP_FILE_DELAYED = true;
+    if (SU2_MPI::GetRank() == MASTER_NODE)
+      std::cout << "Second order dual time stepping: the solver will exit after the next time iteration, "
+                   "so that both solutions required for the restart are saved.\n";
+    return false;
+  }
+  return true;
+}
+
+bool COutput::GetStopFileFound() { return STOP_FILE_FOUND; }
+
+bool COutput::GetStopFileDelayed() { return STOP_FILE_DELAYED; }
 
 COutput::COutput(const CConfig *config, unsigned short ndim, bool fem_output):
   rank(SU2_MPI::GetRank()),
@@ -205,7 +277,20 @@ COutput::COutput(const CConfig *config, unsigned short ndim, bool fem_output):
   /*--- Setup a signal handler for SIGTERM. ---*/
 
   signal(SIGTERM, signalHandler);
+
+  RemoveOldStopFile();
 }
+
+void COutput::InstallInterruptHandler() {
+  /*--- Keep SIGINT ignored if the parent process requested it. ---*/
+  if (signal(SIGINT, SIG_IGN) != SIG_IGN) signal(SIGINT, signalHandler);
+  /*--- METIS leaves a SIGTERM handler that works only once, install it again. ---*/
+  signal(SIGTERM, signalHandler);
+}
+
+bool COutput::GetResultFilesSkipped() { return SKIP_RESULT_FILES; }
+
+bool COutput::GetInterruptReceived() { return STOP_RECEIVED; }
 
 COutput::~COutput() {
 
@@ -215,6 +300,7 @@ COutput::~COutput() {
   delete historyFileTable;
   delete volumeDataSorter;
   delete volumeDataSorterCompact;
+  delete volumeDataSorterAvg;
   delete surfaceDataSorter;
 
 }
@@ -441,9 +527,14 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
       if (!config->GetWrt_Surface_Overwrite())
         filename_iter = config->GetFilename_Iter(fileName, curInnerIter, curOuterIter);
 
-      /*--- If we have compact restarts, we use only the required fields. ---*/
-      if (config->GetWrt_Restart_Compact())
-        surfaceDataSorter->SetRequiredFieldNames(requiredVolumeFieldNames);
+      /*--- With compact restarts, use the required fields only if all of them are in the volume output. ---*/
+      if (config->GetWrt_Restart_Compact()) {
+        const bool allRequired =
+            std::all_of(requiredVolumeFieldNames.begin(), requiredVolumeFieldNames.end(), [&](const string& name) {
+              return std::find(volumeFieldNames.begin(), volumeFieldNames.end(), name) != volumeFieldNames.end();
+            });
+        surfaceDataSorter->SetRequiredFieldNames(allRequired ? requiredVolumeFieldNames : volumeFieldNames);
+      }
 
       surfaceDataSorter->SortConnectivity(config, geometry);
       surfaceDataSorter->SortOutputData();
@@ -590,6 +681,47 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
 
       break;
 
+    case OUTPUT_TYPE::PARAVIEW_PARALLEL:
+
+      extension = CParaviewPVTUFileWriter::fileExt;
+
+      if (fileName.empty())
+        fileName = config->GetFilename(volumeFilename, "", curTimeIter);
+
+      if (!config->GetWrt_Volume_Overwrite())
+        filename_iter = config->GetFilename_Iter(fileName, curInnerIter, curOuterIter);
+
+      /*--- Load the connectivity without sorting it: each rank writes the elements of its own partition.
+       A piece holds the points of these elements, so only the points on partition boundaries are written
+       in two or more pieces, and only the data of points of other partitions comes from other ranks. ---*/
+
+      volumeDataSorter->SortConnectivity(config, geometry, false);
+
+      LogOutputFiles("Paraview parallel");
+      fileWriter = new CParaviewPVTUFileWriter(volumeDataSorter, config->GetVolume_Output_Double_Precision());
+
+      break;
+
+    case OUTPUT_TYPE::SURFACE_PARAVIEW_PARALLEL:
+
+      extension = CParaviewPVTUFileWriter::fileExt;
+
+      if (fileName.empty())
+        fileName = config->GetFilename(surfaceFilename, "", curTimeIter);
+
+      if (!config->GetWrt_Surface_Overwrite())
+        filename_iter = config->GetFilename_Iter(fileName, curInnerIter, curOuterIter);
+
+      /*--- Load and sort the output data and connectivity. ---*/
+
+      surfaceDataSorter->SortConnectivity(config, geometry);
+      surfaceDataSorter->SortOutputData();
+
+      LogOutputFiles("Paraview parallel surface");
+      fileWriter = new CParaviewPVTUFileWriter(surfaceDataSorter, config->GetVolume_Output_Double_Precision());
+
+      break;
+
     case OUTPUT_TYPE::PARAVIEW_LEGACY_BINARY:
 
       extension = CParaviewBinaryFileWriter::fileExt;
@@ -634,6 +766,52 @@ void COutput::WriteToFile(CConfig *config, CGeometry *geometry, OUTPUT_TYPE form
         /*--- and we write the data into the folder with the iteration number ---*/
         if (!config->GetWrt_Volume_Overwrite())
           vtmWriter->WriteFolderData(filename_iter, config, multiZoneHeaderString, volumeDataSorter, surfaceDataSorter, geometry);
+      }
+      break;
+
+    case OUTPUT_TYPE::PARAVIEW_HDF:
+      {
+        extension = CParaviewHDFFileWriter::fileExt;
+
+        if (fileName.empty())
+          fileName = config->GetFilename(volumeFilename, "", curTimeIter);
+
+        CParaviewHDFFileWriter::TimeSeries series;
+
+        /*--- The master file has the name of the step files without the time iteration. ---*/
+
+        const string suffix = config->GetUnsteady_FileName("", curTimeIter, "");
+        series.masterName = fileName.substr(0, fileName.size() - suffix.size());
+        series.stepName = [config, master = series.masterName](long long timeIter) {
+          return config->GetUnsteady_FileName(master, static_cast<int>(timeIter), "");
+        };
+
+        for (unsigned short iFile = 0; iFile < config->GetnVolumeOutputFiles(); iFile++) {
+          if (config->GetVolumeOutputFiles()[iFile] == format)
+            series.interval = max(1ul, config->GetVolumeOutputFrequency(iFile));
+        }
+
+        /*--- The history fields of the time are not set when SU2_SOL writes the files. ---*/
+
+        series.timeIter = curTimeIter;
+        series.time = SU2_TYPE::GetValue(GetHistoryFieldValue("CUR_TIME"));
+        series.timeStep = SU2_TYPE::GetValue(GetHistoryFieldValue("TIME_STEP"));
+        if (series.timeStep <= 0.0) {
+          series.timeStep = SU2_TYPE::GetValue(config->GetTime_Step());
+          series.time = curTimeIter * series.timeStep;
+        }
+        series.restart = config->GetRestart();
+        series.startIter = min<long long>(curTimeIter, series.restart ? config->GetRestart_Iter() : 0);
+        series.firstWrite = !paraviewSeriesStarted;
+
+        /*--- The connectivity is only needed for the mesh, which is written once. ---*/
+
+        if (series.firstWrite) volumeDataSorter->SortConnectivity(config, geometry, true);
+        paraviewSeriesStarted = true;
+
+        LogOutputFiles("Paraview HDF5");
+        fileWriter = new CParaviewHDFFileWriter(volumeDataSorter, std::move(series),
+                                                config->GetVolume_Output_Double_Precision());
       }
       break;
 
@@ -900,12 +1078,20 @@ bool COutput::GetCauchyCorrectedTimeConvergence(const CConfig *config){
 bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** solver_container,
                               unsigned long iter, bool force_writing) {
 
+  if (SKIP_RESULT_FILES) return false;
+
   bool isFileWrite = false, dataIsLoaded = false;
   const auto nVolumeFiles = config->GetnVolumeOutputFiles();
   const auto* VolumeFiles = config->GetVolumeOutputFiles();
 
   /*--- Check if the data sorters are allocated, if not, allocate them. --- */
   AllocateDataSorters(config, geometry);
+
+  /*--- Restore the averaged fields (RESTART_AVERAGE) once, before the first data load. ---*/
+  if (!averagedFieldsRestoreAttempted) {
+    averagedFieldsRestoreAttempted = true;
+    if (config->GetRestart_Average()) RestoreAveragedFields(config, geometry, solver_container);
+  }
 
   for (unsigned short iFile = 0; iFile < nVolumeFiles; iFile++) {
 
@@ -920,16 +1106,23 @@ bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** sol
     }
     if (!write_file) continue;
 
-    /*--- Partition and sort the data --- */
-
-    volumeDataSorter->SortOutputData();
-    if (volumeDataSorterCompact != nullptr) volumeDataSorterCompact->SortOutputData();
-
     if (rank == MASTER_NODE && !isFileWrite) {
       fileWritingTable->SetAlign(PrintingToolbox::CTablePrinter::CENTER);
       fileWritingTable->PrintHeader();
       fileWritingTable->SetAlign(PrintingToolbox::CTablePrinter::LEFT);
     }
+    isFileWrite = true;
+
+    /*--- The averages file reads the unsorted data, it needs no sorting. ---*/
+    if (VolumeFiles[iFile] == OUTPUT_TYPE::RESTART_AVERAGES) {
+      WriteAveragedFields(config, geometry);
+      continue;
+    }
+
+    /*--- Partition and sort the data --- */
+
+    volumeDataSorter->SortOutputData();
+    if (volumeDataSorterCompact != nullptr) volumeDataSorterCompact->SortOutputData();
 
     /*--- Loop through all requested output files and write
      * the partitioned and sorted data stored in the data sorters. ---*/
@@ -939,8 +1132,6 @@ bool COutput::SetResultFiles(CGeometry *geometry, CConfig *config, CSolver** sol
     /*--- Write any additonal files defined in the child class ----*/
 
     WriteAdditionalFiles(config, geometry, solver_container);
-
-    isFileWrite = true;
   }
 
   if (rank == MASTER_NODE && isFileWrite) {
@@ -1065,10 +1256,16 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
 
   if (convFields.empty() || Iteration < config->GetStartConv_Iter()) convergence = false;
 
-  /*--- If a SIGTERM signal is sent to one of the processes, we set convergence to true so the
-   *    solver stops and saves the solution, but remember that the exit was forced by the signal
-   *    rather than by the convergence criteria so the exit message stays truthful. ---*/
-  if (STOP) {
+  /*--- In steady problems the stop file and a SIGTERM signal interrupt the iterations. In time-domain
+   *    problems both are checked by the drivers at the end of each time step, so that the current one
+   *    is completed with all its inner iterations. SIGINT always interrupts the iterations. ---*/
+
+  const bool checkStopFile = !config->GetTime_Domain();
+
+  /*--- If a signal is sent to one of the processes, we set convergence to true so the solver stops,
+   *    but remember that the exit was forced by the signal rather than by the convergence criteria so
+   *    the exit message stays truthful. SIGTERM saves the solution, SIGINT does not. ---*/
+  if (STOP && (checkStopFile || SKIP_SAVE)) {
     if (!convergence) convergenceInterrupted = true;
     convergence = true;
   }
@@ -1076,13 +1273,29 @@ bool COutput::ConvergenceMonitoring(CConfig *config, unsigned long Iteration) {
   /*--- Apply the same convergence criteria to all processors, and propagate an
    *    interrupt received on any rank. ---*/
 
-  unsigned short local[2] = {static_cast<unsigned short>(convergence),
-                             static_cast<unsigned short>(convergenceInterrupted)};
-  unsigned short global[2] = {0, 0};
+  unsigned short local[5] = {static_cast<unsigned short>(convergence),
+                             static_cast<unsigned short>(convergenceInterrupted),
+                             static_cast<unsigned short>(checkStopFile && LocalStopFileCheck()),
+                             static_cast<unsigned short>(SKIP_SAVE != 0),
+                             static_cast<unsigned short>(STOP != 0)};
+  unsigned short global[5] = {0, 0, 0, 0, 0};
 
-  SU2_MPI::Allreduce(local, global, 2, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
+  SU2_MPI::Allreduce(local, global, 5, MPI_UNSIGNED_SHORT, MPI_MAX, SU2_MPI::GetComm());
   convergence = global[0] > 0;
   convergenceInterrupted = global[1] > 0;
+  SKIP_RESULT_FILES = global[3] > 0;
+  if (global[4] > 0 && !STOP_RECEIVED && rank == MASTER_NODE) {
+    cout << "\nInterrupt signal received, "
+         << (checkStopFile || SKIP_RESULT_FILES ? "stopping after this iteration."
+                                                : "completing the current time step first.") << endl;
+  }
+  STOP_RECEIVED = global[4] > 0;
+
+  if (global[2] > 0) {
+    STOP_FILE_FOUND = true;
+    if (!convergence) convergenceInterrupted = true;
+    convergence = true;
+  }
 
   return convergence;
 }
@@ -1768,6 +1981,20 @@ void COutput::PreprocessVolumeOutput(CConfig *config){
     }
   }
 
+  /*--- The averages file holds the time-averaged fields requested in VOLUME_OUTPUT. ---*/
+  if (config->GetWrt_Restart_Averages() || config->GetRestart_Average()) {
+    bool hasAvgField = false;
+    for (const auto& it : volumeOutput_Map) {
+      if (it.second.offset != -1 && it.second.outputGroup == "TIME_AVERAGE") hasAvgField = true;
+    }
+    if (!hasAvgField) {
+      SU2_MPI::Error("OUTPUT_FILES= RESTART_AVERAGES or RESTART_AVERAGE= YES requires time-averaged fields\n"
+                     "in VOLUME_OUTPUT, e.g. TIME_AVERAGE or MEAN_VELOCITY-X.", CURRENT_FUNCTION);
+    }
+  }
+
+  CheckTimeAveragedFields();
+
   for (size_t iReqField = 0; iReqField < nRequestedVolumeFields; iReqField++){
     if (!FoundField[iReqField]){
       FieldsToRemove.push_back(requestedVolumeFields[iReqField]);
@@ -1810,6 +2037,10 @@ void COutput::LoadDataIntoSorter(CConfig* config, CGeometry* geometry, CSolver**
   unsigned short iMarker = 0;
   unsigned long iPoint = 0, jPoint = 0;
   unsigned long iVertex = 0;
+
+  /*--- Cache the running-average method, used by SetAvgVolumeOutputValue. ---*/
+  timeAvgMethod = config->GetKind_TimeAvgMethod();
+  timeAvgExpConst = config->GetTimeAvg_Exp_Const();
 
   /*--- Reset the offset cache and index --- */
   cachePosition = 0;
@@ -1948,7 +2179,13 @@ su2double COutput::GetVolumeOutputValue(const string& name, unsigned long iPoint
 
 void COutput::SetAvgVolumeOutputValue(const string& name, unsigned long iPoint, su2double value){
 
-  const su2double scaling = 1.0 / su2double(curAbsTimeIter + 1);
+  /*--- CUMULATIVE: weight 1/N. EXPONENTIAL: fixed weight, the very first sample initializes. ---*/
+  su2double scaling;
+  if (timeAvgMethod == TIME_AVG_METHOD::EXPONENTIAL && (curAbsTimeIter + priorAvgSamples) > 0) {
+    scaling = timeAvgExpConst;
+  } else {
+    scaling = 1.0 / su2double(curAbsTimeIter + priorAvgSamples + 1);
+  }
 
   if (buildFieldIndexCache) {
     /*--- Build up the offset cache to speed up subsequent
@@ -2253,8 +2490,20 @@ bool COutput::WriteHistoryFileOutput(const CConfig *config) {
 bool COutput::WriteVolumeOutput(CConfig *config, unsigned long Iter, bool force_writing, unsigned short iFile){
 
   if (config->GetTime_Domain()){
+    const auto freq = config->GetVolumeOutputFrequency(iFile);
+    if ((Iter % freq == 0) || force_writing) return true;
 
-    return ((Iter % config->GetVolumeOutputFrequency(iFile) == 0)) || force_writing;
+    /*--- Second order dual time restarts need the solutions of two consecutive steps. ---*/
+    const auto format = config->GetVolumeOutputFiles()[iFile];
+    const bool writeRestart = format == OUTPUT_TYPE::RESTART_ASCII || format == OUTPUT_TYPE::RESTART_BINARY ||
+                              format == OUTPUT_TYPE::CSV;
+    const bool dualTime2nd = config->GetTime_Marching() == TIME_MARCHING::DT_STEPPING_2ND &&
+                             !config->GetDiscrete_Adjoint() && !config->GetContinuous_Adjoint();
+
+    return dualTime2nd && writeRestart &&
+           (((Iter+1) % freq == 0) ||                  // Restarts need 2 old solutions.
+            ((Iter+2) == config->GetnTime_Iter()) ||   // The last timestep is written anyway but one needs the step before.
+            GetStopFileDelayed());                     // Same for a stop requested via the stop file or a signal.
   }
       return ((Iter > 0) && (Iter % config->GetVolumeOutputFrequency(iFile) == 0)) || force_writing;
 

@@ -82,6 +82,14 @@ const std::string heat_equation_options =
     "MARKER_ISOTHERMAL= (x_minus, 300.0, x_plus, 300.0)\n"
     "MARKER_HEATFLUX= (y_minus, 0.0, y_plus, 0.0)\n";
 
+/*--- The incompressible case above with a heat transfer wall instead of the upper heat flux wall. ---*/
+std::string HeatTransferWallOptions() {
+  auto options = base_options;
+  const std::string wall = ", y_plus, 0.0";
+  options.erase(options.find(wall), wall.size());
+  return options + "MARKER_HEATTRANSFER= (y_plus, 10.0, 300.0)\n";
+}
+
 /*--- Builds a config with the output left on, so that the message of SU2_MPI::Error reaches the runner. ---*/
 void BuildConfig(const std::string& options) {
   std::stringstream ss(options);
@@ -102,6 +110,77 @@ TEST_CASE("HEAT_SOURCE options are rejected", "[.HeatSourceRemoved]") {
 TEST_CASE("HEAT_SOURCE options are rejected with a radiation model", "[.HeatSourceRemovedRadiation]") {
   BuildConfig(base_options + ideal_gas_options + "RADIATION_MODEL= P1\nHEAT_SOURCE_VAL= 1e6\n");
   SUCCEED("HEAT_SOURCE_VAL was not rejected");
+}
+
+TEST_CASE("MARKER_OUTLET_BACKFLOW rejects a negative total temperature", "[.OutletBackflowNegativeTemperature]") {
+  BuildConfig(
+      "SOLVER= EULER\nMESH_FORMAT= RECTANGLE\nMESH_BOX_SIZE= 5,5,0\nMESH_BOX_LENGTH= 1,1,0\n"
+      "MARKER_EULER= (x_minus, y_minus, y_plus)\nMARKER_OUTLET= (x_plus, 101325)\n"
+      "MARKER_OUTLET_BACKFLOW= (x_plus, -1, 0, 0, 0, 0)\n");
+  SUCCEED("A negative MARKER_OUTLET_BACKFLOW total temperature was not rejected");
+}
+
+TEST_CASE("NEMO Navier Stokes discrete adjoint is rejected", "[.NemoNavierStokesDiscreteAdjoint]") {
+  BuildConfig(
+      "SOLVER= NEMO_NAVIER_STOKES\n"
+      "MATH_PROBLEM= DISCRETE_ADJOINT\n"
+      "GAS_MODEL= AIR-5\n"
+      "GAS_COMPOSITION= (0.77, 0.23, 0.0, 0.0, 0.0)\n"
+      "FLUID_MODEL= SU2_NONEQ\n"
+      "MESH_FORMAT= BOX\n"
+      "MESH_BOX_SIZE= 4,4,4\n"
+      "MESH_BOX_LENGTH= 1,1,1\n"
+      "MESH_BOX_OFFSET= 0,0,0\n");
+  SUCCEED("NEMO_NAVIER_STOKES with MATH_PROBLEM= DISCRETE_ADJOINT was not rejected");
+}
+
+TEST_CASE("Heat transfer walls are rejected with radiation", "[.HeatTransferWallRadiation]") {
+  BuildConfig(HeatTransferWallOptions() + ideal_gas_options + "RADIATION_MODEL= P1\n");
+  SUCCEED("MARKER_HEATTRANSFER with RADIATION_MODEL was not rejected");
+}
+
+TEST_CASE("Heat transfer walls are rejected with weakly coupled heat", "[.HeatTransferWallWeaklyCoupledHeat]") {
+  BuildConfig(HeatTransferWallOptions() + "WEAKLY_COUPLED_HEAT_EQUATION= YES\n");
+  SUCCEED("MARKER_HEATTRANSFER with WEAKLY_COUPLED_HEAT_EQUATION was not rejected");
+}
+
+TEST_CASE("Heat transfer walls are rejected by the pressure-based solver", "[.HeatTransferWallPressureBased]") {
+  /*--- AD builds solve the discrete adjoint by default, which this solver rejects first. ---*/
+  BuildConfig(HeatTransferWallOptions() + "MATH_PROBLEM= DIRECT\nKIND_INCOMP_SYSTEM= PRESSURE_BASED\n");
+  SUCCEED("MARKER_HEATTRANSFER with KIND_INCOMP_SYSTEM= PRESSURE_BASED was not rejected");
+}
+
+TEST_CASE("Cantera combustion rejects the flame front ignition", "[.CanteraFlameFront]") {
+  BuildConfig(base_options +
+              "INC_DENSITY_MODEL= VARIABLE\nFLUID_MODEL= FLUID_CANTERA\nCANTERA_COMBUSTION= YES\n"
+              "KIND_SCALAR_MODEL= SPECIES_TRANSPORT\nSPECIES_INIT= 1.0\nFLAME_INIT_METHOD= FLAME_FRONT\n");
+  SUCCEED("FLAME_FRONT was not rejected");
+}
+
+TEST_CASE("Cantera spark requires the energy equation", "[.CanteraSparkNoEnergy]") {
+  BuildConfig(base_options +
+              "INC_DENSITY_MODEL= VARIABLE\nFLUID_MODEL= FLUID_CANTERA\nCANTERA_COMBUSTION= YES\n"
+              "KIND_SCALAR_MODEL= SPECIES_TRANSPORT\nSPECIES_INIT= 1.0\nFLAME_INIT_METHOD= SPARK\n");
+  SUCCEED("The spark without energy equation was not rejected");
+}
+
+TEST_CASE("Iteration counter of the spark ignition", "[Config]") {
+  auto ignition_iter = [](const std::string& options) {
+    std::stringstream ss(base_options + "MATH_PROBLEM= DIRECT\n" + options);
+    auto* orig_buf = std::cout.rdbuf(nullptr);
+    CConfig config(ss, SU2_COMPONENT::SU2_CFD, false);
+    std::cout.rdbuf(orig_buf);
+    config.SetTimeIter(1);
+    config.SetOuterIter(2);
+    config.SetInnerIter(3);
+    return config.GetIgnitionIter();
+  };
+  const std::string unsteady =
+      "TIME_DOMAIN= YES\nTIME_MARCHING= DUAL_TIME_STEPPING-1ST_ORDER\nTIME_STEP= 0.1\nTIME_ITER= 10\n";
+  CHECK(ignition_iter(unsteady) == 1);
+  CHECK(ignition_iter(unsteady + "MULTIZONE= YES\n") == 1);
+  CHECK(ignition_iter("MULTIZONE= YES\n") == 2);
+  CHECK(ignition_iter("") == 3);
 }
 
 TEST_CASE("INIT_OPTION_INC defaults", "[Config]") {
