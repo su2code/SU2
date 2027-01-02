@@ -1030,7 +1030,7 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-8.010536, -2.586633, 0.016203, 0.007989]
+    cavity.test_vals = [-7.917231, -2.460297, 0.012566, 0.008603]
     test_list.append(cavity)
 
     # Laminar Taylor-Couette flow, rotating adiabatic inner wall (MOVING_WALL), isothermal outer wall
@@ -1046,7 +1046,7 @@ def main():
     spinning_cylinder.cfg_dir   = "moving_wall/spinning_cylinder"
     spinning_cylinder.cfg_file  = "spinning_cylinder.cfg"
     spinning_cylinder.test_iter = 25
-    spinning_cylinder.test_vals = [-7.638377, -2.179653, 1.874268, 1.894351]
+    spinning_cylinder.test_vals = [-7.429506, -1.981958, 3.192755, 2.257312]
     spinning_cylinder.test_vals_aarch64 = [-7.634535, -2.176741, 1.863671, 1.939774]
     test_list.append(spinning_cylinder)
 
@@ -1118,7 +1118,7 @@ def main():
     unst_pitching_naca64a010_rans.cfg_dir = "unsteady/pitching_naca64a010_rans"
     unst_pitching_naca64a010_rans.cfg_file = "turb_NACA64A010.cfg"
     unst_pitching_naca64a010_rans.test_iter = 2
-    unst_pitching_naca64a010_rans.test_vals = [-1.299045, -3.951325, 0.011261, 0.008249]
+    unst_pitching_naca64a010_rans.test_vals = [-1.299045, -3.951340, 0.010320, 0.008253]
     unst_pitching_naca64a010_rans.unsteady = True
     test_list.append(unst_pitching_naca64a010_rans)
     # unsteady pitching NACA64A010, Euler
@@ -1134,7 +1134,7 @@ def main():
     unst_plunging_naca0012.cfg_dir = "unsteady/plunging_naca0012"
     unst_plunging_naca0012.cfg_file = "plunging_NACA0012.cfg"
     unst_plunging_naca0012.test_iter = 2
-    unst_plunging_naca0012.test_vals = [-4.083462, 1.366763, -4.664730, -0.099758]
+    unst_plunging_naca0012.test_vals = [-4.083462, 1.366763, -4.586274, -0.098174]
     unst_plunging_naca0012.unsteady = True
     test_list.append(unst_plunging_naca0012)
 

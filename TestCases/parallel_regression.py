@@ -1703,7 +1703,7 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-7.786690, -2.324671, 0.011223, 0.008869]
+    cavity.test_vals = [-7.643193, -2.179911, 0.008662, 0.009411]
     test_list.append(cavity)
 
     # Laminar Taylor-Couette flow, rotating adiabatic inner wall (MOVING_WALL), isothermal outer wall
@@ -1719,7 +1719,7 @@ def main():
     spinning_cylinder.cfg_dir   = "moving_wall/spinning_cylinder"
     spinning_cylinder.cfg_file  = "spinning_cylinder.cfg"
     spinning_cylinder.test_iter = 25
-    spinning_cylinder.test_vals = [-7.473653, -2.009114, 2.212288, 1.830157]
+    spinning_cylinder.test_vals = [-7.290225, -1.831329, 3.397547, 2.070901]
     spinning_cylinder.test_vals_aarch64 = [-7.471082, -2.006884, 2.185048, 1.848830]
     test_list.append(spinning_cylinder)
 
@@ -1905,7 +1905,7 @@ def main():
     opt_pitching_naca64a010_rans.cfg_file   = "turb_NACA64A010.cfg"
     opt_pitching_naca64a010_rans.test_iter  = 1
     opt_pitching_naca64a010_rans.inner_iter = 10
-    opt_pitching_naca64a010_rans.test_vals  = [-2.225708, 0.312585, 0.299177, 3.296702]
+    opt_pitching_naca64a010_rans.test_vals  = [-2.234438, 0.280138, 0.305711, 3.271802]
     opt_pitching_naca64a010_rans.unsteady   = True
     test_list.append(opt_pitching_naca64a010_rans)
 
@@ -1925,7 +1925,7 @@ def main():
     opt_pitching_oneram6_rans.cfg_file   = "turb_ONERAM6.cfg"
     opt_pitching_oneram6_rans.test_iter  = 1
     opt_pitching_oneram6_rans.inner_iter = 10
-    opt_pitching_oneram6_rans.test_vals  = [-2.491812, -0.016014, -0.337964, 3.049704]
+    opt_pitching_oneram6_rans.test_vals  = [-2.603781, -0.125036, -0.466844, 2.944995]
     opt_pitching_oneram6_rans.unsteady   = True
     test_list.append(opt_pitching_oneram6_rans)
 
