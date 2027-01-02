@@ -174,8 +174,11 @@ void CMultiGridIntegration::SetCoarseGridCFL(CGeometry ****geometry, CSolver ***
     CFL_target[0] = cfl_base;
     CFL_scale[0] = 1.0;
     for (unsigned short lvl = 1; lvl <= nMGLevels; ++lvl) {
-      /*--- Entry lvl-1 is the transition lvl-1 -> lvl. ---*/
-      const passivedouble scale = SU2_TYPE::GetValue(cflScaling[lvl - 1]);
+      /*--- Entry lvl-1 is the transition lvl-1 -> lvl, clamped so a coarse level never runs
+       *    at a higher CFL than the grid above it. ---*/
+      const unsigned short iScale = lvl - 1;
+      const passivedouble scale =
+          max(passivedouble{1e-6}, min(passivedouble{1.0}, SU2_TYPE::GetValue(cflScaling[iScale])));
       CFL_scale[lvl] = scale;
       CFL_target[lvl] = CFL_target[lvl-1] * scale;
     }
@@ -625,7 +628,7 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
 
   /*--- Compute Forcing Term $P_(k+1) = I^(k+1)_k(P_k+F_k(u_k))-F_(k+1)(I^(k+1)_k u_k)$ and update solution for multigrid ---*/
 
-  if (iMesh < config->GetnMGLevels()) {
+  if ( iMesh < config->GetnMGLevels() ) {
 
     /*--- The volume output reads LinSysRes, which holds the correction after prolongation. ---*/
 

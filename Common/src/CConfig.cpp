@@ -5567,13 +5567,14 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
     fillSmooth(nMG_CorrecSmooth_p, MG_CorrecSmooth_p, MGOptions.MG_CorrecSmooth,
                [](unsigned short  ) { return (unsigned short)0; });
 
-    /*--- Fill MG_CflScaling to size nMGLevels (one entry per coarse level transition), clamped so a
-     *    coarse level never runs at a higher CFL than the grid above it. ---*/
+    /*--- Fill MG_CflScaling to size nMGLevels (one entry per coarse level transition). ---*/
     MGOptions.MG_CflScaling.resize(nMGLevels);
-    for (unsigned short i = 0; i < nMGLevels; ++i) {
-      const su2double scale = (nMG_CflScaling_p == 0) ? su2double(0.5)
-                              : MG_CflScaling_p[min<unsigned short>(i, nMG_CflScaling_p - 1)];
-      MGOptions.MG_CflScaling[i] = max(su2double(1e-6), min(su2double(1.0), scale));
+    if (nMG_CflScaling_p != 0) {
+      for (unsigned short i = 0; i < nMGLevels; ++i)
+        MGOptions.MG_CflScaling[i] = (i < nMG_CflScaling_p) ? MG_CflScaling_p[i] : MG_CflScaling_p[nMG_CflScaling_p - 1];
+    } else {
+      for (unsigned short i = 0; i < nMGLevels; ++i)
+        MGOptions.MG_CflScaling[i] = 0.5;
     }
 
     /*--- Linear solver iteration cap per level; level 0 always uses LINEAR_SOLVER_ITER. The discrete
