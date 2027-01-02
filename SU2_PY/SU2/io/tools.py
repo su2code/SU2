@@ -1032,28 +1032,15 @@ def next_folder(folder_format, num_format="%03d"):
 
     assert "*" in folder_format, "wildcard (*) missing in folder_format name"
 
-    folders = glob.glob(folder_format)
-    split = folder_format.split("*")
-    folder = folder_format.replace("*", num_format)
+    prefix, suffix = folder_format.split("*")
+    # Padding sets a minimum width, so DSN_1000 sorts before DSN_999 as text.
+    last_index = 0
+    for path in glob.iglob(folder_format):
+        index = path[len(prefix) : len(path) - len(suffix)]
+        if index.isdecimal():
+            last_index = max(last_index, int(index))
 
-    if folders:
-        # find folder number, could be done with regex...
-        max_folder = max(folders)
-        if split[0]:
-            max_folder = max_folder.split(split[0])[1]
-        if split[1]:
-            max_folder = max_folder.rsplit(split[1])[0]
-
-        # last folder number
-        max_i = int(max_folder)
-
-        # increment folder number
-        folder = folder % (max_i + 1)
-    else:
-        # first folder, number 1
-        folder = folder % 1
-
-    return folder
+    return prefix + (num_format % (last_index + 1)) + suffix
 
 
 def expand_part(name, config):

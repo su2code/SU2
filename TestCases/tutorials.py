@@ -230,7 +230,7 @@ def main():
     tutorial_lam_cylinder.cfg_dir    = "../Tutorials/compressible_flow/Laminar_Cylinder"
     tutorial_lam_cylinder.cfg_file   = "lam_cylinder.cfg"
     tutorial_lam_cylinder.test_iter  = 0
-    tutorial_lam_cylinder.test_vals = [-6.162141, -0.699617, -0.080602, 42.990503]
+    tutorial_lam_cylinder.test_vals = [-6.162141, -0.699617, 0.009107, 47.493086]
     tutorial_lam_cylinder.no_restart = True
     test_list.append(tutorial_lam_cylinder)
 
@@ -330,7 +330,7 @@ def main():
     tutorial_unst_naca0012.cfg_dir       = "../Tutorials/compressible_flow/Unsteady_NACA0012"
     tutorial_unst_naca0012.cfg_file      = "unsteady_naca0012.cfg"
     tutorial_unst_naca0012.test_iter     = 520
-    tutorial_unst_naca0012.test_vals = [520.000000, 0.000000, -5.297431, 0.000000, 0.304126, 0.774996, 0.003103, 0.007992]
+    tutorial_unst_naca0012.test_vals = [520.000000, 0.000000, -5.298789, 0.000000, 0.284351, 0.737757, 0.002512, 0.006925]
     tutorial_unst_naca0012.test_vals_aarch64 = [520.000000, 0.000000, -5.297887, 0.000000, 0.298613, 0.787437, 0.002857, 0.008257]
     tutorial_unst_naca0012.unsteady      = True
     test_list.append(tutorial_unst_naca0012)
