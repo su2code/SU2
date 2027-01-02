@@ -610,7 +610,8 @@ class CScalarSolver : public CSolver {
    * \return Number of linear iterations.
    */
   virtual unsigned long SolveLinearSystem(CGeometry* geometry, const CConfig* config, su2double& residual) {
-    const auto iter = System.Solve(Jacobian, LinSysRes, LinSysSol, geometry, config);
+    const auto iter = System.Solve(Jacobian, LinSysRes, LinSysSol, geometry, config, nullptr,
+                                   config->GetMG_LinSolIter(geometry->GetMGLevel()));
     residual = System.GetResidual();
     return iter;
   }
