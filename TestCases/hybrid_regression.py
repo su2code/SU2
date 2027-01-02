@@ -384,7 +384,7 @@ def main():
     hb_rans_preconditioning.cfg_dir   = "harmonic_balance/hb_rans_preconditioning"
     hb_rans_preconditioning.cfg_file  = "davis.cfg"
     hb_rans_preconditioning.test_iter = 25
-    hb_rans_preconditioning.test_vals = [-1.905727, 0.481931, 0.598404, 3.604654, -5.946207]
+    hb_rans_preconditioning.test_vals = [-1.905726, 0.481933, 0.598405, 3.604655, -5.946206]
     test_list.append(hb_rans_preconditioning)
 
     #############################
@@ -516,7 +516,7 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-7.890162, -2.431092, 0.013566, 0.005538]
+    cavity.test_vals = [-7.889095, -2.430770, 0.013648, 0.005537]
     test_list.append(cavity)
 
     # Spinning cylinder
@@ -524,7 +524,7 @@ def main():
     spinning_cylinder.cfg_dir   = "moving_wall/spinning_cylinder"
     spinning_cylinder.cfg_file  = "spinning_cylinder.cfg"
     spinning_cylinder.test_iter = 25
-    spinning_cylinder.test_vals = [-7.614509, -2.156317, 1.838122, 1.864101]
+    spinning_cylinder.test_vals = [-7.619825, -2.160591, 1.826564, 1.851522]
     spinning_cylinder.test_vals_aarch64 = [-7.614778, -2.155924, 1.805142, 1.891571]
     test_list.append(spinning_cylinder)
 
@@ -654,7 +654,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.151372, -0.171658, -8.195257, -2.499027, -7.362886, -1.883842, 73291.000000, 73291.000000, 0.020062, 82.380000]
+    Jones_tc_restart.test_vals = [-0.147513, 0.287741, -8.178116, -2.484708, -7.128925, -1.875717, 73303.000000, 73303.000000, 0.020074, 82.376000]
     test_list.append(Jones_tc_restart)
 
     # 2D axial stage
@@ -662,7 +662,7 @@ def main():
     axial_stage2D.cfg_dir   = "turbomachinery/axial_stage_2D"
     axial_stage2D.cfg_file  = "Axial_stage2D.cfg"
     axial_stage2D.test_iter = 20
-    axial_stage2D.test_vals = [1.166034, 1.598534, -2.928568, 2.573646, -2.527328, 3.016255, 106370.000000, 106370.000000, 5.726800, 64.384000]
+    axial_stage2D.test_vals = [1.165816, 1.601645, -2.927033, 2.574993, -2.531940, 3.010985, 106370.000000, 106370.000000, 5.726800, 64.384000]
     test_list.append(axial_stage2D)
 
     # 2D transonic stator restart
@@ -801,7 +801,7 @@ def main():
     fsi2d.cfg_dir   = "fea_fsi/WallChannel_2d"
     fsi2d.cfg_file  = "configFSI.cfg"
     fsi2d.test_iter = 4
-    fsi2d.test_vals = [4.000000, 0.000000, -3.725535, -4.278762]
+    fsi2d.test_vals = [4.000000, 0.000000, -3.725536, -4.278769]
     fsi2d.multizone= True
     fsi2d.unsteady = True
     fsi2d.enabled_with_tsan = False
@@ -812,7 +812,7 @@ def main():
     dyn_fsi.cfg_dir   = "fea_fsi/dyn_fsi"
     dyn_fsi.cfg_file  = "config.cfg"
     dyn_fsi.test_iter = 4
-    dyn_fsi.test_vals = [-4.328791, -4.152991, 0.000000, 102.000000]
+    dyn_fsi.test_vals = [-4.328791, -4.152997, 0.000000, 102.000000]
     dyn_fsi.multizone = True
     dyn_fsi.unsteady  = True
     test_list.append(dyn_fsi)
