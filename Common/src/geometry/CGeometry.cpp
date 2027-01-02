@@ -5078,6 +5078,12 @@ void CGeometry::ComputeWallDistance(const CConfig* const* config_container, CGeo
         limiterNeedsWalls = true;
       }
 
+      /*--- The FD low-dissipation function of the incompressible solver needs it in laminar flow too. ---*/
+      if ((kindSolver == MAIN_SOLVER::INC_NAVIER_STOKES || kindSolver == MAIN_SOLVER::DISC_ADJ_INC_NAVIER_STOKES) &&
+          config_container[iZone]->GetKind_RoeLowDiss() == FD) {
+        wallDistanceNeeded[iZone] = true;
+      }
+
       /*--- Set the wall distances in all zones to the numerical limit.
        * This is necessary, because before a computed distance is set, it will be checked
        * whether the new distance is smaller than the currently stored one. ---*/

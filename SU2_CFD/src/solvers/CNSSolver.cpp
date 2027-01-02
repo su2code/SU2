@@ -307,34 +307,7 @@ void CNSSolver::Evaluate_ObjFunc(const CConfig *config, CSolver**) {
 }
 
 void CNSSolver::SetRoe_Dissipation(CGeometry *geometry, CConfig *config, CSolver** solver_container){
-  SU2_ZONE_SCOPED
-
-  const unsigned short kind_roe_dissipation = config->GetKind_RoeLowDiss();
-
-  SU2_OMP_FOR_STAT(omp_chunk_size)
-  for (unsigned long iPoint = 0; iPoint < nPoint; iPoint++) {
-
-    if (kind_roe_dissipation == FD || kind_roe_dissipation == FD_DUCROS){
-
-      /*--- A zero distance gives full upwinding, which the coarse grids keep. ---*/
-      const su2double wall_distance = (MGLevel == MESH_0) ? geometry->nodes->GetWall_Distance(iPoint) : 0.0;
-
-      nodes->SetRoe_Dissipation_FD(iPoint, wall_distance);
-
-    } else if (kind_roe_dissipation == NTS || kind_roe_dissipation == NTS_DUCROS) {
-
-      const su2double delta = geometry->nodes->GetMaxLength(iPoint);
-      assert(delta > 0 && "Delta must be initialized and non-negative");
-      su2double cDES = config->GetConst_DES();
-      if (config->GetKind_HybridRANSLES() != NO_HYBRIDRANSLES && config->GetKind_Turb_Model() == TURB_MODEL::SST) {
-        const auto f1 = solver_container[TURB_SOL]->GetNodes()->GetF1blending(iPoint);
-        cDES = 0.78 * f1 + 0.61 * (1.0 - f1);
-      }
-      nodes->SetRoe_Dissipation_NTS(iPoint, delta, cDES);
-    }
-  }
-  END_SU2_OMP_FOR
-
+  SetLowDissipationBlending(geometry, config, solver_container);
 }
 
 void CNSSolver::AddDynamicGridResidualContribution(unsigned long iPoint, unsigned long Point_Normal,

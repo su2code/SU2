@@ -1148,6 +1148,14 @@ def main():
     inc_lam_cylinder.test_vals = [-4.816099, -5.029676, -0.000155, 3.113777]
     test_list.append(inc_lam_cylinder)
 
+    # Laminar cylinder with FD low-dissipation blending
+    inc_lam_cylinder_fd           = TestCase('inc_lam_cylinder_fd')
+    inc_lam_cylinder_fd.cfg_dir   = "incomp_navierstokes/cylinder"
+    inc_lam_cylinder_fd.cfg_file  = "incomp_cylinder_fd.cfg"
+    inc_lam_cylinder_fd.test_iter = 20
+    inc_lam_cylinder_fd.test_vals = [-4.150109, -3.497393, 0.020153, 2.097393]
+    test_list.append(inc_lam_cylinder_fd)
+
     # Laminar cylinder, pressure-based
     inc_lam_cylinder_pb = TestCase('inc_lam_cylinder_pb')
     inc_lam_cylinder_pb.cfg_dir = "incomp_navierstokes/cylinder"
@@ -1318,6 +1326,15 @@ def main():
     inc_turb_naca0012_sst_tmr.test_iter = 20
     inc_turb_naca0012_sst_tmr.test_vals = [-9.614408, 2.468492, 1.134854, 0.309836]
     test_list.append(inc_turb_naca0012_sst_tmr)
+
+    # NACA0012, SST-DDES with NTS low-dissipation blending
+    inc_turb_naca0012_sst_ddes_nts           = TestCase('inc_turb_naca0012_sst_ddes_nts')
+    inc_turb_naca0012_sst_ddes_nts.cfg_dir   = "incomp_rans/naca0012"
+    inc_turb_naca0012_sst_ddes_nts.cfg_file  = "naca0012_SST_DDES_NTS.cfg"
+    inc_turb_naca0012_sst_ddes_nts.test_iter = 9
+    inc_turb_naca0012_sst_ddes_nts.test_vals = [-2.663386, 4.052329, 0.215204, 0.029356]
+    inc_turb_naca0012_sst_ddes_nts.unsteady  = True
+    test_list.append(inc_turb_naca0012_sst_ddes_nts)
 
     # Flat plate, pressure-based
     inc_flatplate_pb = TestCase('inc_flatplate_pb')
