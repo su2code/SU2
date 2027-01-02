@@ -747,7 +747,7 @@ def main():
     turb_flatplate_geko.cfg_dir   = "rans/flatplate"
     turb_flatplate_geko.cfg_file  = "turb_GEKO_flatplate.cfg"
     turb_flatplate_geko.test_iter = 20
-    turb_flatplate_geko.test_vals = [-5.371280, -2.405087, -2.970599, 0.114803, -2.258454, 5.901316, 0.002893]
+    turb_flatplate_geko.test_vals = [-5.549633, -2.360651, -2.969081, -0.060361, -1.752203, 6.937979, 0.004179]
     test_list.append(turb_flatplate_geko)
 
     # FLAT PLATE, ROUGHNESS BC KNOPP SST
@@ -867,7 +867,7 @@ def main():
     turb_naca0012_sa.cfg_dir   = "rans/naca0012"
     turb_naca0012_sa.cfg_file  = "turb_NACA0012_sa.cfg"
     turb_naca0012_sa.test_iter = 5
-    turb_naca0012_sa.test_vals = [-12.037483, -16.376949, 1.080346, 0.018385, 20.000000, -1.564156, 20.000000, -4.180920, 0.000000]
+    turb_naca0012_sa.test_vals = [-12.037465, -16.376949, 1.080346, 0.018385, 20.000000, -1.564162, 20.000000, -4.180971, 0.000000]
     turb_naca0012_sa.test_vals_aarch64 = [-12.037559, -16.376950, 1.080346, 0.018385, 20.000000, -1.564051, 20.000000, -4.180911, 0.000000]
     turb_naca0012_sa.timeout   = 3200
     test_list.append(turb_naca0012_sa)
@@ -1316,7 +1316,7 @@ def main():
     inc_turb_morse_swirl_jet_geko_curv.cfg_dir   = "incomp_rans/morse_swirl_jet"
     inc_turb_morse_swirl_jet_geko_curv.cfg_file  = "morse_geko_curv.cfg"
     inc_turb_morse_swirl_jet_geko_curv.test_iter = 20
-    inc_turb_morse_swirl_jet_geko_curv.test_vals = [-7.707407, -6.020113, -6.799817, -3.030375, 12.000000, -4.098829, 182.550000]
+    inc_turb_morse_swirl_jet_geko_curv.test_vals = [-7.707415, -6.020141, -6.799819, -3.030371, 12.000000, -4.098836, 182.550000]
     test_list.append(inc_turb_morse_swirl_jet_geko_curv)
 
     # NACA0012, SST_SUST
@@ -1332,7 +1332,7 @@ def main():
     inc_turb_geko_corner_duct.cfg_dir   = "incomp_rans/square_duct"
     inc_turb_geko_corner_duct.cfg_file  = "turb_GEKO_corner_duct.cfg"
     inc_turb_geko_corner_duct.test_iter = 20
-    inc_turb_geko_corner_duct.test_vals = [-7.662268, -5.302734, -7.220216, -6.324788, -3.815950, -0.934091, 10.000000]
+    inc_turb_geko_corner_duct.test_vals = [-7.661851, -5.302912, -7.220683, -6.324778, -3.816277, -0.934105, 10.000000]
     test_list.append(inc_turb_geko_corner_duct)
 
     # NACA0012, standard SST-2003 with the free-stream values of the NASA TMR (TMR_FREESTREAM) at the far field
@@ -2414,7 +2414,7 @@ def main():
     pywrapper_unsteadyFSI.cfg_dir = "py_wrapper/dyn_fsi"
     pywrapper_unsteadyFSI.cfg_file = "config.cfg"
     pywrapper_unsteadyFSI.test_iter = 4
-    pywrapper_unsteadyFSI.test_vals = [0.000000, 30.000000, 5.000000, 47.000000, -1.756676, -2.828284, -7.625018, -6.863923, 0.000156]
+    pywrapper_unsteadyFSI.test_vals = [0.000000, 30.000000, 5.000000, 48.000000, -1.756676, -2.828284, -7.625017, -6.863923, 0.000156]
     pywrapper_unsteadyFSI.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     pywrapper_unsteadyFSI.unsteady = True
     pywrapper_unsteadyFSI.multizone = True

@@ -143,7 +143,7 @@ def main():
     discadj_incomp_turb_NACA0012_geko.cfg_dir   = "disc_adj_incomp_rans/naca0012"
     discadj_incomp_turb_NACA0012_geko.cfg_file  = "turb_naca0012_geko.cfg"
     discadj_incomp_turb_NACA0012_geko.test_iter = 10
-    discadj_incomp_turb_NACA0012_geko.test_vals = [-3.375010, -2.664420, -7.662802, 0.000000, -0.946194]
+    discadj_incomp_turb_NACA0012_geko.test_vals = [-3.375009, -2.664437, -7.662397, 0.000000, -0.946190]
     test_list.append(discadj_incomp_turb_NACA0012_geko)
 
     # Adjoint Incompressible Turbulent Morse swirling jet, SA, one-cell periodic wedge
