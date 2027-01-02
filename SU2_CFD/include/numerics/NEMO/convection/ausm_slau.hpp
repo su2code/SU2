@@ -64,13 +64,18 @@ class CUpwAUSM_SLAU_Base_NEMO : public CNEMONumerics {
   virtual void ComputeInterfaceQuantities(const CConfig* config, su2double* pressure, su2double& interface_mach,
                                           su2double* interface_soundspeed) = 0;
 
+  /*!
+   * \brief Compute the derivatives of the sound speed of both states w.r.t. their conservative variables (da_L, da_R).
+   */
+  void ComputeSoundSpeedDerivatives();
+
  private:
   /*!
-   * \brief Compute the flux Jacobians of the AUSM scheme to use as an approximation.
+   * \brief Compute the flux Jacobians, by default those of the AUSM scheme to use as an approximation.
    * \param[out] val_Jacobian_i - Jacobian of the numerical method at node i (implicit computation).
    * \param[out] val_Jacobian_j - Jacobian of the numerical method at node j (implicit computation).
    */
-  void ComputeJacobian(su2double** val_Jacobian_i, su2double** val_Jacobian_j);
+  virtual void ComputeJacobian(su2double** val_Jacobian_i, su2double** val_Jacobian_j);
 
  public:
   /*!
@@ -135,7 +140,14 @@ class CUpwAUSM_NEMO final : public CUpwAUSM_SLAU_Base_NEMO {
  */
 class CUpwAUSMPLUSM_NEMO final : public CUpwAUSM_SLAU_Base_NEMO {
  private:
-  su2double beta;
+  su2double beta, alpha;
+
+  /*--- Terms of the flux that are also used by the Jacobians. ---*/
+  su2double Gamma_ij;   /*!< \brief Mean ratio of specific heats. */
+  su2double f, f0;      /*!< \brief Scaling functions for low Mach numbers. */
+  su2double g;          /*!< \brief Function of the pressure sensor. */
+  su2double M_p;        /*!< \brief Pressure diffusion term of the interface Mach number. */
+  su2double P_LP, P_RM; /*!< \brief Split pressure functions. */
 
   /*!
    * \brief Compute the interface Mach number, soundspeeds and pressure for AUSM+M scheme.
@@ -146,6 +158,13 @@ class CUpwAUSMPLUSM_NEMO final : public CUpwAUSM_SLAU_Base_NEMO {
    */
   virtual void ComputeInterfaceQuantities(const CConfig* config, su2double* pressure, su2double& interface_mach,
                                           su2double* interface_soundspeed) override;
+
+  /*!
+   * \brief Compute the Jacobians of the AUSM+M flux, exact at first order for constant pressure sensors.
+   * \param[out] val_Jacobian_i - Jacobian of the numerical method at node i (implicit computation).
+   * \param[out] val_Jacobian_j - Jacobian of the numerical method at node j (implicit computation).
+   */
+  void ComputeJacobian(su2double** val_Jacobian_i, su2double** val_Jacobian_j) override;
 
  public:
   /*!
