@@ -40,7 +40,10 @@ CIncNSVariable::CIncNSVariable(su2double pressure, const su2double *velocity, su
   Tau_Wall.resize(nPoint) = su2double(-1.0);
   DES_LengthScale.resize(nPoint) = su2double(0.0);
   lesMode.resize(nPoint) = su2double(0.0);
-  if (config->GetKind_RoeLowDiss() != NO_ROELOWDISS) Roe_Dissipation.resize(nPoint) = su2double(1.0);
+  /*--- Full upwinding, which is 1 for NTS and 0 for FD. ---*/
+  if (config->GetKind_RoeLowDiss() != NO_ROELOWDISS) {
+    Roe_Dissipation.resize(nPoint) = su2double((config->GetKind_RoeLowDiss() == NTS) ? 1.0 : 0.0);
+  }
   Max_Lambda_Visc.resize(nPoint);
   if (config->GetKind_FluidModel() == FLUID_CANTERA) MassDiffusivity.resize(nPoint, config->GetnSpecies() + 1) = su2double(0.0);
   /*--- Allocate memory for the AuxVar and its gradient. See e.g. CIncEulerSolver::Source_Residual:

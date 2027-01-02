@@ -82,7 +82,7 @@ class CFlowVariable : public CVariable {
                                      su2double constDES, su2double nu, su2double nu_t, su2double invTimeScale);
 
   /*!
-   * \brief DDES shielding-based blending function 1 - f_d: 0 is central, 1 is upwind.
+   * \brief DDES shielding function f_d: 0 is upwind, 1 is central.
    * \param[in] gradPrimitive - Gradient of the primitive variables of one point, gradPrimitive[iVar][iDim].
    * \param[in] iVelocity - Index of the first velocity component in the primitive variables.
    * \param[in] nDim - Number of dimensions.
@@ -93,6 +93,9 @@ class CFlowVariable : public CVariable {
   template <class GradientType>
   static su2double RoeDissipationFD(const GradientType& gradPrimitive, unsigned long iVelocity, unsigned long nDim,
                                     su2double wallDistance, su2double nu, su2double nu_t) {
+    /*--- The limit at the wall, where r_d is infinite and its derivatives are not defined. ---*/
+    if (wallDistance < EPS) return 0.0;
+
     const passivedouble k2 = pow(0.41, 2.0);
 
     su2double uijuij = 0.0;

@@ -41,7 +41,7 @@ private:
   VectorType Tau_Wall;        /*!< \brief Magnitude of the wall shear stress from a wall function. */
   VectorType DES_LengthScale; /*!< \brief DES Length Scale. */
   VectorType lesMode;        /*!< \brief Sensor for local simulation mode (0=RANS, 1=LES).*/
-  VectorType Roe_Dissipation; /*!< \brief Central/upwind blending of the convective flux (0 central, 1 upwind). */
+  VectorType Roe_Dissipation; /*!< \brief Blending of the convective flux, 1 is upwind for NTS and central for FD. */
   su2double inv_TimeScale;    /*!< \brief Inverse of the reference time scale. */
   const bool Energy;          /*!< \brief Flag for Energy equation in incompressible flows. */
   MatrixType MassDiffusivity; /*!< \brief (nPoint, nSpecies+1) laminar mass diffusivities, evaluated by the fluid model (Cantera). */
@@ -175,7 +175,7 @@ public:
   void SetRoe_Dissipation_NTS(unsigned long iPoint, su2double val_delta, su2double val_const_DES) override;
 
   /*!
-   * \brief Set the DDES shielding-based central/upwind blending of the convective flux.
+   * \brief Set the DDES shielding function f_d (0 upwind, 1 central) for the blending of the convective flux.
    */
   void SetRoe_Dissipation_FD(unsigned long iPoint, su2double wall_distance) override;
 
