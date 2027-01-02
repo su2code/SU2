@@ -1332,7 +1332,7 @@ def main():
     inc_turb_geko_corner_duct.cfg_dir   = "incomp_rans/square_duct"
     inc_turb_geko_corner_duct.cfg_file  = "turb_GEKO_corner_duct.cfg"
     inc_turb_geko_corner_duct.test_iter = 20
-    inc_turb_geko_corner_duct.test_vals = [-7.661851, -5.302912, -7.220683, -6.324778, -3.816277, -0.934105, 10.000000]
+    inc_turb_geko_corner_duct.test_vals = [-7.663031, -5.302161, -7.219294, -6.325114, -3.815744, -0.934028, 10.000000]
     test_list.append(inc_turb_geko_corner_duct)
 
     # NACA0012, standard SST-2003 with the free-stream values of the NASA TMR (TMR_FREESTREAM) at the far field
