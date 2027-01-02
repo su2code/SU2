@@ -878,21 +878,27 @@ TEST_CASE("Friction at an exactly cancelling trailing edge", "[BoundaryFaceGroup
       for (unsigned short iDim = 0; iDim < 2; ++iDim) nodes->GetGradient_Primitive()(point, iVar, iDim) = 0.0;
     nodes->GetGradient_Primitive()(point, 1, 1) = shear;
   }
-  solver.Friction_Forces(geometry, config);
-  solver.Buffet_Monitoring(geometry, config);
-
   unsigned short wall = 0;
   while (wall < geometry->GetnMarker() && config->GetMarker_All_TagBound(wall) != "wall") ++wall;
   REQUIRE(wall < geometry->GetnMarker());
   const auto vertex = geometry->nodes->GetVertex(cusp, wall);
   REQUIRE(vertex >= 0);
   REQUIRE(geometry->GetnVertexGroups(wall, vertex) == 2);
+  /*--- Normally set together with the wall distances, y+ uses it. ---*/
+  const double distance = 0.5;
+  geometry->vertex[wall][vertex]->SetNearestNeighborDistance(distance);
+
+  solver.Friction_Forces(geometry, config);
+  solver.Buffet_Monitoring(geometry, config);
 
   /*--- Both sides have the stress mu du/dy, with opposite directions. ---*/
-  const double stress = shear * SU2_TYPE::GetValue(nodes->GetLaminarViscosity(cusp));
+  const double viscosity = SU2_TYPE::GetValue(nodes->GetLaminarViscosity(cusp));
+  const double density = SU2_TYPE::GetValue(nodes->GetDensity(cusp));
+  const double stress = shear * viscosity;
   REQUIRE(stress > 0.0);
   CHECK(SU2_TYPE::GetValue(solver.GetWallShearStress(wall, vertex)) == Approx(stress).epsilon(1e-10));
-  CHECK(SU2_TYPE::GetValue(solver.GetYPlus(wall, vertex)) > 0.0);
+  CHECK(SU2_TYPE::GetValue(solver.GetYPlus(wall, vertex)) ==
+        Approx(distance * std::sqrt(stress * density) / viscosity).epsilon(1e-10));
   for (unsigned short iDim = 0; iDim < 2; ++iDim)
     CHECK(SU2_TYPE::GetValue(solver.GetCSkinFriction(wall, vertex, iDim)) == Approx(0.0).margin(1e-14));
   /*--- No direction, so the sensor is in the middle between attached (0) and separated (1). ---*/
