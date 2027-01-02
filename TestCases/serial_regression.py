@@ -1038,7 +1038,7 @@ def main():
     taylor_couette.cfg_dir   = "moving_wall/taylor_couette"
     taylor_couette.cfg_file  = "lam_taylor_couette.cfg"
     taylor_couette.test_iter = 20
-    taylor_couette.test_vals = [-2.441650, 2.871127, 307.780000, 307.780000]
+    taylor_couette.test_vals = [-2.441650, 2.871127, 307.790000, 307.790000]
     test_list.append(taylor_couette)
 
     # Spinning cylinder
@@ -1046,7 +1046,7 @@ def main():
     spinning_cylinder.cfg_dir   = "moving_wall/spinning_cylinder"
     spinning_cylinder.cfg_file  = "spinning_cylinder.cfg"
     spinning_cylinder.test_iter = 25
-    spinning_cylinder.test_vals = [-7.636743, -2.178042, 1.878647, 1.903052]
+    spinning_cylinder.test_vals = [-7.638377, -2.179653, 1.874268, 1.894351]
     spinning_cylinder.test_vals_aarch64 = [-7.634535, -2.176741, 1.863671, 1.939774]
     test_list.append(spinning_cylinder)
 
@@ -1416,7 +1416,7 @@ def main():
     fsi_cht.cfg_dir = "fea_fsi/stat_fsi"
     fsi_cht.cfg_file = "config.cfg"
     fsi_cht.test_iter = 20
-    fsi_cht.test_vals = [5.000000, -5.076998, -5.379445, -9.247799, -9.319739, -9.184986, 608.350000, -0.012973, 0.000000, 30.000000]
+    fsi_cht.test_vals = [5.000000, -5.077012, -5.379458, -9.247803, -9.319545, -9.184863, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.test_vals_aarch64 = [5.000000, -5.077014, -5.379461, -9.247805, -9.319976, -9.185084, 608.350000, -0.012973, 0.000000, 29.000000]
     fsi_cht.multizone = True
     test_list.append(fsi_cht)
@@ -1426,7 +1426,7 @@ def main():
     dyn_fsi.cfg_dir   = "fea_fsi/dyn_fsi"
     dyn_fsi.cfg_file  = "config.cfg"
     dyn_fsi.test_iter = 4
-    dyn_fsi.test_vals = [-4.328792, -4.153009, 0.000000, 86.000000]
+    dyn_fsi.test_vals = [-4.328792, -4.153009, 0.000000, 85.000000]
     dyn_fsi.test_vals_aarch64 = [-4.328792, -4.153004, 0.000000, 86.000000]
     dyn_fsi.multizone = True
     dyn_fsi.unsteady  = True

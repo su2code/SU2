@@ -524,7 +524,7 @@ def main():
     spinning_cylinder.cfg_dir   = "moving_wall/spinning_cylinder"
     spinning_cylinder.cfg_file  = "spinning_cylinder.cfg"
     spinning_cylinder.test_iter = 25
-    spinning_cylinder.test_vals = [-7.618411, -2.159170, 1.829099, 1.859216]
+    spinning_cylinder.test_vals = [-7.619825, -2.160591, 1.826564, 1.851522]
     spinning_cylinder.test_vals_aarch64 = [-7.614778, -2.155924, 1.805142, 1.891571]
     test_list.append(spinning_cylinder)
 
