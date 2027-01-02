@@ -792,7 +792,7 @@ def main():
     turb_wallfunction_flatplate_sa_moving.cfg_dir = "wallfunctions/flatplate/compressible_SA"
     turb_wallfunction_flatplate_sa_moving.cfg_file = "turb_SA_flatplate_moving.cfg"
     turb_wallfunction_flatplate_sa_moving.test_iter = 400
-    turb_wallfunction_flatplate_sa_moving.test_vals = [-7.967399, 0.033228, 0.001334]
+    turb_wallfunction_flatplate_sa_moving.test_vals = [-7.969429, 0.033226, 0.001330]
     turb_wallfunction_flatplate_sa_moving.tol = [1.0, 1e-5, 1e-5]
     test_list.append(turb_wallfunction_flatplate_sa_moving)
 
@@ -965,7 +965,7 @@ def main():
     turb_naca0012_sst_1994_sust_amb_still.cfg_dir   = "rans/naca0012"
     turb_naca0012_sst_1994_sust_amb_still.cfg_file  = "turb_NACA0012_sst_1994_sust_amb_still.cfg"
     turb_naca0012_sst_1994_sust_amb_still.test_iter = 10
-    turb_naca0012_sst_1994_sust_amb_still.test_vals = [-4.835445, -11.984477, 1.468774, 4.089807, 1.456687, -10.037732]
+    turb_naca0012_sst_1994_sust_amb_still.test_vals = [-4.835408, -11.985547, 1.467931, 4.089872, 1.466539, -10.039897]
     turb_naca0012_sst_1994_sust_amb_still.timeout   = 3200
     test_list.append(turb_naca0012_sst_1994_sust_amb_still)
 
@@ -1675,7 +1675,7 @@ def main():
     hb_rans_preconditioning.cfg_file  = "davis.cfg"
     hb_rans_preconditioning.test_iter = 25
     hb_rans_preconditioning.tol       = 0.00001
-    hb_rans_preconditioning.test_vals = [-1.905712, 0.481923, 0.598419, 3.604667, -5.946193]
+    hb_rans_preconditioning.test_vals = [-1.905711, 0.481926, 0.598419, 3.604668, -5.946192]
     test_list.append(hb_rans_preconditioning)
 
     ######################################
@@ -1703,15 +1703,23 @@ def main():
     cavity.cfg_dir   = "moving_wall/cavity"
     cavity.cfg_file  = "lam_cavity.cfg"
     cavity.test_iter = 25
-    cavity.test_vals = [-7.787750, -2.325135, 0.011131, 0.008863]
+    cavity.test_vals = [-7.786690, -2.324671, 0.011223, 0.008869]
     test_list.append(cavity)
+
+    # Laminar Taylor-Couette flow, rotating adiabatic inner wall (MOVING_WALL), isothermal outer wall
+    taylor_couette           = TestCase('taylor_couette')
+    taylor_couette.cfg_dir   = "moving_wall/taylor_couette"
+    taylor_couette.cfg_file  = "lam_taylor_couette.cfg"
+    taylor_couette.test_iter = 20
+    taylor_couette.test_vals = [-2.441619, 2.871095, 307.730000, 307.730000]
+    test_list.append(taylor_couette)
 
     # Spinning cylinder
     spinning_cylinder           = TestCase('spinning_cylinder')
     spinning_cylinder.cfg_dir   = "moving_wall/spinning_cylinder"
     spinning_cylinder.cfg_file  = "spinning_cylinder.cfg"
     spinning_cylinder.test_iter = 25
-    spinning_cylinder.test_vals = [-7.470248, -2.006548, 2.223534, 1.840154]
+    spinning_cylinder.test_vals = [-7.473653, -2.009114, 2.212288, 1.830157]
     spinning_cylinder.test_vals_aarch64 = [-7.471082, -2.006884, 2.185048, 1.848830]
     test_list.append(spinning_cylinder)
 
@@ -1897,7 +1905,7 @@ def main():
     opt_pitching_naca64a010_rans.cfg_file   = "turb_NACA64A010.cfg"
     opt_pitching_naca64a010_rans.test_iter  = 1
     opt_pitching_naca64a010_rans.inner_iter = 10
-    opt_pitching_naca64a010_rans.test_vals  = [-2.225711, 0.312584, 0.299176, 3.296698]
+    opt_pitching_naca64a010_rans.test_vals  = [-2.225708, 0.312585, 0.299177, 3.296702]
     opt_pitching_naca64a010_rans.unsteady   = True
     test_list.append(opt_pitching_naca64a010_rans)
 
@@ -1917,7 +1925,7 @@ def main():
     opt_pitching_oneram6_rans.cfg_file   = "turb_ONERAM6.cfg"
     opt_pitching_oneram6_rans.test_iter  = 1
     opt_pitching_oneram6_rans.inner_iter = 10
-    opt_pitching_oneram6_rans.test_vals  = [-2.491900, -0.016083, -0.337970, 3.049613]
+    opt_pitching_oneram6_rans.test_vals  = [-2.491812, -0.016014, -0.337964, 3.049704]
     opt_pitching_oneram6_rans.unsteady   = True
     test_list.append(opt_pitching_oneram6_rans)
 
@@ -1977,7 +1985,7 @@ def main():
     Aachen_3D_restart.cfg_file = "aachen_3D_MP_restart.cfg"
     Aachen_3D_restart.test_iter = 5
     Aachen_3D_restart.tol = 0.00001
-    Aachen_3D_restart.test_vals = [-7.701436, -8.211570, -6.015989, -6.472152, -5.131510, -4.610465, -5.550716, -4.627290, -3.805240, -5.255076, -4.759345, -3.608954, -2.229492, -1.897102, -0.565037]
+    Aachen_3D_restart.test_vals = [-7.701423, -7.881237, -6.015989, -6.472059, -5.119038, -4.610465, -5.550704, -4.615132, -3.805240, -5.255063, -4.734429, -3.608954, -2.229479, -1.776091, -0.565037]
     test_list.append(Aachen_3D_restart)
 
     # Jones APU Turbocharger restart
@@ -1985,7 +1993,7 @@ def main():
     Jones_tc_restart.cfg_dir   = "turbomachinery/APU_turbocharger"
     Jones_tc_restart.cfg_file  = "Jones_restart.cfg"
     Jones_tc_restart.test_iter = 5
-    Jones_tc_restart.test_vals = [-0.151378, -0.171619, -8.195262, -2.499033, -7.362835, -1.883797, 73291.000000, 73291.000000, 0.020062, 82.380000]
+    Jones_tc_restart.test_vals = [-0.147519, 0.287741, -8.178121, -2.484713, -7.128927, -1.875725, 73303.000000, 73303.000000, 0.020074, 82.376000]
     # The second BGS residual is near the numerical floor and varies between builds.
     Jones_tc_restart.tol = [1e-5, 5e-4] + [1e-5] * 8
     test_list.append(Jones_tc_restart)
@@ -1995,7 +2003,7 @@ def main():
     axial_stage2D.cfg_dir   = "turbomachinery/axial_stage_2D"
     axial_stage2D.cfg_file  = "Axial_stage2D.cfg"
     axial_stage2D.test_iter = 20
-    axial_stage2D.test_vals = [1.166012, 1.598547, -2.928567, 2.573647, -2.527331, 3.016254, 106370.000000, 106370.000000, 5.726800, 64.384000]
+    axial_stage2D.test_vals = [1.165793, 1.601656, -2.927032, 2.574994, -2.531942, 3.010984, 106370.000000, 106370.000000, 5.726800, 64.384000]
     test_list.append(axial_stage2D)
 
     # 2D transonic stator restart
@@ -2203,7 +2211,7 @@ def main():
     fsi2d.cfg_dir   = "fea_fsi/WallChannel_2d"
     fsi2d.cfg_file  = "configFSI.cfg"
     fsi2d.test_iter = 4
-    fsi2d.test_vals = [4.000000, 0.000000, -3.725519, -4.278760]
+    fsi2d.test_vals = [4.000000, 0.000000, -3.725520, -4.278767]
     fsi2d.command   = TestCase.Command(exec = "parallel_computation_fsi.py", param = "-f")
     fsi2d.multizone= True
     fsi2d.unsteady = True
@@ -2232,7 +2240,7 @@ def main():
     dyn_fsi.cfg_dir   = "fea_fsi/dyn_fsi"
     dyn_fsi.cfg_file  = "config.cfg"
     dyn_fsi.test_iter = 4
-    dyn_fsi.test_vals = [-4.328805, -4.153009, 0.000000, 75.000000]
+    dyn_fsi.test_vals = [-4.328805, -4.153015, 0.000000, 75.000000]
     dyn_fsi.multizone = True
     dyn_fsi.unsteady  = True
     test_list.append(dyn_fsi)
@@ -2390,7 +2398,7 @@ def main():
     pywrapper_unsteadyFSI.cfg_dir = "py_wrapper/dyn_fsi"
     pywrapper_unsteadyFSI.cfg_file = "config.cfg"
     pywrapper_unsteadyFSI.test_iter = 4
-    pywrapper_unsteadyFSI.test_vals = [0.000000, 30.000000, 5.000000, 47.000000, -1.756676, -2.828284, -7.625018, -6.863923, 0.000156]
+    pywrapper_unsteadyFSI.test_vals = [0.000000, 30.000000, 5.000000, 48.000000, -1.756683, -2.828287, -7.625491, -6.863931, 0.000156]
     pywrapper_unsteadyFSI.command = TestCase.Command("mpirun -np 2", "python", "run.py")
     pywrapper_unsteadyFSI.unsteady = True
     pywrapper_unsteadyFSI.multizone = True

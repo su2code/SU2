@@ -60,18 +60,22 @@ private:
                                        const CConfig *config) override;
 
   /*!
-   * \brief Common code for wall boundaries, add the residual and Jacobian
-   * contributions due to grid motion associated with a particular boundary point.
+   * \brief Write the energy equation of a moving no-slip wall node in the frame of the wall.
+   * \details Row operation R_E <- R_E - v_g.R_m + |v_g|^2 R_rho on the residual and the Jacobian, where v_g is the grid
+   * velocity of the node and R_m its momentum residual, the force that holds the node at v_g. Must be called before
+   * the momentum rows of the node are removed. A node on several no-slip wall markers is transformed once, by the
+   * first of these markers.
    */
-  void AddDynamicGridResidualContribution(unsigned long iPoint,
-                                          unsigned long Point_Normal,
-                                          const CGeometry* geometry,
-                                          const su2double* UnitNormal,
-                                          su2double Area,
-                                          const su2double* GridVel,
-                                          su2double** Jacobian_i,
-                                          su2double& Res_Conv,
-                                          su2double& Res_Visc) const;
+  void SetWallFrameEnergyEquation(const CGeometry* geometry, const CConfig* config, unsigned short val_marker,
+                                  unsigned long iPoint, bool implicit);
+
+  /*!
+   * \brief Strong no-slip rows of the Jacobian of a wall node: the momentum rows are replaced by dm = rho-change x v_g,
+   * so that the update keeps the node at its wall velocity (dm = 0 on walls at rest).
+   * \note The pseudo-time term V/dt is added to the diagonal later (PrepareImplicitIteration), hence the factor 1 + V/dt
+   * on the density column.
+   */
+  void SetNoSlipMomentumRows(const CGeometry* geometry, unsigned long iPoint);
 
   /*!
    * \brief Get the wall temperature at a given vertex of a given marker for CHT problems.
