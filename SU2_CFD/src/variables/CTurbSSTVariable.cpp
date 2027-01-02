@@ -55,7 +55,7 @@ CTurbSSTVariable::CTurbSSTVariable(su2double kine, su2double omega, su2double mu
 
 void CTurbSSTVariable::SetBlendingFunc(unsigned long iPoint, su2double val_viscosity,
                                        su2double val_dist, su2double val_density, TURB_TRANS_MODEL trans_model) {
-  su2double arg2, arg2A, arg2B, arg1;
+  su2double arg1;
 
   AD::StartPreacc();
   AD::SetPreaccIn(val_viscosity);  AD::SetPreaccIn(val_dist);
@@ -71,18 +71,13 @@ void CTurbSSTVariable::SetBlendingFunc(unsigned long iPoint, su2double val_visco
   CDkw(iPoint) *= 2.0*val_density*sigma_om2/Solution(iPoint,1);
   CDkw(iPoint) = max(CDkw(iPoint), pow(10.0, -prod_lim_const));
 
-  /*--- F1 ---*/
+  /*--- F1 and F2 ---*/
 
-  arg2A = sqrt(Solution(iPoint,0))/(beta_star*Solution(iPoint,1)*val_dist+EPS*EPS);
-  arg2B = 500.0*val_viscosity / (val_density*val_dist*val_dist*Solution(iPoint,1)+EPS*EPS);
-  arg2 = max(arg2A, arg2B);
-  arg1 = min(arg2, 4.0*val_density*sigma_om2*Solution(iPoint,0) / (CDkw(iPoint)*val_dist*val_dist+EPS*EPS));
+  const auto wallTerms =
+      BlendingTerms(Solution(iPoint,0), Solution(iPoint,1), val_viscosity, val_density, val_dist, beta_star);
+  arg1 = min(wallTerms[0], 4.0*val_density*sigma_om2*Solution(iPoint,0) / (CDkw(iPoint)*val_dist*val_dist+EPS*EPS));
   F1(iPoint) = tanh(pow(arg1, 4.0));
-
-  /*--- F2 ---*/
-
-  arg2 = max(2.0*arg2A, arg2B);
-  F2(iPoint) = tanh(pow(arg2, 2.0));
+  F2(iPoint) = wallTerms[1];
 
   /*--- LM model for F1 ---*/
   if (trans_model == TURB_TRANS_MODEL::LM) {

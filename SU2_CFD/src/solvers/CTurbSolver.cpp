@@ -111,8 +111,12 @@ void CTurbSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfig* 
 
     const auto columns = GetRestartFieldIndices(restartFieldNames);
 
+    /*--- The first variables (Nu_Tilde, or k and omega) are not missing if they are converted below. ---*/
+    SetConversionColumns(config);
+    const auto nConverted = conversionColumns.empty() ? 0u : config->GetnTurbVar();
+
     bool hasMissing = false;
-    for (auto v = 0u; v < nVar; ++v) {
+    for (auto v = nConverted; v < nVar; ++v) {
       if (columns[v] >= 0) continue;
       hasMissing = true;
       const bool discreteAdjoint = config->GetDiscrete_Adjoint();
@@ -129,7 +133,7 @@ void CTurbSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfig* 
       /*--- On first load the nodes already hold the configured initial values.
             On a later load each missing field retains its current value. ---*/
       if (rank == MASTER_NODE) {
-        for (auto v = 0u; v < nVar; ++v)
+        for (auto v = nConverted; v < nVar; ++v)
           if (columns[v] < 0)
             cout << "WARNING: " << restart_filename << " lacks " << restartFieldNames[v]
                  << ". Keeping current node values." << endl;
@@ -168,6 +172,9 @@ void CTurbSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfig* 
 
   }  // end safe global access, pre and postprocessing are thread-safe.
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
+
+  /*--- Convert a restart of the other model (SA <-> SST), which needs the primitives of the restarted flow. ---*/
+  if (!conversionColumns.empty()) ConvertOtherModelRestart(geometry[MESH_0], solver[MESH_0], config);
 
   /*--- MPI solution and compute the eddy viscosity ---*/
 
@@ -235,6 +242,87 @@ void CTurbSolver::LoadRestart(CGeometry** geometry, CSolver*** solver, CConfig* 
     Restart_Data = decltype(Restart_Data){};
   }
   END_SU2_OMP_SAFE_GLOBAL_ACCESS
+}
+
+void CTurbSolver::SetConversionColumns(const CConfig* config) {
+  conversionColumns.clear();
+
+  /*--- Adjoint runs need the converged solution of their own model. ---*/
+  if (!config->GetRestart_Turb_Conversion() || config->GetDiscrete_Adjoint() || config->GetContinuous_Adjoint()) return;
+
+  const auto found = [](int column) { return column >= 0; };
+  const auto ownColumns = GetRestartFieldIndices(restartFieldNames);
+  const auto otherColumns = GetRestartFieldIndices(otherModelFieldNames);
+
+  string note;
+  if (std::any_of(ownColumns.begin(), ownColumns.begin() + config->GetnTurbVar(), found)) {
+    /*--- Never convert a file that has a field of the model of this run, it is read as without the option. ---*/
+    note = "none, the restart file has a field of the turbulence model of this run";
+  } else if (!std::all_of(otherColumns.begin(), otherColumns.end(), found)) {
+    /*--- Convert only a complete set of fields of the other model, never a laminar or numbered file. ---*/
+    note = "none, the restart file has no complete set of SA or SST fields";
+  } else {
+    conversionColumns = otherColumns;
+    note = config->GetKind_Turb_Model() == TURB_MODEL::SST ? "SA to SST with the same eddy viscosity"
+                                                           : "SST to SA with the same eddy viscosity";
+  }
+  if (rank == MASTER_NODE) cout << "Turbulence restart conversion: " << note << "." << endl;
+}
+
+void CTurbSolver::ConvertOtherModelRestart(CGeometry* geometry, CSolver** solver, CConfig* config) {
+  const bool sst = config->GetKind_Turb_Model() == TURB_MODEL::SST;
+  auto* flowNodes = solver[FLOW_SOL]->GetNodes();
+
+  /*--- Call f(iPoint, values of the converted fields) for the domain points, the rows of Restart_Data are in global
+        order. ---*/
+  const auto forEachRestartPoint = [&](auto f) {
+    unsigned long counter = 0;
+    su2double fileValues[MAXNVAR] = {0.0};
+    for (auto iPoint_Global = 0ul; iPoint_Global < geometry->GetGlobal_nPointDomain(); iPoint_Global++) {
+      const auto iPoint = geometry->GetGlobal_to_Local_Point(iPoint_Global);
+      if (iPoint < 0) continue;
+      const auto index = counter++ * Restart_Vars[1];
+      for (size_t i = 0; i < conversionColumns.size(); ++i) fileValues[i] = Restart_Data[index + conversionColumns[i]];
+      f(iPoint, fileValues);
+    }
+  };
+
+  /*--- With SST the compressible total energy contains k, see CNSVariable::SetPrimVar. Use the static energy of the
+        file for the conversion: no k for an SA file (k = 0 until converted), remove it for an SST file. ---*/
+  const bool tkeInEnergy = config->GetKind_Regime() == ENUM_REGIME::COMPRESSIBLE;
+  const auto addToEnergy = [&](unsigned long iPoint, const su2double& tke) {
+    const su2double rhoE = flowNodes->GetSolution(iPoint, nDim + 1);
+    flowNodes->SetSolution(iPoint, nDim + 1, rhoE + flowNodes->GetSolution(iPoint, 0) * tke);
+  };
+  const auto communicateFlow = [&]() {
+    solver[FLOW_SOL]->InitiateComms(geometry, config, MPI_QUANTITIES::SOLUTION);
+    solver[FLOW_SOL]->CompleteComms(geometry, config, MPI_QUANTITIES::SOLUTION);
+  };
+
+  if (tkeInEnergy) {
+    BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+      if (sst) {
+        for (auto iPoint = 0ul; iPoint < nPoint; iPoint++) nodes->SetSolution(iPoint, 0, 0.0);
+      } else {
+        forEachRestartPoint([&](unsigned long iPoint, const su2double* fileValues) {
+          addToEnergy(iPoint, -max(fileValues[0], 0.0));
+        });
+      }
+    }
+    END_SU2_OMP_SAFE_GLOBAL_ACCESS
+    if (!sst) communicateFlow();
+  }
+  solver[FLOW_SOL]->Preprocessing(geometry, solver, config, MESH_0, NO_RK_ITER, RUNTIME_FLOW_SYS, true);
+
+  BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+    forEachRestartPoint([&](unsigned long iPoint, const su2double* fileValues) {
+      ConvertOtherModelPoint(geometry, flowNodes, iPoint, fileValues);
+      if (tkeInEnergy && sst) addToEnergy(iPoint, nodes->GetSolution(iPoint, 0));
+    });
+  }
+  END_SU2_OMP_SAFE_GLOBAL_ACCESS
+
+  if (tkeInEnergy && sst) communicateFlow();
 }
 
 void CTurbSolver::Impose_Fixed_Values(const CGeometry *geometry, const CConfig *config){

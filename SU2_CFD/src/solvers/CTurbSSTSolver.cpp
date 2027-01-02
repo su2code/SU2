@@ -26,6 +26,7 @@
  */
 
 #include "../../include/solvers/CTurbSSTSolver.hpp"
+#include "../../include/solvers/CTurbSASolver.hpp"
 #include "../../include/solvers/CScalarSolver.inl"
 #include "../../include/variables/CTurbSSTVariable.hpp"
 #include "../../include/variables/CFlowVariable.hpp"
@@ -49,6 +50,7 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
 
   nVar = 2;
   restartFieldNames = {"Turb_Kin_Energy", "Omega"};
+  otherModelFieldNames = {"Nu_Tilde"};
   nPrimVar = 2;
   nPoint = geometry->GetnPoint();
   nPointDomain = geometry->GetnPointDomain();
@@ -100,10 +102,10 @@ CTurbSSTSolver::CTurbSSTSolver(CGeometry *geometry, CConfig *config, const CSolv
   constants[1] = 1.0;    //sigma_k2
   constants[2] = 0.5;    //sigma_om1
   constants[3] = 0.856;  //sigma_om2
-  constants[4] = 0.075;  //beta_1
+  constants[4] = beta1;
   constants[5] = 0.0828; //beta_2
-  constants[6] = 0.09;   //betaStar
-  constants[7] = 0.31;   //a1
+  constants[6] = betaStar;
+  constants[7] = a1;
   if (sstParsedOptions.version == SST_OPTIONS::V1994){
     constants[8] = constants[4]/constants[6] - constants[2]*0.41*0.41/sqrt(constants[6]);  //alfa_1
     constants[9] = constants[5]/constants[6] - constants[3]*0.41*0.41/sqrt(constants[6]);  //alfa_2
@@ -283,11 +285,45 @@ void CTurbSSTSolver::Preprocessing(CGeometry *geometry, CSolver **solver_contain
 
 }
 
+std::array<su2double, 2> CTurbSSTSolver::KOmegaFromEddyViscosity(const su2double& nuT, const su2double& strainMag,
+                                                                  const su2double& limiter, const su2double& dist,
+                                                                  const su2double& nu, const su2double* inf,
+                                                                  const su2double* lower, const su2double* upper) {
+  const su2double omegaEq = strainMag / sqrt(betaStar);
+  const su2double omegaVis = dist > 0.0 ? su2double(6.0 * nu / (beta1 * dist * dist)) : su2double(0.0);
+  su2double omegaMin = max(lower[1], su2double(limiter / a1));
+  /*--- omega_inf is zero, infinite or NaN without a free-stream velocity or eddy viscosity (see the constructor). ---*/
+  if (std::isfinite(SU2_TYPE::GetValue(inf[1])))
+    omegaMin = max(omegaMin, nuT * inf[1] > inf[0] ? su2double(inf[0] / nuT) : su2double(inf[1]));
+  const su2double omega = min(max(su2double(sqrt(omegaEq * omegaEq + omegaVis * omegaVis)), omegaMin), upper[1]);
+  const su2double k = min(max(su2double(nuT * omega), lower[0]), upper[0]);
+  return {k, omega};
+}
+
+void CTurbSSTSolver::ConvertOtherModelPoint(const CGeometry* geometry, const CVariable* flowNodes,
+                                            unsigned long iPoint, const su2double* fileValues) {
+  const su2double nu = flowNodes->GetLaminarViscosity(iPoint) / flowNodes->GetDensity(iPoint);
+  const su2double nuTilde = max(fileValues[0], 0.0);
+  const su2double nuT = nuTilde * CTurbSASolver::Fv1(nuTilde / nu);
+
+  const su2double strainMag = max(flowNodes->GetStrainMag(iPoint), 1e-12);
+  su2double limiter = strainMag;
+  if (sstParsedOptions.version == SST_OPTIONS::V1994)
+    limiter = max(GeometryToolbox::Norm(3, flowNodes->GetVorticity(iPoint)), 1e-12);
+
+  /*--- At wall points the wall boundary condition sets omega, without the viscous sublayer value. ---*/
+  su2double dist = 0.0;
+  if (!geometry->nodes->GetViscousBoundary(iPoint)) dist = geometry->nodes->GetWall_Distance(iPoint);
+
+  const auto kOmega =
+      KOmegaFromEddyViscosity(nuT, strainMag, limiter, dist, nu, Solution_Inf, lowerlimit, upperlimit);
+  nodes->SetSolution(iPoint, 0, kOmega[0]);
+  nodes->SetSolution(iPoint, 1, kOmega[1]);
+}
+
 void CTurbSSTSolver::Postprocessing(CGeometry *geometry, CSolver **solver_container,
                                     CConfig *config, unsigned short iMesh) {
   SU2_ZONE_SCOPED
-
-  const su2double a1 = constants[7];
 
   /*--- Compute turbulence gradients. ---*/
 
@@ -324,7 +360,7 @@ void CTurbSSTSolver::Postprocessing(CGeometry *geometry, CSolver **solver_contai
     const su2double omega = nodes->GetSolution(iPoint,1);
 
     const su2double eddy_visc_var = sstParsedOptions.version == SST_OPTIONS::V1994 ? VorticityMag : StrainMag;
-    const su2double muT = max(0.0, rho * a1 * kine / max(a1 * omega, eddy_visc_var * F2));
+    const su2double muT = EddyViscosity(rho, kine, omega, eddy_visc_var, F2);
 
     nodes->SetmuT(iPoint, muT);
 

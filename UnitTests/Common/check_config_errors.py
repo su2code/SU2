@@ -16,6 +16,18 @@ CASES = (
         "NemoNavierStokesDiscreteAdjoint",
         "The discrete adjoint is not available for this solver",
     ),
+    (
+        "TurbConversionSpecies",
+        "RESTART_TURB_CONVERSION is not available with species transport",
+    ),
+    (
+        "TurbConversionDeform",
+        "RESTART_TURB_CONVERSION is not available with DEFORM_MESH",
+    ),
+    (
+        "TurbConversionRough",
+        "RESTART_TURB_CONVERSION is not available with SA and WALL_ROUGHNESS",
+    ),
     ("HeatTransferWallRadiation", "MARKER_HEATTRANSFER is not implemented for"),
     ("HeatTransferWallWeaklyCoupledHeat", "MARKER_HEATTRANSFER is not implemented for"),
     (

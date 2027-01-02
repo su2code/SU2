@@ -27,6 +27,7 @@
 
 #pragma once
 
+#include <array>
 #include "CTurbVariable.hpp"
 
 /*!
@@ -64,6 +65,19 @@ public:
    * \brief Destructor of the class.
    */
   ~CTurbSSTVariable() override = default;
+
+  /*!
+   * \brief Wall terms of the blending functions, with arg2A = sqrt(k) / (beta* omega d) and
+   *        arg2B = 500 mu / (rho d^2 omega).
+   * \return max(arg2A, arg2B), which enters F1, and F2 = tanh(max(2 arg2A, arg2B)^2).
+   */
+  static inline std::array<su2double, 2> BlendingTerms(const su2double& k, const su2double& omega, const su2double& mu,
+                                                       const su2double& rho, const su2double& dist,
+                                                       const su2double& betaStar) {
+    const su2double arg2A = sqrt(k) / (betaStar * omega * dist + EPS * EPS);
+    const su2double arg2B = 500.0 * mu / (rho * dist * dist * omega + EPS * EPS);
+    return {max(arg2A, arg2B), tanh(pow(max(2.0 * arg2A, arg2B), 2.0))};
+  }
 
   /*!
    * \brief Set the blending function for the blending of k-w and k-eps.

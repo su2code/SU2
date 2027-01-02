@@ -27,6 +27,7 @@
 
 #pragma once
 
+#include <array>
 #include "CTurbSolver.hpp"
 
 /*!
@@ -92,7 +93,54 @@ private:
    */
   void ValidateMissingRestartFields(const string& restart_filename) const override;
 
+  /*!
+   * \brief Set k and omega of one point from the Nu_Tilde of an SA restart, see KOmegaFromEddyViscosity.
+   * \param[in] geometry - Geometrical definition of the problem.
+   * \param[in] flowNodes - Flow variables, with the primitives, strain rate and vorticity of the restarted flow.
+   * \param[in] iPoint - Point index.
+   * \param[in] fileValues - Nu_Tilde.
+   */
+  void ConvertOtherModelPoint(const CGeometry* geometry, const CVariable* flowNodes, unsigned long iPoint,
+                              const su2double* fileValues) override;
+
 public:
+  static constexpr passivedouble beta1 = 0.075;   /*!< \brief SST constant beta_1, destruction of omega near walls. */
+  static constexpr passivedouble betaStar = 0.09; /*!< \brief SST constant beta*, destruction of k. */
+  static constexpr passivedouble a1 = 0.31;       /*!< \brief SST constant a1 of the eddy viscosity limiter. */
+
+  /*!
+   * \brief Eddy viscosity of the SST model, rho a1 k / max(a1 omega, limiter F2).
+   * \param[in] rho - Density.
+   * \param[in] k, omega - SST variables.
+   * \param[in] limiter - Vorticity magnitude (V1994) or strain rate magnitude (V2003).
+   * \param[in] F2 - Blending function F2.
+   */
+  static inline su2double EddyViscosity(const su2double& rho, const su2double& k, const su2double& omega,
+                                        const su2double& limiter, const su2double& F2) {
+    return max(0.0, rho * a1 * k / max(a1 * omega, limiter * F2));
+  }
+
+  /*!
+   * \brief k and omega with the given eddy viscosity, k = nu_t omega, for the SA to SST restart conversion. omega
+   *        blends the local equilibrium value S / sqrt(beta*) and the viscous sublayer value 6 nu / (beta_1 d^2), as
+   *        the SST wall functions (Nichols and Nelson, AIAA J. 42(6), 2004). It is at least limiter / a1, so that
+   *        the eddy viscosity limiter is off (F2 <= 1). It is also at least the free-stream omega, or k_inf / nu_t if
+   *        that is lower: this floor is for regions without shear and must not raise k above k_inf.
+   * \param[in] nuT - Kinematic eddy viscosity.
+   * \param[in] strainMag - Strain rate magnitude.
+   * \param[in] limiter - Vorticity (V1994) or strain rate (V2003) magnitude of the eddy viscosity limiter.
+   * \param[in] dist - Wall distance, 0 drops the viscous sublayer value.
+   * \param[in] nu - Kinematic laminar viscosity.
+   * \param[in] inf - Free-stream k and omega, not used if omega is infinite or NaN.
+   * \param[in] lower - Lower bounds of k and omega.
+   * \param[in] upper - Upper bounds of k and omega.
+   * \return k and omega.
+   */
+  static std::array<su2double, 2> KOmegaFromEddyViscosity(const su2double& nuT, const su2double& strainMag,
+                                                          const su2double& limiter, const su2double& dist,
+                                                          const su2double& nu, const su2double* inf,
+                                                          const su2double* lower, const su2double* upper);
+
   /*!
    * \brief Constructor.
    * \param[in] geometry - Geometrical definition of the problem.
