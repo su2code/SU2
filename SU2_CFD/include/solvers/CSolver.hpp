@@ -1171,7 +1171,10 @@ public:
    */
   inline virtual void BC_HeatTransfer_Wall(const CGeometry *geometry,
                                            const CConfig *config,
-                                           const unsigned short val_marker) { }
+                                           const unsigned short val_marker) {
+    SU2_MPI::Error("MARKER_HEATTRANSFER is not implemented for one of the active solvers "
+                   "(e.g. heat, radiation, or continuous adjoint).", CURRENT_FUNCTION);
+  }
 
   /*!
    * \brief A virtual member.
