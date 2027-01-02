@@ -3019,6 +3019,7 @@ enum class MPI_QUANTITIES {
   SOLUTION_MATRIX      ,  /*!< \brief Matrix solution communication. */
   SOLUTION_MATRIXTRANS ,  /*!< \brief Matrix transposed solution communication. */
   NEIGHBORS            ,  /*!< \brief Neighbor point count communication (for JST). */
+  NON_SLIDING_WALL     ,  /*!< \brief Flag of points on no-slip walls without MOVING_WALL. */
   SOLUTION_FEA         ,  /*!< \brief FEA solution communication. */
   MESH_DISPLACEMENTS   ,  /*!< \brief Mesh displacements at the interface. */
   SOLUTION_TIME_N      ,  /*!< \brief Solution at time n. */

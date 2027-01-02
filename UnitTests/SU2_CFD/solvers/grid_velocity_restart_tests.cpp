@@ -99,9 +99,8 @@ TEST_CASE("Grid velocities of a restart with a transition model", "[Restart]") {
     test.AddOption("RESTART_SOL= YES");
     test.AddOption(std::string("READ_BINARY_RESTART= ") + (binary ? "YES" : "NO"));
     test.AddOption("SOLUTION_FILENAME= " + base);
-    test.AddOption("MARKER_MOVING= ( y_minus )");
-    test.AddOption("SURFACE_MOVEMENT= MOVING_WALL");
-    test.AddOption("SURFACE_TRANSLATION_RATE= 1.0 0.0 0.0");
+    test.AddOption("GRID_MOVEMENT= STEADY_TRANSLATION");
+    test.AddOption("TRANSLATION_RATE= 1.0 0.0 0.0");
     test.InitConfig();
     test.InitGeometry(true);
     test.InitSolver();

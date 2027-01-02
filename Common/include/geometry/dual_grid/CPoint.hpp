@@ -88,6 +88,12 @@ class CPoint {
 
   su2activematrix GridVel;      /*!< \brief Velocity of the grid for dynamic mesh cases. */
   CVectorOfMatrix GridVel_Grad; /*!< \brief Gradient of the grid velocity for dynamic meshes. */
+  su2activematrix WallVel;      /*!< \brief Velocity of the walls with MOVING_WALL surface movement. */
+  su2activematrix WindGust;     /*!< \brief Velocity of the wind gust (only if there are walls with MOVING_WALL). */
+  su2vector<bool> MovingWall;   /*!< \brief To see if a point belongs to a wall with MOVING_WALL surface movement. */
+
+  /*! \brief To see if a point belongs to a no-slip wall without MOVING_WALL (only if there are walls with it). */
+  su2vector<bool> NonSlidingWall;
 
   su2vector<unsigned long> Parent_CV; /*!< \brief Index of the parent control volume in the agglomeration process. */
   su2vector<unsigned short> nChildren_CV; /*!< \brief Number of children in the agglomeration process. */
@@ -838,6 +844,55 @@ class CPoint {
    */
   inline void SetGridVel(unsigned long iPoint, const su2double* gridvel) {
     for (unsigned long iDim = 0; iDim < nDim; iDim++) GridVel(iPoint, iDim) = gridvel[iDim];
+  }
+
+  /*!
+   * \brief Set the velocity of a wall with MOVING_WALL surface movement at the point. The wall slides over the mesh,
+   *        its velocity is not a velocity of the mesh.
+   * \param[in] iPoint - Index of the point.
+   * \param[in] wallvel - Value of the wall velocity.
+   */
+  inline void SetWallVel(unsigned long iPoint, const su2double* wallvel) {
+    for (unsigned long iDim = 0; iDim < nDim; iDim++) WallVel(iPoint, iDim) = wallvel[iDim];
+    MovingWall(iPoint) = true;
+  }
+
+  /*!
+   * \brief Set if the point belongs to a no-slip wall without MOVING_WALL (only if there are walls with MOVING_WALL).
+   * \param[in] iPoint - Index of the point.
+   * \param[in] nonSliding - True if the point is on such a wall.
+   */
+  inline void SetNonSlidingWall(unsigned long iPoint, bool nonSliding) { NonSlidingWall(iPoint) = nonSliding; }
+
+  /*!
+   * \brief Get if the point belongs to a no-slip wall without MOVING_WALL (only if there are walls with MOVING_WALL).
+   * \param[in] iPoint - Index of the point.
+   */
+  inline bool GetNonSlidingWall(unsigned long iPoint) const { return NonSlidingWall(iPoint); }
+
+  /*!
+   * \brief Set the velocity of the wind gust at the point, if it is stored (only for walls with MOVING_WALL).
+   * \param[in] iPoint - Index of the point.
+   * \param[in] gust - Velocity of the gust.
+   */
+  inline void SetWindGust(unsigned long iPoint, const su2double* gust) {
+    if (WindGust.empty()) return;
+    for (unsigned long iDim = 0; iDim < nDim; iDim++) WindGust(iPoint, iDim) = gust[iDim];
+  }
+
+  /*!
+   * \brief Get the velocity of the wind gust at the point (only for walls with MOVING_WALL and WIND_GUST).
+   * \param[in] iPoint - Index of the point.
+   */
+  inline const su2double* GetWindGust(unsigned long iPoint) const { return WindGust[iPoint]; }
+
+  /*!
+   * \brief Get the velocity of a no-slip wall at the point (only for dynamic grids, see CConfig::GetDynamic_Grid).
+   * \param[in] iPoint - Index of the point.
+   * \return Velocity of the MOVING_WALL marker the point belongs to, the grid velocity for the other walls.
+   */
+  inline const su2double* GetWallVel(unsigned long iPoint) const {
+    return (!MovingWall.empty() && MovingWall(iPoint)) ? WallVel[iPoint] : GridVel[iPoint];
   }
 
   /*!

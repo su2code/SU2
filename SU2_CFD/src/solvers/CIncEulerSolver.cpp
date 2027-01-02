@@ -3247,9 +3247,9 @@ void CIncEulerSolver::SetResidual_DualTime(CGeometry *geometry, CSolver **solver
 
   TimeStep = config->GetDelta_UnstTimeND();
 
-  /*--- Compute the dual time-stepping source term for static meshes ---*/
+  /*--- Compute the dual time-stepping source term for static meshes (MOVING_WALL does not move the mesh) ---*/
 
-  if (!dynamic_grid) {
+  if (!config->GetMoving_Mesh()) {
 
     /*--- Loop over all nodes (excluding halos) ---*/
 

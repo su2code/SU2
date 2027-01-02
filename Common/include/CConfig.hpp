@@ -6571,6 +6571,20 @@ public:
   bool GetDynamic_Grid(void) const { return GetGrid_Movement() || (Deform_Mesh && Time_Domain); }
 
   /*!
+   * \brief Get information about the velocity of the mesh. Walls with MOVING_WALL surface movement slide over the mesh,
+   *        they do not move it.
+   * \return <code>TRUE</code> if the grid velocity can be different from zero; otherwise <code>FALSE</code>.
+   */
+  bool GetMoving_Mesh(void) const {
+    bool moving = (Kind_GridMovement != NO_MOVEMENT) || (Deform_Mesh && Time_Domain);
+    /*--- A gust is stored as a grid velocity. ---*/
+    moving = moving || (Wind_Gust && nKind_SurfaceMovement > 0);
+    for (unsigned short iKind = 0; iKind < nKind_SurfaceMovement; iKind++)
+      moving = moving || (Kind_SurfaceMovement[iKind] != MOVING_WALL);
+    return moving;
+  }
+
+  /*!
    * \brief Get information about the volumetric movement.
    * \return <code>TRUE</code> if there is a volumetric movement is required; otherwise <code>FALSE</code>.
    */

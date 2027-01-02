@@ -100,6 +100,13 @@ void CPoint::FullAllocation(unsigned short imesh, const CConfig* config) {
   if (config->GetDynamic_Grid()) {
     GridVel.resize(npoint, nDim) = su2double(0.0);
 
+    if (config->GetSurface_Movement(MOVING_WALL)) {
+      WallVel.resize(npoint, nDim) = su2double(0.0);
+      MovingWall.resize(npoint) = false;
+      NonSlidingWall.resize(npoint) = false;
+      if (config->GetWind_Gust()) WindGust.resize(npoint, nDim) = su2double(0.0);
+    }
+
     /*--- Grid velocity gradients are needed for the continuous adjoint. ---*/
     if (config->GetContinuous_Adjoint()) GridVel_Grad.resize(npoint, nDim, nDim, 0.0);
 

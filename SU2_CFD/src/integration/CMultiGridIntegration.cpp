@@ -1175,8 +1175,8 @@ void CMultiGridIntegration::SetProlongated_Solution(unsigned short RunTime_EqSys
           /*--- At moving walls, set the solution based on the new density and wall velocity ---*/
 
           if (grid_movement) {
-            const auto* Grid_Vel = geo_fine->nodes->GetGridVel(Point_Fine);
-            sol_fine->GetNodes()->SetVelSolutionVector(Point_Fine, Grid_Vel);
+            const auto* Wall_Vel = geo_fine->nodes->GetWallVel(Point_Fine);
+            sol_fine->GetNodes()->SetVelSolutionVector(Point_Fine, Wall_Vel);
           }
           else {
             /*--- For stationary no-slip walls, set the velocity to zero. ---*/
@@ -1336,8 +1336,8 @@ void CMultiGridIntegration::SetRestricted_Solution(unsigned short RunTime_EqSyst
           /*--- At moving walls, set the solution based on the new density and wall velocity ---*/
 
           if (grid_movement) {
-            const auto* Grid_Vel = geo_coarse->nodes->GetGridVel(Point_Coarse);
-            sol_coarse->GetNodes()->SetVelSolutionVector(Point_Coarse, Grid_Vel);
+            const auto* Wall_Vel = geo_coarse->nodes->GetWallVel(Point_Coarse);
+            sol_coarse->GetNodes()->SetVelSolutionVector(Point_Coarse, Wall_Vel);
           }
           else {
             /*--- For stationary no-slip walls, set the velocity to zero. ---*/

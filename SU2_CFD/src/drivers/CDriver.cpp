@@ -966,6 +966,8 @@ void CDriver::InitializeGeometryFVM(CConfig *config, CGeometry **&geometry) {
   for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
     geometry[iMGlevel]->PreprocessP2PComms(geometry[iMGlevel], config);
 
+  for (iMGlevel = 0; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
+    geometry[iMGlevel]->SetNonSlidingWalls(config);
 
   /*--- Perform a few preprocessing routines and communications. ---*/
 
@@ -2608,27 +2610,19 @@ void CDriver::InitializeInterface(CConfig **config, CSolver***** solver, CGeomet
 void CDriver::PreprocessStaticMesh(const CConfig *config, CGeometry** geometry){
   SU2_ZONE_SCOPED
 
-  unsigned short iMGlevel, iMGfine;
-
   unsigned short iZone = config->GetiZone();
 
   if (!fem_solver) {
 
-    if (config->GetnMarker_Moving() > 0) {
+    if (config->GetSurface_Movement(MOVING_WALL)) {
 
-      /*--- Fixed wall velocities: set the grid velocities only one time
-       before the first iteration flow solver. ---*/
+      /*--- Fixed wall velocities: set them only one time before the first
+       iteration flow solver, on all multigrid levels. ---*/
       if (rank == MASTER_NODE)
         cout << endl << " Setting the moving wall velocities." << endl;
 
-      geometry[MESH_0]->SetWallVelocity(config, true);
-
-      /*--- Update the grid velocities on the coarser multigrid levels after
-        setting the moving wall velocities for the finest mesh. ---*/
-      for (iMGlevel = 1; iMGlevel <= config->GetnMGLevels(); iMGlevel++){
-        iMGfine = iMGlevel-1;
-        geometry[iMGlevel]->SetRestricted_GridVelocity(geometry[iMGfine]);
-      }
+      for (auto iMGlevel = 0u; iMGlevel <= config->GetnMGLevels(); iMGlevel++)
+        geometry[iMGlevel]->SetWallVelocity(config, iMGlevel == MESH_0);
     }
   } else {
 

@@ -27,6 +27,7 @@
 
 #pragma once
 
+#include <functional>
 #include <string>
 
 #include "../Common/include/geometry/CPhysicalGeometry.hpp"
@@ -92,14 +93,20 @@ struct UnitQuadTestCase {
 
   /*!
    * \brief Initialize the geometry
+   * \param[in] partition - Distribute the mesh over the ranks.
+   * \param[in] color - Optional, the rank of a point from its coordinates, instead of the result of ParMETIS.
    */
-  void InitGeometry(bool partition = false) {
+  void InitGeometry(bool partition = false, const std::function<int(const su2double*)>& color = nullptr) {
     cout.rdbuf(nullptr);
     {
       const auto rank = partition ? SU2_MPI::GetRank() : 0;
       const auto size = partition ? SU2_MPI::GetSize() : 1;
       auto aux_geometry = std::unique_ptr<CGeometry>(new CPhysicalGeometry(config.get(), rank, size));
       if (partition) aux_geometry->SetColorGrid_Parallel(config.get());
+      if (partition && color) {
+        for (auto iPoint = 0ul; iPoint < aux_geometry->GetnPoint(); ++iPoint)
+          aux_geometry->nodes->SetColor(iPoint, color(aux_geometry->nodes->GetCoord(iPoint)));
+      }
       geometry = std::unique_ptr<CGeometry>(new CPhysicalGeometry(aux_geometry.get(), config.get()));
     }
     geometry->SetSendReceive(config.get());
@@ -116,6 +123,7 @@ struct UnitQuadTestCase {
     geometry->FindNormal_Neighbor(config.get());
     geometry->SetGlobal_to_Local_Point();
     geometry->PreprocessP2PComms(geometry.get(), config.get());
+    geometry->SetNonSlidingWalls(config.get());
 
     cout.rdbuf(orig_buf);
   }

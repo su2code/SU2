@@ -64,7 +64,8 @@ void WriteBinaryRestart(const std::string& name, int iter, unsigned long nPoint,
     std::vector<double> row;
     for (auto iDim = 0u; iDim < 3; ++iDim) row.push_back(FileCoord(iter, iPoint, iDim));
     row.insert(row.end(), solution.begin(), solution.end());
-    row.resize(fields.size(), 0.0);
+    /*--- Files of older versions have the velocity of the moving wall as grid velocity. ---*/
+    row.resize(fields.size(), 1.0);
     file.write(reinterpret_cast<const char*>(row.data()), row.size() * sizeof(double));
   }
 }
@@ -86,7 +87,9 @@ TEST_CASE("Dual time restart with a moving wall needs only binary files", "[Rest
   test.AddOption("SOLUTION_FILENAME= " + base);
   test.AddOption("MARKER_MOVING= ( y_minus )");
   test.AddOption("SURFACE_MOVEMENT= MOVING_WALL");
+  test.AddOption("REF_DIMENSIONALIZATION= DIMENSIONAL");
   test.AddOption("SURFACE_TRANSLATION_RATE= 1.0 0.0 0.0");
+  test.AddOption("SURFACE_ROTATION_RATE= 0.0 0.0 2.0");
   test.InitConfig();
   test.InitGeometry(true);
   test.InitSolver();
@@ -114,7 +117,13 @@ TEST_CASE("Dual time restart with a moving wall needs only binary files", "[Rest
     for (auto iDim = 0u; iDim < 3; ++iDim) {
       CHECK(SU2_TYPE::GetValue(nodes->GetCoord_n(iPoint)[iDim]) == Approx(FileCoord(4, iGlobal, iDim)));
       CHECK(SU2_TYPE::GetValue(nodes->GetCoord_n1(iPoint)[iDim]) == Approx(FileCoord(3, iGlobal, iDim)));
+      /*--- Only the wall moves, not the mesh. ---*/
+      CHECK(SU2_TYPE::GetValue(nodes->GetGridVel(iPoint)[iDim]) == 0.0);
     }
+    /*--- The velocity of the wall belongs to the coordinates of the last file. ---*/
+    if (FileCoord(0, iGlobal, 1) > 0.0) continue;
+    CHECK(SU2_TYPE::GetValue(nodes->GetWallVel(iPoint)[0]) == Approx(1.0));
+    CHECK(SU2_TYPE::GetValue(nodes->GetWallVel(iPoint)[1]) == Approx(2.0 * FileCoord(4, iGlobal, 0)));
   }
 
   SU2_MPI::Barrier(SU2_MPI::GetComm());

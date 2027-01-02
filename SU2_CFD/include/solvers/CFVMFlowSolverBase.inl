@@ -1066,8 +1066,10 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
           index = counter * Restart_Vars[1];
           const auto* Coord = &Restart_Data[index];
 
+          /*--- Without mesh motion the grid velocities stay 0. Files of older versions have the velocity of moving walls
+           (MOVING_WALL) in these fields, it is ignored. ---*/
           su2double GridVel[MAXNDIM] = {0.0};
-          if (!steady_restart) {
+          if (!steady_restart && config->GetMoving_Mesh()) {
             /*--- Move the index forward to get the grid velocities. ---*/
             index += gridVelIndex;
             for (auto iDim = 0u; iDim < nDim; iDim++) { GridVel[iDim] = Restart_Data[index+iDim]; }
@@ -1121,6 +1123,13 @@ void CFVMFlowSolverBase<V, R>::LoadRestart_impl(CGeometry **geometry, CSolver **
           geometry[MESH_0]->InitiateComms(geometry[MESH_0], config, MPI_QUANTITIES::GRID_VELOCITY);
           geometry[MESH_0]->CompleteComms(geometry[MESH_0], config, MPI_QUANTITIES::GRID_VELOCITY);
         }
+      }
+
+      /*--- The velocity of moving walls depends on the coordinates and grid velocities that were just loaded. ---*/
+      if (config->GetSurface_Movement(MOVING_WALL)) {
+        BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS
+        for (auto iMesh = 0u; iMesh <= config->GetnMGLevels(); iMesh++) geometry[iMesh]->SetWallVelocity(config);
+        END_SU2_OMP_SAFE_GLOBAL_ACCESS
       }
     }
   }
@@ -1829,9 +1838,9 @@ void CFVMFlowSolverBase<V, FlowRegime>::SetResidual_DualTime(CGeometry *geometry
 
   TimeStep = config->GetDelta_UnstTimeND();
 
-  /*--- Compute the dual time-stepping source term for static meshes ---*/
+  /*--- Compute the dual time-stepping source term for static meshes (MOVING_WALL does not move the mesh) ---*/
 
-  if (!dynamic_grid) {
+  if (!config->GetMoving_Mesh()) {
 
     /*--- Loop over all nodes (excluding halos) ---*/
 

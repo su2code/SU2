@@ -339,12 +339,15 @@ void CNSSolver::SetRoe_Dissipation(CGeometry *geometry, CConfig *config, CSolver
 
 void CNSSolver::AddDynamicGridResidualContribution(unsigned long iPoint, unsigned long Point_Normal,
                                                    const CGeometry* geometry,  const su2double* UnitNormal,
-                                                   su2double Area, const su2double* GridVel,
+                                                   su2double Area, const su2double* WallVel,
                                                    su2double** Jacobian_i, su2double& Res_Conv,
                                                    su2double& Res_Visc) const {
   SU2_ZONE_SCOPED
 
-  su2double ProjGridVel = Area * GeometryToolbox::DotProduct(nDim, GridVel, UnitNormal);
+  /*--- The fluid only does pressure work if the boundary faces move with the mesh. A wall that slides over the
+   mesh (MOVING_WALL) does not move them, it only does work with the shear stress. ---*/
+
+  su2double ProjGridVel = Area * GeometryToolbox::DotProduct(nDim, geometry->nodes->GetGridVel(iPoint), UnitNormal);
 
   /*--- Retrieve other primitive quantities and viscosities ---*/
 
@@ -359,11 +362,11 @@ void CNSSolver::AddDynamicGridResidualContribution(unsigned long iPoint, unsigne
   su2double tau[MAXNDIM][MAXNDIM] = {{0.0}};
   CNumerics::ComputeStressTensor(nDim, tau, nodes->GetVelocityGradient(iPoint), total_viscosity);
 
-  /*--- Dot product of the stress tensor with the grid velocity ---*/
+  /*--- Dot product of the stress tensor with the wall velocity ---*/
 
   su2double tau_vel[MAXNDIM] = {0.0};
   for (auto iDim = 0u; iDim < nDim; iDim++)
-    tau_vel[iDim] = GeometryToolbox::DotProduct(nDim, tau[iDim], GridVel);
+    tau_vel[iDim] = GeometryToolbox::DotProduct(nDim, tau[iDim], WallVel);
 
   /*--- Compute the convective and viscous residuals (energy eqn.) ---*/
 
@@ -376,12 +379,12 @@ void CNSSolver::AddDynamicGridResidualContribution(unsigned long iPoint, unsigne
 
     /*--- Jacobian contribution related to the pressure term ---*/
 
-    su2double GridVel2 = GeometryToolbox::SquaredNorm(nDim, GridVel);
+    su2double WallVel2 = GeometryToolbox::SquaredNorm(nDim, WallVel);
 
-    Jacobian_i[nDim+1][0] += 0.5*(Gamma-1.0)*GridVel2*ProjGridVel;
+    Jacobian_i[nDim+1][0] += 0.5*(Gamma-1.0)*WallVel2*ProjGridVel;
 
     for (auto jDim = 0u; jDim < nDim; jDim++)
-      Jacobian_i[nDim+1][jDim+1] += -(Gamma-1.0)*GridVel[jDim]*ProjGridVel;
+      Jacobian_i[nDim+1][jDim+1] += -(Gamma-1.0)*WallVel[jDim]*ProjGridVel;
 
     Jacobian_i[nDim+1][nDim+1] += (Gamma-1.0)*ProjGridVel;
 
@@ -405,10 +408,10 @@ void CNSSolver::AddDynamicGridResidualContribution(unsigned long iPoint, unsigne
 
       su2double etaz = UnitNormal[0]*UnitNormal[1]/3.0;
 
-      su2double pix = GridVel[0]*thetax + GridVel[1]*etaz;
-      su2double piy = GridVel[0]*etaz   + GridVel[1]*thetay;
+      su2double pix = WallVel[0]*thetax + WallVel[1]*etaz;
+      su2double piy = WallVel[0]*etaz   + WallVel[1]*thetay;
 
-      Jacobian_i[nDim+1][0] += factor*(pix*GridVel[0]+piy*GridVel[1]);
+      Jacobian_i[nDim+1][0] += factor*(pix*WallVel[0]+piy*WallVel[1]);
       Jacobian_i[nDim+1][1] -= factor*pix;
       Jacobian_i[nDim+1][2] -= factor*piy;
     }
@@ -421,11 +424,11 @@ void CNSSolver::AddDynamicGridResidualContribution(unsigned long iPoint, unsigne
       su2double etax = UnitNormal[1]*UnitNormal[2]/3.0;
       su2double etay = UnitNormal[0]*UnitNormal[2]/3.0;
 
-      su2double pix = GridVel[0]*thetax + GridVel[1]*etaz   + GridVel[2]*etay;
-      su2double piy = GridVel[0]*etaz   + GridVel[1]*thetay + GridVel[2]*etax;
-      su2double piz = GridVel[0]*etay   + GridVel[1]*etax   + GridVel[2]*thetaz;
+      su2double pix = WallVel[0]*thetax + WallVel[1]*etaz   + WallVel[2]*etay;
+      su2double piy = WallVel[0]*etaz   + WallVel[1]*thetay + WallVel[2]*etax;
+      su2double piz = WallVel[0]*etay   + WallVel[1]*etax   + WallVel[2]*thetaz;
 
-      Jacobian_i[nDim+1][0] += factor*(pix*GridVel[0]+piy*GridVel[1]+piz*GridVel[2]);
+      Jacobian_i[nDim+1][0] += factor*(pix*WallVel[0]+piy*WallVel[1]+piz*WallVel[2]);
       Jacobian_i[nDim+1][1] -= factor*pix;
       Jacobian_i[nDim+1][2] -= factor*piy;
       Jacobian_i[nDim+1][3] -= factor*piz;
@@ -526,7 +529,7 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
      contribution to the residual at this node. ---*/
 
     if (dynamic_grid) {
-      nodes->SetVelocity_Old(iPoint, geometry->nodes->GetGridVel(iPoint));
+      nodes->SetVelocity_Old(iPoint, geometry->nodes->GetWallVel(iPoint));
     }
     else {
       su2double zero[MAXNDIM] = {0.0};
@@ -538,7 +541,7 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
     nodes->SetVel_ResTruncError_Zero(iPoint);
 
     /*--- If the wall is moving, there are additional residual contributions
-     due to pressure (p v_wall.n) and shear stress (tau.v_wall.n). ---*/
+     due to pressure (p v_grid.n) and shear stress (tau.v_wall.n). ---*/
 
     if (dynamic_grid) {
       if (implicit) {
@@ -549,7 +552,7 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
       const auto Point_Normal = geometry->vertex[val_marker][iVertex]->GetNormal_Neighbor();
 
       AddDynamicGridResidualContribution(iPoint, Point_Normal, geometry, UnitNormal,
-                                         Area, geometry->nodes->GetGridVel(iPoint),
+                                         Area, geometry->nodes->GetWallVel(iPoint),
                                          Jacobian_i, Res_Conv, Res_Visc);
     }
 
@@ -703,7 +706,7 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
      be zero (v = 0), unless there is grid motion (v = u_wall)---*/
 
     if (dynamic_grid) {
-      nodes->SetVelocity_Old(iPoint, geometry->nodes->GetGridVel(iPoint));
+      nodes->SetVelocity_Old(iPoint, geometry->nodes->GetWallVel(iPoint));
     } else {
       su2double zero[MAXNDIM] = {0.0};
       nodes->SetVelocity_Old(iPoint, zero);
@@ -763,11 +766,11 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
     }
 
     /*--- If the wall is moving, there are additional residual contributions
-     due to pressure (p v_wall.n) and shear stress (tau.v_wall.n). ---*/
+     due to pressure (p v_grid.n) and shear stress (tau.v_wall.n). ---*/
 
     if (dynamic_grid) {
       AddDynamicGridResidualContribution(iPoint, Point_Normal, geometry, UnitNormal,
-                                         Area, geometry->nodes->GetGridVel(iPoint),
+                                         Area, geometry->nodes->GetWallVel(iPoint),
                                          Jacobian_i, Res_Conv, Res_Visc);
     }
 
