@@ -320,6 +320,21 @@ def main():
     turb_naca0012_sst_restart_mg.test_vals = [-3.690079, -5.056964, 0.830560, -0.008732, 0.078127]
     test_list.append(turb_naca0012_sst_restart_mg)
 
+    # Restart conversion SA to SST and SST to SA (RESTART_TURB_CONVERSION= YES) with OpenMP threads
+    turb_sst_from_sa_conversion           = TestCase('turb_sst_from_sa_conversion')
+    turb_sst_from_sa_conversion.cfg_dir   = "rans/naca0012"
+    turb_sst_from_sa_conversion.cfg_file  = "turb_NACA0012_sst_from_sa_conversion.cfg"
+    turb_sst_from_sa_conversion.test_iter = 1
+    turb_sst_from_sa_conversion.test_vals = [-5.305026, -2.051054, 6.037524, 1.080128, 0.018261]
+    test_list.append(turb_sst_from_sa_conversion)
+
+    turb_sa_from_sst_conversion           = TestCase('turb_sa_from_sst_conversion')
+    turb_sa_from_sst_conversion.cfg_dir   = "rans/naca0012"
+    turb_sa_from_sst_conversion.cfg_file  = "turb_NACA0012_sa_from_sst_conversion.cfg"
+    turb_sa_from_sst_conversion.test_iter = 1
+    turb_sa_from_sst_conversion.test_vals = [-4.319613, -7.366448, 1.070527, 0.015773]
+    test_list.append(turb_sa_from_sst_conversion)
+
     #############################
     ### Compressibele RANS UQ ###
     #############################
