@@ -284,7 +284,7 @@ def main():
     discadj_axial_stage.cfg_dir   = "disc_adj_turbomachinery/axial_stage_2D"
     discadj_axial_stage.cfg_file  = "Axial_stage2D.cfg"
     discadj_axial_stage.test_iter = 79
-    discadj_axial_stage.test_vals = [79.000000, -6.500066, -6.635655]
+    discadj_axial_stage.test_vals = [79.000000, -5.948072, -5.811440]
     test_list.append(discadj_axial_stage)
 
     ###################################

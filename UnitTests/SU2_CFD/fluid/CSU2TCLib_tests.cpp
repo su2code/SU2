@@ -42,12 +42,14 @@
 
 namespace {
 
-std::unique_ptr<CConfig> MakeNemoConfig(const std::string& gas_model, const std::string& composition) {
+std::unique_ptr<CConfig> MakeNemoConfig(const std::string& gas_model, const std::string& composition,
+                                        const std::string& transport_model = "WILKE") {
   std::stringstream ss;
   ss << "SOLVER= NEMO_EULER\n"
      << "FLUID_MODEL= SU2_NONEQ\n"
      << "GAS_MODEL= " << gas_model << "\n"
      << "GAS_COMPOSITION= (" << composition << ")\n"
+     << "TRANSPORT_COEFF_MODEL= " << transport_model << "\n"
      << "INIT_OPTION= TD_CONDITIONS\n"
      << "MACH_NUMBER= 10.0\n"
      << "FREESTREAM_PRESSURE= 20.0\n"
@@ -377,5 +379,53 @@ TEST_CASE("CUpwMSW_NEMO AIR-7 flux preserves antisymmetry across distinct Tve st
     REQUIRE(std::isfinite(flux_ji[k]));
     const su2double scale = std::max(std::abs(flux_ij[k]), su2double(1.0));
     CHECK(std::abs(flux_ij[k] + flux_ji[k]) <= 1e-11 * scale);
+  }
+}
+
+TEST_CASE("CSU2TCLib GUPTA-YOS thermal conductivity does not change with a trace species", "[CSU2TCLib][NEMO]") {
+  auto config = MakeNemoConfig("AIR-5", "0.77, 0.23, 0.0, 0.0, 0.0", "GUPTA-YOS");
+  CSU2TCLib gas(config.get(), 2, true);
+
+  const su2double rho = 0.1, trace = 1e-10;
+  const std::vector<std::vector<su2double>> mass_fractions = {{0.77, 0.23, 0.0, 0.0, 0.0}, {1.0, 0.0, 0.0, 0.0, 0.0}};
+
+  for (const auto& Y : mass_fractions) {
+    for (const su2double T : {300.0, 5000.0}) {
+      std::vector<su2double> rhos(5), rhos_trace(5);
+      for (size_t s = 0; s < 5; ++s) {
+        rhos[s] = rho * Y[s];
+        rhos_trace[s] = rho * (Y[s] > 0.0 ? Y[s] : trace);
+      }
+      gas.SetTDStateRhosTTv(rhos, T, T);
+      const std::vector<su2double> without = gas.GetThermalConductivities();
+      gas.SetTDStateRhosTTv(rhos_trace, T, T);
+      const std::vector<su2double> with = gas.GetThermalConductivities();
+
+      INFO("Y_N2 = " << Y[0] << ", T = " << T);
+      CHECK(with[0] == Approx(without[0]).epsilon(1e-6));
+      CHECK(with[1] == Approx(without[1]).epsilon(1e-6));
+    }
+  }
+}
+
+TEST_CASE("CSU2TCLib GUPTA-YOS thermal conductivity without electrons of AIR-7 is that of AIR-5", "[CSU2TCLib][NEMO]") {
+  auto cfg_air5 = MakeNemoConfig("AIR-5", "0.77, 0.23, 0.0, 0.0, 0.0", "GUPTA-YOS");
+  auto cfg_air7 = MakeNemoConfig("AIR-7", "0.0, 0.77, 0.23, 0.0, 0.0, 0.0, 0.0", "GUPTA-YOS");
+  CSU2TCLib air5(cfg_air5.get(), 2, true), air7(cfg_air7.get(), 2, true);
+
+  /*--- The same neutral mixture, in AIR-7 the electrons are first and NO+ is last. They are not exactly zero
+   * because the Debye length is divided by the electron density. ---*/
+  std::vector<su2double> rhos_air5 = {0.07, 0.014, 0.005, 0.005, 0.006};
+  std::vector<su2double> rhos_air7 = {1e-20, 0.07, 0.014, 0.005, 0.005, 0.006, 1e-20};
+
+  for (const su2double T : {300.0, 5000.0}) {
+    air5.SetTDStateRhosTTv(rhos_air5, T, T);
+    const std::vector<su2double> k_air5 = air5.GetThermalConductivities();
+    air7.SetTDStateRhosTTv(rhos_air7, T, T);
+    const std::vector<su2double> k_air7 = air7.GetThermalConductivities();
+
+    INFO("T = " << T);
+    CHECK(k_air7[0] == Approx(k_air5[0]).epsilon(1e-6));
+    CHECK(k_air7[1] == Approx(k_air5[1]).epsilon(1e-6));
   }
 }

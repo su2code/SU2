@@ -36,6 +36,13 @@
 template class CFVMFlowSolverBase<CEulerVariable, ENUM_REGIME::COMPRESSIBLE>;
 
 
+namespace {
+/*--- Kinds of boundary that impose a no-slip velocity strongly on the wall nodes. ---*/
+bool IsNoSlipWall(unsigned short kind) {
+  return (kind == HEAT_FLUX) || (kind == ISOTHERMAL) || (kind == HEAT_TRANSFER) || (kind == CHT_WALL_INTERFACE);
+}
+}  // namespace
+
 CNSSolver::CNSSolver(CGeometry *geometry, CConfig *config, unsigned short iMesh) :
            CEulerSolver(geometry, config, iMesh, true) {
   SU2_ZONE_SCOPED
@@ -337,100 +344,74 @@ void CNSSolver::SetRoe_Dissipation(CGeometry *geometry, CConfig *config, CSolver
 
 }
 
-void CNSSolver::AddDynamicGridResidualContribution(unsigned long iPoint, unsigned long Point_Normal,
-                                                   const CGeometry* geometry,  const su2double* UnitNormal,
-                                                   su2double Area, const su2double* GridVel,
-                                                   su2double** Jacobian_i, su2double& Res_Conv,
-                                                   su2double& Res_Visc) const {
+void CNSSolver::SetWallFrameEnergyEquation(const CGeometry* geometry, const CConfig* config,
+                                           unsigned short val_marker, unsigned long iPoint, bool implicit) {
   SU2_ZONE_SCOPED
 
-  su2double ProjGridVel = Area * GeometryToolbox::DotProduct(nDim, GridVel, UnitNormal);
+  /*--- The no-slip BC gives the node the grid velocity v_g, i.e. it is at rest in the frame of the wall.
+   *    With u = w + v_g the fluxes satisfy F_m = F_m^w + v_g F_rho and F_E = F_E^w + v_g.F_m^w + 0.5|v_g|^2 F_rho
+   *    (the conservative variables likewise, so dual-time terms transform the same way). Hence
+   *    R_E - v_g.R_m + |v_g|^2 R_rho = R_E^w + 0.5|v_g|^2 R_rho, and with the pseudo-time term of rho*E, which is
+   *    not transformed, d(rho*E)/dtau = d(rho*e)/dtau - 0.5|v_g|^2 R_rho at the node, the equation of the node
+   *    becomes d(rho*e)/dtau + R_E^w = 0: the energy equation of a wall at rest, independent of the frame. ---*/
 
-  /*--- Retrieve other primitive quantities and viscosities ---*/
+  /*--- A node shared by several no-slip walls is transformed once, by the first of these markers in the order
+   *    of the strong BC loop, before any of them removes the momentum rows. ---*/
 
-  su2double Density = nodes->GetDensity(iPoint);
-  su2double Pressure = nodes->GetPressure(iPoint);
-  su2double laminar_viscosity = nodes->GetLaminarViscosity(iPoint);
-  su2double eddy_viscosity = nodes->GetEddyViscosity(iPoint);
-  su2double total_viscosity = laminar_viscosity + eddy_viscosity;
-
-  /*--- Compute the viscous stress tensor ---*/
-
-  su2double tau[MAXNDIM][MAXNDIM] = {{0.0}};
-  CNumerics::ComputeStressTensor(nDim, tau, nodes->GetVelocityGradient(iPoint), total_viscosity);
-
-  /*--- Dot product of the stress tensor with the grid velocity ---*/
-
-  su2double tau_vel[MAXNDIM] = {0.0};
-  for (auto iDim = 0u; iDim < nDim; iDim++)
-    tau_vel[iDim] = GeometryToolbox::DotProduct(nDim, tau[iDim], GridVel);
-
-  /*--- Compute the convective and viscous residuals (energy eqn.) ---*/
-
-  Res_Conv += Pressure*ProjGridVel;
-  Res_Visc += GeometryToolbox::DotProduct(nDim, tau_vel, UnitNormal) * Area;
-
-  /*--- Implicit Jacobian contributions due to moving walls ---*/
-
-  if (Jacobian_i != nullptr) {
-
-    /*--- Jacobian contribution related to the pressure term ---*/
-
-    su2double GridVel2 = GeometryToolbox::SquaredNorm(nDim, GridVel);
-
-    Jacobian_i[nDim+1][0] += 0.5*(Gamma-1.0)*GridVel2*ProjGridVel;
-
-    for (auto jDim = 0u; jDim < nDim; jDim++)
-      Jacobian_i[nDim+1][jDim+1] += -(Gamma-1.0)*GridVel[jDim]*ProjGridVel;
-
-    Jacobian_i[nDim+1][nDim+1] += (Gamma-1.0)*ProjGridVel;
-
-    /*--- Now the Jacobian contribution related to the shear stress. The normal points out of the domain, so the
-     stress grows with the wall velocity, and its work is subtracted from the residual. ---*/
-
-    /*--- Get coordinates of i & nearest normal and compute distance ---*/
-
-    const auto Coord_i = geometry->nodes->GetCoord(iPoint);
-    const auto Coord_j = geometry->nodes->GetCoord(Point_Normal);
-
-    su2double dist_ij = GeometryToolbox::Distance(nDim, Coord_i, Coord_j);
-
-    const su2double theta2 = 1.0;
-
-    su2double factor = total_viscosity*Area/(Density*dist_ij);
-
-    if (nDim == 2) {
-      su2double thetax = theta2 + UnitNormal[0]*UnitNormal[0]/3.0;
-      su2double thetay = theta2 + UnitNormal[1]*UnitNormal[1]/3.0;
-
-      su2double etaz = UnitNormal[0]*UnitNormal[1]/3.0;
-
-      su2double pix = GridVel[0]*thetax + GridVel[1]*etaz;
-      su2double piy = GridVel[0]*etaz   + GridVel[1]*thetay;
-
-      Jacobian_i[nDim+1][0] += factor*(pix*GridVel[0]+piy*GridVel[1]);
-      Jacobian_i[nDim+1][1] -= factor*pix;
-      Jacobian_i[nDim+1][2] -= factor*piy;
-    }
-    else {
-      su2double thetax = theta2 + UnitNormal[0]*UnitNormal[0]/3.0;
-      su2double thetay = theta2 + UnitNormal[1]*UnitNormal[1]/3.0;
-      su2double thetaz = theta2 + UnitNormal[2]*UnitNormal[2]/3.0;
-
-      su2double etaz = UnitNormal[0]*UnitNormal[1]/3.0;
-      su2double etax = UnitNormal[1]*UnitNormal[2]/3.0;
-      su2double etay = UnitNormal[0]*UnitNormal[2]/3.0;
-
-      su2double pix = GridVel[0]*thetax + GridVel[1]*etaz   + GridVel[2]*etay;
-      su2double piy = GridVel[0]*etaz   + GridVel[1]*thetay + GridVel[2]*etax;
-      su2double piz = GridVel[0]*etay   + GridVel[1]*etax   + GridVel[2]*thetaz;
-
-      Jacobian_i[nDim+1][0] += factor*(pix*GridVel[0]+piy*GridVel[1]+piz*GridVel[2]);
-      Jacobian_i[nDim+1][1] -= factor*pix;
-      Jacobian_i[nDim+1][2] -= factor*piy;
-      Jacobian_i[nDim+1][3] -= factor*piz;
-    }
+  for (auto iMarker = 0u; iMarker < val_marker; iMarker++) {
+    if (IsNoSlipWall(config->GetMarker_All_KindBC(iMarker)) && (geometry->nodes->GetVertex(iPoint, iMarker) >= 0))
+      return;
   }
+
+  const auto* GridVel = geometry->nodes->GetGridVel(iPoint);
+  const su2double GridVel2 = GeometryToolbox::SquaredNorm(nDim, GridVel);
+  const auto iEnergy = nDim + 1;
+
+  /*--- The momentum residual R_m of the node (fluxes, dual-time and source terms) is the force that holds it at v_g,
+   *    and v_g.R_m is the work that force does. ---*/
+
+  su2double Correction = GridVel2 * LinSysRes(iPoint, 0);
+  for (auto iDim = 0u; iDim < nDim; iDim++) Correction -= GridVel[iDim] * LinSysRes(iPoint, iDim + 1);
+  LinSysRes(iPoint, iEnergy) += Correction;
+
+  if (!implicit) return;
+
+  /*--- Same row operation on the Jacobian. Block views also handle quantized storage. ---*/
+
+  su2mixedfloat Vg[MAXNDIM] = {0.0};
+  for (auto iDim = 0u; iDim < nDim; iDim++) Vg[iDim] = static_cast<su2mixedfloat>(SU2_TYPE::GetValue(GridVel[iDim]));
+  const auto Vg2 = static_cast<su2mixedfloat>(SU2_TYPE::GetValue(GridVel2));
+
+  auto RowOperation = [&](unsigned long jPoint) {
+    auto Block = Jacobian.GetBlockView(iPoint, jPoint);
+    if (!Block) return;
+    su2mixedfloat Value[MAXNDIM + 2] = {0.0};
+    for (auto jVar = 0u; jVar < nVar; jVar++) {
+      Value[jVar] = Vg2 * Block(0, jVar);
+      for (auto iDim = 0u; iDim < nDim; iDim++) Value[jVar] -= Vg[iDim] * Block(iDim + 1, jVar);
+    }
+    Block.apply<false>(
+        [&](unsigned long i, unsigned long j) { return (i == nDim + 1ul) ? Value[j] : su2mixedfloat(0); });
+  };
+  RowOperation(iPoint);
+  for (const auto jPoint : geometry->nodes->GetPoints(iPoint)) RowOperation(jPoint);
+}
+
+void CNSSolver::SetNoSlipMomentumRows(const CGeometry* geometry, unsigned long iPoint) {
+
+  for (auto iVar = 1u; iVar <= nDim; iVar++) Jacobian.DeleteValsRowi(iPoint, iVar);
+
+  /*--- On a moving wall the momentum of the node follows its density, m = rho v_g. With dm = 0 the update would move
+   *    the node off the wall velocity (by v_g drho / rho) and change its internal energy by about |v_g|^2 drho until
+   *    the velocity is set again, after the next fluxes have been computed. ---*/
+
+  if (!dynamic_grid || (nodes->GetDelta_Time(iPoint) == 0.0)) return;
+
+  /*--- Only the volume of this copy of a periodic node, BC_Periodic adds the blocks of all copies. ---*/
+  const su2double Scale = 1.0 + geometry->nodes->GetVolume(iPoint) / nodes->GetDelta_Time(iPoint);
+  const auto* GridVel = geometry->nodes->GetGridVel(iPoint);
+  auto* Block = Jacobian.GetBlock(iPoint, iPoint);
+  for (auto iDim = 0u; iDim < nDim; iDim++) Block[(iDim + 1) * nVar] = SU2_TYPE::GetValue(-GridVel[iDim] * Scale);
 }
 
 void CNSSolver::BC_HeatFlux_Wall(CGeometry *geometry, CSolver**, CNumerics*,
@@ -478,7 +459,7 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
 
   /*--- Jacobian, initialized to zero if needed. ---*/
   su2double **Jacobian_i = nullptr;
-  if ((dynamic_grid || (kind_boundary == HEAT_TRANSFER)) && implicit) {
+  if ((kind_boundary == HEAT_TRANSFER) && implicit) {
     Jacobian_i = new su2double* [nVar];
     for (auto iVar = 0u; iVar < nVar; iVar++)
       Jacobian_i[iVar] = new su2double [nVar] ();
@@ -504,32 +485,23 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
       Wall_HeatFlux = Transfer_Coefficient * (Tinfinity - Twall);
     }
 
-    /*--- Compute dual-grid area and boundary normal ---*/
-
-    const auto Normal = geometry->vertex[val_marker][iVertex]->GetNormal();
-
-    su2double Area = GeometryToolbox::Norm(nDim, Normal);
-
-    su2double UnitNormal[MAXNDIM] = {0.0};
-    for (auto iDim = 0u; iDim < nDim; iDim++)
-      UnitNormal[iDim] = -Normal[iDim]/Area;
-
     /*--- The heat flux acts on the area of the faces, which the vertex normal underestimates at a sharp edge. ---*/
-    Area = geometry->GetVertexWettedArea(val_marker, iVertex);
+
+    const su2double Area = geometry->GetVertexWettedArea(val_marker, iVertex);
 
     /*--- Apply a weak boundary condition for the energy equation.
-     Compute the residual due to the prescribed heat flux.
-     The convective part will be zero if the grid is not moving. ---*/
+     Compute the residual due to the prescribed heat flux. ---*/
 
-    su2double Res_Conv = 0.0;
-    su2double Res_Visc = Wall_HeatFlux * Area;
+    const su2double Res_Visc = Wall_HeatFlux * Area;
 
     /*--- Impose the value of the velocity as a strong boundary
      condition (Dirichlet). Fix the velocity and remove any
-     contribution to the residual at this node. ---*/
+     contribution to the residual at this node. On a moving wall,
+     the energy equation is first written in the frame of the wall. ---*/
 
     if (dynamic_grid) {
       nodes->SetVelocity_Old(iPoint, geometry->nodes->GetGridVel(iPoint));
+      SetWallFrameEnergyEquation(geometry, config, val_marker, iPoint, implicit);
     }
     else {
       su2double zero[MAXNDIM] = {0.0};
@@ -540,25 +512,9 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
       LinSysRes(iPoint, iDim+1) = 0.0;
     nodes->SetVel_ResTruncError_Zero(iPoint);
 
-    /*--- If the wall is moving, there are additional residual contributions
-     due to pressure (p v_wall.n) and shear stress (tau.v_wall.n). ---*/
+    /*--- Heat flux contribution to the residual at the wall ---*/
 
-    if (dynamic_grid) {
-      if (implicit) {
-        for (auto iVar = 0u; iVar < nVar; ++iVar)
-          Jacobian_i[nDim+1][iVar] = 0.0;
-      }
-
-      const auto Point_Normal = geometry->vertex[val_marker][iVertex]->GetNormal_Neighbor();
-
-      AddDynamicGridResidualContribution(iPoint, Point_Normal, geometry, UnitNormal,
-                                         Area, geometry->nodes->GetGridVel(iPoint),
-                                         Jacobian_i, Res_Conv, Res_Visc);
-    }
-
-    /*--- Convective and viscous contributions to the residual at the wall ---*/
-
-    LinSysRes(iPoint, nDim+1) += Res_Conv - Res_Visc;
+    LinSysRes(iPoint, nDim+1) -= Res_Visc;
 
     /*--- Enforce the no-slip boundary condition in a strong way by
      modifying the velocity-rows of the Jacobian (1 on the diagonal).
@@ -568,14 +524,13 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
       if (kind_boundary == HEAT_TRANSFER){
 
         /*--- It is necessary to zero the jacobian entries of the energy equation. ---*/
-        if (!dynamic_grid)
-          for (auto iVar = 0u; iVar < nVar; ++iVar)
-            Jacobian_i[nDim+1][iVar] = 0.0;
+        for (auto iVar = 0u; iVar < nVar; ++iVar)
+          Jacobian_i[nDim+1][iVar] = 0.0;
 
         const su2double oneOnRho = 1.0 / nodes->GetDensity(iPoint);
         const su2double oneOnCv = (Gamma - 1.0) / config->GetGas_ConstantND();
         const su2double Vel2 = nodes->GetVelocity2(iPoint);
-        const su2double dTdrho = oneOnRho * ( -Tinfinity + oneOnCv * 0.5 * Vel2);
+        const su2double dTdrho = oneOnRho * (-nodes->GetTemperature(iPoint) + oneOnCv * 0.5 * Vel2);
         const su2double dTdrhoe = oneOnCv * oneOnRho;
 
         /*--- Total specific energy: e=c_v*T+1/2*v^2 => T=1/c_v(rho*e/rho - 1/2||rho v||^2/rho^2).
@@ -587,14 +542,10 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
 
         Jacobian_i[nDim+1][nDim+1] += Transfer_Coefficient * dTdrhoe * Area;
 
-      }
-      if (dynamic_grid || (kind_boundary == HEAT_TRANSFER)) {
         Jacobian.AddBlock2Diag(iPoint, Jacobian_i);
       }
 
-      for (auto iVar = 1u; iVar <= nDim; iVar++) {
-        Jacobian.DeleteValsRowi(iPoint, iVar);
-      }
+      SetNoSlipMomentumRows(geometry, iPoint);
     }
   }
   END_SU2_OMP_FOR
@@ -707,6 +658,7 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
 
     if (dynamic_grid) {
       nodes->SetVelocity_Old(iPoint, geometry->nodes->GetGridVel(iPoint));
+      SetWallFrameEnergyEquation(geometry, config, val_marker, iPoint, implicit);
     } else {
       su2double zero[MAXNDIM] = {0.0};
       nodes->SetVelocity_Old(iPoint, zero);
@@ -744,7 +696,6 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
     /*--- Apply a weak boundary condition for the energy equation.
      Compute the residual due to the prescribed heat flux. ---*/
 
-    su2double Res_Conv = 0.0;
     su2double Res_Visc = thermal_conductivity * dTdn * Area;
     su2double Conductance = thermal_conductivity/dist_ij * Area;
 
@@ -780,18 +731,9 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
       Jacobian_i[nDim+1][nDim+1] = Conductance * (Gamma-1.0)/(Gas_Constant*Density);
     }
 
-    /*--- If the wall is moving, there are additional residual contributions
-     due to pressure (p v_wall.n) and shear stress (tau.v_wall.n). ---*/
+    /*--- Heat flux contribution to the residual at the wall ---*/
 
-    if (dynamic_grid) {
-      AddDynamicGridResidualContribution(iPoint, Point_Normal, geometry, UnitNormal,
-                                         Area, geometry->nodes->GetGridVel(iPoint),
-                                         Jacobian_i, Res_Conv, Res_Visc);
-    }
-
-    /*--- Convective and viscous contributions to the residual at the wall ---*/
-
-    LinSysRes(iPoint, nDim+1) += Res_Conv - Res_Visc;
+    LinSysRes(iPoint, nDim+1) -= Res_Visc;
 
     /*--- Enforce the no-slip boundary condition in a strong way by
      modifying the velocity-rows of the Jacobian (1 on the diagonal).
@@ -800,9 +742,7 @@ void CNSSolver::BC_Isothermal_Wall_Generic(CGeometry *geometry, CSolver **solver
     if (implicit) {
       Jacobian.AddBlock2Diag(iPoint, Jacobian_i);
 
-      for (auto iVar = 1u; iVar <= nDim; iVar++) {
-        Jacobian.DeleteValsRowi(iPoint, iVar);
-      }
+      SetNoSlipMomentumRows(geometry, iPoint);
     }
   }
   END_SU2_OMP_FOR
