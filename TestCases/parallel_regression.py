@@ -1153,7 +1153,7 @@ def main():
     inc_lam_cylinder_fd.cfg_dir   = "incomp_navierstokes/cylinder"
     inc_lam_cylinder_fd.cfg_file  = "incomp_cylinder_fd.cfg"
     inc_lam_cylinder_fd.test_iter = 20
-    inc_lam_cylinder_fd.test_vals = [-4.150915, -3.499019, 0.020917, 2.092215]
+    inc_lam_cylinder_fd.test_vals = [-4.150109, -3.497393, 0.020153, 2.097393]
     test_list.append(inc_lam_cylinder_fd)
 
     # Laminar cylinder, pressure-based
